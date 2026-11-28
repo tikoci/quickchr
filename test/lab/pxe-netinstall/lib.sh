@@ -146,13 +146,21 @@ kill_pidfile() {
 # file of that name (a stale one from an earlier, unclean run) and registers it,
 # right before launching the process that writes it; `stop_owned` in the EXIT
 # trap stops only those. A pid this run did not write is never signalled.
+# The list is newline-separated, so a WORK path with spaces survives.
 owned=""
 own() {
 	rm -f "$1"
-	owned="$owned $1"
+	owned="$owned
+$1"
 }
 stop_owned() {
+	so_ifs=$IFS
+	IFS='
+'
+	set -f
 	for f in $owned; do kill_pidfile "$f"; done
+	set +f
+	IFS=$so_ifs
 	owned=""
 }
 

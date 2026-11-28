@@ -86,6 +86,18 @@ watch_states() {
 	done
 }
 watch_states & W=$!
+# Polls the server until a device reports done: 0 then, 124 once WAIT seconds
+# have passed. The deadline is absolute; each request and each pause is capped
+# to what is left.
+wait_done() {
+	wd_end=$(( $(date +%s) + ${WAIT:-600} ))
+	while wd_left=$(( wd_end - $(date +%s) )); [ "$wd_left" -gt 0 ]; do
+		curl -s -m $(( wd_left < 10 ? wd_left : 10 )) -u admin: "$R/tool/netinstall/devices" | grep -q '"done' && return 0
+		wd_left=$(( wd_end - $(date +%s) ))
+		[ "$wd_left" -le 0 ] || sleep $(( wd_left < 3 ? wd_left : 3 ))
+	done
+	return 124
+}
 # The experiment's status: 0 when the install completed, 124 when WAIT ran out,
 # else the installer's status. Returned after the diagnostic REST calls below.
 rc=0
@@ -94,11 +106,7 @@ pxe)
 	rm -f "$WORK/$run.qcow2"
 	own "$WORK/$run.pid"
 	DISK_DEV=ide-hd NIC_DEV=e1000 sh "$here/target-x86.sh" "$run" "$netdev" uefi
-	rc=124
-	for _ in $(seq 1 $(( ${WAIT:-600} / 3 ))); do
-		curl -s -m 10 -u admin: "$R/tool/netinstall/devices" | grep -q '"done' && { rc=0; break; }
-		sleep 3
-	done
+	wait_done || rc=$?
 	# The target writes its boot loader after the server reports done; give
 	# it time to reboot before stopping it.
 	sleep 20
@@ -108,11 +116,7 @@ pxe-arm64)
 	rm -f "$WORK/$run.qcow2"
 	own "$WORK/$run.pid"
 	IGB=1 sh "$here/target-arm64.sh" "$run" "$netdev"
-	rc=124
-	for _ in $(seq 1 $(( ${WAIT:-600} / 3 ))); do
-		curl -s -m 10 -u admin: "$R/tool/netinstall/devices" | grep -q '"done' && { rc=0; break; }
-		sleep 3
-	done
+	wait_done || rc=$?
 	sleep 20
 	kill_pidfile "$WORK/$run.pid"
 	;;
