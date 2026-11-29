@@ -56,9 +56,6 @@ const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "liste
  */
 const FULL_DUPLEX_10G = ["-global", "virtio-net-pci.speed=10000", "-global", "virtio-net-pci.duplex=full"];
 
-/** Comment of host2's ICMP counter rule, which measure() reads to prove probing is live. */
-const PROBE_COUNTER = "mlag-probe-counter";
-
 type Role = "switch1" | "switch2" | "host1" | "host2";
 const ROLES: Role[] = ["switch1", "switch2", "host1", "host2"];
 
@@ -115,10 +112,6 @@ function hostConfig(n: number): string[] {
 		`/system/identity/set name=host${n}`,
 		"/interface/bonding/add name=bond0 mode=802.3ad slaves=ether2,ether3 lacp-rate=1sec",
 		`/ip/address/add address=10.0.10.${n}/24 interface=bond0`,
-		// Counts the pings host2 receives: measure() reads it to prove probing is running before it
-		// applies a fault. On host2, not host1: RouterOS answers REST requests one at a time, so a
-		// read on host1 waits for the running /ping call to finish. passthrough changes nothing.
-		...(n === 2 ? [`/ip/firewall/filter/add chain=input protocol=icmp action=passthrough comment=${PROBE_COUNTER}`] : []),
 	];
 }
 
@@ -220,8 +213,6 @@ async function cable(lab: Lab, name: string, up: boolean, only?: Role): Promise<
 
 const INTERVAL_MS = 100;
 const TARGET = "10.0.10.2";
-/** Seconds per `/ping` call. Short calls let a step keep probing until its fault is over. */
-const CHUNK_SECONDS = 5;
 
 /**
  * Parse one RouterOS `/ping` run of `count` probes into one entry per probe. A reply row names
@@ -245,55 +236,65 @@ function probesOf(output: string, count: number): boolean[] {
 	return answered;
 }
 
-interface Outage { sent: number; lost: number; longestGapMs: number; recovered: boolean }
-
-/** One `/ping` call: one entry per probe, and how long the call took in wall time. */
-interface Chunk { answered: boolean[]; ms: number }
-
-/**
- * The longest outage in wall time. Each probe stands for its call's duration divided by its
- * probe count: 100 ms under KVM, more where TCG stretches the guest's ping cadence (a 5 s call
- * took 12.7 s on the macos-arm64 runner), so a gap is never understated on a slow host.
- */
-function outageOf(chunks: Chunk[]): Outage {
-	const probes = chunks.flatMap(c => c.answered.map(ok => ({ ok, ms: c.ms / c.answered.length })));
-	let longest = 0;
-	let current = 0;
-	for (const probe of probes) {
-		current = probe.ok ? 0 : current + probe.ms;
-		longest = Math.max(longest, current);
-	}
-	// Recovered: the last three probes came back and at least eight of the last ten. A stream
-	// that is still down loses nearly all of them; an isolated drop (TCG jitter on a loaded CI
-	// runner lost 2 of 10 there) does not make a recovered stream "down".
-	const tail = probes.slice(-10);
-	return {
-		sent: probes.length,
-		lost: probes.filter(p => !p.ok).length,
-		longestGapMs: Math.round(longest),
-		recovered: tail.length === 10 && tail.slice(-3).every(p => p.ok) && tail.filter(p => p.ok).length >= 8,
-	};
-}
-
-/**
- * Ping host2 from host1 in 5 s calls. The measurement always goes through the library: a CLI
- * process per call would leave unmeasured gaps between calls.
- */
-async function pingChunk(lab: Lab, seconds = CHUNK_SECONDS): Promise<boolean[]> {
+/** A ping burst from host1 to host2 in one call, one entry per probe (path probe, reachability). */
+async function pingChunk(lab: Lab, seconds: number): Promise<boolean[]> {
 	const count = seconds * 1000 / INTERVAL_MS;
-	// via "rest" sends exactly once: the default transport may retry a refused connection after
-	// a 2 s backoff, and an outage inside that backoff would never meet a probe.
 	const output = (await lab.host1.exec(`/ping ${TARGET} count=${count} interval=${INTERVAL_MS}ms`,
 		{ via: "rest", timeout: (seconds + 30) * 1000 })).output;
 	return probesOf(output, count);
 }
 
-/** Pings host2 has received so far (its counter rule): live evidence that probing is running. */
-async function pingsReceived(lab: Lab): Promise<number> {
-	const rule = rows(await lab.host2.rest(`/ip/firewall/filter?comment=${PROBE_COUNTER}`))[0];
-	const packets = Number(rule?.packets);
-	check(Number.isFinite(packets), `host2 has no ${PROBE_COUNTER} rule: ${JSON.stringify(rule)}`);
-	return packets;
+/** One probe: a single ping in its own REST call, timestamped by this process. */
+interface Probe { sent: number; returned: number; ok: boolean }
+
+/**
+ * One ping from host1 to host2. An answered ping returns in a few ms; a lost one after its
+ * 100 ms interval, so each probe's time is known to within its own call. `via: "rest"` sends
+ * exactly once: the default transport may retry a refused connection after a 2 s backoff.
+ */
+async function probe(lab: Lab): Promise<Probe> {
+	const sent = Date.now();
+	const output = (await lab.host1.exec(`:put [/ping ${TARGET} count=1 interval=${INTERVAL_MS}ms]`,
+		{ via: "rest", timeout: 10_000 })).output;
+	const returned = Date.now();
+	// The command prints the ping row, then the number of replies on the last line.
+	const replies = output.trim().split("\n").at(-1)?.trim();
+	check(replies === "0" || replies === "1", `unexpected /ping output: ${output}`);
+	return { sent, returned, ok: replies === "1" };
+}
+
+interface Outage { sent: number; lost: number; longestGapMs: number; recovered: boolean; firstReplyAfterFaultMs?: number }
+
+/**
+ * The longest time without a reply, from this process's timestamps: between two answered
+ * probes with lost ones in between, from the start of the step to the first answer when the
+ * step began down, and from the last answer to the end when it ended down. An unbroken stream
+ * reports 0.
+ */
+function outageOf(probes: Probe[], faultStarted: number): Outage {
+	let longest = 0;
+	let lastReply = probes[0]?.ok ? probes[0].returned : (probes[0]?.sent ?? 0);
+	let lostSince = !probes[0]?.ok;
+	for (const p of probes) {
+		if (!p.ok) { lostSince = true; continue; }
+		if (lostSince) longest = Math.max(longest, p.returned - lastReply);
+		lastReply = p.returned;
+		lostSince = false;
+	}
+	const last = probes.at(-1);
+	if (lostSince && last) longest = Math.max(longest, last.returned - lastReply);
+	// Recovered: the last three probes came back and at least eight of the last ten. A stream
+	// that is still down loses nearly all of them; this tolerates two isolated drops (TCG jitter
+	// on a loaded CI runner), which still count toward the gap.
+	const tail = probes.slice(-10);
+	const firstReply = probes.find(p => p.ok && p.sent >= faultStarted);
+	return {
+		sent: probes.length,
+		lost: probes.filter(p => !p.ok).length,
+		longestGapMs: longest,
+		recovered: tail.length === 10 && tail.slice(-3).every(p => p.ok) && tail.filter(p => p.ok).length >= 8,
+		...(firstReply ? { firstReplyAfterFaultMs: firstReply.returned - faultStarted } : {}),
+	};
 }
 
 interface Step { name: string; reference: string; outage: Outage }
@@ -305,93 +306,70 @@ interface Window {
 	settleSeconds: number;
 	/** false: report a stream still down at the end instead of failing the run. */
 	mustRecover?: boolean;
-	/** false: skip the check that host1 reaches host2 first (the step undoes a fault that may still hold the stream down). */
+	/** false: the step undoes a fault that may still hold the stream down, so its lead-in need not be answered. */
 	baseline?: boolean;
 }
 
+/** Longest a single probe call may take, and longest between two calls, before a step is inconclusive. */
+const MAX_PROBE_MS = 1000;
+const MAX_BETWEEN_PROBES_MS = 500;
+
 /**
- * Measure one fault.
+ * Measure one fault with single-ping REST calls every 100 ms, each timestamped here.
  *
- * 1. A 1 s lead-in ping call must finish (and, unless the step undoes a fault that can still
- *    hold the stream down, every ping in it must come back). It also gives this host's ping
- *    cadence, which TCG can stretch well past 100 ms.
- * 2. The 5 s calls then run back to back. Before the fault is applied, host2's counter must
- *    show pings arriving, so the fault always lands while a call is probing (skipped by a step
- *    that undoes a fault still holding the stream down: its outage predates its fault).
- * 3. The calls go on until the fault has returned AND `settleSeconds` have passed.
- * 4. Coverage is checked call by call, not over the window: no gap between calls, and no call
- *    much slower than the lead-in cadence predicts (time inside a slow call that no probe saw).
+ * 1. Lead-in: ten probes before the fault. All must be answered, unless the step undoes a fault
+ *    that may still hold the stream down. Probing is running when the fault is applied.
+ * 2. Probing goes on until the fault has returned AND `settleSeconds` have passed.
+ * 3. Coverage: every probe call must finish within 1 s and start within 0.5 s of the previous
+ *    one, or the step is inconclusive — there would be time whose probe timing is unknown.
  *
- * The gap reported is the longest run of consecutive lost probes, in wall time (see outageOf).
+ * The gap reported is the longest time without a reply (see outageOf). For a step that starts
+ * down it runs from the step's start; the time from the fault to the first reply is also kept.
  */
 async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
-	const chunks: (Chunk & { began: number; ended: number })[] = [];
+	const probes: Probe[] = [];
+	let faultStarted = Number.POSITIVE_INFINITY;
 	let faultReturned: number | undefined;
 	let stop = false;
-	let failed = false;
-	let cadenceMs = INTERVAL_MS;
-	let markLeadIn: () => void = () => {};
-	const leadIn = new Promise<void>(resolve => { markLeadIn = resolve; });
+	let pingerError: unknown;
 	const started = Date.now();
 	const pinger = (async () => {
-		const leadInBegan = Date.now();
-		const first = await pingChunk(lab, 1);
-		cadenceMs = (Date.now() - leadInBegan) / first.length;
-		if (window.baseline !== false) check(first.every(Boolean), `${name}: host1 could not reach host2 before the fault`);
-		markLeadIn();
 		while (!stop && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
 			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
-			const began = Date.now();
-			const answered = await pingChunk(lab);
-			const ended = Date.now();
-			chunks.push({ answered, ms: ended - began, began, ended });
+			const p = await probe(lab);
+			probes.push(p);
+			const wait = INTERVAL_MS - (p.returned - p.sent);
+			if (wait > 0) await Bun.sleep(wait);
 		}
 	})();
-	pinger.catch(() => { failed = true; });
-	// A lead-in failure ends the step here, before any fault.
-	await Promise.race([leadIn, pinger]);
-
-	// Probing must be live before the fault: host2's counter has to move. A step that undoes a
-	// fault still holding the stream down skips this (no ping can arrive), and needs no proof: its
-	// outage began before its own fault, so a late first probe cannot hide it.
-	if (window.baseline !== false) {
-		const before = await pingsReceived(lab);
-		let live = false;
-		for (let i = 0; i < 15 && !live && !failed; i++) {
-			await Bun.sleep(200);
-			live = await pingsReceived(lab) > before;
-		}
-		if (!live || failed) {
-			stop = true;
-			await pinger;
-			throw new Error(`${name}: no pings reached host2 after the lead-in, so the fault was not applied`);
-		}
-	} else {
-		await Bun.sleep(300);
-		check(!failed, `${name}: the ping calls failed before the fault`);
-	}
-
+	pinger.catch((error: unknown) => { pingerError = error; });
 	try {
+		while (probes.length < 10) {
+			if (pingerError) throw pingerError;
+			await Bun.sleep(20);
+		}
+		if (window.baseline !== false) check(probes.slice(0, 10).every(p => p.ok), `${name}: host1 could not reach host2 before the fault`);
+		faultStarted = Date.now();
 		await fault();
-	} catch (error) {
+		faultReturned = Date.now();
+		await pinger;
+	} finally {
+		// Every exit stops and joins the pinger, so no probe outlives the step.
 		stop = true;
 		await pinger.catch(() => {});
-		throw error;
 	}
-	faultReturned = Date.now();
-	await pinger;
 
-	for (const [i, chunk] of chunks.entries()) {
-		const expected = chunk.answered.length * cadenceMs;
-		check(chunk.ms <= expected * 1.5 + 1000,
-			`${name}: inconclusive — a ping call took ${(chunk.ms / 1000).toFixed(1)} s where ~${(expected / 1000).toFixed(1)} s was expected`);
-		const previous = chunks[i - 1];
-		if (previous) check(chunk.began - previous.ended <= 500,
-			`${name}: inconclusive — ${chunk.began - previous.ended} ms passed between two ping calls`);
+	for (const [i, p] of probes.entries()) {
+		check(p.returned - p.sent <= MAX_PROBE_MS, `${name}: inconclusive — a probe call took ${p.returned - p.sent} ms`);
+		const previous = probes[i - 1];
+		if (previous) check(p.sent - previous.returned <= MAX_BETWEEN_PROBES_MS,
+			`${name}: inconclusive — ${p.sent - previous.returned} ms passed between two probes`);
 	}
-	const outage = outageOf(chunks);
+	const outage = outageOf(probes, faultStarted);
+	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
+		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore` : "";
 	const note = outage.recovered ? "" : " — still down at the end";
-	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost)${note}`);
+	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after})${note}`);
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage };
 }
@@ -488,7 +466,7 @@ async function removeLink(link: string): Promise<string | undefined> {
 	const child = Bun.spawn([...invocation, "networks", "sockets", "remove", link], { stdout: "pipe", stderr: "pipe" });
 	const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
 	const code = await child.exited;
-	if (code === 0 || /not found/i.test(output)) return undefined;
+	if (code === 0 || output.includes(`Named socket "${link}" not found`)) return undefined;
 	return output.trim() || `quickchr networks sockets remove exited ${code}`;
 }
 
@@ -643,7 +621,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// 7.24rc3) of an MLAG pair that kept sending to such a member until its port went down, so a
 	// stream that stays down is reported, not failed.
 	steps.push(await measure(lab, `silent member, at host1's end (${rxSwitch})`, "≤ 4 s",
-		() => cable(lab, path.rx, false, "host1"), { ...quick, mustRecover: false }));
+		() => cable(lab, path.rx, false, "host1"), { minSeconds: 12, settleSeconds: 5, mustRecover: false }));
 	// What that switch thinks of the member while host1's end is still silent.
 	const member = (await monitor(lab[rxSwitch], "/interface/bonding/monitor-slaves", { bond: "host1" }))[0] ?? {};
 	console.log(`    ${rxSwitch}'s host1 bond member: flags ${member.flags ?? "?"}, key ${member.key ?? "?"}, partner ${member["partner-sys-id"] ?? "none"}`);

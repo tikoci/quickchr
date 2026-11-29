@@ -39,24 +39,27 @@ every 100 ms. Each fault reports the longest run of lost pings:
 
 How each step is measured:
 
-- **Lead-in.** host1 pings host2 for 1 s and needs every ping back (except the step that undoes
-  a host-end silent fault, which may still be holding the stream down). This also measures the
-  host's ping cadence, which software emulation stretches well past 100 ms.
-- **Probing before the fault.** The 5 s ping calls then run back to back, each sent once over
-  REST (no retry). A firewall counter on host2 must show pings arriving before the fault is
-  applied, so the fault always lands while a call is probing. (On host2, because RouterOS
-  answers REST requests one at a time: a read on host1 waits for its running ping call. The
-  step that undoes a host-end silent fault skips this: its outage began before its own fault.)
-- **Window.** The calls go on until the fault has returned and a settle time has passed.
-- **Coverage, call by call.** No more than 0.5 s may pass between two calls, and no call may
-  take much longer than the lead-in cadence predicts. Otherwise the step is inconclusive and
-  fails.
-- **Gap.** The longest run of consecutive lost probes in wall time: each probe counts as its
-  call's duration divided by its probes (100 ms under KVM; a 5 s call took 12.7 s on the macOS
-  arm64 CI runner).
-- **Pass.** The last three probes and at least eight of the last ten came back (an isolated
-  drop under emulation is not an outage) — except the host-end silent step, which reports a
-  stream that is still down instead of failing.
+- **Probes.** host1 pings host2 once per REST call (`/ping count=1`), every 100 ms, and this
+  script timestamps each call. An answered ping returns in a few ms and a lost one after its
+  100 ms interval, so every probe's time is known to within its own call. Each call is sent
+  exactly once (no REST retry).
+- **Lead-in.** Ten probes run before the fault, and all must be answered — except in the step
+  that undoes a host-end silent fault, which may still be holding the stream down. So probing
+  is running when the fault is applied.
+- **Window.** Probing goes on until the fault has returned and a settle time has passed.
+- **Coverage.** Every probe call must finish within 1 s and start within 0.5 s of the previous
+  one. Otherwise the step is inconclusive and fails: there would be time whose probe timing is
+  unknown.
+- **Gap.** The longest time without a reply, from those timestamps: between two answers with
+  lost probes in between, from the start of the step when it began down, and to the end when
+  it ended down. For the step that undoes a host-end silent fault, the time from the restore to
+  the first reply is printed too.
+- **Pass.** The last three probes and at least eight of the last ten came back (it tolerates two
+  isolated drops, which still count toward the gap) — except the host-end silent step, which
+  reports a stream that is still down instead of failing.
+
+RouterOS answers REST requests one at a time (see `routeros-rest.instructions.md`), so the lab
+reads no other state from host1 while a step is probing.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
@@ -166,28 +169,29 @@ Earlier runs of the script before the review fixes (same faults, a 10 s silent w
 7.26beta7 without options, 7.25.2 with `--no-lacp-fallback`, and a second `--lacp-strict` run;
 they agree with the table where they overlap.
 
-What the runs showed (RouterOS behavior in a VM, not on switch hardware):
+What the runs showed, local and CI together (RouterOS behavior in a VM, not on switch hardware):
 
 - **A member silent at the host's end was not caught without `lacp-strict`.** The switch
   keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
   (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
   7.26beta7, four CI platforms; through either switch) the replies did not reach host1 for
-  the rest of the step's ~9 s window. That matches the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
+  the rest of the step (about 10 s of probing; 9.7–11.5 s of wall time in CI). That matches
+  the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.
-- **A returning member cost about 2.5 s without `lacp-strict`, and 0–0.1 s with it.** The
+- **A returning member cost 1.9–2.7 s without `lacp-strict`, and 0–0.1 s with it.** The
   thread reports the same 2.5 s for CHR with spanning tree off and attributes it to RouterOS
   sending on the member before LACP lets it carry traffic; these runs show the gap, not its
   cause.
 - **A silent member at the switch's end cost 2.1–2.9 s**, about three missed 1 s LACP
   messages, because host1 never loses carrier. A cable pull with carrier loss cost at most
-  0.1 s.
+  0.2 s, except one 2.0 s on linux-arm64 under TCG.
 - **After the primary loses power, the survivor presents a different LACP system ID** (the
   thread's UC5 says this is by design). It changed in every run without
   `--no-lacp-fallback` and stayed the same in both runs with it, and returned when the primary
-  came back. Here it cost at most 0.3 s; the thread reports Cisco Catalyst dropping the
+  came back. Here it cost at most 0.5 s; the thread reports Cisco Catalyst dropping the
   port-channel over it.
-- **Power back cost at most 0.3 s,** where the thread's CHR report has 2 to 3 s for a peer
+- **Power back cost at most 0.4 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
   cycle does not, so the two are not the same fault.
 
@@ -222,8 +226,10 @@ As an external consumer:
 - **No library call creates a named link in a chosen mode.** `--socket-mode` creates the
   links with `quickchr networks sockets create --mode` and removes them at teardown.
   ([#336](https://github.com/tikoci/quickchr/issues/336))
-- **A TCP link does not survive its listener restarting.** The lab works around it with boot
-  order; a lab that restarts more than one machine would need a transport that reconnects.
+- **A TCP link does not survive its listener restarting.** When one end of a link restarts
+  while its peer keeps running, the restarting end must be that link's connector, so the lab
+  boots switch1 last. A link whose listener must restart, or whose two ends restart at
+  different times, needs a transport that reconnects.
   ([#336](https://github.com/tikoci/quickchr/issues/336))
 - **Measurement goes through the library.** In `--cli` mode the pings still use `exec()`,
   because a CLI process per 5 s call leaves unmeasured gaps between calls.
