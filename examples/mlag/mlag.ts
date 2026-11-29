@@ -445,10 +445,11 @@ async function streamCables(lab: Lab): Promise<{ tx: string; rx: string }> {
 	await Bun.sleep(2000);
 	const after = await counters();
 	const delta = (ether: string, key: string) => Number(after[ether]?.[key]) - Number(before[ether]?.[key]);
+	// Both ports also carry background frames (LACP every second, discovery), so the busier
+	// port must lead the other by most of the burst, not merely count more.
 	const busier = (key: string) => {
 		const [a, b] = [delta("ether2", key), delta("ether3", key)];
-		const [high, low] = [Math.max(a, b), Math.min(a, b)];
-		check(Number.isFinite(a) && Number.isFinite(b) && high >= burst.length * 0.75 && low * 4 <= high,
+		check(Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) >= burst.length * 0.75,
 			`host1 ${key} counters do not single out one cable: ether2 ${a}, ether3 ${b}`);
 		return a > b ? CABLES.host1[0] as string : CABLES.host1[1] as string;
 	};
