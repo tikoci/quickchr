@@ -40,10 +40,12 @@ every 100 ms. Each fault reports the longest run of lost pings:
 Each step pings host2 from host1 for 1 s first and requires every ping back (except the step
 that undoes a host-end silent fault, which may still be holding the stream down). The fault is
 applied only after that, while the next back-to-back 5 s ping call runs, and the pings go on
-until the fault has returned and a settle time has passed. The probes must cover at least 70%
-of that window, or the step is inconclusive and fails. The gap reported is the longest run of
-consecutive lost probes times the 100 ms interval; a step passes when its last ten probes all
-came back.
+until the fault has returned and a settle time has passed. The ping calls must span at least
+90% of that window, or the step is inconclusive and fails. The gap reported is the longest run
+of consecutive lost probes in wall time: each probe counts as its call's duration divided by
+its probes, which is 100 ms under KVM and more where software emulation stretches the guest's
+ping cadence (a 5 s call took 12.7 s on the macOS arm64 CI runner). A step passes when its last
+ten probes all came back.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
@@ -111,7 +113,7 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 ## Results
 
 Runs on one x86 Linux host under KVM, 29 November 2026. Gaps are the longest run of lost
-100 ms pings, so they are accurate to about 0.1 s. The table is the three complete runs of the
+100 ms pings, accurate to about 0.1 s. The table is the three complete runs of the
 current script:
 
 - **A**: RouterOS 7.25.2, library, dgram links.

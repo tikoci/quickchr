@@ -236,19 +236,28 @@ function probesOf(output: string, count: number): boolean[] {
 
 interface Outage { sent: number; lost: number; longestGapMs: number; recovered: boolean }
 
-function outageOf(answered: boolean[]): Outage {
+/** One `/ping` call: one entry per probe, and how long the call took in wall time. */
+interface Chunk { answered: boolean[]; ms: number }
+
+/**
+ * The longest outage in wall time. Each probe stands for its call's duration divided by its
+ * probe count: 100 ms under KVM, more where TCG stretches the guest's ping cadence (a 5 s call
+ * took 12.7 s on the macos-arm64 runner), so a gap is never understated on a slow host.
+ */
+function outageOf(chunks: Chunk[]): Outage {
+	const probes = chunks.flatMap(c => c.answered.map(ok => ({ ok, ms: c.ms / c.answered.length })));
 	let longest = 0;
 	let current = 0;
-	for (const ok of answered) {
-		current = ok ? 0 : current + 1;
+	for (const probe of probes) {
+		current = probe.ok ? 0 : current + probe.ms;
 		longest = Math.max(longest, current);
 	}
-	const tail = answered.slice(-10);
+	const tail = probes.slice(-10);
 	return {
-		sent: answered.length,
-		lost: answered.filter(ok => !ok).length,
-		longestGapMs: longest * INTERVAL_MS,
-		recovered: tail.length === 10 && tail.every(Boolean),
+		sent: probes.length,
+		lost: probes.filter(p => !p.ok).length,
+		longestGapMs: Math.round(longest),
+		recovered: tail.length === 10 && tail.every(p => p.ok),
 	};
 }
 
@@ -279,12 +288,12 @@ interface Window {
  * Measure one fault. The pings start first: a 1 s lead-in call must finish (and, unless the
  * step undoes a fault that can still hold the stream down, every ping in it must come back)
  * before the fault is applied, so the next 5 s call is already running when the fault lands.
- * The calls go on until the fault has returned AND `settleSeconds` have passed. The probes must
- * cover the window they were taken in: a stalled call could otherwise hide the fault entirely.
- * The gap reported is the longest run of consecutive lost probes times the 100 ms interval.
+ * The calls go on until the fault has returned AND `settleSeconds` have passed, and they must
+ * span at least 90% of that window: a stalled request between calls could hide the fault. The
+ * gap reported is the longest run of consecutive lost probes, in wall time (see outageOf).
  */
 async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
-	const probes: boolean[] = [];
+	const chunks: Chunk[] = [];
 	let faultReturned: number | undefined;
 	let stop = false;
 	let leadInEnded = 0;
@@ -298,7 +307,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		markLeadIn();
 		while (!stop && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
 			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
-			probes.push(...await pingChunk(lab));
+			const began = Date.now();
+			const answered = await pingChunk(lab);
+			chunks.push({ answered, ms: Date.now() - began });
 		}
 	})();
 	// The lead-in either finishes or the pinger fails; a failure here means no fault is applied.
@@ -313,10 +324,12 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	}
 	faultReturned = Date.now();
 	await pinger;
-	const coveredMs = probes.length * INTERVAL_MS;
+	// The calls run back to back, so they should span the whole window; time outside them
+	// (a stalled request between calls) is time no probe saw.
+	const coveredMs = chunks.reduce((sum, c) => sum + c.ms, 0);
 	const windowMs = Date.now() - leadInEnded;
-	check(coveredMs >= windowMs * 0.7, `${name}: inconclusive — the pings covered ${(coveredMs / 1000).toFixed(1)} s of a ${(windowMs / 1000).toFixed(1)} s window`);
-	const outage = outageOf(probes);
+	check(coveredMs >= windowMs * 0.9, `${name}: inconclusive — the ping calls spanned ${(coveredMs / 1000).toFixed(1)} s of a ${(windowMs / 1000).toFixed(1)} s window`);
+	const outage = outageOf(chunks);
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost)${note}`);
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
