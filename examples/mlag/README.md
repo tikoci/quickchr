@@ -132,13 +132,22 @@ current script:
 | Power loss on the primary | 0 s (B), 0.3 s (A, stream crossed it) | 0 s | ≤ 4 s |
 | Power back on the primary | 0.3 s | 0 s | ≤ 4 s |
 
-In CI (integration.yml dispatched on the branch, RouterOS 7.25.2), all four platforms passed
-with the same pattern: linux-x86 (KVM, 4.6 min), linux-arm64 and macos-arm64 (arm64 CHR under
-TCG, 5.7 and 6.1 min), and windows-x86 (`mlag.ps1`, `listen-connect` links, TCG, 8.4 min). The
-silent member at host1's end was still down after 9.4–9.5 s on every one; a returning member
-cost 2.2–2.6 s, and power loss on the primary 0–0.3 s. Run it there with
-`gh workflow run integration.yml --ref <branch> -f platforms=all -f run-integration=false -f example-filter=mlag`
-(`mlag-ps1` for the PowerShell driver on Windows).
+In CI (integration.yml dispatched on the branch at `398c089`, RouterOS 7.25.2), all four
+platforms passed with the same pattern:
+
+| Platform | Driver | Accelerator | Time |
+|---|---|---|---|
+| linux-x86 | library | KVM | 4.6 min |
+| linux-arm64 | library | TCG, arm64 CHR | 5.7 min |
+| macos-arm64 | library | TCG, arm64 CHR | 5.8 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 8.2 min |
+
+The silent member at host1's end was still down at the end of the step on every one (9.7–11.4 s
+of wall time: TCG stretches the 10 s of probes). A returning member cost 2.4–2.7 s, power loss
+on the primary 0–0.1 s, and power back 0–0.4 s. To run it there:
+`gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
+and `-f platforms=windows-x86 -f example-filter=mlag-ps1` for the PowerShell driver (one lab per
+leg keeps a TCG leg inside the job budget).
 
 Earlier runs of the script before the review fixes (same faults, a 10 s silent window) add
 7.26beta7 without options, 7.25.2 with `--no-lacp-fallback`, and a second `--lacp-strict` run;
