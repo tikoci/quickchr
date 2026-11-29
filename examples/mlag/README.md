@@ -44,7 +44,9 @@ How each step is measured:
   host's ping cadence, which software emulation stretches well past 100 ms.
 - **Probing before the fault.** The 5 s ping calls then run back to back, each sent once over
   REST (no retry). A firewall counter on host2 must show pings arriving before the fault is
-  applied, so the fault always lands while a call is probing.
+  applied, so the fault always lands while a call is probing. (On host2, because RouterOS
+  answers REST requests one at a time: a read on host1 waits for its running ping call. The
+  step that undoes a host-end silent fault skips this: its outage began before its own fault.)
 - **Window.** The calls go on until the fault has returned and a settle time has passed.
 - **Coverage, call by call.** No more than 0.5 s may pass between two calls, and no call may
   take much longer than the lead-in cadence predicts. Otherwise the step is inconclusive and
@@ -52,8 +54,9 @@ How each step is measured:
 - **Gap.** The longest run of consecutive lost probes in wall time: each probe counts as its
   call's duration divided by its probes (100 ms under KVM; a 5 s call took 12.7 s on the macOS
   arm64 CI runner).
-- **Pass.** The last ten probes all came back — except the host-end silent step, which reports
-  a stream that is still down instead of failing.
+- **Pass.** The last three probes and at least eight of the last ten came back (an isolated
+  drop under emulation is not an outage) — except the host-end silent step, which reports a
+  stream that is still down instead of failing.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping

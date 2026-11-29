@@ -115,8 +115,9 @@ function hostConfig(n: number): string[] {
 		`/system/identity/set name=host${n}`,
 		"/interface/bonding/add name=bond0 mode=802.3ad slaves=ether2,ether3 lacp-rate=1sec",
 		`/ip/address/add address=10.0.10.${n}/24 interface=bond0`,
-		// Counts the pings host2 receives, live: measure() reads it to prove probing is running
-		// before it applies a fault. passthrough changes nothing about the traffic.
+		// Counts the pings host2 receives: measure() reads it to prove probing is running before it
+		// applies a fault. On host2, not host1: RouterOS answers REST requests one at a time, so a
+		// read on host1 waits for the running /ping call to finish. passthrough changes nothing.
 		...(n === 2 ? [`/ip/firewall/filter/add chain=input protocol=icmp action=passthrough comment=${PROBE_COUNTER}`] : []),
 	];
 }
@@ -262,12 +263,15 @@ function outageOf(chunks: Chunk[]): Outage {
 		current = probe.ok ? 0 : current + probe.ms;
 		longest = Math.max(longest, current);
 	}
+	// Recovered: the last three probes came back and at least eight of the last ten. A stream
+	// that is still down loses nearly all of them; an isolated drop (TCG jitter on a loaded CI
+	// runner lost 2 of 10 there) does not make a recovered stream "down".
 	const tail = probes.slice(-10);
 	return {
 		sent: probes.length,
 		lost: probes.filter(p => !p.ok).length,
 		longestGapMs: Math.round(longest),
-		recovered: tail.length === 10 && tail.every(p => p.ok),
+		recovered: tail.length === 10 && tail.slice(-3).every(p => p.ok) && tail.filter(p => p.ok).length >= 8,
 	};
 }
 
@@ -312,7 +316,8 @@ interface Window {
  *    hold the stream down, every ping in it must come back). It also gives this host's ping
  *    cadence, which TCG can stretch well past 100 ms.
  * 2. The 5 s calls then run back to back. Before the fault is applied, host2's counter must
- *    show pings arriving, so the fault always lands while a call is probing.
+ *    show pings arriving, so the fault always lands while a call is probing (skipped by a step
+ *    that undoes a fault still holding the stream down: its outage predates its fault).
  * 3. The calls go on until the fault has returned AND `settleSeconds` have passed.
  * 4. Coverage is checked call by call, not over the window: no gap between calls, and no call
  *    much slower than the lead-in cadence predicts (time inside a slow call that no probe saw).
@@ -346,17 +351,24 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	// A lead-in failure ends the step here, before any fault.
 	await Promise.race([leadIn, pinger]);
 
-	// Probing must be live before the fault: host2's counter has to move.
-	const before = await pingsReceived(lab);
-	let live = false;
-	for (let i = 0; i < 15 && !live && !failed; i++) {
-		await Bun.sleep(200);
-		live = await pingsReceived(lab) > before;
-	}
-	if (!live || failed) {
-		stop = true;
-		await pinger;
-		throw new Error(`${name}: no pings reached host2 after the lead-in, so the fault was not applied`);
+	// Probing must be live before the fault: host2's counter has to move. A step that undoes a
+	// fault still holding the stream down skips this (no ping can arrive), and needs no proof: its
+	// outage began before its own fault, so a late first probe cannot hide it.
+	if (window.baseline !== false) {
+		const before = await pingsReceived(lab);
+		let live = false;
+		for (let i = 0; i < 15 && !live && !failed; i++) {
+			await Bun.sleep(200);
+			live = await pingsReceived(lab) > before;
+		}
+		if (!live || failed) {
+			stop = true;
+			await pinger;
+			throw new Error(`${name}: no pings reached host2 after the lead-in, so the fault was not applied`);
+		}
+	} else {
+		await Bun.sleep(300);
+		check(!failed, `${name}: the ping calls failed before the fault`);
 	}
 
 	try {

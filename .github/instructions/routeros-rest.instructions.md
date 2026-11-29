@@ -177,3 +177,12 @@ If REST readiness (liveness ladder step 2) passes and a subsequent call fails:
 3. Check if the endpoint is async/blocking (see above)
 4. Check if it's a post-boot race (field not yet populated)
 5. **Only then** consider timing or infrastructure issues
+
+## A long `/rest/execute` holds up other REST requests to the same router
+
+Observed on RouterOS 7.25.2 (CHR, KVM): a GET issued 6 ms into a `/rest/execute` running a
+5 s `/ping` returned only when the ping finished, at 5.15 s. Treat REST on one router as
+serialized behind a running execute: reading state from the router that is busy executing
+waits for the execute to end. `examples/mlag` reads its live probe counter from the *other*
+router for this reason (PR #333). Not measured: whether it applies to every endpoint, and
+whether the API service (8728) is affected.
