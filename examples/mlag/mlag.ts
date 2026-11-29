@@ -11,12 +11,15 @@
  * (Apache-2.0), which runs the same design in containerlab. Its faults follow the CHR cases in
  * Larsa's "RouterOS MLAG: use cases, known issues and fixes" forum thread. See README.md.
  *
- * Run:  bun run mlag.ts [--version 7.25.2] [--cli] [--lacp-strict] [--no-lacp-fallback] [--keep]
+ * Run:  bun run mlag.ts [--version 7.25.2] [--cli] [--lacp-strict] [--no-lacp-fallback]
+ *                      [--socket-mode dgram|listen-connect|mcast] [--keep]
  *   --version           pin a RouterOS build (default: the stable channel)
- *   --cli               boot and configure through the quickchr CLI instead of the library
+ *   --cli               boot, configure and power-cycle through the quickchr CLI
  *   --lacp-strict       set lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
  *   --no-lacp-fallback  set mlag-lacp-fallback=no on both switches (RouterOS 7.25+)
- *   --keep              leave the lab running afterwards (remove with: quickchr remove <name>)
+ *   --socket-mode       create the links in this mode (default: the platform's — dgram, or
+ *                       listen-connect on Windows); listen-connect runs Windows' transport here
+ *   --keep              leave the lab running after a successful run
  */
 import { join } from "node:path";
 import { QuickCHR, type ChrInstance, type NetworkSpecifier } from "../../src/index.ts";
@@ -27,9 +30,19 @@ const cliMode = argv.includes("--cli");
 const keep = argv.includes("--keep");
 const noLacpFallback = argv.includes("--no-lacp-fallback");
 const lacpStrict = argv.includes("--lacp-strict");
-const versionIndex = argv.indexOf("--version");
-const version = versionIndex >= 0 ? argv[versionIndex + 1] : undefined;
-if (versionIndex >= 0) check(version && !version.startsWith("--"), "--version needs a value");
+/** The value after `--<name>`, or undefined when the flag is absent. */
+function operand(name: string): string | undefined {
+	const index = argv.indexOf(`--${name}`);
+	if (index < 0) return undefined;
+	const value = argv[index + 1];
+	check(value && !value.startsWith("--"), `--${name} needs a value`);
+	return value;
+}
+const version = operand("version");
+const requestedSocketMode = operand("socket-mode");
+check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requestedSocketMode), `--socket-mode must be dgram, listen-connect or mcast`);
+/** The transport of the links: quickchr picks listen-connect on Windows, dgram elsewhere. */
+const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "listen-connect" : "dgram");
 
 /**
  * QEMU's virtio-net reports no speed and half duplex unless it is told otherwise. RouterOS gives
@@ -107,12 +120,17 @@ async function cli(args: string[]): Promise<string> {
 	return output;
 }
 
+/**
+ * A managed login with admin disabled: the lab's management forwards are reachable from the
+ * host's network, so no machine keeps the passwordless factory admin. `exec()` and `rest()`
+ * use the managed login.
+ */
 async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	const name = `${prefix}-${role}`;
 	const cables: NetworkSpecifier[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}` }));
 	if (cliMode) {
 		const args = ["start", name, ...(version ? ["--version", version] : ["--channel", "stable"]),
-			"--no-secure-login", "--mem", "256", "--add-network", "user"];
+			"--secure-login", "--disable-admin", "--mem", "256", "--add-network", "user"];
 		for (const cable of CABLES[role]) args.push("--add-network", `socket::${prefix}-${cable}`);
 		for (const arg of FULL_DUPLEX_10G) args.push(`--qemu-arg=${arg}`);
 		await cli(args);
@@ -123,12 +141,21 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	return QuickCHR.start({
 		name,
 		...(version ? { version } : { channel: "stable" as const }),
-		secureLogin: false,
+		secureLogin: true,
+		disableAdmin: true,
 		mem: 256,
 		networks: ["user", ...cables],
 		qemuArgs: FULL_DUPLEX_10G,
 	});
 }
+
+/**
+ * Boot order for a two-member TCP link (`listen-connect`, the Windows transport). A link's first
+ * machine listens and its second connects, and a connector must start after its listener. A
+ * connector that restarts reconnects, but a listener that restarts strands its connectors, so
+ * switch1 — the machine the power faults restart — joins every one of its links last.
+ */
+const SEQUENTIAL_ORDER: Role[] = ["switch2", "host1", "host2", "switch1"];
 
 /** RouterOS rejection text that /rest/execute returns with HTTP 200 (quickchr #142). */
 const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value|value of \S+ out of range)/m;
@@ -180,21 +207,35 @@ async function cable(lab: Lab, name: string, up: boolean, only?: Role): Promise<
 // ── Measurement ───────────────────────────────────────────────────────────────
 
 const INTERVAL_MS = 100;
+const TARGET = "10.0.10.2";
+/** Seconds per `/ping` call. Short calls let a step keep probing until its fault is over. */
+const CHUNK_SECONDS = 5;
+
+/**
+ * Parse one RouterOS `/ping` run of `count` probes into one entry per probe. A reply row names
+ * the target and has SIZE, TTL and TIME and no STATUS. A probe with no row, a `timeout`, or an
+ * ICMP error (whose row names the router that sent it, or carries a status) counts as lost.
+ */
+function probesOf(output: string, count: number): boolean[] {
+	const answered = new Array<boolean>(count).fill(false);
+	const seen = new Set<number>();
+	for (const line of output.replaceAll("\r", "").split("\n")) {
+		const row = line.match(/^\s*(\d+)\s+(\S+)(.*)$/);
+		if (!row) continue;
+		const seq = Number(row[1]);
+		if (seq >= count) continue;
+		seen.add(seq);
+		const reply = row[2] === TARGET && /^\s+\d+\s+\d+\s+\S*\d(?:ms|us)\s*$/.test(row[3] ?? "");
+		answered[seq] = answered[seq] || reply;
+	}
+	// A run that printed far fewer rows than it sent was cut short, not measured.
+	check(seen.size >= count - 2, `ping printed ${seen.size} of ${count} rows:\n${output}`);
+	return answered;
+}
 
 interface Outage { sent: number; lost: number; longestGapMs: number; recovered: boolean }
 
-/**
- * Parse RouterOS `/ping` output. Every probe prints one numbered row, with a TIME when a reply
- * came back and a status such as `timeout` when none did. The longest run of rows without a reply,
- * times the interval, is the outage.
- */
-function outageOf(output: string, target: string): Outage {
-	const answered: boolean[] = [];
-	for (const line of output.replaceAll("\r", "").split("\n")) {
-		const row = line.match(/^\s*(\d+)\s+(\S+)\s*(.*)$/);
-		if (!row || row[2] !== target) continue;
-		answered[Number(row[1])] = /\d(ms|us)\b/.test(row[3] ?? "");
-	}
+function outageOf(answered: boolean[]): Outage {
 	let longest = 0;
 	let current = 0;
 	for (const ok of answered) {
@@ -210,34 +251,63 @@ function outageOf(output: string, target: string): Outage {
 	};
 }
 
+/**
+ * Ping host2 from host1 in 5 s calls. The measurement always goes through the library: a CLI
+ * process per call would leave unmeasured gaps between calls.
+ */
+async function pingChunk(lab: Lab, seconds = CHUNK_SECONDS): Promise<boolean[]> {
+	const count = seconds * 1000 / INTERVAL_MS;
+	const output = (await lab.host1.exec(`/ping ${TARGET} count=${count} interval=${INTERVAL_MS}ms`, { timeout: (seconds + 30) * 1000 })).output;
+	return probesOf(output, count);
+}
+
 interface Step { name: string; reference: string; outage: Outage }
 
+interface Window {
+	/** Probe for at least this long from the start of the step. */
+	minSeconds: number;
+	/** Keep probing at least this long after the fault returns: the tail must show recovery. */
+	settleSeconds: number;
+	/** false: report a stream still down at the end instead of failing the run. */
+	mustRecover?: boolean;
+	/** false: skip the check that host1 reaches host2 first (the step undoes a fault that may still hold the stream down). */
+	baseline?: boolean;
+}
+
 /**
- * Ping host2 from host1 for `seconds`, applying `fault` one second in. One `/ping` runs per
- * 50 s chunk, because RouterOS ends a `/rest/execute` call after 60 s; the chunks run back to
- * back, so only the few milliseconds between them go unmeasured. `mustRecover: false` reports a
- * stream that is still down at the end instead of failing the run.
+ * Measure one fault. host1 must reach host2 before it (a baseline of ten pings), the pings run
+ * back to back while the fault is applied, and they go on until the fault has returned AND
+ * `settleSeconds` have passed, so a slow fault (a reboot) is always inside the window.
  */
-async function measure(lab: Lab, name: string, reference: string, seconds: number, fault: () => Promise<void>, mustRecover = true): Promise<Step> {
-	let output = "";
-	const pings = (async () => {
-		let offset = 0;
-		for (let left = seconds; left > 0; left -= 50) {
-			const chunk = Math.min(left, 50);
-			const out = await run(lab.host1, `/ping 10.0.10.2 count=${chunk * 1000 / INTERVAL_MS} interval=${INTERVAL_MS}ms`, chunk + 30);
-			// Renumber each chunk's rows so the chunks read as one stream.
-			output += out.replace(/^(\s*)(\d+)(\s+10\.0\.10\.2)/gm, (_, pad, seq, rest) => `${pad}${Number(seq) + offset}${rest}`);
-			offset += chunk * 1000 / INTERVAL_MS;
+async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
+	if (window.baseline !== false) {
+		const baseline = await pingChunk(lab, 1);
+		check(baseline.every(Boolean), `${name}: host1 could not reach host2 before the fault`);
+	}
+	const probes: boolean[] = [];
+	const started = Date.now();
+	let faultReturned: number | undefined;
+	let faultFailed = false;
+	const pinger = (async () => {
+		while (!faultFailed && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
+			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
+			probes.push(...await pingChunk(lab));
 		}
 	})();
-	await Bun.sleep(1000);
-	await fault();
-	await pings;
-	const outage = outageOf(output, "10.0.10.2");
+	await Bun.sleep(500);
+	try {
+		await fault();
+	} catch (error) {
+		faultFailed = true;
+		await pinger.catch(() => {});
+		throw error;
+	}
+	faultReturned = Date.now();
+	await pinger;
+	const outage = outageOf(probes);
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost)${note}`);
-	check(outage.sent >= seconds * 1000 / INTERVAL_MS - 1, `${name}: only ${outage.sent} ping rows parsed`);
-	if (mustRecover) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
+	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage };
 }
 
@@ -260,11 +330,11 @@ async function checkPorts(lab: Lab): Promise<void> {
 
 /**
  * A host bond member collects and distributes once LACP has agreed with its partner. A port
- * without carrier gets key 0 but can keep its last C and D flags, so key 0 counts as out.
+ * without carrier gets key 0 but can keep its last C and D flags, so it needs a nonzero key too.
  */
 function inBond(member: Row): boolean {
 	const flags = member.flags ?? "";
-	return flags.includes("C") && flags.includes("D") && member.key !== "0";
+	return flags.includes("C") && flags.includes("D") && /^[1-9]\d*$/.test(member.key ?? "");
 }
 
 async function bondMembers(host: ChrInstance): Promise<Row[]> {
@@ -294,37 +364,42 @@ async function mlagState(chr: ChrInstance): Promise<Row> {
 	return Object.fromEntries(Object.entries(bridge).filter(([key]) => key.startsWith("mlag")));
 }
 
-async function ping(from: ChrInstance, to: string): Promise<number> {
-	const output = await run(from, `:put [/ping ${to} count=5 interval=200ms]`);
-	// The command prints the ping table, then the number of replies on the last line.
-	return Number(output.trim().split("\n").at(-1));
+/** True when every ping of a short burst from host1 reached host2. */
+async function reachable(lab: Lab): Promise<boolean> {
+	return (await pingChunk(lab, 1)).every(Boolean);
 }
 
 // ── The lab ───────────────────────────────────────────────────────────────────
 
 /**
- * Remove the lab by machine name. A restarted machine has a new QEMU process that the handle
- * from its first boot does not know, so teardown looks each machine up again.
+ * Remove the lab by machine name, then any links the lab created itself. By name, because a
+ * `start()` that threw (or an interrupt) can leave a machine this process holds no handle for.
+ * Links that quickchr created on the fly go with their last machine.
  */
-async function removeLab(prefix: string): Promise<void> {
+async function removeLab(prefix: string, createdLinks: string[]): Promise<void> {
+	const fail = (what: string, error: unknown, fix: string) => {
+		console.error(`✗ teardown failed for ${what}: ${error instanceof Error ? error.message : String(error)} — clear it with: ${fix}`);
+		process.exitCode = 1;
+	};
 	for (const role of ROLES) {
 		const name = `${prefix}-${role}`;
 		try {
 			await QuickCHR.get(name)?.remove();
 		} catch (error) {
-			console.error(`✗ teardown failed for ${name}: ${error instanceof Error ? error.message : String(error)} — clear it with: quickchr remove ${name}`);
-			process.exitCode = 1;
+			fail(name, error, `quickchr remove ${name}`);
 		}
+	}
+	for (const link of createdLinks) {
+		await cli(["networks", "sockets", "remove", link]).catch(error => fail(link, error, `quickchr networks sockets remove ${link}`));
 	}
 }
 
 async function partnerIdsNow(lab: Lab): Promise<string[]> {
 	const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
-	return members.map(m => m.filter(inBond).map(r => r["partner-sys-id"]).join("/") || "none");
+	return members.map(m => [...new Set(m.filter(inBond).map(r => r["partner-sys-id"]))].join("/") || "none");
 }
 
 function compareIds(label: string, before: string[], after: string[]): void {
-	after = after.map(ids => [...new Set(ids.split("/"))].join("/"));
 	for (const [i, host] of ["host1", "host2"].entries()) {
 		const changed = before[i] === after[i] ? "" : " (changed)";
 		console.log(`  ${host} LACP partner ID ${label}: ${before[i]} → ${after[i]}${changed}`);
@@ -334,20 +409,24 @@ function compareIds(label: string, before: string[], after: string[]): void {
 /**
  * Which of host1's cables carry the stream. The LACP hash on each side picks a member per MAC
  * pair, so the path changes from run to run. Counting packets on host1's two ports across a
- * short ping burst shows the cable its requests leave on and the cable the replies come back on.
+ * ping burst shows the cable its requests leave on and the cable the replies come back on. The
+ * burst must arrive whole and one port must carry clearly more, or the answer is a guess.
  */
 async function streamCables(lab: Lab): Promise<{ tx: string; rx: string }> {
 	const counters = async () => Object.fromEntries(rows(await lab.host1.rest("/interface")).map(r => [r.name, r]));
 	const before = await counters();
-	await run(lab.host1, "/ping 10.0.10.2 count=40 interval=100ms");
+	const burst = await pingChunk(lab, 4);
+	check(burst.every(Boolean), "host1 lost pings during the path probe");
 	// RouterOS refreshes interface counters about once a second, so let them catch up.
 	await Bun.sleep(2000);
 	const after = await counters();
 	const delta = (ether: string, key: string) => Number(after[ether]?.[key]) - Number(before[ether]?.[key]);
 	const busier = (key: string) => {
 		const [a, b] = [delta("ether2", key), delta("ether3", key)];
-		check(Number.isFinite(a) && Number.isFinite(b) && a + b >= 20, `host1 ${key} counters moved too little: ether2 ${a}, ether3 ${b}`);
-		return a >= b ? CABLES.host1[0] as string : CABLES.host1[1] as string;
+		const [high, low] = [Math.max(a, b), Math.min(a, b)];
+		check(Number.isFinite(a) && Number.isFinite(b) && high >= burst.length * 0.75 && low * 4 <= high,
+			`host1 ${key} counters do not single out one cable: ether2 ${a}, ether3 ${b}`);
+		return a > b ? CABLES.host1[0] as string : CABLES.host1[1] as string;
 	};
 	return { tx: busier("tx-packet"), rx: busier("rx-packet") };
 }
@@ -359,13 +438,49 @@ function switchOf(cableName: string): Role {
 	return end.role;
 }
 
-async function exercise(prefix: string): Promise<void> {
-	const flags = [version ?? "stable channel", cliMode ? "CLI" : "", lacpStrict ? "lacp-strict=yes" : "", noLacpFallback ? "mlag-lacp-fallback=no" : ""].filter(Boolean);
+/** Each host's port on the cable to `role`. */
+function hostPortTo(role: Role, host: Role): string {
+	const name = CABLES[host].find(c => endsOf(c).some(e => e.role === role));
+	const end = name ? endsOf(name).find(e => e.role === host) : undefined;
+	check(end, `${host} has no cable to ${role}`);
+	return end.ether;
+}
+
+/** In-flight lifecycle work (boots, the restart) that an interrupt must wait for. */
+const inFlight = new Set<Promise<unknown>>();
+function tracked<T>(work: Promise<T>): Promise<T> {
+	inFlight.add(work);
+	work.then(() => inFlight.delete(work), () => inFlight.delete(work));
+	return work;
+}
+
+async function bootLab(prefix: string): Promise<Lab> {
+	const lab: Partial<Lab> = {};
+	if (socketMode === "listen-connect") {
+		for (const role of SEQUENTIAL_ORDER) lab[role] = await tracked(boot(prefix, role));
+	} else {
+		const booted = await Promise.allSettled(ROLES.map(role => tracked(boot(prefix, role))));
+		const failed = booted.flatMap((result, i) => result.status === "rejected" ? [`${ROLES[i]}: ${result.reason}`] : []);
+		check(failed.length === 0, `boot failed — ${failed.join("; ")}`);
+		for (const [i, role] of ROLES.entries()) lab[role] = (booted[i] as PromiseFulfilledResult<ChrInstance>).value;
+	}
+	return lab as Lab;
+}
+
+async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
+	const flags = [version ?? "stable channel", `${socketMode} links`, cliMode ? "CLI" : "",
+		lacpStrict ? "lacp-strict=yes" : "", noLacpFallback ? "mlag-lacp-fallback=no" : ""].filter(Boolean);
+	if (requestedSocketMode) {
+		// quickchr creates a named link on first use in the platform's mode; an explicit mode
+		// means creating the links first. The library has no call for it, so this is the CLI.
+		for (const cableName of new Set(Object.values(CABLES).flat())) {
+			const link = `${prefix}-${cableName}`;
+			await cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]);
+			createdLinks.push(link);
+		}
+	}
 	console.log(`Booting switch1, switch2, host1 and host2 (${flags.join(", ")})`);
-	const booted = await Promise.allSettled(ROLES.map(role => boot(prefix, role)));
-	const failed = booted.flatMap((result, i) => result.status === "rejected" ? [`${ROLES[i]}: ${result.reason}`] : []);
-	check(failed.length === 0, `boot failed — ${failed.join("; ")}`);
-	const lab = Object.fromEntries(ROLES.map((role, i) => [role, (booted[i] as PromiseFulfilledResult<ChrInstance>).value])) as Lab;
+	const lab = await bootLab(prefix);
 	const routeros = rows(await lab.switch1.rest("/system/resource"))[0]?.version;
 	console.log(`✓ booted RouterOS ${routeros}`);
 
@@ -384,81 +499,85 @@ async function exercise(prefix: string): Promise<void> {
 	const [s1] = await connected();
 	check(s1?.["mlag-active-role"] === "primary", `switch1 (mlag-priority=64) is not the MLAG primary: ${JSON.stringify(s1)}`);
 	await checkBonds(lab);
-	await until("host1 to reach host2 across the MLAG pair", async () => await ping(lab.host1, "10.0.10.2") === 5);
+	await until("host1 to reach host2 across the MLAG pair", () => reachable(lab));
 	console.log("✓ MLAG connected, switch1 primary; host1 reaches host2");
 
 	// switch1 is the primary (mlag-priority), so the steps name it.
 	const primary: Role = "switch1";
-	const toPrimary = "h1-s1";
-	const toSecondary = "h1-s2";
 
 	console.log("\nFaults, with host1 pinging host2 every 100 ms:");
 	const steps: Step[] = [];
-	for (const [name, label] of [[toPrimary, "primary"], [toSecondary, "secondary"]] as const) {
-		steps.push(await measure(lab, `cable host1–${label} down`, "≤ 1 s", 8, () => cable(lab, name, false)));
-		steps.push(await measure(lab, `cable host1–${label} back`, "≤ 4 s", 10, () => cable(lab, name, true)));
+	const quick: Window = { minSeconds: 8, settleSeconds: 5 };
+	for (const [name, label] of [["h1-s1", "primary"], ["h1-s2", "secondary"]] as const) {
+		steps.push(await measure(lab, `cable host1–${label} down`, "≤ 1 s", () => cable(lab, name, false), quick));
+		steps.push(await measure(lab, `cable host1–${label} back`, "≤ 4 s", () => cable(lab, name, true), quick));
 		await checkBonds(lab);
 	}
 
-	// The silent faults only matter on the cable the stream uses, so find it first.
-	const path = await streamCables(lab);
+	// A silent fault only matters on the cable the stream uses, so find it right before each one:
+	// the previous faults can move the stream to the other cable.
+	let path = await streamCables(lab);
 	const txSwitch = switchOf(path.tx);
-	const rxSwitch = switchOf(path.rx);
-	console.log(`  (host1's pings leave toward ${txSwitch}; the replies come back from ${rxSwitch})`);
-
+	console.log(`  (host1's pings leave toward ${txSwitch})`);
 	// Silent at the switch: host1 keeps carrier but the switch hears nothing, so only host1's LACP
 	// timeout (three missed 1 s messages) can take the member out of its bond.
-	steps.push(await measure(lab, `silent member, at ${txSwitch}'s end`, "≤ 4 s", 10, () => cable(lab, path.tx, false, txSwitch)));
-	steps.push(await measure(lab, `silent member at ${txSwitch}, back`, "≤ 4 s", 10, () => cable(lab, path.tx, true, txSwitch)));
+	steps.push(await measure(lab, `silent member, at ${txSwitch}'s end`, "≤ 4 s", () => cable(lab, path.tx, false, txSwitch), quick));
+	steps.push(await measure(lab, `silent member at ${txSwitch}, back`, "≤ 4 s", () => cable(lab, path.tx, true, txSwitch), quick));
 	await checkBonds(lab);
 
+	path = await streamCables(lab);
+	const rxSwitch = switchOf(path.rx);
+	console.log(`  (host2's replies reach host1 from ${rxSwitch})`);
 	// Silent at the host: now the SWITCH keeps carrier and must rely on its own LACP timeout to
 	// stop sending the replies down that cable. The forum thread has CHR reports (7.22.3,
 	// 7.24rc3) of an MLAG pair that kept sending to such a member until its port went down, so a
 	// stream that stays down is reported, not failed.
-	steps.push(await measure(lab, `silent member, at host1's end (${rxSwitch})`, "≤ 4 s", 10, () => cable(lab, path.rx, false, "host1"), false));
+	steps.push(await measure(lab, `silent member, at host1's end (${rxSwitch})`, "≤ 4 s",
+		() => cable(lab, path.rx, false, "host1"), { ...quick, mustRecover: false }));
 	// What that switch thinks of the member while host1's end is still silent.
 	const member = (await monitor(lab[rxSwitch], "/interface/bonding/monitor-slaves", { bond: "host1" }))[0] ?? {};
 	console.log(`    ${rxSwitch}'s host1 bond member: flags ${member.flags ?? "?"}, key ${member.key ?? "?"}, partner ${member["partner-sys-id"] ?? "none"}`);
-	steps.push(await measure(lab, `silent member at host1 (${rxSwitch}), back`, "≤ 4 s", 10, () => cable(lab, path.rx, true, "host1")));
+	steps.push(await measure(lab, `silent member at host1 (${rxSwitch}), back`, "≤ 4 s",
+		() => cable(lab, path.rx, true, "host1"), { ...quick, baseline: false }));
 	const partnerIds = await checkBonds(lab);
 
 	// Power loss: a power cut stops QEMU, and the far ends of its cables lose carrier, as on
 	// hardware (on a socket link they would otherwise keep link-ok).
-	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
-	const crossed = [txSwitch, rxSwitch].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
+	path = await streamCables(lab);
+	const crossed = [switchOf(path.tx), switchOf(path.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
 	console.log(`  (power faults hit the primary, switch1: ${crossed})`);
-	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", 10, async () => {
-		if (cliMode) await cli(["stop", lab[primary].name]);
-		else await lab[primary].stop();
+	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
+	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
+		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
 		for (const end of farEnds) await setLink(lab, end, false);
-	}));
+	}, quick));
 	const survivor = await mlagState(lab.switch2);
-	check(survivor["mlag-state"] !== "connected", "switch2 still reports its MLAG peer connected");
+	const peerState = survivor["mlag-state"];
+	check(peerState && peerState !== "connected", `switch2 does not report its MLAG peer gone: ${JSON.stringify(survivor)}`);
+	const expected = [hostPortTo("switch2", "host1"), hostPortTo("switch2", "host2")];
 	let left: Row[][] = [];
-	await until("each host bond to settle on its one remaining cable", async () => {
+	await until("each host bond to settle on its cable to switch2", async () => {
 		left = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
-		return left.every(members => members.filter(inBond).length === 1);
+		return left.every((members, i) => {
+			const active = members.filter(inBond);
+			return active.length === 1 && active[0]?.port === expected[i];
+		});
 	}, 30_000).catch(error => { throw new Error(`${error.message}: ${JSON.stringify(left)}`); });
-	console.log(`✓ switch2 MLAG state "${survivor["mlag-state"]}"; each host bond runs on its one remaining cable`);
+	console.log(`✓ switch2 MLAG state "${peerState}"; each host bond runs on its cable to switch2`);
 	// Not asserted: which LACP system ID the survivor presents is RouterOS behavior.
-	const lossIds = await partnerIdsNow(lab);
-	compareIds("after power loss", partnerIds, lossIds);
+	compareIds("after power loss", partnerIds, await partnerIdsNow(lab));
 
-	// Power back: boot the primary again and give its neighbors carrier. The window covers the
-	// boot, mlag-init-delay (1 min by default) and LACP, which is where the thread's CHR reports
-	// see their outage on a peer's return.
-	steps.push(await measure(lab, "power back on the primary", "≤ 4 s", 100, async () => {
-		if (cliMode) await cli(["start", lab[primary].name]);
-		else await QuickCHR.start({ name: lab[primary].name });
+	// Power back: boot the primary again and give its neighbors carrier. The pings go on for 90 s
+	// after the restart returns, which covers mlag-init-delay (1 min by default) and LACP: the
+	// thread's CHR reports see their outage when a peer comes back.
+	steps.push(await measure(lab, "power back on the primary", "≤ 4 s", async () => {
+		await tracked<unknown>(cliMode ? cli(["start", lab[primary].name]) : QuickCHR.start({ name: lab[primary].name }));
 		for (const end of farEnds) await setLink(lab, end, true);
-	}));
-	const back = QuickCHR.get(lab[primary].name);
-	check(back, "switch1 is gone after its restart");
-	lab[primary] = back;
+	}, { minSeconds: 0, settleSeconds: 90 }));
 	const [r1, r2] = await connected();
 	await checkBonds(lab);
-	console.log(`✓ MLAG reconnected (switch1 ${r1?.["mlag-active-role"]}, switch2 ${r2?.["mlag-active-role"]}); both host bonds whole again`);
+	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
+	console.log(`✓ MLAG reconnected (switch1 ${r1?.["mlag-active-role"]}, switch2 ${r2?.["mlag-active-role"]}); both host bonds whole, host1 reaches host2`);
 	compareIds("after power back", partnerIds, await partnerIdsNow(lab));
 
 	console.log("\n  step                                     gap     narrowin Small limit");
@@ -474,11 +593,31 @@ async function exercise(prefix: string): Promise<void> {
 if (import.meta.main) {
 	await runExample(async () => {
 		const prefix = exampleMachineName("mlag");
+		const createdLinks: string[] = [];
+		// Ctrl-C or a TERM: let in-flight boots finish, so none creates a machine after teardown,
+		// then remove the lab. A second signal gives up and says what to clean.
+		let interrupted = false;
+		const onSignal = async (signal: string) => {
+			if (interrupted) {
+				console.error(`\n${signal} again: leaving the lab; clear it with: quickchr remove ${prefix}-<role>`);
+				process.exit(130);
+			}
+			interrupted = true;
+			console.error(`\n${signal}: removing the lab…`);
+			await Promise.allSettled([...inFlight]);
+			await removeLab(prefix, createdLinks);
+			process.exit(130);
+		};
+		process.on("SIGINT", () => void onSignal("SIGINT"));
+		process.on("SIGTERM", () => void onSignal("SIGTERM"));
+
+		let passed = false;
 		try {
-			await exercise(prefix);
+			await exercise(prefix, createdLinks);
+			passed = true;
 		} finally {
-			if (keep) console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
-			else await removeLab(prefix);
+			if (keep && passed) console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
+			else await removeLab(prefix, createdLinks);
 		}
 	});
 }

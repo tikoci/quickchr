@@ -19,7 +19,9 @@ It boots four CHRs and wires them with quickchr named socket links:
 
 `switch1` and `switch2` run MLAG with spanning tree off. `host1` and `host2` each bond one
 cable to each switch with LACP (802.3ad, `lacp-rate=1sec`) and sit in VLAN 10
-(`10.0.10.0/24`). Each machine's `ether1` is a user-mode NIC that only quickchr uses.
+(`10.0.10.0/24`). Each machine's `ether1` is a user-mode NIC that only quickchr uses. Its
+forwards are reachable from the host's network, so every machine gets a quickchr-managed
+login and the factory `admin` account is disabled.
 
 `switch1` is the MLAG primary (`mlag-priority=64`; the lower value wins, default 128).
 
@@ -32,12 +34,16 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `set_link … off` on the switch's end only, on the cable host1 sends on |
 | Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `set_link … off` on host1's end only, on the cable the replies come back on |
 | Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
-| Power back on the primary | start it again and give its neighbors carrier; a 100 s window covers boot, `mlag-init-delay` and LACP |
+| Power back on the primary | start it again and give its neighbors carrier; the pings go on 90 s after the restart returns, which covers `mlag-init-delay` and LACP |
+
+Each step first checks that host1 reaches host2, then pings in back-to-back 5 s calls while
+the fault is applied, and keeps pinging until the fault has returned and a settle time has
+passed. A step passes when the last second of pings all came back.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
-Before the silent faults, the script counts packets on host1's two ports during a ping burst
-to find the cable its pings leave on and the one the replies come back on, and aims each fault
-there. A silent member on a cable the stream does not use costs nothing and shows nothing.
+Right before each silent fault, the script counts packets on host1's two ports during a ping
+burst to find the cable its pings leave on and the one the replies come back on, and aims the
+fault there. It stops if the counters do not single out one cable. A silent member on a cable the stream does not use costs nothing and shows nothing.
 
 The lab is a cut-down copy of the **Small** lab in
 [narrowin/mikrotik-mlag-testsuite](https://github.com/narrowin/mikrotik-mlag-testsuite)
@@ -76,9 +82,10 @@ forum thread
 # Library API:
 bun run mlag.ts
 bun run mlag.ts --version 7.26beta7   # pin a build
-bun run mlag.ts --lacp-strict         # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
+bun run mlag.ts --version 7.26beta7 --lacp-strict   # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
 bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (7.25+)
-bun run mlag.ts --keep                # leave the lab running afterwards
+bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
+bun run mlag.ts --keep                # leave the lab running after a successful run
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
 sh mlag.sh
@@ -86,49 +93,65 @@ sh mlag.sh
 pwsh mlag.ps1
 ```
 
-Expected time: about 3.5 minutes with KVM, most of it the power-back window. Each CHR gets
-256 MiB.
+Expected time: about 4 minutes with KVM, most of it the power-back window. Each CHR gets
+256 MiB. Ctrl-C removes the lab.
+
+On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
+listens and its second connects. A connector must start after its listener, and a listener
+that restarts strands its connectors, so with these links the lab boots one machine at a time,
+switch1 last, which makes switch1 (the machine the power faults restart) the connector on
+every link. `--socket-mode listen-connect` runs the same transport on Linux or macOS.
 
 ## Results
 
 Runs on one x86 Linux host under KVM, 29 November 2026. Gaps are the longest run of lost
-100 ms pings, so they are accurate to about 0.1 s. "Default" is three runs: RouterOS 7.25.2
-(library), 7.25.2 (CLI driver, with `--no-lacp-fallback`) and 7.26beta7. `--lacp-strict` is
-one 7.26beta7 run.
+100 ms pings, so they are accurate to about 0.1 s. The table is the three complete runs of the
+current script:
 
-| Fault | Default | `--lacp-strict` | narrowin Small limit |
+- **A**: RouterOS 7.25.2, library, dgram links.
+- **B**: 7.25.2, `--cli --socket-mode listen-connect` (the Windows transport).
+- **C**: 7.26beta7, `--lacp-strict`.
+
+| Fault | A and B | C (`--lacp-strict`) | narrowin Small limit |
 |---|---|---|---|
-| Cable down, either switch | 0 s | 0–0.1 s | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.5–2.6 s | 0.1 s | ≤ 4 s |
+| Cable down, either switch | 0–0.1 s | 0–0.1 s | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.6 s | 0.1 s | ≤ 4 s |
 | Cable back, on the other cable | 0 s | 0 s | ≤ 4 s |
-| Silent member at the switch's end | 2.3–2.9 s | 2.7 s | ≤ 4 s |
-| …back | 2.6 s | 0.1 s | ≤ 4 s |
-| Silent member at host1's end | **never recovered** (9 s window) | 2.2 s | ≤ 4 s |
-| …back | 3.5–3.6 s | 0.2 s | ≤ 4 s |
-| Power loss on the primary | 0 s (0.1–0.3 s when the stream crossed it) | 0.2 s | ≤ 4 s |
-| Power back on the primary | 0 s | 0 s | ≤ 4 s |
+| Silent member at the switch's end | 2.4–2.7 s | 2.1 s | ≤ 4 s |
+| …back | 2.5–2.6 s | 0 s | ≤ 4 s |
+| Silent member at host1's end | **still down after 9.4–9.5 s** | 2.6 s | ≤ 4 s |
+| …back | 3.1–3.2 s | 0.2 s | ≤ 4 s |
+| Power loss on the primary | 0 s (B), 0.3 s (A, stream crossed it) | 0 s | ≤ 4 s |
+| Power back on the primary | 0.3 s | 0 s | ≤ 4 s |
+
+Earlier runs of the script before the review fixes (same faults, a 10 s silent window) add
+7.26beta7 without options, 7.25.2 with `--no-lacp-fallback`, and a second `--lacp-strict` run;
+they agree with the table where they overlap.
 
 What the runs showed (RouterOS behavior in a VM, not on switch hardware):
 
-- **A silent member at the host's end is never caught without `lacp-strict`.** The switch
-  keeps carrier, its LACP times out and `monitor-slaves` shows the member defaulted and not
-  distributing (`ATGS--F-`), yet the replies never reach host1 until the link comes back. This
-  is the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3), reproduced on 7.25.2 and
-  7.26beta7. With `lacp-strict=yes min-links=1` on the switches' host bonds, the stream came
-  back in 2.2 s. The script reports this step instead of failing on it.
-- **A returning member costs about 2.5 s without `lacp-strict`,** as the thread reports for
-  CHR with spanning tree off ("RouterOS sends on it before LACP lets it carry traffic"). With
-  `lacp-strict` it cost 0.1–0.2 s.
-- **A silent member at the switch's end costs about 3 s**: three missed 1 s LACP messages,
-  because host1 never loses carrier. A cable pull with carrier loss costs nothing.
-- **After the primary loses power, the survivor presents its own LACP system ID** (thread
-  UC5: by design). Every default run changed both hosts' partner ID; both
-  `--no-lacp-fallback` runs kept it. The ID returned when the primary came back. On this lab
-  the change cost at most 0.3 s; the thread reports Cisco Catalyst dropping the port-channel
-  over it.
-- **Power back cost nothing,** where the thread's CHR report has 2 to 3 s for a peer
+- **A member silent at the host's end was not caught without `lacp-strict`.** The switch
+  keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
+  (`ATGS--F-`), yet in every run without `lacp-strict` (seven on 7.25.2, one on 7.26beta7,
+  through either switch) the replies did not reach host1 for the rest of the step's ~9 s
+  window. That matches the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
+  `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
+  The script reports this step instead of failing on it.
+- **A returning member cost about 2.5 s without `lacp-strict`, and 0–0.1 s with it.** The
+  thread reports the same 2.5 s for CHR with spanning tree off and attributes it to RouterOS
+  sending on the member before LACP lets it carry traffic; these runs show the gap, not its
+  cause.
+- **A silent member at the switch's end cost 2.1–2.9 s**, about three missed 1 s LACP
+  messages, because host1 never loses carrier. A cable pull with carrier loss cost at most
+  0.1 s.
+- **After the primary loses power, the survivor presents a different LACP system ID** (the
+  thread's UC5 says this is by design). It changed in every run without
+  `--no-lacp-fallback` and stayed the same in both runs with it, and returned when the primary
+  came back. Here it cost at most 0.3 s; the thread reports Cisco Catalyst dropping the
+  port-channel over it.
+- **Power back cost at most 0.3 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
-  cycle does not.
+  cycle does not, so the two are not the same fault.
 
 Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
 10 to 23 s outages are), access switches or a second MLAG pair below the pair, VRRP on or
@@ -149,12 +172,16 @@ As an external consumer:
 - **No CLI for link state.** A cable pull needs the QEMU monitor, which only the library
   exposes (`monitor("set_link net1 off")`), so the `--cli` driver still uses the library for
   cable faults. The caller also has to know that `ether<N>` is netdev `net<N-1>`.
-- **A restarted machine needs a new handle.** The handle from the first boot keeps the old
-  QEMU PID, so the lab looks machines up by name after the power-back step and for teardown.
 - **NIC speed and duplex go through a raw QEMU passthrough.** `-global` works because it
   sets defaults for every `virtio-net-pci` device; quickchr has no per-NIC option.
 - **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
   `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
+- **No library call creates a named link in a chosen mode.** `--socket-mode` creates the
+  links with `quickchr networks sockets create --mode` and removes them at teardown.
+- **A TCP link does not survive its listener restarting.** The lab works around it with boot
+  order; a lab that restarts more than one machine would need a transport that reconnects.
+- **Measurement goes through the library.** In `--cli` mode the pings still use `exec()`,
+  because a CLI process per 5 s call leaves unmeasured gaps between calls.
 
 ## See also
 
