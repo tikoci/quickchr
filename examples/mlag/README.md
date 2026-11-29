@@ -2,7 +2,8 @@
 
 **Status:** ⚠ Lab · manual only · not part of the CI smoke subset (four CHRs)
 
-**Validated against:** RouterOS 7.25.2 and 7.26beta7, x86 CHR under KVM. `--version` runs
+**Validated against:** RouterOS 7.25.2 and 7.26beta7, x86 CHR under KVM; 7.25.2 in CI on
+linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
 another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
 
 ## What it does
@@ -59,8 +60,9 @@ forum thread
 ## What it shows
 
 - **LACP crosses a quickchr socket link.** A socket link is two QEMU processes exchanging
-  frames over a unix datagram socket, with no Linux bridge in the path, so nothing has to be
-  told to pass link-local frames. A Linux bridge keeps the LACP address `01:80:C2:00:00:02` to
+  frames directly: over a unix datagram socket (`dgram`, the default on Linux and macOS) or a
+  TCP connection (`listen-connect`, the default on Windows). No Linux bridge is in the path, so
+  nothing has to be told to pass link-local frames. A Linux bridge keeps the LACP address `01:80:C2:00:00:02` to
   itself unless the port has a per-port `group_fwd_mask` that allows it; the narrowin suite's
   containerlab CHR nodes avoid the bridge with `tc` redirects between the veth and the tap.
 - **A CHR port needs to report full duplex, or LACP never starts.** QEMU's virtio-net reports
@@ -124,6 +126,14 @@ current script:
 | Power loss on the primary | 0 s (B), 0.3 s (A, stream crossed it) | 0 s | ≤ 4 s |
 | Power back on the primary | 0.3 s | 0 s | ≤ 4 s |
 
+In CI (integration.yml dispatched on the branch, RouterOS 7.25.2), all four platforms passed
+with the same pattern: linux-x86 (KVM, 4.6 min), linux-arm64 and macos-arm64 (arm64 CHR under
+TCG, 5.7 and 6.1 min), and windows-x86 (`mlag.ps1`, `listen-connect` links, TCG, 8.4 min). The
+silent member at host1's end was still down after 9.4–9.5 s on every one; a returning member
+cost 2.2–2.6 s, and power loss on the primary 0–0.3 s. Run it there with
+`gh workflow run integration.yml --ref <branch> -f platforms=all -f run-integration=false -f example-filter=mlag`
+(`mlag-ps1` for the PowerShell driver on Windows).
+
 Earlier runs of the script before the review fixes (same faults, a 10 s silent window) add
 7.26beta7 without options, 7.25.2 with `--no-lacp-fallback`, and a second `--lacp-strict` run;
 they agree with the table where they overlap.
@@ -132,9 +142,9 @@ What the runs showed (RouterOS behavior in a VM, not on switch hardware):
 
 - **A member silent at the host's end was not caught without `lacp-strict`.** The switch
   keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
-  (`ATGS--F-`), yet in every run without `lacp-strict` (seven on 7.25.2, one on 7.26beta7,
-  through either switch) the replies did not reach host1 for the rest of the step's ~9 s
-  window. That matches the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
+  (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
+  7.26beta7, four CI platforms; through either switch) the replies did not reach host1 for
+  the rest of the step's ~9 s window. That matches the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.
 - **A returning member cost about 2.5 s without `lacp-strict`, and 0–0.1 s with it.** The
@@ -164,6 +174,8 @@ As an external consumer:
 
 - Replace `../../src/index.ts` with `@tikoci/quickchr` (`bun add @tikoci/quickchr`).
 - Copy `../lib.ts` alongside, or inline `runExample`, `exampleMachineName` and `check`.
+- The CLI scripts also need `../common.sh` (`mlag.sh`) and `../common.ps1` (`mlag.ps1`); copy
+  them alongside.
 - The CLI scripts resolve quickchr through `$QUICKCHR` (default: the repo source CLI); set
   `QUICKCHR=quickchr` to use an installed binary.
 

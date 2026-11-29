@@ -448,6 +448,11 @@ function hostPortTo(role: Role, host: Role): string {
 
 /** In-flight lifecycle work (boots, the restart) that an interrupt must wait for. */
 const inFlight = new Set<Promise<unknown>>();
+/** Set by Ctrl-C/TERM: no new boot or restart starts after it, so none can outlive teardown. */
+const interrupt = { requested: false };
+function checkInterrupted(): void {
+	if (interrupt.requested) throw new Error("Interrupted");
+}
 function tracked<T>(work: Promise<T>): Promise<T> {
 	inFlight.add(work);
 	work.then(() => inFlight.delete(work), () => inFlight.delete(work));
@@ -457,7 +462,10 @@ function tracked<T>(work: Promise<T>): Promise<T> {
 async function bootLab(prefix: string): Promise<Lab> {
 	const lab: Partial<Lab> = {};
 	if (socketMode === "listen-connect") {
-		for (const role of SEQUENTIAL_ORDER) lab[role] = await tracked(boot(prefix, role));
+		for (const role of SEQUENTIAL_ORDER) {
+			checkInterrupted();
+			lab[role] = await tracked(boot(prefix, role));
+		}
 	} else {
 		const booted = await Promise.allSettled(ROLES.map(role => tracked(boot(prefix, role))));
 		const failed = booted.flatMap((result, i) => result.status === "rejected" ? [`${ROLES[i]}: ${result.reason}`] : []);
@@ -571,7 +579,12 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// after the restart returns, which covers mlag-init-delay (1 min by default) and LACP: the
 	// thread's CHR reports see their outage when a peer comes back.
 	steps.push(await measure(lab, "power back on the primary", "≤ 4 s", async () => {
+		checkInterrupted();
 		await tracked<unknown>(cliMode ? cli(["start", lab[primary].name]) : QuickCHR.start({ name: lab[primary].name }));
+		// The restart is a new QEMU process: use a handle that knows it from here on.
+		const restarted = QuickCHR.get(lab[primary].name);
+		check(restarted, "switch1 is gone after its restart");
+		lab[primary] = restarted;
 		for (const end of farEnds) await setLink(lab, end, true);
 	}, { minSeconds: 0, settleSeconds: 90 }));
 	const [r1, r2] = await connected();
@@ -596,13 +609,12 @@ if (import.meta.main) {
 		const createdLinks: string[] = [];
 		// Ctrl-C or a TERM: let in-flight boots finish, so none creates a machine after teardown,
 		// then remove the lab. A second signal gives up and says what to clean.
-		let interrupted = false;
 		const onSignal = async (signal: string) => {
-			if (interrupted) {
+			if (interrupt.requested) {
 				console.error(`\n${signal} again: leaving the lab; clear it with: quickchr remove ${prefix}-<role>`);
 				process.exit(130);
 			}
-			interrupted = true;
+			interrupt.requested = true;
 			console.error(`\n${signal}: removing the lab…`);
 			await Promise.allSettled([...inFlight]);
 			await removeLab(prefix, createdLinks);

@@ -4,6 +4,7 @@ import { QuickCHR } from "../../src/index.ts";
 import { defaultBootTimeout } from "../../src/lib/quickchr.ts";
 import { runExample } from "../../examples/lib.ts";
 import { detectAccel, hostChrArch } from "../../src/lib/platform.ts";
+import { bootTestTimeout } from "./timeouts.ts";
 
 /**
  * examples-smoke — runs a CURATED SUBSET of the runnable examples end-to-end.
@@ -44,9 +45,11 @@ const bootBudgetMs = defaultBootTimeout(guestArch, false, accel);
 // post-boot REST/exec headroom) so accelerated platforms are unaffected; TCG
 // platforms scale up with their own larger boot budget instead of undershooting it.
 const PER_TEST_TIMEOUT = Math.max(360_000, bootBudgetMs + 150_000);
-// Four boots and the lab's fixed fault windows, capped under integration.yml's 60 min job
-// budget so a slow TCG leg fails as a test (with forensics) instead of a killed runner.
-const LAB_TIMEOUT = Math.min(4 * bootBudgetMs + 900_000, 50 * 60_000);
+// Five boots (four, then the primary's restart) plus the lab's fault windows, capped under
+// integration.yml's 60 min job budget so a slow TCG leg fails as a test (with forensics)
+// instead of a killed runner. The cap binds once the boot budget passes ~350 s, i.e. on the
+// TCG legs; the slowest so far (windows-x86) finished the lab in 8.4 min.
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 5, extraMs: 900_000 }), 50 * 60_000);
 
 interface Runnable {
 	name: string;
