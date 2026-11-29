@@ -127,71 +127,67 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 
 ## Results
 
-Runs on one x86 Linux host under KVM, 29 November 2026. Gaps are the longest run of lost
-100 ms pings, accurate to about 0.1 s. The table is the three complete runs of the
-current script:
-
-- **A**: RouterOS 7.25.2, library, dgram links.
-- **B**: 7.25.2, `--cli --socket-mode listen-connect` (the Windows transport).
-- **C**: 7.26beta7, `--lacp-strict`.
-
-| Fault | A and B | C (`--lacp-strict`) | narrowin Small limit |
-|---|---|---|---|
-| Cable down, either switch | 0–0.1 s | 0–0.1 s | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.6 s | 0.1 s | ≤ 4 s |
-| Cable back, on the other cable | 0 s | 0 s | ≤ 4 s |
-| Silent member at the switch's end | 2.4–2.7 s | 2.1 s | ≤ 4 s |
-| …back | 2.5–2.6 s | 0 s | ≤ 4 s |
-| Silent member at host1's end | **still down after 9.4–9.5 s** | 2.6 s | ≤ 4 s |
-| …back | 3.1–3.2 s | 0.2 s | ≤ 4 s |
-| Power loss on the primary | 0 s (B), 0.3 s (A, stream crossed it) | 0 s | ≤ 4 s |
-| Power back on the primary | 0.3 s | 0 s | ≤ 4 s |
-
-In CI (integration.yml dispatched on the branch at `f833c34`, RouterOS 7.25.2), all four
-platforms passed with the same pattern:
+**CI, current script** (integration.yml dispatched on the branch at `e4b94e6`, RouterOS 7.25.2,
+default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
-| linux-x86 | library | KVM | 4.5 min |
-| linux-arm64 | library | TCG, arm64 CHR | 7.1 min |
-| macos-arm64 | library | TCG, arm64 CHR | 5.9 min |
-| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.8 min |
+| linux-x86 | library | KVM | 4.1 min |
+| linux-arm64 | library | TCG, arm64 CHR | 5.2 min |
+| macos-arm64 | library | TCG, arm64 CHR | 5.2 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.2 min |
 
-The silent member at host1's end was still down at the end of the step on every one (9.7–11.5 s
-of wall time: TCG stretches the 10 s of probes). A returning member cost 1.9–2.6 s, power loss
-on the primary 0–0.5 s, and power back 0–0.4 s. A cable pull cost 0–0.1 s, except one 2.0 s on
-linux-arm64. To run it there:
+| Fault | Across the four platforms | narrowin Small limit |
+|---|---|---|
+| Cable down | 0–0.2 s, except 2.9 s once on macos-arm64 | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.7 s (0.7 s once on macos-arm64) | ≤ 4 s |
+| Silent member at the switch's end | 2.5–3.4 s | ≤ 4 s |
+| …back | 2.6–2.7 s | ≤ 4 s |
+| Silent member at host1's end | **still down after 11.1–11.2 s** | ≤ 4 s |
+| …back: first reply after the restore | 2.5–2.9 s | ≤ 4 s |
+| Power loss on the primary | 0–0.5 s | ≤ 4 s |
+| Power back on the primary | 0–0.5 s | ≤ 4 s |
+
+To run it there:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
 and `-f platforms=windows-x86 -f example-filter=mlag-ps1` for the PowerShell driver (one lab per
 leg keeps a TCG leg inside the job budget).
 
-Earlier runs of the script before the review fixes (same faults, a 10 s silent window) add
-7.26beta7 without options, 7.25.2 with `--no-lacp-fallback`, and a second `--lacp-strict` run;
-they agree with the table where they overlap.
+**Local, options compared** (one x86 Linux host under KVM, 29 November 2026, with the
+script's earlier 5 s ping calls; same faults). `--lacp-strict` was run on 7.26beta7 twice and
+`--no-lacp-fallback` on 7.25.2 twice; the default runs were 7.25.2 and 7.26beta7:
+
+| Fault | Default | `--lacp-strict` |
+|---|---|---|
+| Cable back, on the cable carrying the stream | 2.5–2.6 s | 0–0.1 s |
+| Silent member at the switch's end, back | 2.5–2.6 s | 0–0.1 s |
+| Silent member at host1's end | **still down at the end of the step** | 2.2–2.6 s |
+| …back | 2.9–3.6 s | 0.2 s |
 
 What the runs showed, local and CI together (RouterOS behavior in a VM, not on switch hardware):
 
 - **A member silent at the host's end was not caught without `lacp-strict`.** The switch
   keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
   (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
-  7.26beta7, four CI platforms; through either switch) the replies did not reach host1 for
-  the rest of the step (about 10 s of probing; 9.7–11.5 s of wall time in CI). That matches
+  7.26beta7, and every CI run; through either switch) the replies did not reach host1 for
+  the rest of the step (11.1–11.2 s in the last CI run). Once host1's end came back, the first
+  reply took 2.5–2.9 s. That matches
   the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.
-- **A returning member cost 1.9–2.7 s without `lacp-strict`, and 0–0.1 s with it.** The
+- **A returning member cost about 2.5 s without `lacp-strict` (0.7–2.7 s), and 0–0.1 s with it.** The
   thread reports the same 2.5 s for CHR with spanning tree off and attributes it to RouterOS
   sending on the member before LACP lets it carry traffic; these runs show the gap, not its
   cause.
-- **A silent member at the switch's end cost 2.1–2.9 s**, about three missed 1 s LACP
+- **A silent member at the switch's end cost 2.1–3.4 s**, about three missed 1 s LACP
   messages, because host1 never loses carrier. A cable pull with carrier loss cost at most
-  0.2 s, except one 2.0 s on linux-arm64 under TCG.
+  0.2 s, except under TCG: 2.0 s once on linux-arm64 and 2.9 s once on macos-arm64.
 - **After the primary loses power, the survivor presents a different LACP system ID** (the
   thread's UC5 says this is by design). It changed in every run without
   `--no-lacp-fallback` and stayed the same in both runs with it, and returned when the primary
   came back. Here it cost at most 0.5 s; the thread reports Cisco Catalyst dropping the
   port-channel over it.
-- **Power back cost at most 0.4 s,** where the thread's CHR report has 2 to 3 s for a peer
+- **Power back cost at most 0.5 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
   cycle does not, so the two are not the same fault.
 
