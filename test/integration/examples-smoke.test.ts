@@ -88,6 +88,10 @@ const INSPECT_MARKER = '"descriptorVersion": 1';
 //   - .sh + .py on POSIX (run .py via `uv run`, the documented launcher);
 //   - .ps1 on Windows (where the .sh/.py mirrors aren't the documented path).
 // Kept small — each entry boots a real CHR.
+// integration.yml resolves the dispatch's RouterOS target (a channel or a pinned build) to a
+// version; the MLAG lab boots and asserts exactly that build instead of its stable default.
+const LAB_VERSION = process.env.QUICKCHR_TEST_TARGET ? ["--version", process.env.QUICKCHR_TEST_TARGET] : [];
+
 const RUNNABLE: Runnable[] = [
 	{
 		name: "quickstart",
@@ -132,7 +136,7 @@ const RUNNABLE: Runnable[] = [
 	{
 		name: "mlag",
 		lang: "ts",
-		cmd: ["bun", "run", "examples/mlag/mlag.ts"],
+		cmd: ["bun", "run", "examples/mlag/mlag.ts", ...LAB_VERSION],
 		optIn: true,
 		timeoutMs: LAB_TIMEOUT,
 		// "booted RouterOS" carries the version read back over REST; the partner IDs
@@ -142,7 +146,7 @@ const RUNNABLE: Runnable[] = [
 	{
 		name: "mlag-ps1",
 		lang: "ps1",
-		cmd: ["pwsh", "examples/mlag/mlag.ps1"],
+		cmd: ["pwsh", "examples/mlag/mlag.ps1", ...LAB_VERSION],
 		env: QUICKCHR_ENV,
 		os: ["win32"],
 		optIn: true,

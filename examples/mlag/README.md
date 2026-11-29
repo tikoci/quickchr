@@ -1,6 +1,6 @@
 # `mlag` — an MLAG switch pair and LACP-bonded hosts on socket links
 
-**Status:** ⚠ Lab · manual only · not part of the CI smoke subset (four CHRs)
+**Status:** ⚠ Lab · four CHRs · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
 **Validated against:** RouterOS 7.25.2 and 7.26beta7, x86 CHR under KVM; 7.25.2 in CI on
 linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
@@ -37,9 +37,13 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; the pings go on 90 s after the restart returns, which covers `mlag-init-delay` and LACP |
 
-Each step first checks that host1 reaches host2, then pings in back-to-back 5 s calls while
-the fault is applied, and keeps pinging until the fault has returned and a settle time has
-passed. A step passes when the last second of pings all came back.
+Each step pings host2 from host1 for 1 s first and requires every ping back (except the step
+that undoes a host-end silent fault, which may still be holding the stream down). The fault is
+applied only after that, while the next back-to-back 5 s ping call runs, and the pings go on
+until the fault has returned and a settle time has passed. The probes must cover at least 70%
+of that window, or the step is inconclusive and fails. The gap reported is the longest run of
+consecutive lost probes times the 100 ms interval; a step passes when its last ten probes all
+came back.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
@@ -65,9 +69,9 @@ forum thread
   nothing has to be told to pass link-local frames. A Linux bridge keeps the LACP address `01:80:C2:00:00:02` to
   itself unless the port has a per-port `group_fwd_mask` that allows it; the narrowin suite's
   containerlab CHR nodes avoid the bridge with `tc` redirects between the veth and the tap.
-- **A CHR port needs to report full duplex, or LACP never starts.** QEMU's virtio-net reports
-  no speed and half duplex by default, and RouterOS then gives the bond member LACP key 0. The
-  bond never forms. The lab passes
+- **A CHR port needs to report full duplex, or LACP never starts.** QEMU's virtio-net leaves
+  speed and duplex unspecified by default; RouterOS then shows the port with no rate and
+  `full-duplex: no`, and gives the bond member LACP key 0. The bond never forms. The lab passes
   `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full` through
   `qemuArgs` / `--qemu-arg`, so every port reports `10Gbps` full duplex. The narrowin suite
   hit the same wall in containerlab
@@ -184,14 +188,19 @@ As an external consumer:
 - **No CLI for link state.** A cable pull needs the QEMU monitor, which only the library
   exposes (`monitor("set_link net1 off")`), so the `--cli` driver still uses the library for
   cable faults. The caller also has to know that `ether<N>` is netdev `net<N-1>`.
+  ([#334](https://github.com/tikoci/quickchr/issues/334))
 - **NIC speed and duplex go through a raw QEMU passthrough.** `-global` works because it
   sets defaults for every `virtio-net-pci` device; quickchr has no per-NIC option.
+  ([#335](https://github.com/tikoci/quickchr/issues/335))
 - **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
   `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
+  ([#334](https://github.com/tikoci/quickchr/issues/334))
 - **No library call creates a named link in a chosen mode.** `--socket-mode` creates the
   links with `quickchr networks sockets create --mode` and removes them at teardown.
+  ([#336](https://github.com/tikoci/quickchr/issues/336))
 - **A TCP link does not survive its listener restarting.** The lab works around it with boot
   order; a lab that restarts more than one machine would need a transport that reconnects.
+  ([#336](https://github.com/tikoci/quickchr/issues/336))
 - **Measurement goes through the library.** In `--cli` mode the pings still use `exec()`,
   because a CLI process per 5 s call leaves unmeasured gaps between calls.
 

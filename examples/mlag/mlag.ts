@@ -45,9 +45,10 @@ check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requ
 const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "listen-connect" : "dgram");
 
 /**
- * QEMU's virtio-net reports no speed and half duplex unless it is told otherwise. RouterOS gives
- * a half-duplex port LACP key 0, and the bond never forms. These two globals apply to every
- * virtio-net-pci NIC of the machine, so every port reports 10 Gbit/s full duplex.
+ * QEMU's virtio-net leaves speed and duplex unspecified unless it is told otherwise, and RouterOS
+ * then shows the port with no rate and `full-duplex: no`. It gives such a port LACP key 0, and
+ * the bond never forms. These two globals apply to every virtio-net-pci NIC of the machine, so
+ * every port reports 10 Gbit/s full duplex.
  */
 const FULL_DUPLEX_10G = ["-global", "virtio-net-pci.speed=10000", "-global", "virtio-net-pci.duplex=full"];
 
@@ -275,35 +276,46 @@ interface Window {
 }
 
 /**
- * Measure one fault. host1 must reach host2 before it (a baseline of ten pings), the pings run
- * back to back while the fault is applied, and they go on until the fault has returned AND
- * `settleSeconds` have passed, so a slow fault (a reboot) is always inside the window.
+ * Measure one fault. The pings start first: a 1 s lead-in call must finish (and, unless the
+ * step undoes a fault that can still hold the stream down, every ping in it must come back)
+ * before the fault is applied, so the next 5 s call is already running when the fault lands.
+ * The calls go on until the fault has returned AND `settleSeconds` have passed. The probes must
+ * cover the window they were taken in: a stalled call could otherwise hide the fault entirely.
+ * The gap reported is the longest run of consecutive lost probes times the 100 ms interval.
  */
 async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
-	if (window.baseline !== false) {
-		const baseline = await pingChunk(lab, 1);
-		check(baseline.every(Boolean), `${name}: host1 could not reach host2 before the fault`);
-	}
 	const probes: boolean[] = [];
-	const started = Date.now();
 	let faultReturned: number | undefined;
-	let faultFailed = false;
+	let stop = false;
+	let leadInEnded = 0;
+	let markLeadIn: () => void = () => {};
+	const leadIn = new Promise<void>(resolve => { markLeadIn = resolve; });
+	const started = Date.now();
 	const pinger = (async () => {
-		while (!faultFailed && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
+		const first = await pingChunk(lab, 1);
+		if (window.baseline !== false) check(first.every(Boolean), `${name}: host1 could not reach host2 before the fault`);
+		leadInEnded = Date.now();
+		markLeadIn();
+		while (!stop && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
 			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
 			probes.push(...await pingChunk(lab));
 		}
 	})();
-	await Bun.sleep(500);
+	// The lead-in either finishes or the pinger fails; a failure here means no fault is applied.
+	await Promise.race([leadIn, pinger]);
+	await Bun.sleep(300);
 	try {
 		await fault();
 	} catch (error) {
-		faultFailed = true;
+		stop = true;
 		await pinger.catch(() => {});
 		throw error;
 	}
 	faultReturned = Date.now();
 	await pinger;
+	const coveredMs = probes.length * INTERVAL_MS;
+	const windowMs = Date.now() - leadInEnded;
+	check(coveredMs >= windowMs * 0.7, `${name}: inconclusive — the pings covered ${(coveredMs / 1000).toFixed(1)} s of a ${(windowMs / 1000).toFixed(1)} s window`);
 	const outage = outageOf(probes);
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost)${note}`);
@@ -389,9 +401,21 @@ async function removeLab(prefix: string, createdLinks: string[]): Promise<void> 
 			fail(name, error, `quickchr remove ${name}`);
 		}
 	}
+	// A link is listed before its create runs (an interrupt can land between the create
+	// persisting it and the CLI returning), so "not found" means there was nothing to remove.
 	for (const link of createdLinks) {
-		await cli(["networks", "sockets", "remove", link]).catch(error => fail(link, error, `quickchr networks sockets remove ${link}`));
+		const removal = await removeLink(link);
+		if (removal) fail(link, new Error(removal), `quickchr networks sockets remove ${link}`);
 	}
+}
+
+/** Remove one named link; returns an error text, or undefined when it is gone (or never was). */
+async function removeLink(link: string): Promise<string | undefined> {
+	const invocation = process.env.QUICKCHR?.trim().split(/\s+/) ?? ["bun", "run", join(import.meta.dir, "../../src/cli/index.ts")];
+	const child = Bun.spawn([...invocation, "networks", "sockets", "remove", link], { stdout: "pipe", stderr: "pipe" });
+	const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
+	if (await child.exited === 0 || /not found/i.test(output)) return undefined;
+	return output.trim();
 }
 
 async function partnerIdsNow(lab: Lab): Promise<string[]> {
@@ -467,6 +491,7 @@ async function bootLab(prefix: string): Promise<Lab> {
 			lab[role] = await tracked(boot(prefix, role));
 		}
 	} else {
+		checkInterrupted();
 		const booted = await Promise.allSettled(ROLES.map(role => tracked(boot(prefix, role))));
 		const failed = booted.flatMap((result, i) => result.status === "rejected" ? [`${ROLES[i]}: ${result.reason}`] : []);
 		check(failed.length === 0, `boot failed — ${failed.join("; ")}`);
@@ -482,14 +507,16 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		// quickchr creates a named link on first use in the platform's mode; an explicit mode
 		// means creating the links first. The library has no call for it, so this is the CLI.
 		for (const cableName of new Set(Object.values(CABLES).flat())) {
+			checkInterrupted();
 			const link = `${prefix}-${cableName}`;
-			await cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]);
 			createdLinks.push(link);
+			await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]));
 		}
 	}
 	console.log(`Booting switch1, switch2, host1 and host2 (${flags.join(", ")})`);
 	const lab = await bootLab(prefix);
 	const routeros = rows(await lab.switch1.rest("/system/resource"))[0]?.version;
+	if (version) check(routeros?.split(" ")[0] === version, `expected RouterOS ${version}, booted ${routeros}`);
 	console.log(`✓ booted RouterOS ${routeros}`);
 
 	for (const role of ROLES) for (const line of CONFIG[role]) await run(lab[role], line);
@@ -607,8 +634,17 @@ if (import.meta.main) {
 	await runExample(async () => {
 		const prefix = exampleMachineName("mlag");
 		const createdLinks: string[] = [];
-		// Ctrl-C or a TERM: let in-flight boots finish, so none creates a machine after teardown,
-		// then remove the lab. A second signal gives up and says what to clean.
+		// One teardown, shared by an interrupt and the normal end: it waits until no boot,
+		// restart or link create is in flight (none can start once `interrupt` is set), then
+		// removes the lab.
+		let teardown: Promise<void> | undefined;
+		const tearDown = () => {
+			teardown ??= (async () => {
+				while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+				await removeLab(prefix, createdLinks);
+			})();
+			return teardown;
+		};
 		const onSignal = async (signal: string) => {
 			if (interrupt.requested) {
 				console.error(`\n${signal} again: leaving the lab; clear it with: quickchr remove ${prefix}-<role>`);
@@ -616,8 +652,7 @@ if (import.meta.main) {
 			}
 			interrupt.requested = true;
 			console.error(`\n${signal}: removing the lab…`);
-			await Promise.allSettled([...inFlight]);
-			await removeLab(prefix, createdLinks);
+			await tearDown();
 			process.exit(130);
 		};
 		process.on("SIGINT", () => void onSignal("SIGINT"));
@@ -628,8 +663,8 @@ if (import.meta.main) {
 			await exercise(prefix, createdLinks);
 			passed = true;
 		} finally {
-			if (keep && passed) console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
-			else await removeLab(prefix, createdLinks);
+			if (keep && passed && !interrupt.requested) console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
+			else await tearDown();
 		}
 	});
 }

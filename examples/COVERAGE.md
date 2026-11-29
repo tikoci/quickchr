@@ -57,7 +57,7 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `StartOptions.extraPorts` | ✅ service-forward | |
 | `StartOptions.networks` (socket-connect) | ✅ mndp | |
 | `StartOptions.networks` (named socket) | ✅ cmr, mlag | three named links, OSPF and routed CMR (cmr); five links carrying LACP and MLAG (mlag) |
-| `StartOptions.qemuArgs` | ✅ mlag | `-global virtio-net-pci.speed/duplex`, without which RouterOS gives a port LACP key 0 |
+| `StartOptions.qemuArgs` | ✅ mlag | `-global virtio-net-pci.speed/duplex`; with them unspecified RouterOS shows `full-duplex: no` and gives a port LACP key 0 |
 | `stop()` | ✅ cmr `--probe`, mlag | down alert and reconnect (cmr); MLAG primary power loss (mlag) |
 | `StartOptions.packages` / `portBase` | ✅ version-matrix | |
 | `StartOptions.bootDiskFormat` | ✅ rollback | |

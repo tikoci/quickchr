@@ -21,8 +21,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   the host's end, the stream did not come back within the step's 9 s window, while with
   `--lacp-strict` it came back in about 2.5 s. LACP also needs every NIC to report full
   duplex, which the example sets with
-  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full`; with QEMU's
-  default half duplex, RouterOS gives a bond member LACP key 0.
+  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full`; with virtio-net's
+  default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and gives a bond
+  member LACP key 0.
 
 ### Fixed
 
