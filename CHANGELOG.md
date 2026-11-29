@@ -11,6 +11,18 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Added
+
+- `examples/mlag/`: an MLAG switch pair and two LACP-bonded hosts on named socket links.
+  While host1 pings host2 every 100 ms it pulls cables, silences one end of the cable the
+  stream uses, and cuts and restores the MLAG primary's power, then reports the longest gap
+  of each step. `--lacp-strict` and `--no-lacp-fallback` try the forum thread's fixes. It
+  reproduces a known RouterOS issue on 7.25.2 and 7.26beta7: a member that is silent at the
+  host's end is never caught without `lacp-strict`. LACP also needs every NIC to report full
+  duplex, which the example sets with
+  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full`; with QEMU's
+  default half duplex, RouterOS gives a bond member LACP key 0.
+
 ### Fixed
 
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer

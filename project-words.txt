@@ -19,6 +19,7 @@ ack
 acks
 acpi
 addrs
+adr
 aehd
 ahci
 ahostsv
@@ -32,6 +33,7 @@ armv
 armvirt
 artipacked
 askpass
+atgs
 audiodev
 authless
 autoselect
@@ -58,6 +60,7 @@ bootptab
 bootx
 borderless
 bpath
+bpdu
 bpf
 brname
 btest
@@ -95,6 +98,7 @@ compreply
 connectionless
 conntrack
 consoletest
+containerlab
 containerregistry
 conv
 cooldown
@@ -181,6 +185,7 @@ freemem
 fsfreeze
 funcs
 fwb
+gbit
 gbps
 gdb
 gdbstub
@@ -248,7 +253,9 @@ keypair
 kmgt
 kmod
 kvm
+lacp
 lanbridge
+larsa
 lastexitcode
 lba
 libc
@@ -298,6 +305,7 @@ mikrotik
 mipsbe
 misattributed
 mktemp
+mlag
 mmcfg
 mmfr
 mmio
@@ -308,11 +316,13 @@ modescript
 mountpoint
 mqtts
 msc
+mstp
 mtdblock
 mte
 mtftp
 mtree
 mxcl
+narrowin
 nbp
 ncaps
 ncpu
@@ -403,6 +413,7 @@ provpass
 ptp
 publickey
 purgeable
+pvid
 pxe
 pyc
 pycache
@@ -445,6 +456,7 @@ routeros
 rrq
 rsc
 rst
+rstp
 rta
 rtt
 runneradmin
@@ -501,6 +513,7 @@ stdlib
 steamdeck
 steptimeout
 stext
+stp
 subcmd
 subdirs
 subshell
