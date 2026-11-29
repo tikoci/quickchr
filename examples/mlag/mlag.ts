@@ -14,6 +14,7 @@
  * Run:  bun run mlag.ts [--version 7.25.2] [--cli] [--lacp-strict] [--no-lacp-fallback]
  *                      [--socket-mode dgram|listen-connect|mcast] [--keep]
  *   --version           pin a RouterOS build (default: the stable channel)
+ *   --channel           boot the latest build of a channel instead (stable, long-term, …)
  *   --cli               boot, configure and power-cycle through the quickchr CLI
  *   --lacp-strict       set lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
  *   --no-lacp-fallback  set mlag-lacp-fallback=no on both switches (RouterOS 7.25+)
@@ -22,7 +23,7 @@
  *   --keep              leave the lab running after a successful run
  */
 import { join } from "node:path";
-import { QuickCHR, type ChrInstance, type NetworkSpecifier } from "../../src/index.ts";
+import { QuickCHR, type Channel, type ChrInstance, type NetworkSpecifier } from "../../src/index.ts";
 import { check, exampleMachineName, runExample } from "../lib.ts";
 
 const argv = process.argv.slice(2);
@@ -39,6 +40,9 @@ function operand(name: string): string | undefined {
 	return value;
 }
 const version = operand("version");
+const channel = operand("channel");
+check(!(version && channel), "--version and --channel are exclusive");
+check(!channel || ["stable", "long-term", "testing", "development"].includes(channel), "--channel must be stable, long-term, testing or development");
 const requestedSocketMode = operand("socket-mode");
 check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requestedSocketMode), `--socket-mode must be dgram, listen-connect or mcast`);
 /** The transport of the links: quickchr picks listen-connect on Windows, dgram elsewhere. */
@@ -51,6 +55,9 @@ const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "liste
  * every port reports 10 Gbit/s full duplex.
  */
 const FULL_DUPLEX_10G = ["-global", "virtio-net-pci.speed=10000", "-global", "virtio-net-pci.duplex=full"];
+
+/** Comment of host2's ICMP counter rule, which measure() reads to prove probing is live. */
+const PROBE_COUNTER = "mlag-probe-counter";
 
 type Role = "switch1" | "switch2" | "host1" | "host2";
 const ROLES: Role[] = ["switch1", "switch2", "host1", "host2"];
@@ -108,6 +115,9 @@ function hostConfig(n: number): string[] {
 		`/system/identity/set name=host${n}`,
 		"/interface/bonding/add name=bond0 mode=802.3ad slaves=ether2,ether3 lacp-rate=1sec",
 		`/ip/address/add address=10.0.10.${n}/24 interface=bond0`,
+		// Counts the pings host2 receives, live: measure() reads it to prove probing is running
+		// before it applies a fault. passthrough changes nothing about the traffic.
+		...(n === 2 ? [`/ip/firewall/filter/add chain=input protocol=icmp action=passthrough comment=${PROBE_COUNTER}`] : []),
 	];
 }
 
@@ -130,7 +140,7 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	const name = `${prefix}-${role}`;
 	const cables: NetworkSpecifier[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}` }));
 	if (cliMode) {
-		const args = ["start", name, ...(version ? ["--version", version] : ["--channel", "stable"]),
+		const args = ["start", name, ...(version ? ["--version", version] : ["--channel", channel ?? "stable"]),
 			"--secure-login", "--disable-admin", "--mem", "256", "--add-network", "user"];
 		for (const cable of CABLES[role]) args.push("--add-network", `socket::${prefix}-${cable}`);
 		for (const arg of FULL_DUPLEX_10G) args.push(`--qemu-arg=${arg}`);
@@ -141,7 +151,7 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	}
 	return QuickCHR.start({
 		name,
-		...(version ? { version } : { channel: "stable" as const }),
+		...(version ? { version } : { channel: (channel ?? "stable") as Channel }),
 		secureLogin: true,
 		disableAdmin: true,
 		mem: 256,
@@ -267,8 +277,19 @@ function outageOf(chunks: Chunk[]): Outage {
  */
 async function pingChunk(lab: Lab, seconds = CHUNK_SECONDS): Promise<boolean[]> {
 	const count = seconds * 1000 / INTERVAL_MS;
-	const output = (await lab.host1.exec(`/ping ${TARGET} count=${count} interval=${INTERVAL_MS}ms`, { timeout: (seconds + 30) * 1000 })).output;
+	// via "rest" sends exactly once: the default transport may retry a refused connection after
+	// a 2 s backoff, and an outage inside that backoff would never meet a probe.
+	const output = (await lab.host1.exec(`/ping ${TARGET} count=${count} interval=${INTERVAL_MS}ms`,
+		{ via: "rest", timeout: (seconds + 30) * 1000 })).output;
 	return probesOf(output, count);
+}
+
+/** Pings host2 has received so far (its counter rule): live evidence that probing is running. */
+async function pingsReceived(lab: Lab): Promise<number> {
+	const rule = rows(await lab.host2.rest(`/ip/firewall/filter?comment=${PROBE_COUNTER}`))[0];
+	const packets = Number(rule?.packets);
+	check(Number.isFinite(packets), `host2 has no ${PROBE_COUNTER} rule: ${JSON.stringify(rule)}`);
+	return packets;
 }
 
 interface Step { name: string; reference: string; outage: Outage }
@@ -285,36 +306,59 @@ interface Window {
 }
 
 /**
- * Measure one fault. The pings start first: a 1 s lead-in call must finish (and, unless the
- * step undoes a fault that can still hold the stream down, every ping in it must come back)
- * before the fault is applied, so the next 5 s call is already running when the fault lands.
- * The calls go on until the fault has returned AND `settleSeconds` have passed, and they must
- * span at least 90% of that window: a stalled request between calls could hide the fault. The
- * gap reported is the longest run of consecutive lost probes, in wall time (see outageOf).
+ * Measure one fault.
+ *
+ * 1. A 1 s lead-in ping call must finish (and, unless the step undoes a fault that can still
+ *    hold the stream down, every ping in it must come back). It also gives this host's ping
+ *    cadence, which TCG can stretch well past 100 ms.
+ * 2. The 5 s calls then run back to back. Before the fault is applied, host2's counter must
+ *    show pings arriving, so the fault always lands while a call is probing.
+ * 3. The calls go on until the fault has returned AND `settleSeconds` have passed.
+ * 4. Coverage is checked call by call, not over the window: no gap between calls, and no call
+ *    much slower than the lead-in cadence predicts (time inside a slow call that no probe saw).
+ *
+ * The gap reported is the longest run of consecutive lost probes, in wall time (see outageOf).
  */
 async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
-	const chunks: Chunk[] = [];
+	const chunks: (Chunk & { began: number; ended: number })[] = [];
 	let faultReturned: number | undefined;
 	let stop = false;
-	let leadInEnded = 0;
+	let failed = false;
+	let cadenceMs = INTERVAL_MS;
 	let markLeadIn: () => void = () => {};
 	const leadIn = new Promise<void>(resolve => { markLeadIn = resolve; });
 	const started = Date.now();
 	const pinger = (async () => {
+		const leadInBegan = Date.now();
 		const first = await pingChunk(lab, 1);
+		cadenceMs = (Date.now() - leadInBegan) / first.length;
 		if (window.baseline !== false) check(first.every(Boolean), `${name}: host1 could not reach host2 before the fault`);
-		leadInEnded = Date.now();
 		markLeadIn();
 		while (!stop && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
 			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
 			const began = Date.now();
 			const answered = await pingChunk(lab);
-			chunks.push({ answered, ms: Date.now() - began });
+			const ended = Date.now();
+			chunks.push({ answered, ms: ended - began, began, ended });
 		}
 	})();
-	// The lead-in either finishes or the pinger fails; a failure here means no fault is applied.
+	pinger.catch(() => { failed = true; });
+	// A lead-in failure ends the step here, before any fault.
 	await Promise.race([leadIn, pinger]);
-	await Bun.sleep(300);
+
+	// Probing must be live before the fault: host2's counter has to move.
+	const before = await pingsReceived(lab);
+	let live = false;
+	for (let i = 0; i < 15 && !live && !failed; i++) {
+		await Bun.sleep(200);
+		live = await pingsReceived(lab) > before;
+	}
+	if (!live || failed) {
+		stop = true;
+		await pinger;
+		throw new Error(`${name}: no pings reached host2 after the lead-in, so the fault was not applied`);
+	}
+
 	try {
 		await fault();
 	} catch (error) {
@@ -324,11 +368,15 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	}
 	faultReturned = Date.now();
 	await pinger;
-	// The calls run back to back, so they should span the whole window; time outside them
-	// (a stalled request between calls) is time no probe saw.
-	const coveredMs = chunks.reduce((sum, c) => sum + c.ms, 0);
-	const windowMs = Date.now() - leadInEnded;
-	check(coveredMs >= windowMs * 0.9, `${name}: inconclusive — the ping calls spanned ${(coveredMs / 1000).toFixed(1)} s of a ${(windowMs / 1000).toFixed(1)} s window`);
+
+	for (const [i, chunk] of chunks.entries()) {
+		const expected = chunk.answered.length * cadenceMs;
+		check(chunk.ms <= expected * 1.5 + 1000,
+			`${name}: inconclusive — a ping call took ${(chunk.ms / 1000).toFixed(1)} s where ~${(expected / 1000).toFixed(1)} s was expected`);
+		const previous = chunks[i - 1];
+		if (previous) check(chunk.began - previous.ended <= 500,
+			`${name}: inconclusive — ${chunk.began - previous.ended} ms passed between two ping calls`);
+	}
 	const outage = outageOf(chunks);
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost)${note}`);
@@ -417,7 +465,7 @@ async function removeLab(prefix: string, createdLinks: string[]): Promise<void> 
 	// A link is listed before its create runs (an interrupt can land between the create
 	// persisting it and the CLI returning), so "not found" means there was nothing to remove.
 	for (const link of createdLinks) {
-		const removal = await removeLink(link);
+		const removal = await removeLink(link).catch((error: unknown) => error instanceof Error ? error.message : String(error));
 		if (removal) fail(link, new Error(removal), `quickchr networks sockets remove ${link}`);
 	}
 }
@@ -427,8 +475,9 @@ async function removeLink(link: string): Promise<string | undefined> {
 	const invocation = process.env.QUICKCHR?.trim().split(/\s+/) ?? ["bun", "run", join(import.meta.dir, "../../src/cli/index.ts")];
 	const child = Bun.spawn([...invocation, "networks", "sockets", "remove", link], { stdout: "pipe", stderr: "pipe" });
 	const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
-	if (await child.exited === 0 || /not found/i.test(output)) return undefined;
-	return output.trim();
+	const code = await child.exited;
+	if (code === 0 || /not found/i.test(output)) return undefined;
+	return output.trim() || `quickchr networks sockets remove exited ${code}`;
 }
 
 async function partnerIdsNow(lab: Lab): Promise<string[]> {
@@ -515,7 +564,7 @@ async function bootLab(prefix: string): Promise<Lab> {
 }
 
 async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
-	const flags = [version ?? "stable channel", `${socketMode} links`, cliMode ? "CLI" : "",
+	const flags = [version ?? `${channel ?? "stable"} channel`, `${socketMode} links`, cliMode ? "CLI" : "",
 		lacpStrict ? "lacp-strict=yes" : "", noLacpFallback ? "mlag-lacp-fallback=no" : ""].filter(Boolean);
 	if (requestedSocketMode) {
 		// quickchr creates a named link on first use in the platform's mode; an explicit mode
@@ -677,7 +726,10 @@ if (import.meta.main) {
 			await exercise(prefix, createdLinks);
 			passed = true;
 		} finally {
-			if (keep && passed && !interrupt.requested) console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
+			if (keep && passed && !interrupt.requested) {
+				console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
+				if (createdLinks.length > 0) console.log(`  …then its links: ${createdLinks.map(l => `quickchr networks sockets remove ${l}`).join("; ")}`);
+			}
 			else await tearDown();
 		}
 	});

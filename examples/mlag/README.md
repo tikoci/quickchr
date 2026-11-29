@@ -37,15 +37,23 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; the pings go on 90 s after the restart returns, which covers `mlag-init-delay` and LACP |
 
-Each step pings host2 from host1 for 1 s first and requires every ping back (except the step
-that undoes a host-end silent fault, which may still be holding the stream down). The fault is
-applied only after that, while the next back-to-back 5 s ping call runs, and the pings go on
-until the fault has returned and a settle time has passed. The ping calls must span at least
-90% of that window, or the step is inconclusive and fails. The gap reported is the longest run
-of consecutive lost probes in wall time: each probe counts as its call's duration divided by
-its probes, which is 100 ms under KVM and more where software emulation stretches the guest's
-ping cadence (a 5 s call took 12.7 s on the macOS arm64 CI runner). A step passes when its last
-ten probes all came back.
+How each step is measured:
+
+- **Lead-in.** host1 pings host2 for 1 s and needs every ping back (except the step that undoes
+  a host-end silent fault, which may still be holding the stream down). This also measures the
+  host's ping cadence, which software emulation stretches well past 100 ms.
+- **Probing before the fault.** The 5 s ping calls then run back to back, each sent once over
+  REST (no retry). A firewall counter on host2 must show pings arriving before the fault is
+  applied, so the fault always lands while a call is probing.
+- **Window.** The calls go on until the fault has returned and a settle time has passed.
+- **Coverage, call by call.** No more than 0.5 s may pass between two calls, and no call may
+  take much longer than the lead-in cadence predicts. Otherwise the step is inconclusive and
+  fails.
+- **Gap.** The longest run of consecutive lost probes in wall time: each probe counts as its
+  call's duration divided by its probes (100 ms under KVM; a 5 s call took 12.7 s on the macOS
+  arm64 CI runner).
+- **Pass.** The last ten probes all came back — except the host-end silent step, which reports
+  a stream that is still down instead of failing.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
@@ -90,6 +98,7 @@ forum thread
 # Library API:
 bun run mlag.ts
 bun run mlag.ts --version 7.26beta7   # pin a build
+bun run mlag.ts --channel long-term   # or the latest build of a channel
 bun run mlag.ts --version 7.26beta7 --lacp-strict   # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
 bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (7.25+)
 bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host

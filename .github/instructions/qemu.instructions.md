@@ -130,8 +130,10 @@ A restarted connector reconnects to a live listener and the link works again (ML
 power-cycled switch rejoined on every TCP link, Linux QEMU 11.1.2 and windows-x86 CI). A
 restarted *listener* does not get its peer back: `connect=` never retries (above), so the
 surviving connector stays disconnected — reproduced with two QEMU processes in the #333
-review. A lab that restarts a machine has to make it the connector on every link (join it
-last); a lab that restarts more than one needs a transport that reconnects.
+review. So whenever one end of a link restarts while its peer keeps running, the restarting end
+must be that link's connector (join it last). Machines on disjoint links can each be the
+connector of their own links; a link whose *both* ends restart at different times, or whose
+listener must restart, needs a transport that reconnects (#336).
 
 ### Named socket endpoints are slots, never derived from live membership
 
