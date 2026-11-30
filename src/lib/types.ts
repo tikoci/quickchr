@@ -89,6 +89,9 @@ export type NetworkSpecifier =
 	/** Pre-created user-owned TAP on Linux (no quickchr setup). */
 	| { type: "tap"; ifname: string };
 
+/** Carrier state for `ChrInstance.link()` (#334). */
+export type LinkState = "up" | "down";
+
 /** Duplex a virtio NIC reports to the guest (QEMU `virtio-net-pci,duplex=`). */
 export type NicDuplex = "full" | "half";
 
@@ -951,6 +954,31 @@ export interface ChrInstance {
 	 *  (#80); a raw `monitor("savevm …")` times out on loaded hosts.
 	 */
 	monitor(command: string): Promise<string>;
+	/** Drop or restore carrier on this machine's own NIC (#334) — QEMU `set_link`.
+	 *
+	 *  `port` is the NIC's default RouterOS name, `etherN` (ether1 is the first entry of
+	 *  `networks`), even if the guest has renamed it. Only quickchr-managed NICs are
+	 *  addressable; bridge/bond names and `qemuArgs` passthrough NICs are not.
+	 *
+	 *  Local and runtime only:
+	 *  - The far end of a socket link keeps its carrier. A cable pull is a `link()` on
+	 *    both machines; one end alone is a silent member (carrier, no traffic).
+	 *  - Nothing is recorded. A new QEMU launch (start, restart, device-mode or package
+	 *    power cycle) brings every NIC up. `stop()` is unchanged.
+	 *  - Idempotent: downing a down port is a no-op.
+	 *  - The guest's administrative config (`/interface disable`) is not touched.
+	 *
+	 *  The batch form validates every port before applying any, then applies them in
+	 *  order under the machine lock. QEMU applies each port separately, so a failure
+	 *  stops the batch and the error names the ports already applied; there is no
+	 *  rollback. Throws `INVALID_ARGUMENT` for a bad port, state or out-of-range port,
+	 *  `MACHINE_STOPPED` when QEMU is not running, `PROCESS_FAILED` when QEMU refuses.
+	 *  @example
+	 *  await chr.link("ether2", "down");
+	 *  await chr.link({ ether2: "up", ether3: "down" });
+	 */
+	link(port: string, state: LinkState): Promise<void>;
+	link(changes: Readonly<Record<string, LinkState>>): Promise<void>;
 	serial(): { readable: ReadableStream; writable: WritableStream };
 	/**
 	 * Execute any raw QGA command.  Prefer the typed helpers (`qgaGetOsInfo`,

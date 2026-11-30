@@ -19,6 +19,7 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `exec` | ✅ grounding, dude, mndp, udp-gateway | |
 | `get` (license/device-mode/admin) | ✅ device-mode, trial-license | |
 | `set --license` | ✅ trial-license | |
+| `set --link` | ✅ mlag CLI drivers | cable pulls (both ends) and one-sided silent members |
 | `snapshot` (save/load/list/delete) | ✅ rollback | |
 | `--forward` | ✅ service-forward | |
 | `--add-network` (socket:connect) | ✅ mndp `.sh` | |
@@ -67,7 +68,8 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `waitFor()` | 📘 | custom-condition poll; JSDoc has the canonical example |
 | `setDeviceMode()` (live) | 📘 | power-cycles the VM; `device-mode` at-start is the safe path |
 | `availablePackages()` | 📘 | listing only; `installPackage` is the action |
-| `monitor()` | ✅ mlag | `set_link` cable pulls and one-sided (silent) link failures |
+| `link()` | ✅ mlag | cable pulls (both ends) and one-sided (silent) member failures |
+| `monitor()` | 📘 | raw HMP escape hatch; `link()` and `snapshot` cover the typed uses |
 | `serial()` / `qga()` | 📘🧪 | interactive / KVM-gated |
 | `queryLoad()` | 📘 | monitor sampling; niche |
 | `clean()` / `destroy()` | 📘 | lifecycle variants of `remove()` |

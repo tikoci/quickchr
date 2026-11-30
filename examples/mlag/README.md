@@ -31,10 +31,10 @@ every 100 ms. Each fault reports the longest run of lost pings:
 
 | Fault | How the lab makes it |
 |---|---|
-| Cable down, cable back (to the primary, then the secondary) | QEMU monitor `set_link … off` on **both** ends of the socket link |
-| Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `set_link … off` on the switch's end only, on the cable host1 sends on |
-| Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `set_link … off` on host1's end only, on the cable the replies come back on |
-| Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
+| Cable down, cable back (to the primary, then the secondary) | `link(port, "down")` (`quickchr set <m> --link etherN=down`) on **both** ends of the socket link |
+| Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `link(…, "down")` on the switch's end only, on the cable host1 sends on |
+| Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `link(…, "down")` on host1's end only, on the cable the replies come back on |
+| Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through a 75 s observation period that restarts if that stops holding |
 
 How each step is measured:
@@ -108,9 +108,10 @@ forum thread
   ([ADR 0008](https://github.com/narrowin/mikrotik-mlag-testsuite/blob/main/docs/adr/0008-labs-need-containerlab-with-native-chr-support-and-the-qemu-wrapper-is-retired.md)).
 - **MLAG makes two switches one LACP partner.** The script checks that both of a host's bond
   members report the same `partner-sys-id`.
-- **`set_link` only drops carrier on one end.** A socket link has no shared wire, so the far
-  end keeps `link-ok`. A cable pull is `set_link` on both ends; one end alone is a silent
-  failure that only the LACP timeout can catch.
+- **`link()` only drops carrier on one end.** It is QEMU's `set_link` on one machine's own
+  NIC, and a socket link has no shared wire, so the far end keeps `link-ok`. A cable pull is
+  `link()` on both ends (the script makes the two calls in parallel, in `--cli` mode too); one
+  end alone is a silent failure that only the LACP timeout can catch.
 
 ## Run it
 
@@ -227,10 +228,9 @@ As an external consumer:
 
 ## Friction found
 
-- **No CLI for link state.** A cable pull needs the QEMU monitor, which only the library
-  exposes (`monitor("set_link net1 off")`), so the `--cli` driver still uses the library for
-  cable faults. The caller also has to know that `ether<N>` is netdev `net<N-1>`.
-  ([#334](https://github.com/tikoci/quickchr/issues/334))
+- ~~No CLI for link state.~~ Resolved by
+  [#334](https://github.com/tikoci/quickchr/issues/334): `chr.link("ether2", "down")` and
+  `quickchr set <m> --link ether2=down` name the port, and the `--cli` driver uses the CLI.
 - **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
   `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
   ([#334](https://github.com/tikoci/quickchr/issues/334))

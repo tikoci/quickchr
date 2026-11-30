@@ -3,7 +3,7 @@
  * quickchr CLI entry point — command router.
  */
 
-import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
+import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
 import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
@@ -2296,7 +2296,7 @@ async function cmdSet(argv: string[]) {
 	// --license` printed a usage error while `quickchr license --name lab` worked.
 	const name = positional[0] ?? flag(flags, "name");
 
-	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>]";
+	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...]";
 	if (!name) {
 		console.error(usage);
 		process.exit(1);
@@ -2331,8 +2331,26 @@ async function cmdSet(argv: string[]) {
 	const receiveRemove = flagList(flags, "no-receive");
 	const wantsReceive = receiveAdd.length > 0 || receiveRemove.length > 0;
 
+	// Every --link assignment is parsed before any applies (#334).
+	const linkValues = flagList(flags, "link");
+	if (linkValues.length > 0) {
+		const { parseLinkAssignments } = await import("../lib/link.ts");
+		const links = parseLinkAssignments(linkValues);
+		// A runtime carrier fault stays clear of reboots and stopped-only changes:
+		// mixed in, a power cycle would silently undo it.
+		const others = [
+			wantsLicense && "--license", packages.length > 0 && "--package", deviceMode && "--device-mode",
+			wantsQemuArgs && "--qemu-arg/--clear-qemu-args", wantsReceive && "--receive/--no-receive",
+		].filter(Boolean);
+		if (others.length > 0) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `--link cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);
+		}
+		await applyLinkChange(name, links);
+		return;
+	}
+
 	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive) {
-		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive");
+		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link");
 		process.exit(1);
 	}
 
@@ -2355,6 +2373,23 @@ async function cmdSet(argv: string[]) {
 			v === true ? [`--${k}`] : Array.isArray(v) ? v.map((x) => `--${k}=${x}`) : [`--${k}=${v}`]), ...positional.slice(1)];
 		await applyLicense(subcmdArgs);
 	}
+}
+
+/** `set <name> --link etherN=up|down…` (#334): carrier on this machine's own NICs,
+ *  through `ChrInstance.link()`. Runtime only — nothing is recorded, and the far end
+ *  of a socket link is untouched. */
+async function applyLinkChange(name: string, links: Record<string, LinkState>) {
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { bold, machineNotFoundMessage } = await import("./format.ts");
+	const { formatLinkChanges, normalizeLinkChanges } = await import("../lib/link.ts");
+
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	await instance.link(links);
+	console.log(`Link on ${bold(name)}: ${formatLinkChanges(normalizeLinkChanges(links))}`);
 }
 
 /** `set <name> --qemu-arg…` — the recovery route for recorded passthrough.
@@ -4246,6 +4281,19 @@ Flags:
   --receive <spec>    Reserve a guest→host receive port (repeatable), e.g. tzsp,
                       tzsp:37009, myapp:9400/udp. Running or stopped; no restart.
   --no-receive <name> Drop a receive slot by name (repeatable). Runs before --receive.
+  --link <port>=up|down
+                      Drop or restore carrier on this machine's NIC (repeatable;
+                      the last value for a port wins). Running only; cannot be
+                      combined with the other flags.
+
+Link notes:
+  <port> is the NIC's default RouterOS name, etherN (ether1 is the first
+  --add-network), even if RouterOS renamed it. Only this machine's end changes:
+  the far end of a socket link keeps carrier, so a cable pull is a --link on
+  both machines. Nothing is recorded — the next start brings every NIC up — and
+  RouterOS config (/interface disable) is untouched. Every assignment is checked
+  before any applies; QEMU applies ports one at a time, so a failure reports the
+  ports already changed. Example: quickchr set lab --link ether2=down --link ether3=down
 
 Receive notes:
   A receive slot is a reservation: quickchr never binds it and adds no forward.

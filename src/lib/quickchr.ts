@@ -16,6 +16,7 @@ import type {
 	ExecResult,
 	LicenseInput,
 	LicenseLevel,
+	LinkState,
 	MachineState,
 	NetworkConfig,
 	NetworkTopologyEntry,
@@ -72,6 +73,7 @@ import { resolveSetting } from "./settings.ts";
 import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
+import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
@@ -670,6 +672,56 @@ async function launchedQemuArgsForReport(state: MachineState, wasFrozen: boolean
 }
 
 /** The body of `continue()`, for a caller that already holds the machine lock. */
+/** `link()` (#334): validate against the locked, refreshed state, then send one
+ *  `set_link` per port in order. Nothing is persisted. HMP applies each port on its
+ *  own, so the first failure stops the batch and the error says which ports already
+ *  moved — there is no rollback to promise. Exported for the CLI and unit tests. */
+export async function applyLinkChanges(state: MachineState, changes: readonly LinkChange[]): Promise<void> {
+	const actionArgs = changes.map((c) => `--link ${c.port}=${c.state}`).join(" ");
+	preflightOwnQemu(state, "set", actionArgs);
+	await withMachineLock(state, "link", async () => {
+		assertOwnQemu(state, "set", actionArgs);
+		const targets = resolveLinkTargets(changes, state.networks, state.name);
+		if (!state.pid || !isMachineRunning(state)) {
+			throw new QuickCHRError(
+				"MACHINE_STOPPED",
+				`Machine "${state.name}" is not running — link state is a runtime change to a running QEMU, and a new launch brings every NIC up.`,
+			);
+		}
+		const applied: LinkTarget[] = [];
+		for (const target of targets) {
+			let refusal: string | undefined;
+			try {
+				refusal = setLinkFailure(await monitorCommand(state.machineDir, setLinkCommand(target), undefined, state.portBase));
+			} catch (err) {
+				const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
+				const reason = err instanceof Error ? err.message : String(err);
+				throw new QuickCHRError(code, linkFailureMessage(state.name, target, reason, applied, targets, true));
+			}
+			if (refusal !== undefined) {
+				throw new QuickCHRError("PROCESS_FAILED", linkFailureMessage(state.name, target, `QEMU answered "${refusal}"`, applied, targets, false));
+			}
+			applied.push(target);
+		}
+	});
+}
+
+function linkFailureMessage(
+	machine: string,
+	failed: LinkTarget,
+	reason: string,
+	applied: readonly LinkTarget[],
+	targets: readonly LinkTarget[],
+	outcomeUnknown: boolean,
+): string {
+	const pending = targets.slice(applied.length + 1);
+	const parts = [`Link change on "${machine}" failed at ${failed.port}=${failed.state} (${failed.netdev}): ${reason}.`];
+	if (outcomeUnknown) parts.push(`Whether ${failed.port} changed is unknown.`);
+	parts.push(applied.length > 0 ? `Already applied: ${formatLinkChanges(applied)}.` : "No earlier port was changed.");
+	if (pending.length > 0) parts.push(`Not attempted: ${formatLinkChanges(pending)}.`);
+	return parts.join(" ");
+}
+
 async function continueUnderLock(state: MachineState, wait: boolean, timeoutExtra?: number): Promise<void> {
 	const pid = state.pid;
 	if (!pid || !isMachineRunning(state)) {
@@ -1091,6 +1143,10 @@ function createInstance(state: MachineState): ChrInstance {
 
 		async monitor(command: string): Promise<string> {
 			return monitorCommand(state.machineDir, command, undefined, state.portBase);
+		},
+
+		async link(portOrChanges: string | Readonly<Record<string, LinkState>>, linkState?: LinkState): Promise<void> {
+			await applyLinkChanges(state, normalizeLinkChanges(portOrChanges, linkState));
 		},
 
 		serial(): { readable: ReadableStream; writable: WritableStream } {

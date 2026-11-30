@@ -51,6 +51,7 @@ export type {
 	LicenseLevel,
 	LicenseLevelInput,
 	LicenseOptions,
+	LinkState,
 	MachineConfig,
 	MachineState,
 	NicDuplex,

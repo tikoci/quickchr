@@ -45,6 +45,7 @@ const SET_ONLY_FLAGS = [
 	"device-mode", "device-mode-enable", "device-mode-disable",
 	"qemu-arg", "clear-qemu-args",
 	"receive", "no-receive",
+	"link",
 ] as const;
 
 export const ADD_FLAGS: readonly string[] = CREATE_FLAGS;
@@ -89,8 +90,8 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"qemu-arg",
 	// exec / qga / console
 	"via", "user", "password", "timeout", "path", "data", "script",
-	// set --license / --package / --receive
-	"account", "level", "package", "no-receive",
+	// set --license / --package / --receive / --link
+	"account", "level", "package", "no-receive", "link",
 	// networks sockets create
 	"mode", "port", "group",
 	// completions / logs

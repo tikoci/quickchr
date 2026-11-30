@@ -139,6 +139,16 @@ A per-device property beats `-global virtio-net-pci.*` whatever the argv order, 
 `-global` still fills any property the device omits (QEMU 11.1.2, `info qtree`). The
 `qemuArgs` passthrough therefore can't override a NIC that sets its own value.
 
+### `set_link` is one NIC, one end, one QEMU run
+
+HMP `set_link <netdev> off|on` changes carrier on that QEMU's own NIC only. On a named socket
+link (`dgram` and `listen-connect`) the far end keeps `running=yes`: a one-ended `off` is a
+silent member, and a cable pull is `off` on both machines. RouterOS sees `running=no` with the
+port still `disabled=no`. A new QEMU process starts every NIC up, and repeating a state is
+accepted. A successful `set_link` answers with nothing; an unknown id answers
+`Error: Device '<id>' not found` (QEMU 11.1.2, 7.25.2, `test/integration/link-state.test.ts`).
+quickchr exposes it by port name as `link()` / `set --link` (#334).
+
 ### A restarted `listen-connect` listener strands its connector
 
 A restarted connector reconnects to a live listener and the link works again (MLAG lab: the
