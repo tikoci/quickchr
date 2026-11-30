@@ -17,10 +17,11 @@ The research it adds to:
 1. **The same pattern on every build from 7.24.7 to 7.26beta8.** One default run on each of
    four builds (7.24.7 long-term, 7.25.2 stable, 7.26beta7, 7.26beta8) showed the same pattern
    for every fault: which faults cost about 3 s, which cost nothing, and which never
-   recovered. The one difference beyond 0.2 s: on 7.26beta8 the host-end silent member's
-   return cost 4.2 s (first reply 3.2 s after the restore), against 3.6 s (2.6 s) on the
-   other three builds. One run per build can't say whether that's the build or run-to-run
-   spread. narrowin tests only 7.26beta7, by policy (its ADR 0005), and Larsa asked which
+   recovered. The largest difference between the four builds' default runs: on 7.26beta8 the
+   host-end silent member's return cost 4.2 s (first reply 3.2 s after the restore), against
+   3.6 s (2.6 s) on the other three. The rest stayed within 0.3 s of each other (switch-end
+   silence 2.8–3.1 s, power back 0.2–0.5 s). One run per build can't say whether any of that
+   is the build or run-to-run spread, and it covers these four builds only. narrowin tests only 7.26beta7, by policy (its ADR 0005), and Larsa asked which
    cases need 7.25 or later. In these runs, the outcome changed with the two options the later
    builds add, not with the build.
 2. **The same symptom as narrowin's main finding, with different tooling.** With default
@@ -42,8 +43,8 @@ The research it adds to:
    switches' host bonds, it cost 3.0 s on 7.26beta7 and on 7.26beta8 (2.2–2.6 s in #333's
    runs on 7.26beta7), and its return cost nothing. `lacp-strict` also cut a returning
    member's cost from about 2.7 s to 0.2–0.3 s.
-4. **With `mlag-lacp-fallback=no`, the hosts kept their LACP partner ID through a primary
-   power loss.** Without it, both hosts saw a new partner ID after the primary lost power, on
+4. **With `mlag-lacp-fallback=no`, every sampled partner ID after a primary power loss was
+   the original one.** Without it, both hosts saw a new partner ID after the primary lost power, on
    every build and with `lacp-strict`, and it was back to the original after the primary
    returned. With it (7.25.2), every sample showed the original ID: one read in this sweep,
    about 30 s of polling in another run, and #333's two runs. Larsa's UC5 reports a Cisco
@@ -179,7 +180,7 @@ RouterOS on CHR, not for offloaded hardware.
 | One-way loss with carrier kept (narrowin's `cable-packet-loss`), delay | narrowin | #339 |
 | Captures at both ends of the faulted cable | narrowin ADR 0009 | #338 (the `filter-dump` lab, PR #347, found it works); then #346 |
 | Reboot vs power loss: a CHR reboot keeps carrier | Larsa (#16 in 274679); narrowin ADR 0015 | a reboot step in `examples/mlag` (#346) |
-| Two MLAG pairs: a primary reboot stops traffic between the pairs, 18.1–19.7 s on narrowin's current two-pair and two-pair strict labs, 25.7–25.9 s with RSTP, 19.7–23.3 s in the old suite (Finding 2); power loss there is unverified | narrowin | a new `examples/mlag-two-pair` (#345) |
+| Two MLAG pairs: a primary reboot stops traffic between the pairs. narrowin's 2026-11-28 results table gives worst outages of 16.6–16.8 s (two-pair), 19.2–19.4 s (two-pair strict) and 22.8–23.0 s (two-pair RSTP); Finding 2 cites selected earlier runs at 18.1–19.7 s and 25.7–25.9 s (RSTP), and the old suite 19.7–23.3 s. Power loss there is unverified | narrowin | a new `examples/mlag-two-pair` (#345) |
 | Hung switch: guest frozen, carrier up | narrowin (reproduces Finding 2) | #337's in-process power cycle case; a pause primitive; then #345, #346 |
 | Peer-link loss | thread 274744 | a step in `examples/mlag` (#346) |
 | `mlag-init-delay`: sirbryan saw each core leg down about 90 s while its office switch rebooted on 7.25.2 (about 40 s on 7.24.7), and suspects `mlag-init-delay=1m` | thread 274744 | an option in `examples/mlag` (#346) |
