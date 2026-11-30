@@ -133,27 +133,27 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 
 ## Results
 
-**CI, current script** (integration.yml dispatched on the branch at `e4b94e6`, RouterOS 7.25.2,
+**CI, current script** (integration.yml dispatched on the branch at `ea23d07`, RouterOS 7.25.2,
 default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
-| linux-x86 | library | KVM | 4.1 min |
-| linux-arm64 | library | TCG, arm64 CHR | 5.2 min |
-| macos-arm64 | library | TCG, arm64 CHR | 5.2 min |
-| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.2 min |
+| linux-x86 | library | KVM | 4.0 min |
+| linux-arm64 | library | TCG, arm64 CHR | 4.8 min |
+| macos-arm64 | library | TCG, arm64 CHR | 4.7 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.1 min |
 
 | Fault | Across the four platforms | narrowin Small limit |
 |---|---|---|
-| Cable down | 0–0.2 s, except 2.9 s once on macos-arm64 | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.7 s (0.7 s once on macos-arm64) | ≤ 4 s |
-| Silent member at the switch's end | 2.5–3.4 s | ≤ 4 s |
-| …back | 2.6–2.7 s | ≤ 4 s |
+| Cable down | 0–0.2 s (one earlier run: 2.9 s on macos-arm64) | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.6–2.9 s | ≤ 4 s |
+| Silent member at the switch's end | 2.2–3.4 s | ≤ 4 s |
+| …back | 2.5–3.0 s | ≤ 4 s |
 | Silent member at host1's end | **still down after 11.1–11.2 s** | ≤ 4 s |
-| …back: longest gap (from the step's start, stream already down) | 3.6–4.1 s (4.1 s on windows-x86, over the limit) | ≤ 4 s |
-| …back: first reply after the restore was requested | 2.5–2.9 s | — |
-| Power loss on the primary | 0–0.5 s | ≤ 4 s |
-| Power back on the primary | 0–0.5 s | ≤ 4 s |
+| …back: longest gap (from the step's start, stream already down) | 3.7–4.5 s (over the limit on three of four) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.7–3.3 s | — |
+| Power loss on the primary | 0.2–0.5 s | ≤ 4 s |
+| Power back on the primary (probed through `mlag-init-delay`) | 0–0.9 s | ≤ 4 s |
 
 To run it there:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
@@ -178,11 +178,11 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
   7.26beta7, and every CI run; through either switch) the replies did not reach host1 for
   the rest of the step (11.1–11.2 s in the last CI run). Once host1's end came back, the first
-  reply took 2.5–2.9 s. That matches
+  reply took 2.5–3.3 s. That matches
   the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.
-- **A returning member cost about 2.5 s without `lacp-strict` (0.7–2.7 s), and 0–0.1 s with it.** The
+- **A returning member cost about 2.5 s without `lacp-strict` (0.7–2.9 s), and 0–0.1 s with it.** The
   thread reports the same 2.5 s for CHR with spanning tree off and attributes it to RouterOS
   sending on the member before LACP lets it carry traffic; these runs show the gap, not its
   cause.
@@ -194,7 +194,7 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   `--no-lacp-fallback` and stayed the same in both runs with it, and returned when the primary
   came back. Here it cost at most 0.5 s; the thread reports Cisco Catalyst dropping the
   port-channel over it.
-- **Power back cost at most 0.5 s,** where the thread's CHR report has 2 to 3 s for a peer
+- **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
   cycle does not, so the two are not the same fault.
 
