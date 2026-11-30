@@ -1749,15 +1749,21 @@ what is stored. A created link is explicit, so remove it yourself, after the mac
 ```ts
 import { QuickCHR, createNamedSocket, removeNamedSocket } from "@tikoci/quickchr";
 
-createNamedSocket("lab-switch", { mode: "dgram" });   // or omit mode: the platform default
-const r1 = await QuickCHR.start({ name: "r1", networks: ["user", { type: "socket", name: "lab-switch" }] });
-const r2 = await QuickCHR.start({ name: "r2", networks: ["user", { type: "socket", name: "lab-switch" }] });
+createNamedSocket("lab-switch");   // the platform default; or { mode: "listen-connect" }, …
+const machines = ["r1", "r2"];
 try {
+  // One at a time: on Windows' default (listen-connect) the listener starts first.
+  for (const name of machines) {
+    await QuickCHR.start({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
+  }
   // … use the link …
 } finally {
-  await r1.remove();
-  await r2.remove();
-  removeNamedSocket("lab-switch");   // yours to remove, after the machines on it
+  // Each machine on its own, so one failure does not strand the others — then the link,
+  // which is yours to remove and refuses while a machine is still on it.
+  for (const name of machines) {
+    await QuickCHR.get(name)?.remove().catch((e) => console.error(`remove ${name}:`, e));
+  }
+  removeNamedSocket("lab-switch");
 }
 ```
 

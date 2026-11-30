@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,6 +17,19 @@ import {
 	_resetSocketCache,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError } from "../../src/lib/types.ts";
+
+const REGISTRY_MODULE = join(import.meta.dir, "../../src/lib/socket-registry.ts");
+
+/** Run one registry call in a separate Bun process against this test's data dir. */
+function inOtherProcess(call: string): void {
+	const script = `import * as r from ${JSON.stringify(REGISTRY_MODULE)}; r.${call};`;
+	const child = Bun.spawnSync([process.execPath, "-e", script], {
+		env: { ...process.env, QUICKCHR_DATA_DIR: TEST_DIR },
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (child.exitCode !== 0) throw new Error(`other process failed: ${child.stderr.toString()}`);
+}
 
 /** A short base, not `import.meta.dir`: a `dgram` endpoint path is
  *  `<dir>/networks/<name>.<slot>.sock`, and the whole thing has to fit `sun_path`'s
@@ -524,5 +537,71 @@ describe("public lifecycle API (#336)", () => {
 
 		// The in-use guard reads the registry, not the caller's copy.
 		expect(removeNamedSocket("guarded")).toBe(true);
+	});
+});
+
+describe("review findings (#336) — cross-process reads, port range, validation edges", () => {
+	test("a link another process removes is gone here too", () => {
+		inOtherProcess(`createNamedSocket("elsewhere", { mode: "listen-connect", port: 4300 })`);
+		expect(getNamedSocket("elsewhere")?.port).toBe(4300);
+		expect(listNamedSockets().map((e) => e.name)).toContain("elsewhere");
+
+		inOtherProcess(`removeNamedSocket("elsewhere")`);
+		expect(getNamedSocket("elsewhere")).toBeUndefined();
+		expect(listNamedSockets().map((e) => e.name)).not.toContain("elsewhere");
+		expect(removeNamedSocket("elsewhere")).toBe(false);
+	});
+
+	test("a link another process changes is read as it now is", () => {
+		inOtherProcess(`createNamedSocket("moving", { mode: "dgram" })`);
+		expect(getNamedSocket("moving")?.members).toEqual([]);
+		inOtherProcess(`addSocketMember("moving", "chr-x")`);
+		expect(getNamedSocket("moving")?.members).toEqual(["chr-x"]);
+		expect(listNamedSockets().find((e) => e.name === "moving")?.members).toEqual(["chr-x"]);
+	});
+
+	test("this process's own write only outranks the disk briefly", async () => {
+		createNamedSocket("mine", { mode: "dgram" });
+		inOtherProcess(`removeNamedSocket("mine")`);
+		// Past the window that covers Bun-on-Windows' stale read-after-write.
+		await Bun.sleep(1_100);
+		expect(getNamedSocket("mine")).toBeUndefined();
+		expect(listNamedSockets()).toEqual([]);
+	});
+
+	test("automatic allocation never persists a port past 65535", () => {
+		createNamedSocket("top", { mode: "listen-connect", port: 65535 });
+		const next = createNamedSocket("after-top", { mode: "listen-connect" });
+		expect(next.port).toBe(4000);
+		const mcast = createNamedSocket("after-top-mcast", { mode: "mcast" });
+		expect(mcast.port).toBe(4001);
+	});
+
+	test("odd JavaScript values are refused with the registry's error, not a TypeError", () => {
+		const untyped = createNamedSocket as (name: string, opts?: unknown) => unknown;
+		const cases: [unknown, RegExp][] = [
+			[{ mode: 1n }, /Unknown mode 1n/],
+			[{ port: 4000n }, /got 4000n/],
+			[{ mode: "mcast", mcastGroup: Symbol("g") }, /got Symbol\(g\)/],
+			[{ [Symbol("autoCreated")]: true }, /Unknown option Symbol\(autoCreated\)/],
+			[{ mode: { toString: () => "dgram" } }, /Unknown mode an object/],
+		];
+		for (const [opts, message] of cases) {
+			let error: unknown;
+			try { untyped("odd", opts); } catch (e) { error = e; }
+			expect(error).toBeInstanceOf(QuickCHRError);
+			expect((error as QuickCHRError).code).toBe("INVALID_NETWORK");
+			expect((error as Error).message).toMatch(message);
+		}
+		expect(getNamedSocket("odd")).toBeUndefined();
+	});
+
+	test("an option that cannot apply is refused before the registry is touched", () => {
+		const networks = join(TEST_DIR, "networks");
+		rmSync(networks, { recursive: true, force: true });
+		expect(() => createNamedSocket("early", { mode: "dgram", port: 4000 })).toThrow(/uses no port/);
+		expect(() => createNamedSocket("early", { mcastGroup: "230.1.1.1", mode: "listen-connect" })).toThrow(/only applies/);
+		expect(() => createNamedSocket("../early")).toThrow(QuickCHRError);
+		expect(existsSync(networks)).toBe(false);
 	});
 });

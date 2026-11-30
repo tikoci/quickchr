@@ -25,6 +25,7 @@
 import { join } from "node:path";
 import {
 	createNamedSocket,
+	getNamedSocket,
 	QuickCHR,
 	removeNamedSocket,
 	type Channel,
@@ -658,16 +659,19 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	if (requestedSocketMode) {
 		// quickchr creates a named link on first use in the platform's mode; an explicit mode
 		// means creating the links first. Links created this way belong to the lab, not to
-		// their machines, so teardown removes them. A link is listed only once its create has
-		// succeeded — a failed create may have met someone else's link of the same name.
+		// their machines, so teardown removes them — and only them: a link is never listed
+		// under a name someone else's link already held.
 		for (const cableName of new Set(Object.values(CABLES).flat())) {
 			checkInterrupted();
 			const link = `${prefix}-${cableName}`;
 			if (cliMode) {
-				// Listed inside the tracked work, so an interrupt's teardown, which waits for it,
-				// always sees the link.
-				await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode])
-					.then(() => { createdLinks.push(link); }));
+				// Listed before the create runs: on Windows a console Ctrl-C reaches the CLI child
+				// too, and can end it after it has written the link but before it reports
+				// success. The name is checked free first, so whatever teardown finds under it is
+				// this lab's, and "not found" there means the create never got that far.
+				check(!getNamedSocket(link), `named link ${link} already exists`);
+				createdLinks.push(link);
+				await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]));
 			} else {
 				createNamedSocket(link, { mode: requestedSocketMode });
 				createdLinks.push(link);

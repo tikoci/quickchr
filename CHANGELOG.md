@@ -19,10 +19,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   library form of `quickchr networks sockets create|remove`. A link created this way belongs to
   the caller: stopping or removing every machine on it leaves it in place, and the caller removes
   it, after those machines (removal still refuses a link in use). Links that `start()` creates
-  for an unknown `socket::<name>` still go with their last machine. Options are checked at
-  runtime in the library, so a JavaScript caller gets the CLI's refusals before anything is
-  written: an unknown mode or option key (including `autoCreated`), a port outside 1–65535 or
-  on `dgram`, and a group that is not IPv4 multicast or not on `mcast`. Lookups return copies.
+  for an unknown `socket::<name>` still go with their last machine. The library checks options
+  at runtime, before anything is written, so a JavaScript caller gets the same refusals as the
+  CLI for an unknown mode, a port outside 1–65535 or on `dgram`, and a group that is not IPv4
+  multicast or not on `mcast`; it also refuses an unknown option key, `autoCreated` included.
+  Lookups read the registry from disk and return copies, so a link another process removed no
+  longer shows up in a long-running caller.
   `examples/mlag --socket-mode` creates and removes its links through it in library mode.
 
 - Link state by port name (#334): `chr.link("ether2", "down")`, the batch form
@@ -67,6 +69,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- A named socket created with an omitted port after one at port 65535 was given port 65536.
+  Allocation now takes the lowest free port from 4000 once it passes 65535 (#336).
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer
   time out against a running guest agent. The `0xFF` byte RouterOS sends before the
   sync reply was decoded as UTF-8 before it was stripped, so the reply never parsed and

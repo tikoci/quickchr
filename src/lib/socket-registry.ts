@@ -78,6 +78,7 @@ export interface SocketEntry {
 }
 
 const DEFAULT_START_PORT = 4000;
+const MAX_PORT = 65535;
 const DEFAULT_MCAST_GROUP = "230.0.0.1";
 
 /** `sun_path` is 104 bytes on macOS and 108 on Linux; QEMU rejects a longer path at
@@ -102,9 +103,30 @@ export function defaultSocketMode(platform: NodeJS.Platform = process.platform):
 // object + `in`-operator approach silently failed on windows-latest under Bun (CI #1).
 const _cache: Map<string, SocketEntry> = new Map();
 
+/** When this process last wrote each entry, for {@link recentOwnWrite}. */
+const _writtenAt: Map<string, number> = new Map();
+
+/** How long after this process writes an entry its own copy outranks the disk.
+ *
+ *  The cache answers Bun-on-Windows reads that return stale data *immediately* after a
+ *  write. Trusting it beyond that is wrong in the other direction: a link another process
+ *  removes or changes stays visible here for the life of this process — a long-lived
+ *  library caller saw a removed link listed, and a second `removeNamedSocket()` agree it
+ *  was gone. So lookups read the disk, and fall back to the cache only for an entry this
+ *  process wrote within this window. */
+const OWN_WRITE_GRACE_MS = 1_000;
+
+/** This process's own copy of an entry it wrote moments ago, else `undefined`. */
+function recentOwnWrite(name: string): SocketEntry | undefined {
+	const at = _writtenAt.get(name);
+	if (at === undefined || Date.now() - at > OWN_WRITE_GRACE_MS) return undefined;
+	return _cache.get(name);
+}
+
 /** Reset in-memory socket cache. Exported for test cleanup only. */
 export function _resetSocketCache(): void {
 	_cache.clear();
+	_writtenAt.clear();
 }
 
 export function getSocketRegistryDir(): string {
@@ -167,6 +189,7 @@ function saveEntry(entry: SocketEntry): void {
 	writeFileSync(tmp, JSON.stringify(entry, null, "\t") + "\n");
 	renameSync(tmp, target);
 	_cache.set(entry.name, entry);
+	_writtenAt.set(entry.name, Date.now());
 }
 
 /** How long to wait for another process to finish its read-modify-write. The critical
@@ -298,10 +321,9 @@ function reloadEntry(name: string): SocketEntry | undefined {
 /** Every port the registry has handed out — read from disk *and* from this process's
  *  cache.
  *
- *  `listNamedSockets()` seeds itself from `_cache` and only reads disk for names it does
- *  not already hold, so a cached entry whose on-disk port has since changed is never
- *  re-read. Allocating from it can then hand out a port another process is already
- *  using: cache `x` at 4000, let another process move `x` to 4001, and the next
+ *  This process's cache can hold an entry whose on-disk port another process has since
+ *  changed. Allocating from the cache alone could then hand out a port that is already
+ *  in use: cache `x` at 4000, let another process move `x` to 4001, and the next
  *  allocation here picks 4001.
  *
  *  Reading only from disk is not the fix either — the cache exists because Bun on
@@ -329,11 +351,23 @@ function portsInUse(): number[] {
 }
 
 /** Next free port. Callers hold the registry-wide lock, so the scan above and the write
- *  that follows it are one critical section against every other name. */
+ *  that follows it are one critical section against every other name.
+ *
+ *  One past the highest port in use, so a removed link's port is not handed straight to
+ *  the next one. Past 65535 — an explicit `port: 65535` puts it there — it takes the
+ *  lowest free port from 4000 instead, rather than persisting a port no socket can bind. */
 function allocatePort(): number {
-	const used = portsInUse();
-	if (used.length === 0) return DEFAULT_START_PORT;
-	return Math.max(...used) + 1;
+	const used = new Set(portsInUse());
+	if (used.size === 0) return DEFAULT_START_PORT;
+	const next = Math.max(...used) + 1;
+	if (next <= MAX_PORT) return next;
+	for (let port = DEFAULT_START_PORT; port <= MAX_PORT; port++) {
+		if (!used.has(port)) return port;
+	}
+	throw new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`No free port left for a named socket: every port from ${DEFAULT_START_PORT} to ${MAX_PORT} is taken by one. Remove unused links, or pass a port.`,
+	);
 }
 
 /** Register a named L2 link, owned by the caller.
@@ -351,6 +385,9 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 	if (typeof name !== "string") {
 		throw new QuickCHRError("INVALID_NAME", `A named socket's name must be a string, got ${typeof name}.`);
 	}
+	// Everything that can be refused from the arguments alone is refused here, before the
+	// lock: taking it creates the registry directory and a lock file.
+	assertValidResourceName(name, "named socket");
 	const options = assertCreateOptions(name, opts);
 	return withEntryLock(name, () => {
 		if (reloadEntry(name)) {
@@ -369,16 +406,17 @@ const CREATE_OPTION_KEYS: readonly string[] = ["mode", "port", "mcastGroup"] sat
 function assertCreateOptions(name: string, opts: unknown): NamedSocketOptions {
 	if (opts === undefined) return {};
 	if (typeof opts !== "object" || opts === null || Array.isArray(opts)) {
-		throw new QuickCHRError("INVALID_NETWORK", `Options for named socket "${name}" must be an object.`);
+		throw new QuickCHRError("INVALID_NETWORK", `Options for named socket "${name}" must be an object, got ${describeValue(opts)}.`);
 	}
 	// An unknown key is refused, not ignored: the CLI's `group` passed as an option
-	// would otherwise create a link on the default group, and `autoCreated` is not the caller's to set —
-	// an explicit link that deleted itself with its last machine would surprise its owner.
-	for (const key of Object.keys(opts)) {
-		if (!CREATE_OPTION_KEYS.includes(key)) {
+	// would otherwise create a link on the default group, and `autoCreated` is not the
+	// caller's to set — an explicit link that deleted itself with its last machine would
+	// surprise its owner. `Reflect.ownKeys`, so a symbol key is refused too.
+	for (const key of Reflect.ownKeys(opts)) {
+		if (typeof key !== "string" || !CREATE_OPTION_KEYS.includes(key)) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Unknown option "${key}" for named socket "${name}" — expected ${CREATE_OPTION_KEYS.join(", ")}.`,
+				`Unknown option ${describeValue(key)} for named socket "${name}" — expected ${CREATE_OPTION_KEYS.join(", ")}.`,
 			);
 		}
 	}
@@ -386,26 +424,60 @@ function assertCreateOptions(name: string, opts: unknown): NamedSocketOptions {
 	if (mode !== undefined && !(SOCKET_MODES as readonly unknown[]).includes(mode)) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`Unknown mode ${JSON.stringify(mode)} for named socket "${name}" — expected one of ${SOCKET_MODES.join(", ")}.`,
+			`Unknown mode ${describeValue(mode)} for named socket "${name}" — expected one of ${SOCKET_MODES.join(", ")}.`,
 		);
 	}
-	if (port !== undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) {
+	if (port !== undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > MAX_PORT)) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`port for named socket "${name}" must be an integer between 1 and 65535, got ${JSON.stringify(port) ?? String(port)}.`,
+			`port for named socket "${name}" must be an integer between 1 and ${MAX_PORT}, got ${describeValue(port)}.`,
 		);
 	}
 	if (mcastGroup !== undefined && (typeof mcastGroup !== "string" || !isIpv4Multicast(mcastGroup))) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`mcastGroup for named socket "${name}" must be an IPv4 multicast address (224.0.0.0–239.255.255.255), got ${JSON.stringify(mcastGroup) ?? String(mcastGroup)}.`,
+			`mcastGroup for named socket "${name}" must be an IPv4 multicast address (224.0.0.0–239.255.255.255), got ${describeValue(mcastGroup)}.`,
 		);
 	}
-	return {
+	const options: NamedSocketOptions = {
 		mode: mode as SocketMode | undefined,
 		port: port as number | undefined,
 		mcastGroup: mcastGroup as string | undefined,
 	};
+	assertOptionsApply(name, options.mode ?? defaultSocketMode(), options);
+	return options;
+}
+
+/** A caller's value, quoted for an error message. Never `JSON.stringify` on its own: that
+ *  throws a bare `TypeError` on a BigInt and prints `undefined` for a symbol. */
+function describeValue(value: unknown): string {
+	switch (typeof value) {
+		case "string": return JSON.stringify(value);
+		case "bigint": return `${value}n`;
+		case "symbol": return value.toString();
+		case "function": return "a function";
+		case "object": return value === null ? "null" : Array.isArray(value) ? "an array" : "an object";
+		default: return String(value);
+	}
+}
+
+/** Refuse an option the resolved mode has no use for. Silently dropping an option the
+ *  caller passed is the class of bug this whole area is about. */
+function assertOptionsApply(name: string, mode: SocketMode, opts: NamedSocketOptions): void {
+	if (opts.mcastGroup !== undefined && mode !== "mcast") {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`mcastGroup only applies to mode "mcast" — named socket "${name}" is ${mode}.`,
+		);
+	}
+	// The CLI rejects this; the library has to as well, or it can persist an entry whose
+	// port is meaningless and which nothing ever reports.
+	if (opts.port !== undefined && mode === "dgram") {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`port does not apply to mode "dgram" — named socket "${name}" is a unix datagram pair and uses no port.`,
+		);
+	}
 }
 
 /** Dotted-quad IPv4 in 224.0.0.0/4 — the only group QEMU's `-netdev socket,mcast=`
@@ -432,22 +504,7 @@ function createEntry(
 	assertValidResourceName(name, "named socket");
 
 	const mode = opts.mode ?? defaultSocketMode();
-	// Silently dropping an option the caller passed is the class of bug this whole
-	// area is about, so a group that cannot apply is an error rather than a no-op.
-	if (opts.mcastGroup !== undefined && mode !== "mcast") {
-		throw new QuickCHRError(
-			"INVALID_NETWORK",
-			`mcastGroup only applies to mode "mcast" — named socket "${name}" is ${mode}.`,
-		);
-	}
-	// The CLI rejects this; the library has to as well, or it can persist an entry whose
-	// port is meaningless and which nothing ever reports.
-	if (opts.port !== undefined && mode === "dgram") {
-		throw new QuickCHRError(
-			"INVALID_NETWORK",
-			`port does not apply to mode "dgram" — named socket "${name}" is a unix datagram pair and uses no port.`,
-		);
-	}
+	assertOptionsApply(name, mode, opts);
 
 	const mcastGroup = mode === "mcast" ? (opts.mcastGroup ?? DEFAULT_MCAST_GROUP) : undefined;
 
@@ -480,39 +537,36 @@ function createEntry(
 	return withRegistryLock(() => build(allocatePort()));
 }
 
-/** Look up a named socket. Returns a copy, or `undefined` when there is no such link. */
+/** Look up a named socket. Returns a copy, or `undefined` when there is no such link.
+ *
+ *  Read from disk each time, so a link another process created, changed or removed is
+ *  seen as it now is; see {@link OWN_WRITE_GRACE_MS} for the one exception. */
 export function getNamedSocket(name: string): SocketEntry | undefined {
-	const cached = _cache.get(name);
-	if (cached) return copyEntry(cached);
-	try {
-		const raw = JSON.parse(readFileSync(socketPath(name), "utf-8"));
-		const entry = normalizeEntry(raw);
-		_cache.set(name, entry);
-		return copyEntry(entry);
-	} catch {
-		return undefined;
-	}
+	const recent = recentOwnWrite(name);
+	if (recent) return copyEntry(recent);
+	const entry = reloadEntry(name);
+	return entry ? copyEntry(entry) : undefined;
 }
 
-/** Every named socket, explicit and auto-created alike (see `autoCreated`). Copies. */
+/** Every named socket, explicit and auto-created alike (see `autoCreated`). Copies, read
+ *  from disk as {@link getNamedSocket} is. */
 export function listNamedSockets(): SocketEntry[] {
 	const dir = getSocketRegistryDir();
-	const merged = new Map(_cache);
-	try {
-		for (const file of readdirSync(dir)) {
-			if (!file.endsWith(".json")) continue;
-			const name = file.replace(/\.json$/, "");
-			if (!merged.has(name)) {
-				try {
-					const raw = JSON.parse(readFileSync(join(dir, file), "utf-8"));
-					const entry = normalizeEntry(raw);
-					merged.set(name, entry);
-					_cache.set(name, entry);
-				} catch {}
-			}
-		}
-	} catch {}
-	return Array.from(merged.values(), copyEntry);
+	const found = new Map<string, SocketEntry>();
+	let files: string[] = [];
+	try { files = readdirSync(dir); } catch { /* no registry directory yet */ }
+	for (const file of files) {
+		if (!file.endsWith(".json")) continue;
+		const name = file.slice(0, -".json".length);
+		const entry = recentOwnWrite(name) ?? reloadEntry(name);
+		if (entry) found.set(name, entry);
+	}
+	// A directory scan right after a write can miss the new file on Bun for Windows.
+	for (const name of _writtenAt.keys()) {
+		const entry = found.has(name) ? undefined : recentOwnWrite(name);
+		if (entry) found.set(name, entry);
+	}
+	return Array.from(found.values(), copyEntry);
 }
 
 /** Remove a named socket and its endpoint files.
@@ -541,6 +595,7 @@ export function removeNamedSocket(name: string): boolean {
 function removeEntry(name: string): boolean {
 	const wasCached = _cache.has(name);
 	_cache.delete(name);
+	_writtenAt.delete(name);
 	// QEMU does not unlink its unix sockets on exit — it rebinds over a stale one, so
 	// they are harmless while the link exists, but removing the link should not leave
 	// them behind in the registry directory.

@@ -73,14 +73,32 @@ async function cleanupMachine(name: string): Promise<void> {
 /** The explicit-link half of #336, run after the link has carried traffic: removal is
  *  refused while machines use it, and removing them leaves it in place. */
 async function assertCallerOwnsLink(link: string, machines: string[]): Promise<void> {
+	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 	expect(() => removeNamedSocket(link)).toThrow(/in use by/);
 	expect(getNamedSocket(link)?.members.length).toBe(machines.length);
 
-	for (const machine of machines) await cleanupMachine(machine);
+	// Strict, unlike cleanupMachine(): a stop alone drops membership, so a remove() that
+	// failed quietly would still leave the link looking unused.
+	for (const machine of machines) {
+		const instance = QuickCHR.get(machine);
+		if (!instance) throw new Error(`${machine} vanished before its removal`);
+		await instance.remove();
+		expect(QuickCHR.get(machine)).toBeUndefined();
+	}
 
 	const left = getNamedSocket(link);
 	expect(left?.autoCreated).toBe(false);
 	expect(left?.members).toEqual([]);
+}
+
+/** A loopback TCP port nothing is listening on right now. The registry allocates from
+ *  4000 upwards without asking the host, so the Windows arm passes one of these instead
+ *  (#332: live tests use ports that are actually free). */
+function freeTcpPort(): number {
+	const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+	const { port } = probe;
+	probe.stop(true);
+	return port;
 }
 
 /** Structural, so neither arm needs a static import of quickchr.ts at module scope. */
@@ -210,10 +228,11 @@ describe.skipIf(SKIP || !IS_WINDOWS)("named socket default transport — listen-
 		let connector: Instance | undefined;
 
 		// No `mode`: the point is the transport a bare `networks sockets create` picks
-		// here, not one this test names.
-		const created = createNamedSocket(LC_LINK);
+		// here, not one this test names. The port is one the host has free.
+		const port = freeTcpPort();
+		const created = createNamedSocket(LC_LINK, { port });
 		expect(created.mode).toBe("listen-connect");
-		expect(typeof created.port).toBe("number");
+		expect(created.port).toBe(port);
 
 		try {
 			// Start order is load-bearing, unlike the dgram arm: slot 0 takes `listen=`
