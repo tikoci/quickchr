@@ -712,8 +712,8 @@ Inputs split into **platforms** (where), **targets** (which RouterOS), **modes**
 | Platform id | Runner | CHR arch | Accel | Full-suite timeout |
 |-------------|--------|----------|-------|--------------------|
 | `linux-x86` | ubuntu-latest | x86 | KVM | 60 min |
-| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 75 min |
-| `macos-arm64` | macos-15 | arm64 | **TCG** | 75 min |
+| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 85 min |
+| `macos-arm64` | macos-15 | arm64 | **TCG** | 85 min |
 | `macos-x86` | macos-15-intel | x86 | **HVF** | 300 min (90 with `tcg-smoke`/`test-filter`) |
 | `windows-x86` | windows-latest | x86 | TCG | 300 min (90 with `tcg-smoke`/`test-filter`) |
 
@@ -742,11 +742,19 @@ Re-run the probe
 
 **`linux-arm64` is a TCG leg.** It read "KVM if available" until 2026-10-22, but every
 `main.yml` run from 2026-09-20 on detected `tcg` (12 of 12). Its `long` budget class
-(75 min job / 65 min test step) exists because the full TCG suite outgrew the 50 min
+(now 85 min job / 75 min test step) exists because the full TCG suite outgrew the 50 min
 standard step once #189 added `restart-timeout.test.ts`: the last file, `start-stop`,
 needs about 488 s and was cut to a 457 s cap (#151). `long` is a measured size, not
 headroom for hangs. Re-measure before adding another slow file to the suite, and
 retune if the drift warning ever reports `kvm` on this leg.
+
+It was 75/65 until #340 and #341 added `nic-properties` (~104 s) and `link-state`
+(112–121 s) under TCG. `start-stop` still needs about 486 s (486.7, 486.6 and 485.9 s on
+the three green `main` runs of 2026-11-30). Its cap fell from 693 s to 579 s and then
+489 s, which passed with 3 s to spare. On the next run (`a88f7b4`, run 46474697180),
+ordinary run-to-run variance left it 465 s and the watchdog killed it; every file that
+ran had passed. The other files took about 3,120 s on that run, so the 75 min step leaves
+`start-stop` about 1,065 s.
 
 **`macos-arm64` moved to `long` for the same reason.** #227 added `set-package.test.ts`
 (~84 s under TCG). Together with run-to-run variance (including MikroTik download
