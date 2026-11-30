@@ -1,0 +1,295 @@
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { formatNetworks } from "../../src/cli/format.ts";
+import {
+	assignMacs,
+	deviceArgs,
+	hasUserModeNetwork,
+	normalizeNetworkInput,
+	parseNetworkInput,
+	parseNetworkSpecifier,
+	resolveAllNetworks,
+	resolveStartNetworks,
+	type ResolutionContext,
+} from "../../src/lib/network.ts";
+import { buildNetworkArgs } from "../../src/lib/qemu.ts";
+import { loadMachine, saveMachine } from "../../src/lib/state.ts";
+import { QuickCHRError, type MachineState, type NetworkConfig, type NetworkInput } from "../../src/lib/types.ts";
+
+/**
+ * Per-NIC reported speed and duplex (#335). RouterOS gives an 802.3ad bond member
+ * LACP key 0 unless its virtio NIC reports a rate and full duplex; these are the
+ * opt-in properties that set them. Omitted properties must emit exactly today's argv.
+ */
+
+function invalid(fn: () => unknown): string {
+	try {
+		fn();
+	} catch (e) {
+		if (e instanceof QuickCHRError && e.code === "INVALID_NETWORK") return e.message;
+		throw e;
+	}
+	throw new Error("expected INVALID_NETWORK");
+}
+
+describe("parseNetworkInput — CLI comma options", () => {
+	test("with no options it is exactly parseNetworkSpecifier", () => {
+		for (const raw of ["user", "shared", "auto", "vmnet-shared", "wifi", "bridged:en0", "tap:tap0",
+			"socket::bond-a", "socket:listen:4001", "socket:connect:4001", "socket:mcast:230.0.0.1:4001"]) {
+			expect(parseNetworkInput(raw)).toEqual(parseNetworkSpecifier(raw));
+		}
+		expect(parseNetworkInput("user")).toBe("user");
+	});
+
+	test("a named socket takes speed and duplex", () => {
+		expect(parseNetworkInput("socket::bond-a,speed=10000,duplex=full")).toEqual({
+			type: "socket", name: "bond-a", speed: 10000, duplex: "full",
+		});
+	});
+
+	test("a string shorthand becomes its object equivalent", () => {
+		expect(parseNetworkInput("user,speed=1000,duplex=full")).toEqual({ type: "user", speed: 1000, duplex: "full" });
+		expect(parseNetworkInput("auto,duplex=half")).toEqual({ type: "shared", duplex: "half" });
+		expect(parseNetworkInput("wifi,speed=100")).toEqual({ type: "bridged", iface: "wifi", speed: 100 });
+	});
+
+	test("the first comma ends a colon-qualified base", () => {
+		expect(parseNetworkInput("socket:mcast:230.0.0.1:4001,duplex=half")).toEqual({
+			type: "socket-mcast", group: "230.0.0.1", port: 4001, duplex: "half",
+		});
+		expect(parseNetworkInput("bridged:en0,speed=2500")).toEqual({ type: "bridged", iface: "en0", speed: 2500 });
+	});
+
+	test("each property is independently optional, in either order", () => {
+		expect(parseNetworkInput("socket::l,speed=1000")).toEqual({ type: "socket", name: "l", speed: 1000 });
+		expect(parseNetworkInput("socket::l,duplex=full")).toEqual({ type: "socket", name: "l", duplex: "full" });
+		expect(parseNetworkInput("socket::l,duplex=full,speed=1000")).toEqual({
+			type: "socket", name: "l", speed: 1000, duplex: "full",
+		});
+	});
+
+	test("speed takes QEMU's whole int32 range", () => {
+		expect(parseNetworkInput("user,speed=1")).toEqual({ type: "user", speed: 1 });
+		expect(parseNetworkInput("user,speed=2147483647")).toEqual({ type: "user", speed: 2147483647 });
+	});
+
+	test("refuses unknown, repeated, empty and malformed options", () => {
+		expect(invalid(() => parseNetworkInput("user,mtu=9000"))).toContain('Unknown network option "mtu"');
+		expect(invalid(() => parseNetworkInput("user,speed=10,speed=100"))).toContain("given twice");
+		expect(invalid(() => parseNetworkInput("user,"))).toContain("Empty option");
+		expect(invalid(() => parseNetworkInput("user,,speed=10"))).toContain("Empty option");
+		expect(invalid(() => parseNetworkInput("user,speed=10,"))).toContain("Empty option");
+		expect(invalid(() => parseNetworkInput("user,speed"))).toContain("not key=value");
+		expect(invalid(() => parseNetworkInput("user,=10"))).toContain("not key=value");
+	});
+
+	test("refuses a speed that is not a whole Mbps in range", () => {
+		for (const bad of ["0", "-1", "1e4", "0x10", "10G", "10.5", "", " 10", "2147483648", "1000abc"]) {
+			expect(invalid(() => parseNetworkInput(`socket::l,speed=${bad}`))).toContain("speed must be");
+		}
+	});
+
+	test("refuses a duplex other than exactly full or half", () => {
+		for (const bad of ["FULL", "Full", "auto", "", "full:x"]) {
+			expect(invalid(() => parseNetworkInput(`socket::l,duplex=${bad}`))).toContain("duplex must be");
+		}
+	});
+
+	test("a colon in an option value is read as the value, not a base qualifier", () => {
+		// `full:x` reaches the duplex check (and fails as a duplex), not the socket grammar.
+		expect(invalid(() => parseNetworkInput("socket:listen:4001,duplex=full:x"))).toContain("duplex must be");
+	});
+
+	test("an error in the base is still the base parser's error", () => {
+		expect(invalid(() => parseNetworkInput("socket:listen:0,speed=10"))).toContain("valid port number");
+		expect(invalid(() => parseNetworkInput("nope,speed=10"))).toContain("Unknown network specifier");
+	});
+
+	test("parseNetworkSpecifier refuses a comma rather than folding it into a name", () => {
+		// Before #335, `bridged:en0,speed=1` became iface "en0,speed=1".
+		expect(invalid(() => parseNetworkSpecifier("bridged:en0,speed=1"))).toContain("contains a comma");
+	});
+});
+
+describe("normalizeNetworkInput — library object forms", () => {
+	test("plain and object shorthands store the same string specifier", () => {
+		expect(normalizeNetworkInput("user")).toEqual({ specifier: "user" });
+		expect(normalizeNetworkInput({ type: "user" })).toEqual({ specifier: "user" });
+		expect(normalizeNetworkInput({ type: "shared" })).toEqual({ specifier: "shared" });
+		expect(normalizeNetworkInput({ type: "vmnet-shared", duplex: "full" })).toEqual({ specifier: "vmnet-shared", duplex: "full" });
+	});
+
+	test("properties are lifted out of the transport specifier", () => {
+		expect(normalizeNetworkInput({ type: "socket", name: "x", speed: 10000, duplex: "full" })).toEqual({
+			specifier: { type: "socket", name: "x" }, speed: 10000, duplex: "full",
+		});
+	});
+
+	test("an explicit undefined is the same as omitted", () => {
+		expect(normalizeNetworkInput({ type: "socket", name: "x", speed: undefined, duplex: undefined })).toEqual({
+			specifier: { type: "socket", name: "x" },
+		});
+	});
+
+	test("refuses out-of-contract values from untyped callers", () => {
+		for (const speed of [0, -1, 1.5, Number.NaN, 2147483648, "1000"]) {
+			const input = { type: "user", speed } as unknown as NetworkInput;
+			expect(invalid(() => normalizeNetworkInput(input))).toContain("speed must be");
+		}
+		const duplex = { type: "user", duplex: "FULL" } as unknown as NetworkInput;
+		expect(invalid(() => normalizeNetworkInput(duplex))).toContain("duplex must be");
+	});
+});
+
+describe("resolveStartNetworks — per-NIC properties", () => {
+	test("properties stay on the NIC they were given to", () => {
+		const nets = resolveStartNetworks([
+			{ type: "user" },
+			{ type: "socket", name: "bond-a", speed: 10000, duplex: "full" },
+			{ type: "socket", name: "bond-b" },
+		]);
+		expect(nets).toEqual([
+			{ specifier: "user", id: "net0" },
+			{ specifier: { type: "socket", name: "bond-a" }, id: "net1", speed: 10000, duplex: "full" },
+			{ specifier: { type: "socket", name: "bond-b" }, id: "net2" },
+		]);
+	});
+
+	test("an object-form user NIC is still the user NIC", () => {
+		expect(hasUserModeNetwork(resolveStartNetworks([{ type: "user", speed: 1000, duplex: "full" }]))).toBe(true);
+	});
+
+	test("properties change neither NIC count, order, ids nor MACs", () => {
+		const plain = assignMacs("sun", resolveStartNetworks(["user", { type: "socket", name: "a" }, { type: "socket", name: "b" }]));
+		const withProps = assignMacs("sun", resolveStartNetworks([
+			{ type: "user", speed: 1000 },
+			{ type: "socket", name: "a", speed: 10000, duplex: "full" },
+			{ type: "socket", name: "b", duplex: "half" },
+		]));
+		expect(withProps.map((n) => [n.id, n.mac, n.specifier])).toEqual(plain.map((n) => [n.id, n.mac, n.specifier]));
+	});
+});
+
+describe("NIC device emission — speed and duplex", () => {
+	const linuxCtx: ResolutionContext = {
+		platform: { os: "linux", hostArch: "x64", packageManager: "apt", accelAvailable: ["kvm"] },
+	};
+	const inputs: NetworkInput[] = [
+		{ type: "user", speed: 1000, duplex: "full" },
+		{ type: "socket-listen", port: 5201, speed: 10000 },
+		{ type: "socket-connect", port: 5202, duplex: "half" },
+		{ type: "socket-listen", port: 5203 },
+	];
+
+	function resolvedDevices(networks: NetworkConfig[]): string[] {
+		return resolveAllNetworks(networks, linuxCtx)
+			.flatMap((n) => n.resolved?.qemuNetdevArgs ?? [])
+			.filter((a) => a.startsWith("virtio-net-pci"));
+	}
+
+	function fallbackDevices(networks: NetworkConfig[]): string[] {
+		const args: string[] = [];
+		buildNetworkArgs(args, {}, networks);
+		return args.filter((a) => a.startsWith("virtio-net-pci"));
+	}
+
+	for (const [label, devices] of [["resolved", resolvedDevices], ["fallback", fallbackDevices]] as const) {
+		test(`${label} path emits exactly the properties each NIC was given`, () => {
+			const nets = assignMacs("sun", resolveStartNetworks(inputs));
+			const lines = devices(nets);
+			expect(lines).toEqual(nets.map((n) => {
+				const tail = [n.speed !== undefined ? `speed=${n.speed}` : "", n.duplex ? `duplex=${n.duplex}` : ""]
+					.filter(Boolean).map((p) => `,${p}`).join("");
+				return `virtio-net-pci,netdev=${n.id},mac=${n.mac}${tail}`;
+			}));
+			expect(lines[0]).toEndWith(",speed=1000,duplex=full");
+			expect(lines[1]).toEndWith(",speed=10000");
+			expect(lines[2]).toEndWith(",duplex=half");
+			expect(lines[3]).not.toMatch(/speed=|duplex=/);
+		});
+	}
+
+	test("a NIC without the properties emits the pre-#335 device line", () => {
+		expect(deviceArgs({ specifier: "user", id: "net0" })).toEqual(["-device", "virtio-net-pci,netdev=net0"]);
+		expect(deviceArgs({ specifier: "user", id: "net0", mac: "02:00:00:00:00:01" }))
+			.toEqual(["-device", "virtio-net-pci,netdev=net0,mac=02:00:00:00:00:01"]);
+	});
+});
+
+describe("persistence", () => {
+	const TEST_DIR = join(import.meta.dir, ".tmp-nic-properties");
+	const origDataDir = process.env.QUICKCHR_DATA_DIR;
+
+	beforeEach(() => {
+		rmSync(TEST_DIR, { recursive: true, force: true });
+		process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+	});
+	afterEach(() => {
+		rmSync(TEST_DIR, { recursive: true, force: true });
+		if (origDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
+		else process.env.QUICKCHR_DATA_DIR = origDataDir;
+	});
+
+	function machine(networks: NetworkConfig[]): MachineState {
+		return {
+			name: "nic-props", version: "7.25.2", arch: "x86", cpu: 1, mem: 256,
+			networks, ports: {}, packages: [], portBase: 9100, excludePorts: [],
+			extraPorts: [], createdAt: new Date(0).toISOString(), status: "stopped",
+			machineDir: join(TEST_DIR, "machines", "nic-props"),
+		} as unknown as MachineState;
+	}
+
+	test("machine.json keeps speed and duplex, so a restart emits them again", () => {
+		const networks = assignMacs("nic-props", resolveStartNetworks([
+			"user", { type: "socket", name: "bond-a", speed: 10000, duplex: "full" },
+		]));
+		saveMachine(machine(networks));
+		const reloaded = loadMachine("nic-props");
+		expect(reloaded?.networks[1]).toMatchObject({ speed: 10000, duplex: "full" });
+		const args: string[] = [];
+		buildNetworkArgs(args, {}, reloaded?.networks ?? []);
+		expect(args.filter((a) => a.startsWith("virtio-net-pci"))[1]).toEndWith(",speed=10000,duplex=full");
+	});
+
+	test("legacy state without the fields boots with today's argv", () => {
+		const networks = assignMacs("nic-props", resolveStartNetworks(["user", { type: "socket", name: "bond-a" }]));
+		saveMachine(machine(networks));
+		const reloaded = loadMachine("nic-props");
+		expect(reloaded?.networks.every((n) => !("speed" in n) && !("duplex" in n))).toBe(true);
+	});
+});
+
+describe("display", () => {
+	test("formatNetworks reads back the --add-network suffix", () => {
+		expect(formatNetworks([
+			{ specifier: "user", id: "net0" },
+			{ specifier: { type: "socket", name: "bond-a" }, id: "net1", speed: 10000, duplex: "full" },
+			{ specifier: { type: "socket", name: "bond-b" }, id: "net2", duplex: "half" },
+		])).toBe("user, socket::bond-a,speed=10000,duplex=full, socket::bond-b,duplex=half");
+	});
+});
+
+describe("CLI", () => {
+	const TEST_DIR = join(import.meta.dir, ".tmp-nic-properties-cli");
+	const CLI = join(import.meta.dir, "../../src/cli/index.ts");
+
+	afterEach(() => rmSync(TEST_DIR, { recursive: true, force: true }));
+
+	test("a malformed option is refused before any machine state exists", async () => {
+		const proc = Bun.spawn([process.execPath, CLI, "add", "lab", "--version", "7.25.2", "--arch", "x86",
+			"--add-network", "user", "--add-network", "socket::bond-a,speed=fast"], {
+			env: { ...process.env, QUICKCHR_DATA_DIR: TEST_DIR, HOME: join(TEST_DIR, "home"), NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" },
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [stdout, stderr, code] = await Promise.all([
+			new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+		]);
+		expect(code).not.toBe(0);
+		expect(`${stdout}${stderr}`).toContain("speed must be");
+		const machines = join(TEST_DIR, "machines");
+		expect(existsSync(machines) ? readdirSync(machines) : []).toEqual([]);
+	});
+});

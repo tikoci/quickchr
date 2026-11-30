@@ -3,9 +3,9 @@
  * quickchr CLI entry point — command router.
  */
 
-import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, ServiceName, NetworkSpecifier, ReceivePort } from "../lib/types.ts";
+import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
-import { hasUserModeNetwork, parseNetworkSpecifier } from "../lib/network.ts";
+import { hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
 import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
@@ -222,11 +222,11 @@ export function deviceModeFromFlags(
 }
 
 /** Build networks array from --add-network and --no-network. */
-function buildNetworks(flags: Record<string, string | boolean | string[]>): NetworkSpecifier[] | undefined {
-	const specs: NetworkSpecifier[] = [];
+function buildNetworks(flags: Record<string, string | boolean | string[]>): NetworkInput[] | undefined {
+	const specs: NetworkInput[] = [];
 
 	for (const raw of flagList(flags, "add-network")) {
-		specs.push(parseNetworkSpecifier(raw));
+		specs.push(parseNetworkInput(raw));
 	}
 
 	// --no-network → explicitly empty. With --add-network too it would silently drop
@@ -3910,6 +3910,8 @@ Options:
                         MIKROTIK_WEB_PASSWORD, then the secret store).
   --add-network <spec>  Add a network NIC (repeatable). Specs: user, shared, bridged:<if>,
                         socket::<name>, tap:<if>. Default: single user NIC.
+                        Append NIC options after a comma: <spec>,speed=<Mbps>,duplex=full|half
+                        (e.g. socket::bond-a,speed=10000,duplex=full for an LACP member).
   --no-network          Start with no NICs (headless)
   --qemu-arg <arg>      Extra QEMU argv element, appended verbatim after quickchr's
                         own args (repeatable, one element per flag; use
@@ -4030,6 +4032,8 @@ Options:
   --no-api-ssl          Exclude API-SSL port mapping
   --add-network <spec>  Add a network NIC (repeatable). Specs: user, shared, bridged:<if>,
                         socket::<name>, tap:<if>. Default: single user NIC.
+                        Append NIC options after a comma: <spec>,speed=<Mbps>,duplex=full|half
+                        (e.g. socket::bond-a,speed=10000,duplex=full for an LACP member).
   --no-network          Start with no NICs (headless)
   --install-all-packages  Install all packages from all_packages.zip
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited

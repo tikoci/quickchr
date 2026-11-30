@@ -100,9 +100,10 @@ forum thread
   containerlab CHR nodes avoid the bridge with `tc` redirects between the veth and the tap.
 - **A CHR port needs to report full duplex, or LACP never starts.** QEMU's virtio-net leaves
   speed and duplex unspecified by default; RouterOS then shows the port with no rate and
-  `full-duplex: no`, and gives the bond member LACP key 0. The bond never forms. The lab passes
-  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full` through
-  `qemuArgs` / `--qemu-arg`, so every port reports `10Gbps` full duplex. The narrowin suite
+  `full-duplex: no`, and gives the bond member LACP key 0. The bond never forms. The lab gives
+  every cable NIC `speed: 10000, duplex: "full"` (on the CLI,
+  `--add-network socket::<link>,speed=10000,duplex=full`), so every cable port reports
+  `10Gbps` full duplex. The narrowin suite
   hit the same wall in containerlab
   ([ADR 0008](https://github.com/narrowin/mikrotik-mlag-testsuite/blob/main/docs/adr/0008-labs-need-containerlab-with-native-chr-support-and-the-qemu-wrapper-is-retired.md)).
 - **MLAG makes two switches one LACP partner.** The script checks that both of a host's bond
@@ -230,9 +231,6 @@ As an external consumer:
   exposes (`monitor("set_link net1 off")`), so the `--cli` driver still uses the library for
   cable faults. The caller also has to know that `ether<N>` is netdev `net<N-1>`.
   ([#334](https://github.com/tikoci/quickchr/issues/334))
-- **NIC speed and duplex go through a raw QEMU passthrough.** `-global` works because it
-  sets defaults for every `virtio-net-pci` device; quickchr has no per-NIC option.
-  ([#335](https://github.com/tikoci/quickchr/issues/335))
 - **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
   `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
   ([#334](https://github.com/tikoci/quickchr/issues/334))

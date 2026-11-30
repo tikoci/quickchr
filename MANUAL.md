@@ -1553,6 +1553,45 @@ Resolution chains:
 > `socket:listen:5000` on the command line is `{ type: "socket-listen", port: 5000 }`
 > in TypeScript.
 
+### NIC speed and duplex (`,speed=…,duplex=…`)
+
+A NIC can report a link speed and duplex to RouterOS. Put them after the
+specifier, each after a comma:
+
+```sh
+quickchr start lab --add-network user \
+  --add-network socket::bond-a,speed=10000,duplex=full \
+  --add-network socket::bond-b,speed=10000,duplex=full
+```
+
+**An 802.3ad (LACP) bond member needs both.** With neither set, the NIC reports
+no rate and `full-duplex: no`, RouterOS gives the bond member LACP key 0, and
+the bond never forms.
+
+- `speed=<Mbps>` is a whole number from 1 to 2147483647 (QEMU's own limit), so
+  `10000` is 10 Gbit/s. `duplex=` is `full` or `half`.
+- **Each option is independent**, and the options work after any specifier
+  (`user,speed=1000`, `socket:mcast:230.0.0.1:4001,duplex=full`). The first comma
+  ends the specifier. Unknown or repeated options, an empty segment and a
+  malformed value are refused before anything is created.
+- **Omitted means what it always did.** QEMU's default is no rate and duplex
+  unknown, and quickchr changes neither default.
+- **These are values the NIC reports, not shaping.** Traffic does not slow down
+  to the speed, and the speed doesn't change the CHR license's rate limit. They
+  do feed what RouterOS derives from the rate, such as STP path cost.
+- **They're fixed at creation**, saved in `machine.json` and used on every
+  boot. `list` and `status` show them in the same `,speed=…,duplex=…` form.
+- **A `--qemu-arg=-global --qemu-arg=virtio-net-pci.speed=…` still works**, but
+  it only fills NICs that don't set the option themselves: a per-NIC value
+  always wins (checked on QEMU 11.1.2).
+
+In the library, the object forms take `speed` and `duplex` directly:
+`{ type: "socket", name: "bond-a", speed: 10000, duplex: "full" }`. The string
+shorthands have object equivalents for this, `{ type: "user", speed: 1000 }`
+and likewise `shared` and `vmnet-shared`. The plain string `"user"` stays valid.
+The type is `NetworkInput` (`StartOptions.networks`). `examples/mlag/` uses
+both forms.
+
 ### Receive slots (`--receive`)
 
 A **receive slot** names a port for traffic the *guest sends* to the host (TZSP

@@ -89,6 +89,36 @@ export type NetworkSpecifier =
 	/** Pre-created user-owned TAP on Linux (no quickchr setup). */
 	| { type: "tap"; ifname: string };
 
+/** Duplex a virtio NIC reports to the guest (QEMU `virtio-net-pci,duplex=`). */
+export type NicDuplex = "full" | "half";
+
+/** Link properties a virtio NIC reports to the guest (#335).
+ *
+ *  These set what RouterOS reads as the port's rate and duplex. They do not shape
+ *  bandwidth. Each one is independently optional. Omitted means QEMU's own default:
+ *  no rate, and duplex unknown, which RouterOS shows as `full-duplex: no`. That
+ *  default is why an 802.3ad bond gives a member LACP key 0 and never forms; set both
+ *  (e.g. `speed: 10000, duplex: "full"`) on every bond member. */
+export interface NicProperties {
+	/** Reported link speed in Mbps (QEMU `speed=`): a positive integer up to
+	 *  2147483647. */
+	speed?: number | undefined;
+	/** Reported duplex (QEMU `duplex=`). */
+	duplex?: NicDuplex | undefined;
+}
+
+/** One NIC as `StartOptions.networks` takes it: a {@link NetworkSpecifier}, or an
+ *  object form carrying {@link NicProperties} as well (#335).
+ *
+ *  Every object specifier takes the properties directly
+ *  (`{type:"socket", name:"x", speed:10000, duplex:"full"}`). The string shorthands
+ *  have object equivalents for this: `{type:"user"}`, `{type:"shared"}` and
+ *  `{type:"vmnet-shared"}`. Plain `"user"` remains valid and means the same NIC. */
+export type NetworkInput =
+	| NetworkSpecifier
+	| (Extract<NetworkSpecifier, object> & NicProperties)
+	| ({ type: "user" | "shared" | "vmnet-shared" } & NicProperties);
+
 /** Result of resolving a NetworkSpecifier on a specific platform. */
 export interface ResolvedNetwork {
 	/** QEMU -netdev and -device argument pairs. */
@@ -115,6 +145,11 @@ export interface NetworkConfig {
 	 *  Never reassigned: changing it on a booted machine orphans RouterOS's interface
 	 *  identity. Absent on machines created before #154, which keep QEMU's defaults. */
 	mac?: string;
+	/** Reported link speed in Mbps (#335). Set at creation and persisted; absent
+	 *  emits no `speed=`, which is QEMU's default and every machine's before #335. */
+	speed?: number;
+	/** Reported duplex (#335). Same persistence and default as `speed`. */
+	duplex?: NicDuplex;
 	/** Resolved QEMU args (populated at launch time, not persisted). */
 	resolved?: ResolvedNetwork;
 }
@@ -547,8 +582,11 @@ export interface StartOptions {
 	 *  @example
 	 *  // management + host-visible L2 (e.g. to receive MNDP on the host):
 	 *  networks: ["user", { type: "socket-connect", port: hostTcpServerPort }]
+	 *  @example
+	 *  // an LACP bond member: RouterOS needs a reported rate and full duplex (#335)
+	 *  networks: ["user", { type: "socket", name: "bond-a", speed: 10000, duplex: "full" }]
 	 */
-	networks?: NetworkSpecifier[] | undefined;
+	networks?: NetworkInput[] | undefined;
 	/** @deprecated Ignored — nothing ever read it, so it never installed anything (#193).
 	 *  `quickchr doctor` lists missing host dependencies. To be removed in a later minor. */
 	installDeps?: boolean;
