@@ -315,6 +315,47 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	return { mode, steady, steadySeconds: (s1 - s0) / 1000, linkDown, linkUp, powerCut };
 }
 
+// ── Phase 2b: a boot-time filter created off and switched with qom-set ───────────────
+
+async function toggleCase(): Promise<Record<string, unknown>> {
+	const mode = (platform() === "win32" ? "listen-connect" : "dgram") as SocketMode;
+	const link = `lab-fd-${uid}-toggle`;
+	createNamedSocket(link, { mode });
+	links.push(link);
+	const file = join(work, "toggle-a.pcap");
+	const nets = ["user" as const, { type: "socket" as const, name: link }];
+	// A boot-time filter (boot() names it boot0), switched off once the guest is up.
+	const a = await boot("toggle-a", nets, [["net1", file]]);
+	await hmp(a, "qom-set /objects/boot0 status off");
+	const b = await boot("toggle-b", nets, []);
+	await run(a, "/ip/address/add address=10.97.0.1/24 interface=ether2");
+	await run(b, "/ip/address/add address=10.97.0.2/24 interface=ether2");
+	await until("first ping", async () => pingStats(await run(a, "/ping 10.97.0.2 count=1")).received === 1, 60_000);
+	const own = macOf(a, 1);
+	const requests = async () => (await readPcap(file)).frames.filter(f => f.kind === "icmp-request" && f.src === own);
+	const offBefore = (await requests()).length;
+	await hmp(a, "qom-set /objects/boot0 status on");
+	const t0 = Date.now();
+	await run(a, "/ping 10.97.0.2 count=5 interval=100ms");
+	const on = await requests();
+	await hmp(a, "qom-set /objects/boot0 status off");
+	await run(a, "/ping 10.97.0.2 count=5 interval=100ms");
+	const offAfter = (await requests()).length;
+	const age = t0 - (spawnedAt.get(a.name) ?? t0);
+	const row = {
+		mode,
+		requestsWhileOffBefore: offBefore,
+		requestsWhileOn: on.length,
+		requestsAfterOffAgain: offAfter - on.length,
+		// A boot-time filter: ≈ 0 once the host's UTC offset is taken out (none with TZ=UTC).
+		offsetMinusTzMs: Math.round((on[0]?.tsMs ?? Number.NaN) - t0 - tzOffsetMs),
+		vmAgeAtFirstOnMs: age,
+		tzEnv: process.env.TZ ?? null,
+	};
+	await teardown();
+	return row;
+}
+
 // ── Phase 3: cost — guest download through user-mode NAT with and without a dump ──────
 
 async function costCase(): Promise<Record<string, unknown>> {
@@ -406,6 +447,11 @@ async function main(): Promise<void> {
 			console.log("\n── LACP / set_link / power cut");
 			results.lacp = await lacpCase();
 			console.log(JSON.stringify(results.lacp, null, 1));
+		}
+		if (phases.includes("toggle")) {
+			console.log("\n── status=off filter switched with qom-set");
+			results.toggle = await toggleCase();
+			console.log(JSON.stringify(results.toggle));
 		}
 		if (phases.includes("cost")) {
 			console.log("\n── cost");
