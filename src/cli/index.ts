@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
-import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
+import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
 import { QuickCHRError } from "../lib/types.ts";
 import { CENTRS_EXEC_TIP, CENTRS_SEE_ALSO, tip, tipsForError } from "./tips.ts";
 import {
@@ -83,14 +83,9 @@ export function parseFlags(
 }
 
 /** Repeats accumulate the same way in both spellings, so `--package=a --package b`
- *  keeps both (#231). Single-value readers take the last one through `flag()`.
- *
- *  A value flag already given bare (`true`) stays `true`: a later occurrence with a
- *  value must not erase the missing one, or `valuelessFlags()` never sees it and
- *  `--link ether2 --link --link ether3=up` applied ether3 alone (#334 review). */
+ *  keeps both (#231). Single-value readers take the last one through `flag()`. */
 function appendFlagValue(flags: Record<string, string | boolean | string[]>, key: string, value: string): void {
 	const existing = flags[key];
-	if (existing === true) return;
 	if (Array.isArray(existing)) existing.push(value);
 	else if (typeof existing === "string") flags[key] = [existing, value];
 	else flags[key] = value;
@@ -2336,8 +2331,12 @@ async function cmdSet(argv: string[]) {
 	const receiveRemove = flagList(flags, "no-receive");
 	const wantsReceive = receiveAdd.length > 0 || receiveRemove.length > 0;
 
-	// Every --link assignment is parsed before any applies (#334).
-	const linkValues = flagList(flags, "link");
+	// Every --link assignment is parsed before any applies (#334). Read per occurrence
+	// from argv: the merged flags lose a bare `--link` (or `--no-link`) once a later
+	// occurrence carries a value, and the batch would then apply without it.
+	const linkScan = linkFlagValues(argv);
+	if (linkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", linkScan.error);
+	const linkValues = linkScan.values;
 	if (linkValues.length > 0) {
 		const { parseLinkAssignments } = await import("../lib/link.ts");
 		const links = parseLinkAssignments(linkValues);

@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
+import { linkFlagValues } from "../../src/cli/flags.ts";
 import { parseFlags } from "../../src/cli/index.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { normalizeLinkChanges, parseLinkAssignments, resolveLinkTargets, setLinkCommand, setLinkFailure } from "../../src/lib/link.ts";
@@ -152,11 +153,26 @@ describe("parseLinkAssignments", () => {
 	});
 });
 
-describe("parseFlags keeps a bare value flag visible", () => {
-	test("a later value does not erase an earlier missing one", () => {
-		expect(parseFlags(["lab", "--link", "--link", "ether3=up"]).flags.link).toBe(true);
-		expect(parseFlags(["lab", "--link", "--link=ether3=up"]).flags.link).toBe(true);
-		expect(parseFlags(["lab", "--link", "ether2=down", "--link", "ether3=up"]).flags.link).toEqual(["ether2=down", "ether3=up"]);
+describe("linkFlagValues", () => {
+	test("every occurrence, in order, with both spellings", () => {
+		expect(linkFlagValues(["lab", "--link", "ether2=down", "--link=ether3=up"])).toEqual({ values: ["ether2=down", "ether3=up"] });
+		// Another value flag's value is not read as a link.
+		expect(linkFlagValues(["lab", "--name", "--link", "x"]).values).toEqual(["x"]);
+		expect(linkFlagValues(["lab", "--package", "--link"]).error).toContain("missing its value");
+		expect(linkFlagValues(["lab", "--account", "x", "--link", "ether2=up"]).values).toEqual(["ether2=up"]);
+		expect(linkFlagValues(["lab", "--", "--link"])).toEqual({ values: [] });
+	});
+
+	test("the shared parser keeps its last-wins boolean override", () => {
+		// The #341 re-check: a sticky bare flag made `--all --all=false` still select all.
+		expect(parseFlags(["lab", "--all", "--all=false"]).flags.all).toBe("false");
+		expect(parseFlags(["--json", "--json=false"]).flags.json).toBe("false");
+	});
+
+	test("a bare --link or --no-link anywhere is an error", () => {
+		expect(linkFlagValues(["lab", "--link", "ether2", "--link", "--link", "ether3=up"]).error).toContain("missing its value");
+		expect(linkFlagValues(["lab", "--link", "ether3=up", "--link"]).error).toContain("missing its value");
+		expect(linkFlagValues(["lab", "--link", "ether2=down", "--no-link", "--link", "ether3=up"]).error).toContain("--no-link");
 	});
 });
 
@@ -378,10 +394,12 @@ describe("quickchr set --link", () => {
 				["--link", "ether2", "--link", "--link", "ether3=up"],
 				["--link", "--link", "ether3=up"],
 				["--link", "ether3=up", "--link"],
+				["--link", "ether2=down", "--link", "--no-link", "--link", "ether3=up"],
+				["--link", "ether2=down", "--no-link"],
 			]) {
 				const result = await runQuickchr(["set", "cli-bare", ...args]);
 				expect(result.exitCode).not.toBe(0);
-				expect(result.stderr).toContain("--link <value>");
+				expect(result.stderr).toMatch(/--link <value>|missing its value|--no-link is not a flag|not a supported negation/);
 			}
 			expect(commands).toEqual([]);
 		} finally {

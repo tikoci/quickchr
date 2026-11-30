@@ -140,6 +140,40 @@ export function identityFlagError(argv: readonly string[]): string | undefined {
 	return undefined;
 }
 
+/** Every `--link` occurrence, in order, read from the raw arguments (#334).
+ *
+ *  `parseFlags` merges repeats, and a bare occurrence (`true`) or `--no-link` (`false`)
+ *  is overwritten by any later valued one — so `--link ether2 --link --link ether3=up`
+ *  reached `set` as just `ether3=up`. Here every occurrence must carry a value, and
+ *  `--no-link` is refused by name. Mirrors `parseFlags`'s arity: `--link v` takes the
+ *  next argument unless it starts with `--`. Stops at `--`. */
+export function linkFlagValues(argv: readonly string[]): { values: string[]; error?: string | undefined } {
+	const values: string[] = [];
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === undefined || arg === "--") break;
+		if (arg === "--no-link" || arg.startsWith("--no-link=")) {
+			return { values, error: "--no-link is not a flag: give each port's state, e.g. --link ether2=up." };
+		}
+		if (arg.startsWith("--link=")) {
+			values.push(arg.slice("--link=".length));
+		} else if (arg === "--link") {
+			const next = argv[i + 1];
+			if (next === undefined || next.startsWith("--")) {
+				return { values, error: "--link is missing its value: --link <port>=up|down (e.g. --link ether2=down)." };
+			}
+			values.push(next);
+			i++;
+		} else if (arg.startsWith("--")) {
+			// Another flag: skip its value the way parseFlags would.
+			const key = arg.slice(2);
+			const next = argv[i + 1];
+			if (!key.includes("=") && VALUE_FLAGS.has(key) && next !== undefined && !next.startsWith("--")) i++;
+		}
+	}
+	return { values };
+}
+
 /** Flags given without the value they require.
  *
  *  Both spellings have to be caught. `--name` followed by another flag parses as
