@@ -83,9 +83,14 @@ export function parseFlags(
 }
 
 /** Repeats accumulate the same way in both spellings, so `--package=a --package b`
- *  keeps both (#231). Single-value readers take the last one through `flag()`. */
+ *  keeps both (#231). Single-value readers take the last one through `flag()`.
+ *
+ *  A value flag already given bare (`true`) stays `true`: a later occurrence with a
+ *  value must not erase the missing one, or `valuelessFlags()` never sees it and
+ *  `--link ether2 --link --link ether3=up` applied ether3 alone (#334 review). */
 function appendFlagValue(flags: Record<string, string | boolean | string[]>, key: string, value: string): void {
 	const existing = flags[key];
+	if (existing === true) return;
 	if (Array.isArray(existing)) existing.push(value);
 	else if (typeof existing === "string") flags[key] = [existing, value];
 	else flags[key] = value;
@@ -2337,11 +2342,9 @@ async function cmdSet(argv: string[]) {
 		const { parseLinkAssignments } = await import("../lib/link.ts");
 		const links = parseLinkAssignments(linkValues);
 		// A runtime carrier fault stays clear of reboots and stopped-only changes:
-		// mixed in, a power cycle would silently undo it.
-		const others = [
-			wantsLicense && "--license", packages.length > 0 && "--package", deviceMode && "--device-mode",
-			wantsQemuArgs && "--qemu-arg/--clear-qemu-args", wantsReceive && "--receive/--no-receive",
-		].filter(Boolean);
+		// mixed in, a power cycle would silently undo it. Presence, not effect: an
+		// empty `--package=` or a stray `--level` is refused too, not dropped.
+		const others = SET_FLAGS.filter((key) => key !== "link" && key !== "name" && key in flags).map((key) => `--${key}`);
 		if (others.length > 0) {
 			throw new QuickCHRError("INVALID_ARGUMENT", `--link cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);
 		}

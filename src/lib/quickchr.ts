@@ -692,7 +692,7 @@ export async function applyLinkChanges(state: MachineState, changes: readonly Li
 		for (const target of targets) {
 			let refusal: string | undefined;
 			try {
-				refusal = setLinkFailure(await monitorCommand(state.machineDir, setLinkCommand(target), undefined, state.portBase));
+				refusal = setLinkFailure(await monitorCommand(state.machineDir, setLinkCommand(target), undefined, state.portBase, { requirePrompt: true }));
 			} catch (err) {
 				const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
 				const reason = err instanceof Error ? err.message : String(err);

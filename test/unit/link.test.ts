@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
+import { parseFlags } from "../../src/cli/index.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { normalizeLinkChanges, parseLinkAssignments, resolveLinkTargets, setLinkCommand, setLinkFailure } from "../../src/lib/link.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
@@ -151,6 +152,14 @@ describe("parseLinkAssignments", () => {
 	});
 });
 
+describe("parseFlags keeps a bare value flag visible", () => {
+	test("a later value does not erase an earlier missing one", () => {
+		expect(parseFlags(["lab", "--link", "--link", "ether3=up"]).flags.link).toBe(true);
+		expect(parseFlags(["lab", "--link", "--link=ether3=up"]).flags.link).toBe(true);
+		expect(parseFlags(["lab", "--link", "ether2=down", "--link", "ether3=up"]).flags.link).toEqual(["ether2=down", "ether3=up"]);
+	});
+});
+
 describe("resolveLinkTargets", () => {
 	test("etherN is networks[N-1], by recorded netdev id", () => {
 		const renumbered: NetworkConfig[] = [{ specifier: "user", id: "net0" }, { specifier: "user", id: "lanX" }];
@@ -257,6 +266,35 @@ describe("ChrInstance.link() without a guest", () => {
 		}
 	});
 
+	test("a monitor that closes after set_link, before its prompt, is not a success", async () => {
+		if (process.platform === "win32") return;
+		const state = running("link-drop");
+		const commands: string[] = [];
+		// Swallow the first command and hang up: QEMU may or may not have run it.
+		const server = createServer((sock) => {
+			sock.write("(qemu) ");
+			sock.on("data", (data) => {
+				commands.push(data.toString().trim());
+				if (commands.length === 1) sock.destroy();
+				else sock.write("(qemu) ");
+			});
+		});
+		mkdirSync(state.machineDir, { recursive: true });
+		await new Promise<void>((resolve) => server.listen(join(state.machineDir, "monitor.sock"), resolve));
+		try {
+			const instance = QuickCHR.get("link-drop");
+			if (!instance) throw new Error("seeded machine did not load");
+			const error = await instance.link({ ether2: "down", ether3: "down" }).catch((e: unknown) => e);
+			expect(error).toMatchObject({ code: "PROCESS_FAILED" });
+			expect((error as Error).message).toContain("before QEMU answered");
+			expect((error as Error).message).toContain("Whether ether2 changed is unknown.");
+			expect((error as Error).message).toContain("Not attempted: ether3=down.");
+			expect(commands).toEqual(["set_link net1 off"]);
+		} finally {
+			await closeServer(server);
+		}
+	});
+
 	test("a monitor that is gone keeps its code and reports the unknown outcome", async () => {
 		if (process.platform === "win32") return;
 		const state = running("link-vanish");
@@ -309,8 +347,46 @@ describe("quickchr set --link", () => {
 		saveMachine(machine("cli-mixed"));
 		const result = await runQuickchr(["set", "cli-mixed", "--link", "ether2=down", "--receive", "tzsp"]);
 		expect(result.exitCode).not.toBe(0);
-		expect(result.stderr).toContain("--link cannot be combined with --receive/--no-receive");
+		expect(result.stderr).toContain("--link cannot be combined with --receive");
 		expect(loadMachine("cli-mixed")?.receivePorts ?? []).toEqual([]);
+	});
+
+	test.each([["--package="], ["--level=p1"], ["--clear-qemu-args"], ["--no-receive tzsp"], ["--account a@b.c"]])(
+		"refuses %p beside --link even when it would do nothing",
+		async (spelling: string) => {
+			const extra = spelling.split(" ");
+			if (process.platform === "win32") return;
+			const state = running("cli-presence");
+			const { server, commands } = await fakeMonitor(state.machineDir);
+			try {
+				const result = await runQuickchr(["set", "cli-presence", "--link", "ether2=down", ...extra]);
+				expect(result.exitCode).not.toBe(0);
+				expect(result.stderr).toContain("--link cannot be combined with");
+				expect(commands).toEqual([]);
+			} finally {
+				await closeServer(server);
+			}
+		},
+	);
+
+	test("a bare --link among valued ones is refused, not overwritten", async () => {
+		if (process.platform === "win32") return;
+		const state = running("cli-bare");
+		const { server, commands } = await fakeMonitor(state.machineDir);
+		try {
+			for (const args of [
+				["--link", "ether2", "--link", "--link", "ether3=up"],
+				["--link", "--link", "ether3=up"],
+				["--link", "ether3=up", "--link"],
+			]) {
+				const result = await runQuickchr(["set", "cli-bare", ...args]);
+				expect(result.exitCode).not.toBe(0);
+				expect(result.stderr).toContain("--link <value>");
+			}
+			expect(commands).toEqual([]);
+		} finally {
+			await closeServer(server);
+		}
 	});
 
 	test("a missing value and a stopped machine are refused", async () => {
