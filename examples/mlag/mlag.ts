@@ -371,7 +371,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		faultReturned = now();
 		if (window.until) {
 			// Poll readiness for as long as the pinger runs, not just until it first holds: if it
-			// drops while settling, the settle period starts over, so a late reconvergence is
+			// drops while settling, the settle period starts over, so a late recovery event is
 			// probed. The deadline (from when the fault returned) applies while it does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
 			const late = () => new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
