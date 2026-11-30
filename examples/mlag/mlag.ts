@@ -119,7 +119,10 @@ function hostConfig(n: number): string[] {
 
 async function cli(args: string[]): Promise<string> {
 	const invocation = process.env.QUICKCHR?.trim().split(/\s+/) ?? ["bun", "run", join(import.meta.dir, "../../src/cli/index.ts")];
-	const child = Bun.spawn([...invocation, ...args], { stdout: "pipe", stderr: "inherit" });
+	// Own process group (POSIX): a terminal Ctrl-C reaches only this script, whose teardown
+	// waits for the child. A `quickchr start` killed mid-boot could otherwise leave a QEMU it had
+	// spawned with no machine.json for teardown to find.
+	const child = Bun.spawn([...invocation, ...args], { stdout: "pipe", stderr: "inherit", detached: process.platform !== "win32" });
 	const output = await new Response(child.stdout).text();
 	check(await child.exited === 0, `quickchr ${args.slice(0, 2).join(" ")} failed`);
 	return output;
@@ -268,7 +271,10 @@ async function probe(lab: Lab): Promise<Probe> {
 			output = (await lab.host1.exec(`:put [/ping ${TARGET} count=1 interval=${INTERVAL_MS}ms]`,
 				{ via: "rest", timeout: 10_000 })).output;
 		} catch (error) {
-			const refused = /ECONNREFUSED/.test(error instanceof Error ? error.message : String(error));
+			// Only a refused connection (the transport error quickchr keeps as `cause`), never an
+			// HTTP reply whose text happens to mention it: that request did reach RouterOS.
+			const cause = error instanceof Error ? error.cause as { code?: unknown } | undefined : undefined;
+			const refused = cause?.code === "ECONNREFUSED";
 			if (!refused || performance.now() - sent > MAX_BLIND_MS) throw error;
 			refusedRetries++;
 			await Bun.sleep(50);
@@ -359,6 +365,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let faultStarted = Number.POSITIVE_INFINITY;
 	let faultReturned: number | undefined;
 	let readyAt: number | undefined;
+	// With `until`, the readiness loop below decides when the window ends: the pinger stops at
+	// the first probe sent at or after `finishedAt`.
+	let finishedAt: number | undefined;
 	let stop = false;
 	let pingerError: unknown;
 	const now = () => performance.now();
@@ -366,8 +375,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	const settled = (since: number | undefined, at: number) => since !== undefined && at - since >= window.settleSeconds * 1000;
 	// Whether the window is over at time `at`. The pinger stops only after a probe SENT at or
 	// past that point, so the end of the window is always probed and in the coverage check.
-	const doneAt = (at: number) => faultReturned !== undefined && at - started >= window.minSeconds * 1000
-		&& settled(faultReturned, at) && (!window.until || settled(readyAt, at));
+	const doneAt = (at: number) => window.until
+		? finishedAt !== undefined && at >= finishedAt
+		: faultReturned !== undefined && at - started >= window.minSeconds * 1000 && settled(faultReturned, at);
 	const pinger = (async () => {
 		while (!stop) {
 			const p = await probe(lab);
@@ -388,25 +398,34 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		await fault();
 		faultReturned = now();
 		if (window.until) {
-			// Poll readiness for as long as the pinger runs, not just until it first holds: if it
-			// drops while settling, the settle period starts over, so a late recovery event is
-			// probed. The deadline (from when the fault returned) applies while it does not hold.
+			// Readiness decides the end of the window, and probing never pauses for it. Polls run
+			// while the pinger keeps probing; a poll that sees readiness drop restarts the settle
+			// period. Once settled, one more poll must still see readiness (probing still running)
+			// before the window may end, and the pinger then stops at its next probe. The deadline,
+			// from when the fault returned, applies while readiness does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
 			const late = () => new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
-			let pingerDone = false;
-			pinger.then(() => { pingerDone = true; }, () => { pingerDone = true; });
-			while (!pingerDone) {
+			const poll = async () => {
 				if (pingerError) throw pingerError;
+				const ready = await window.until?.().catch(() => false) ?? false;
+				if (pingerError) throw pingerError;
+				return ready;
+			};
+			while (finishedAt === undefined) {
 				if (readyAt === undefined && now() > deadline) throw late();
-				const ready = await window.until().catch(() => false);
+				const ready = await poll();
 				// A poll that started in time but answered after the deadline does not count.
 				if (readyAt === undefined && now() > deadline) throw late();
 				if (!ready) readyAt = undefined;
-				else if (readyAt === undefined) readyAt = now();
-				if (!pingerDone) await Bun.sleep(1000);
+				else readyAt ??= now();
+				const at = now();
+				if (readyAt !== undefined && settled(readyAt, at) && settled(faultReturned, at) && at - started >= window.minSeconds * 1000) {
+					if (await poll()) finishedAt = now();
+					else readyAt = undefined;
+				} else {
+					await Bun.sleep(1000);
+				}
 			}
-			// The window ended on a settled lab only if readiness still holds now.
-			check(await window.until().catch(() => false), `${name}: inconclusive — the lab was no longer settled when probing ended`);
 		}
 		await pinger;
 	} finally {
