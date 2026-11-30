@@ -35,7 +35,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `set_link … off` on the switch's end only, on the cable host1 sends on |
 | Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `set_link … off` on host1's end only, on the cable the replies come back on |
 | Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
-| Power back on the primary | start it again and give its neighbors carrier; the pings go on 90 s after the restart returns, which covers `mlag-init-delay` and LACP |
+| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, and 75 s past both that and the restart, which covers `mlag-init-delay` (1 min) |
 
 How each step is measured:
 
@@ -46,20 +46,26 @@ How each step is measured:
 - **Lead-in.** Ten probes run before the fault, and all must be answered — except in the step
   that undoes a host-end silent fault, which may still be holding the stream down. So probing
   is running when the fault is applied.
-- **Window.** Probing goes on until the fault has returned and a settle time has passed.
-- **Coverage.** Every probe call must finish within 1 s and start within 0.5 s of the previous
-  one. Otherwise the step is inconclusive and fails: there would be time whose probe timing is
-  unknown.
+- **Window.** Probing goes on until the fault has returned and a settle time has passed. For
+  power back it goes on until MLAG has reconnected and both bonds are whole, and 75 s past both
+  that and the restart (MLAG reports connected soon after boot; `mlag-init-delay`, 1 min, runs
+  from there). No rejoin within 4 min fails the step as inconclusive.
+- **Coverage.** From one probe's request to the next probe's response may take at most 1 s
+  (normally ~110 ms), on a monotonic clock. Otherwise an outage could have fit between them
+  unseen, and the step is inconclusive and fails.
 - **Gap.** The longest time without a reply, from those timestamps: between two answers with
   lost probes in between, from the start of the step when it began down, and to the end when
-  it ended down. For the step that undoes a host-end silent fault, the time from the restore to
-  the first reply is printed too.
-- **Pass.** The last three probes and at least eight of the last ten came back (it tolerates two
-  isolated drops, which still count toward the gap) — except the host-end silent step, which
-  reports a stream that is still down instead of failing.
+  it ended down. 0.0 s means no probe was lost at this cadence. For the step that undoes a
+  host-end silent fault, the time from when the restore was requested to the first reply is
+  printed too.
+- **Pass.** The last three probes and at least eight of the last ten came back: up to two
+  drops among the first seven of the last ten (adjacent or not), which still count toward the
+  gap — except the host-end silent step, which reports a stream that is still down instead of
+  failing.
 
-RouterOS answers REST requests one at a time (see `routeros-rest.instructions.md`), so the lab
-reads no other state from host1 while a step is probing.
+RouterOS answers REST requests one at a time (see `routeros-rest.instructions.md`). Each probe
+is one short call, so a read of host1's state during a step (the power-back readiness check)
+waits at most one ~100 ms probe.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
@@ -144,7 +150,8 @@ default options). All four platforms passed:
 | Silent member at the switch's end | 2.5–3.4 s | ≤ 4 s |
 | …back | 2.6–2.7 s | ≤ 4 s |
 | Silent member at host1's end | **still down after 11.1–11.2 s** | ≤ 4 s |
-| …back: first reply after the restore | 2.5–2.9 s | ≤ 4 s |
+| …back: longest gap (from the step's start, stream already down) | 3.6–4.1 s (4.1 s on windows-x86, over the limit) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.5–2.9 s | — |
 | Power loss on the primary | 0–0.5 s | ≤ 4 s |
 | Power back on the primary | 0–0.5 s | ≤ 4 s |
 
@@ -227,8 +234,8 @@ As an external consumer:
   boots switch1 last. A link whose listener must restart, or whose two ends restart at
   different times, needs a transport that reconnects.
   ([#336](https://github.com/tikoci/quickchr/issues/336))
-- **Measurement goes through the library.** In `--cli` mode the pings still use `exec()`,
-  because a CLI process per 5 s call leaves unmeasured gaps between calls.
+- **Measurement goes through the library.** In `--cli` mode the probes still use `exec()`:
+  a CLI process per 100 ms probe would be far too slow, and leave unmeasured time.
 
 ## See also
 

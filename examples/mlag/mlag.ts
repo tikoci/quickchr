@@ -253,10 +253,10 @@ interface Probe { sent: number; returned: number; ok: boolean }
  * exactly once: the default transport may retry a refused connection after a 2 s backoff.
  */
 async function probe(lab: Lab): Promise<Probe> {
-	const sent = Date.now();
+	const sent = performance.now();
 	const output = (await lab.host1.exec(`:put [/ping ${TARGET} count=1 interval=${INTERVAL_MS}ms]`,
 		{ via: "rest", timeout: 10_000 })).output;
-	const returned = Date.now();
+	const returned = performance.now();
 	// The command prints the ping row, then the number of replies on the last line.
 	const replies = output.trim().split("\n").at(-1)?.trim();
 	check(replies === "0" || replies === "1", `unexpected /ping output: ${output}`);
@@ -308,34 +308,48 @@ interface Window {
 	mustRecover?: boolean;
 	/** false: the step undoes a fault that may still hold the stream down, so its lead-in need not be answered. */
 	baseline?: boolean;
+	/** Keep probing until this holds (polled every second after the fault returns), then for
+	 *  `settleSeconds` more. Fails the step as inconclusive after `readyDeadlineSeconds`. */
+	until?: () => Promise<boolean>;
+	readyDeadlineSeconds?: number;
 }
 
-/** Longest a single probe call may take, and longest between two calls, before a step is inconclusive. */
-const MAX_PROBE_MS = 1000;
-const MAX_BETWEEN_PROBES_MS = 500;
+/**
+ * The longest interval two adjacent probes may leave unobserved: from the first one's request to
+ * the second one's response. An outage shorter than this could fit between them unseen, so it
+ * must stay under the 1 s cable-pull reference, or the step is inconclusive. Normally ~110 ms.
+ */
+const MAX_BLIND_MS = 1000;
 
 /**
- * Measure one fault with single-ping REST calls every 100 ms, each timestamped here.
+ * Measure one fault with single-ping REST calls every 100 ms, each timestamped here on a
+ * monotonic clock.
  *
  * 1. Lead-in: ten probes before the fault. All must be answered, unless the step undoes a fault
  *    that may still hold the stream down. Probing is running when the fault is applied.
- * 2. Probing goes on until the fault has returned AND `settleSeconds` have passed.
- * 3. Coverage: every probe call must finish within 1 s and start within 0.5 s of the previous
- *    one, or the step is inconclusive — there would be time whose probe timing is unknown.
+ * 2. Probing goes on until the fault has returned AND `settleSeconds` have passed, and with
+ *    `until`, until that holds and `settleSeconds` more have passed.
+ * 3. Coverage: from one probe's request to the next probe's response may take at most 1 s, or
+ *    the step is inconclusive — an outage could have fit between them unseen.
  *
- * The gap reported is the longest time without a reply (see outageOf). For a step that starts
- * down it runs from the step's start; the time from the fault to the first reply is also kept.
+ * The gap reported is the longest time without a reply (see outageOf); 0.0 s means no probe
+ * was lost at this cadence. For a step that starts down it runs from the step's start, and the
+ * time from when the restore was requested to the first reply is also kept.
  */
 async function measure(lab: Lab, name: string, reference: string, fault: () => Promise<void>, window: Window): Promise<Step> {
 	const probes: Probe[] = [];
 	let faultStarted = Number.POSITIVE_INFINITY;
 	let faultReturned: number | undefined;
+	let readyAt: number | undefined;
 	let stop = false;
 	let pingerError: unknown;
-	const started = Date.now();
+	const now = () => performance.now();
+	const started = now();
+	const settled = (since: number | undefined) => since !== undefined && now() - since >= window.settleSeconds * 1000;
+	const done = () => faultReturned !== undefined && now() - started >= window.minSeconds * 1000
+		&& settled(faultReturned) && (!window.until || settled(readyAt));
 	const pinger = (async () => {
-		while (!stop && (faultReturned === undefined || Date.now() - started < window.minSeconds * 1000
-			|| Date.now() - faultReturned < window.settleSeconds * 1000)) {
+		while (!stop && !done()) {
 			const p = await probe(lab);
 			probes.push(p);
 			const wait = INTERVAL_MS - (p.returned - p.sent);
@@ -349,9 +363,18 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			await Bun.sleep(20);
 		}
 		if (window.baseline !== false) check(probes.slice(0, 10).every(p => p.ok), `${name}: host1 could not reach host2 before the fault`);
-		faultStarted = Date.now();
+		faultStarted = now();
 		await fault();
-		faultReturned = Date.now();
+		faultReturned = now();
+		if (window.until) {
+			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
+			while (readyAt === undefined) {
+				if (pingerError) throw pingerError;
+				if (await window.until().catch(() => false)) readyAt = now();
+				else if (now() > deadline) throw new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
+				else await Bun.sleep(1000);
+			}
+		}
 		await pinger;
 	} finally {
 		// Every exit stops and joins the pinger, so no probe outlives the step.
@@ -360,14 +383,13 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	}
 
 	for (const [i, p] of probes.entries()) {
-		check(p.returned - p.sent <= MAX_PROBE_MS, `${name}: inconclusive — a probe call took ${p.returned - p.sent} ms`);
 		const previous = probes[i - 1];
-		if (previous) check(p.sent - previous.returned <= MAX_BETWEEN_PROBES_MS,
-			`${name}: inconclusive — ${p.sent - previous.returned} ms passed between two probes`);
+		const blind = previous ? p.returned - previous.sent : p.returned - p.sent;
+		check(blind <= MAX_BLIND_MS, `${name}: inconclusive — ${Math.round(blind)} ms passed between two probes' request and response`);
 	}
 	const outage = outageOf(probes, faultStarted);
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
-		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore` : "";
+		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after})${note}`);
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
@@ -655,9 +677,11 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// Not asserted: which LACP system ID the survivor presents is RouterOS behavior.
 	compareIds("after power loss", partnerIds, await partnerIdsNow(lab));
 
-	// Power back: boot the primary again and give its neighbors carrier. The pings go on for 90 s
-	// after the restart returns, which covers mlag-init-delay (1 min by default) and LACP: the
-	// thread's CHR reports see their outage when a peer comes back.
+	// Power back: boot the primary again and give its neighbors carrier. The probing goes on until
+	// MLAG has reconnected and both host bonds are whole again, and 75 s past both that and the
+	// restart: MLAG reports connected soon after boot, but mlag-init-delay (1 min by default) runs
+	// from there, and the thread's CHR reports see their outage when a peer comes back. No rejoin
+	// within 4 min fails the step as inconclusive.
 	steps.push(await measure(lab, "power back on the primary", "≤ 4 s", async () => {
 		checkInterrupted();
 		await tracked<unknown>(cliMode ? cli(["start", lab[primary].name]) : QuickCHR.start({ name: lab[primary].name }));
@@ -666,7 +690,17 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		check(restarted, "switch1 is gone after its restart");
 		lab[primary] = restarted;
 		for (const end of farEnds) await setLink(lab, end, true);
-	}, { minSeconds: 0, settleSeconds: 90 }));
+	}, {
+		minSeconds: 0,
+		settleSeconds: 75,
+		readyDeadlineSeconds: 240,
+		until: async () => {
+			const states = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
+			if (!states.every(s => s["mlag-state"] === "connected")) return false;
+			const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
+			return members.every(m => m.length === 2 && m.every(inBond));
+		},
+	}));
 	const [r1, r2] = await connected();
 	await checkBonds(lab);
 	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
