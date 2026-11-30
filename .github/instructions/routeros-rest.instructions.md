@@ -184,6 +184,6 @@ Observed on RouterOS 7.25.2 (CHR, KVM): a GET issued 6 ms into a `/rest/execute`
 5 s `/ping` returned only when the ping finished, at 5.15 s. Treat REST on one router as
 serialized behind a running execute: reading state from the router that is busy executing
 waits for the execute to end. `examples/mlag` probes with one short `/ping count=1` per REST
-call for this reason: a read of host1's state during a step then waits at most one ~100 ms
-probe (PR #333). Not measured: whether it applies to every endpoint, and
+call for this reason: a read of host1's state during a step then typically waits one ~100 ms
+probe, and a step whose probe timestamps cannot bound coverage is inconclusive (PR #333). Not measured: whether it applies to every endpoint, and
 whether the API service (8728) is affected.

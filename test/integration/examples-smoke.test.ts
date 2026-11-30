@@ -136,8 +136,9 @@ const RUNNABLE: Runnable[] = [
 		os: ["win32"],
 		expect: ["starting examples-quickstart-", "connection descriptor", INSPECT_MARKER],
 	},
-	// Four CHRs and ~4 min under KVM: opt-in only. The fixed time is the 90 s power-back
-	// window plus the fault steps; the boots and MLAG convergence scale with the accelerator.
+	// Four CHRs and ~4 min under KVM: opt-in only. Most of the time is the power-back step,
+	// which probes until MLAG rejoins and 75 s past that, plus the fault steps; the boots and
+	// MLAG convergence scale with the accelerator.
 	{
 		name: "mlag",
 		lang: "ts",

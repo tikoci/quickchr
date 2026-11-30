@@ -345,13 +345,16 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let pingerError: unknown;
 	const now = () => performance.now();
 	const started = now();
-	const settled = (since: number | undefined) => since !== undefined && now() - since >= window.settleSeconds * 1000;
-	const done = () => faultReturned !== undefined && now() - started >= window.minSeconds * 1000
-		&& settled(faultReturned) && (!window.until || settled(readyAt));
+	const settled = (since: number | undefined, at: number) => since !== undefined && at - since >= window.settleSeconds * 1000;
+	// Whether the window is over at time `at`. The pinger stops only after a probe SENT at or
+	// past that point, so the end of the window is always probed and in the coverage check.
+	const doneAt = (at: number) => faultReturned !== undefined && at - started >= window.minSeconds * 1000
+		&& settled(faultReturned, at) && (!window.until || settled(readyAt, at));
 	const pinger = (async () => {
-		while (!stop && !done()) {
+		while (!stop) {
 			const p = await probe(lab);
 			probes.push(p);
+			if (doneAt(p.sent)) break;
 			const wait = INTERVAL_MS - (p.returned - p.sent);
 			if (wait > 0) await Bun.sleep(wait);
 		}
@@ -368,10 +371,14 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		faultReturned = now();
 		if (window.until) {
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
+			const late = () => new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
 			while (readyAt === undefined) {
 				if (pingerError) throw pingerError;
-				if (await window.until().catch(() => false)) readyAt = now();
-				else if (now() > deadline) throw new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
+				if (now() > deadline) throw late();
+				const ready = await window.until().catch(() => false);
+				// A poll that started in time but answered after the deadline does not count.
+				if (now() > deadline) throw late();
+				if (ready) readyAt = now();
 				else await Bun.sleep(1000);
 			}
 		}
@@ -431,12 +438,17 @@ async function bondMembers(host: ChrInstance): Promise<Row[]> {
  * system ID. That is what MLAG is for: the host sees one partner, so it bonds across two
  * switches. (Each MLAG bond has its own ID, so host1 and host2 see different ones.)
  */
+/** Both members of a host bond are in it and see the same LACP partner (the MLAG pair). */
+function bondWhole(members: Row[]): boolean {
+	return members.length === 2 && members.every(inBond)
+		&& !!members[0]?.["partner-sys-id"] && members[0]["partner-sys-id"] === members[1]?.["partner-sys-id"];
+}
+
 async function checkBonds(lab: Lab): Promise<string[]> {
 	let seen: Row[][] = [];
 	await until("both host bonds to aggregate across both switches", async () => {
 		seen = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
-		return seen.every(members => members.length === 2 && members.every(inBond)
-			&& members[0]?.["partner-sys-id"] && members[0]["partner-sys-id"] === members[1]?.["partner-sys-id"]);
+		return seen.every(bondWhole);
 	}).catch(error => { throw new Error(`${error.message}: ${JSON.stringify(seen)}`); });
 	const ids = seen.map(members => members[0]?.["partner-sys-id"] ?? "");
 	console.log(`✓ each host bonds one cable to each switch and sees one LACP partner (${ids.join(" and ")})`);
@@ -698,7 +710,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 			const states = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
 			if (!states.every(s => s["mlag-state"] === "connected")) return false;
 			const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
-			return members.every(m => m.length === 2 && m.every(inBond));
+			return members.every(bondWhole);
 		},
 	}));
 	const [r1, r2] = await connected();

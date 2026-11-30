@@ -46,7 +46,8 @@ How each step is measured:
 - **Lead-in.** Ten probes run before the fault, and all must be answered — except in the step
   that undoes a host-end silent fault, which may still be holding the stream down. So probing
   is running when the fault is applied.
-- **Window.** Probing goes on until the fault has returned and a settle time has passed. For
+- **Window.** Probing goes on until the fault has returned and a settle time has passed, and
+  stops only after a probe sent at or past the end of the window, so the end is probed too. For
   power back it goes on until MLAG has reconnected and both bonds are whole, and 75 s past both
   that and the restart (MLAG reports connected soon after boot; `mlag-init-delay`, 1 min, runs
   from there). No rejoin within 4 min fails the step as inconclusive.
@@ -65,7 +66,8 @@ How each step is measured:
 
 RouterOS answers REST requests one at a time (see `routeros-rest.instructions.md`). Each probe
 is one short call, so a read of host1's state during a step (the power-back readiness check)
-waits at most one ~100 ms probe.
+typically waits one probe (~100 ms). If a read and a probe queue behind each other long enough
+to stretch two adjacent probes past 1 s, the step is inconclusive rather than wrong.
 
 The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
 Right before each silent fault, the script counts packets on host1's two ports during a ping
