@@ -204,6 +204,11 @@ TCP pair on loopback and the Windows default — the first machine to join takes
 listening end and keeps it, so from then on that one starts first; `--mode mcast` is the only way to put
 more than two machines on one segment.
 
+From TypeScript, `createNamedSocket("lab-switch", { mode })` and
+`removeNamedSocket("lab-switch")` from the package root are the same lifecycle. A link
+created either way is yours: it outlives its machines, so remove it after them
+([MANUAL §7](../MANUAL.md#named-l2-sockets)).
+
 **Prefer the default unless you need three or more machines.** `mcast` does not work
 on macOS (QEMU sets only `SO_REUSEADDR`) and does not work where UDP is blocked, and
 in both cases it fails *silently* — interfaces up, addresses assigned, 100% loss,

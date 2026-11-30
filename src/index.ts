@@ -17,6 +17,7 @@
  * - {@link QuickCHR} — Main class with static methods: `start()`, `add()`, `list()`, `get()`, `doctor()`
  * - {@link ChrInstance} — Runtime handle returned by `start()`: `stop()`, `remove()`, `rest()`, `exec()`, `upload()`, `download()`, `snapshot`, etc.
  * - {@link StartOptions} — All options for creating/starting a CHR instance
+ * - {@link createNamedSocket} / {@link removeNamedSocket} — Named L2 links between machines, owned by the caller (`socket::<name>`)
  * - {@link QuickCHRError} — Typed errors with codes like `MISSING_QEMU`, `BOOT_TIMEOUT`, `EXEC_FAILED` (full list: {@link ErrorCode})
  *
  * @packageDocumentation
@@ -94,6 +95,10 @@ export type {
 	CacheTargetOptions,
 	CacheVersionResolver,
 } from "./lib/cache-api.ts";
+
+// Named L2 sockets — the library form of `quickchr networks sockets` (#336)
+export { createNamedSocket, getNamedSocket, listNamedSockets, removeNamedSocket } from "./lib/socket-registry.ts";
+export type { NamedSocketOptions, SocketEntry, SocketMode } from "./lib/socket-registry.ts";
 
 // Interface detection
 export { detectPhysicalInterfaces, resolveInterfaceAlias } from "./lib/platform.ts";

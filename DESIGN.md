@@ -996,6 +996,34 @@ field report had to read `machine.json` is a place quickchr knew the answer and 
 print it. The same reasoning applies to the CLI's own options — a `--group` that cannot
 apply is an error rather than a silently dropped argument.
 
+**The library lifecycle checks its own input (#336).** `createNamedSocket` and friends are
+on the package root, so a JavaScript caller (or a value forwarded from a config file)
+reaches `createEntry()` without the CLI's flag parsing in front of it. Mode, port range,
+group syntax and unknown option keys are therefore checked in the registry, before the
+entry lock writes anything; the CLI keeps its own flag-named messages in front of that.
+`autoCreated` is deliberately not a creation option — an explicit link that deleted itself
+with its last machine would remove something its owner still meant to use — and an
+unknown key is refused rather than ignored, so it cannot be smuggled in. Lookups hand out
+copies: the in-process cache is a write-through workaround for Bun on Windows, and a
+caller mutating a cached `members` array would change what every later lookup in that
+process sees.
+
+The group check is about shape, not resolution: QEMU resolves `mcast=<group>` itself, so
+a host name or an `inet_aton` shorthand (`230.1`) passes through as it always did from
+`--group`. Only a four-part numeric address outside 224.0.0.0/4 — its parts read as
+`inet_aton` reads them, so `010` is octal — and any `,` `:` `=` or whitespace (which would
+end the value or start another netdev option), is refused. Explicit-port creates take the
+registry-wide lock like allocation does, so an allocator never scans past a create that
+is about to write its port.
+
+Lookups also read the disk, not the cache. A cache that outlives the write it covers is
+stale in the other direction: a long-running library caller kept listing a link another
+process had removed. On POSIX the disk always wins; on Windows this process's own copy
+wins for one second after it writes, the window the Bun read-after-write bug needs.
+Allocation still unions disk and the whole cache (over-counting only skips a port), and
+before it reports the range exhausted re-checks against the disk plus this process's
+recent own writes (none on POSIX).
+
 #### Still open
 
 `dgram` and `listen-connect` both cap at two machines, and `mcast` — the N-way answer —

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
 	removeNamedSocket,
 	addSocketMember,
 	removeSocketMember,
+	joinNamedSocket,
 	getSocketRegistryDir,
 	getSocketSlot,
 	socketEndpointPath,
@@ -16,6 +17,19 @@ import {
 	_resetSocketCache,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError } from "../../src/lib/types.ts";
+
+const REGISTRY_MODULE = join(import.meta.dir, "../../src/lib/socket-registry.ts");
+
+/** Run one registry call in a separate Bun process against this test's data dir. */
+function inOtherProcess(call: string): void {
+	const script = `import * as r from ${JSON.stringify(REGISTRY_MODULE)}; r.${call};`;
+	const child = Bun.spawnSync([process.execPath, "-e", script], {
+		env: { ...process.env, QUICKCHR_DATA_DIR: TEST_DIR },
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (child.exitCode !== 0) throw new Error(`other process failed: ${child.stderr.toString()}`);
+}
 
 /** A short base, not `import.meta.dir`: a `dgram` endpoint path is
  *  `<dir>/networks/<name>.<slot>.sock`, and the whole thing has to fit `sun_path`'s
@@ -222,8 +236,8 @@ describe("member management", () => {
 	});
 
 	test("removeSocketMember auto-deletes socket when last member removed (autoCreated)", () => {
-		createNamedSocket("net4", { autoCreated: true });
-		addSocketMember("net4", "chr-1");
+		// start()'s path: create-on-join, which is the only way to get an auto-created link.
+		joinNamedSocket("net4", "chr-1", { autoCreated: true });
 		removeSocketMember("net4", "chr-1");
 		expect(getNamedSocket("net4")).toBeUndefined();
 	});
@@ -239,9 +253,8 @@ describe("member management", () => {
 	});
 
 	test("removeSocketMember on shared auto-created socket only deletes after last member", () => {
-		createNamedSocket("shared", { autoCreated: true });
-		addSocketMember("shared", "chr-a");
-		addSocketMember("shared", "chr-b");
+		joinNamedSocket("shared", "chr-a", { autoCreated: true });
+		joinNamedSocket("shared", "chr-b", { autoCreated: true });
 		removeSocketMember("shared", "chr-a");
 		expect(getNamedSocket("shared")?.members).toEqual(["chr-b"]);
 		removeSocketMember("shared", "chr-b");
@@ -425,5 +438,216 @@ describe("review findings — legacy entries, in-use links, inapplicable options
 		expect(() => createNamedSocket("ported", { mode: "dgram", port: 4321 }))
 			.toThrow(/uses no port/);
 		expect(getNamedSocket("ported")).toBeUndefined();
+	});
+});
+
+describe("public lifecycle API (#336)", () => {
+	test("the package root exports the lifecycle and these are the registry's own functions", async () => {
+		const root = await import("../../src/index.ts");
+		expect(root.createNamedSocket).toBe(createNamedSocket);
+		expect(root.getNamedSocket).toBe(getNamedSocket);
+		expect(root.listNamedSockets).toBe(listNamedSockets);
+		expect(root.removeNamedSocket).toBe(removeNamedSocket);
+		// Internal: endpoint claiming, the lock and the cache stay off the public surface.
+		const exported = root as Record<string, unknown>;
+		for (const internal of ["joinNamedSocket", "addSocketMember", "removeSocketMember", "_resetSocketCache", "socketEndpointPath"]) {
+			expect({ internal, exported: internal in exported }).toEqual({ internal, exported: false });
+		}
+	});
+
+	test("an explicit link is the caller's: it outlives its last machine", () => {
+		const entry = createNamedSocket("owned");
+		expect(entry.autoCreated).toBe(false);
+		joinNamedSocket("owned", "chr-a");
+		removeSocketMember("owned", "chr-a");
+		expect(getNamedSocket("owned")?.autoCreated).toBe(false);
+		expect(removeNamedSocket("owned")).toBe(true);
+	});
+
+	test("the resolved default mode is persisted, not re-derived on read", () => {
+		createNamedSocket("defaulted");
+		_resetSocketCache();
+		const onDisk = JSON.parse(readFileSync(join(getSocketRegistryDir(), "defaulted.json"), "utf-8"));
+		expect(onDisk.mode).toBe(defaultSocketMode());
+	});
+
+	test("autoCreated is not a creation option, even from JavaScript", () => {
+		const untyped = createNamedSocket as (name: string, opts?: unknown) => unknown;
+		expect(() => untyped("sneaky", { autoCreated: true })).toThrow(/Unknown option "autoCreated"/);
+		expect(getNamedSocket("sneaky")).toBeUndefined();
+	});
+
+	test("invalid JavaScript input fails before anything is written", () => {
+		const untyped = createNamedSocket as (name: unknown, opts?: unknown) => unknown;
+		const cases: [string, unknown, RegExp][] = [
+			["bad-mode", { mode: "tcp" }, /Unknown mode "tcp"/],
+			["bad-mode-null", { mode: null }, /Unknown mode null/],
+			["port-string", { mode: "mcast", port: "4000" }, /integer between 1 and 65535/],
+			["port-zero", { mode: "listen-connect", port: 0 }, /integer between 1 and 65535/],
+			["port-high", { mode: "listen-connect", port: 65536 }, /integer between 1 and 65535/],
+			["port-frac", { mode: "listen-connect", port: 4000.5 }, /integer between 1 and 65535/],
+			["port-nan", { mode: "listen-connect", port: Number.NaN }, /integer between 1 and 65535/],
+			["group-unicast", { mode: "mcast", mcastGroup: "10.0.0.1" }, /IPv4 multicast/],
+			["group-junk", { mode: "mcast", mcastGroup: "230.0.0.256" }, /IPv4 multicast/],
+			["group-inject", { mode: "mcast", mcastGroup: "230.0.0.1,localaddr=1.2.3.4" }, /IPv4 multicast/],
+			// inet_aton reads a leading zero as octal: 10.001.1.1 is 10.1.1.1, still unicast.
+			["group-zeros", { mode: "mcast", mcastGroup: "10.001.1.1" }, /IPv4 multicast/],
+			["group-octal", { mode: "mcast", mcastGroup: "0300.0.0.1" }, /IPv4 multicast/],
+			["group-bad-octal", { mode: "mcast", mcastGroup: "230.08.0.1" }, /IPv4 multicast/],
+			["group-port", { mode: "mcast", mcastGroup: "230.0.0.1:5000" }, /IPv4 multicast/],
+			["group-empty", { mode: "mcast", mcastGroup: "" }, /IPv4 multicast/],
+			["group-number", { mode: "mcast", mcastGroup: 230 }, /IPv4 multicast/],
+			["typo", { group: "230.1.1.1" }, /Unknown option "group"/],
+			["not-object", "dgram", /must be an object/],
+			["null-opts", null, /must be an object/],
+		];
+		for (const [name, opts, message] of cases) {
+			let error: unknown;
+			try { untyped(name, opts); } catch (e) { error = e; }
+			expect({ name, code: (error as QuickCHRError | undefined)?.code }).toEqual({ name, code: "INVALID_NETWORK" });
+			expect((error as Error).message).toMatch(message);
+		}
+		expect(() => untyped(42)).toThrow(/must be a string/);
+		_resetSocketCache();
+		expect(listNamedSockets()).toEqual([]);
+	});
+
+	test("a host name or shorthand address is a valid group: QEMU resolves it, as the CLI always allowed", () => {
+		expect(createNamedSocket("named-group", { mode: "mcast", mcastGroup: "lab-mcast" }).mcastGroup).toBe("lab-mcast");
+		// inet_aton shorthand: QEMU reads 230.1 as 230.0.0.1.
+		expect(createNamedSocket("short-group", { mode: "mcast", mcastGroup: "230.1" }).mcastGroup).toBe("230.1");
+		// Four-part, read as inet_aton does: 0346 is octal 230, 0xe6 is hex 230.
+		expect(createNamedSocket("octal-group", { mode: "mcast", mcastGroup: "0346.0.0.1" }).mcastGroup).toBe("0346.0.0.1");
+		expect(createNamedSocket("hex-group", { mode: "mcast", mcastGroup: "0xe6.0.0.1" }).mcastGroup).toBe("0xe6.0.0.1");
+	});
+
+	test("a valid explicit port and group are kept", () => {
+		const entry = createNamedSocket("segment", { mode: "mcast", port: 65535, mcastGroup: "239.255.0.1" });
+		expect(entry.port).toBe(65535);
+		expect(entry.mcastGroup).toBe("239.255.0.1");
+	});
+
+	test("an existing link is refused, not adopted or reconfigured", () => {
+		createNamedSocket("taken", { mode: "listen-connect", port: 4100 });
+		expect(() => createNamedSocket("taken", { mode: "mcast" })).toThrow(/already exists/);
+		expect(getNamedSocket("taken")?.mode).toBe("listen-connect");
+		expect(getNamedSocket("taken")?.port).toBe(4100);
+	});
+
+	test("returned entries are copies: mutating one leaves the registry alone", () => {
+		const created = createNamedSocket("guarded", { mode: "listen-connect", port: 4200 });
+		created.members.push("intruder");
+		created.endpoints?.splice(0, 2, "intruder", "intruder");
+		created.mode = "mcast";
+
+		const fetched = getNamedSocket("guarded");
+		if (!fetched) throw new Error("entry missing");
+		expect(fetched.members).toEqual([]);
+		expect(fetched.endpoints).toEqual([null, null]);
+		expect(fetched.mode).toBe("listen-connect");
+
+		fetched.members.push("intruder");
+		const listed = listNamedSockets().find((e) => e.name === "guarded");
+		expect(listed?.members).toEqual([]);
+		listed?.members.push("intruder");
+
+		// The in-use guard reads the registry, not the caller's copy.
+		expect(removeNamedSocket("guarded")).toBe(true);
+	});
+});
+
+describe("review findings (#336) — cross-process reads, port range, validation edges", () => {
+	test("a link another process removes is gone here too", () => {
+		inOtherProcess(`createNamedSocket("elsewhere", { mode: "listen-connect", port: 4300 })`);
+		expect(getNamedSocket("elsewhere")?.port).toBe(4300);
+		expect(listNamedSockets().map((e) => e.name)).toContain("elsewhere");
+
+		inOtherProcess(`removeNamedSocket("elsewhere")`);
+		expect(getNamedSocket("elsewhere")).toBeUndefined();
+		expect(listNamedSockets().map((e) => e.name)).not.toContain("elsewhere");
+		expect(removeNamedSocket("elsewhere")).toBe(false);
+	});
+
+	test("a link another process changes is read as it now is", () => {
+		inOtherProcess(`createNamedSocket("moving", { mode: "dgram" })`);
+		expect(getNamedSocket("moving")?.members).toEqual([]);
+		inOtherProcess(`addSocketMember("moving", "chr-x")`);
+		expect(getNamedSocket("moving")?.members).toEqual(["chr-x"]);
+		expect(listNamedSockets().find((e) => e.name === "moving")?.members).toEqual(["chr-x"]);
+	});
+
+	test.skipIf(process.platform === "win32")("on POSIX the disk always wins, even right after this process's own write", () => {
+		createNamedSocket("just-mine", { mode: "dgram" });
+		inOtherProcess(`removeNamedSocket("just-mine")`);
+		expect(getNamedSocket("just-mine")).toBeUndefined();
+		expect(listNamedSockets()).toEqual([]);
+		expect(removeNamedSocket("just-mine")).toBe(false);
+	});
+
+	// Windows only: there a read straight after this process's own write can be stale. The
+	// file is deleted to stand in for that stale read.
+	test.skipIf(process.platform !== "win32")("a duplicate create right after this process's own write is refused, not an overwrite", () => {
+		createNamedSocket("fresh-dup", { mode: "listen-connect", port: 4400 });
+		rmSync(join(getSocketRegistryDir(), "fresh-dup.json"));
+		expect(() => createNamedSocket("fresh-dup", { mode: "listen-connect", port: 4401 })).toThrow(/already exists/);
+	});
+
+	test("this process's own write only outranks the disk briefly", async () => {
+		createNamedSocket("mine", { mode: "dgram" });
+		inOtherProcess(`removeNamedSocket("mine")`);
+		// Past the window that covers Bun-on-Windows' stale read-after-write.
+		await Bun.sleep(1_100);
+		expect(getNamedSocket("mine")).toBeUndefined();
+		expect(listNamedSockets()).toEqual([]);
+	});
+
+	// POSIX only: on Windows this process's last second of writes still counts as its own,
+	// and sixty thousand file writes there are a slow way to prove the same branch.
+	test.skipIf(process.platform === "win32")("a range full only of links another process removed is not reported as exhausted", () => {
+		// Fill 4000–65535 as cached, explicit-port entries, then delete their files the way
+		// another process's removal would; only 65535 stays on disk.
+		const dir = getSocketRegistryDir();
+		createNamedSocket("keep", { mode: "listen-connect", port: 65535 });
+		for (let port = 4000; port < 65535; port += 1) {
+			createNamedSocket(`gone-${port}`, { mode: "listen-connect", port });
+			rmSync(join(dir, `gone-${port}.json`));
+		}
+		expect(createNamedSocket("fresh", { mode: "listen-connect" }).port).toBe(4000);
+	}, 60_000);
+
+	test("automatic allocation never persists a port past 65535", () => {
+		createNamedSocket("top", { mode: "listen-connect", port: 65535 });
+		const next = createNamedSocket("after-top", { mode: "listen-connect" });
+		expect(next.port).toBe(4000);
+		const mcast = createNamedSocket("after-top-mcast", { mode: "mcast" });
+		expect(mcast.port).toBe(4001);
+	});
+
+	test("odd JavaScript values are refused with the registry's error, not a TypeError", () => {
+		const untyped = createNamedSocket as (name: string, opts?: unknown) => unknown;
+		const cases: [unknown, RegExp][] = [
+			[{ mode: 1n }, /Unknown mode 1n/],
+			[{ port: 4000n }, /got 4000n/],
+			[{ mode: "mcast", mcastGroup: Symbol("g") }, /got Symbol\(g\)/],
+			[{ [Symbol("autoCreated")]: true }, /Unknown option Symbol\(autoCreated\)/],
+			[{ mode: { toString: () => "dgram" } }, /Unknown mode an object/],
+		];
+		for (const [opts, message] of cases) {
+			let error: unknown;
+			try { untyped("odd", opts); } catch (e) { error = e; }
+			expect(error).toBeInstanceOf(QuickCHRError);
+			expect((error as QuickCHRError).code).toBe("INVALID_NETWORK");
+			expect((error as Error).message).toMatch(message);
+		}
+		expect(getNamedSocket("odd")).toBeUndefined();
+	});
+
+	test("an option that cannot apply is refused before the registry is touched", () => {
+		const networks = join(TEST_DIR, "networks");
+		rmSync(networks, { recursive: true, force: true });
+		expect(() => createNamedSocket("early", { mode: "dgram", port: 4000 })).toThrow(/uses no port/);
+		expect(() => createNamedSocket("early", { mcastGroup: "230.1.1.1", mode: "listen-connect" })).toThrow(/only applies/);
+		expect(() => createNamedSocket("../early")).toThrow(QuickCHRError);
+		expect(existsSync(networks)).toBe(false);
 	});
 });

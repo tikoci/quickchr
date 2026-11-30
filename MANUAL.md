@@ -535,7 +535,8 @@ Tail the per-machine `qemu.log`. `--follow` streams new output;
 (`wifi`, `ethernet`, `auto`). `networks sockets` lists registered
 named L2 sockets and the transport each one uses; `networks sockets create <name>`
 registers a new link, taking `--mode` to pick that transport (the default needs no
-port at all).
+port at all). The library form is `createNamedSocket()` / `removeNamedSocket()` from the
+package root — see §7 "Named L2 sockets".
 
 **Managed host networks (macOS).** `shared` and `bridged:<iface>` need a root network
 service. quickchr installs one per network, and only that step needs sudo:
@@ -1198,6 +1199,11 @@ unique across machines and shows up in `descriptor()`, use `receivePorts`
 `addReceivePort()` / `removeReceivePort()`; `chr.receive.<name>` gives
 `{ transport, host, hostPort, guestHost, guestPort }`. See §7 "Receive slots".
 
+A named link between machines (`{ type: "socket", name }`) is created and removed with
+`createNamedSocket(name, { mode, port, mcastGroup })` and `removeNamedSocket(name)`, and
+read with `getNamedSocket` / `listNamedSockets` — the library form of `networks sockets`.
+Ownership and cleanup order are in §7 "Named L2 sockets".
+
 ### Version & channel helpers
 
 For tools that pick which CHRs to boot (e.g. CI matrices), the barrel exports
@@ -1726,6 +1732,52 @@ saying so.
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket
 path.
+
+**Who owns a link.** A link made with `networks sockets create` (or the library call
+below) is **explicit**: it stays when every machine on it stops or is removed, until you
+remove it. A `socket::<name>` that does not exist yet when a machine starts is
+**auto-created** in the platform's default mode, and goes with its last machine. The
+`autoCreated` field of a listed link says which kind it is.
+
+**From the library.** The same lifecycle is on the package root —
+`createNamedSocket(name, opts?)`, `getNamedSocket(name)`, `listNamedSockets()`,
+`removeNamedSocket(name)`, with the `NamedSocketOptions`, `SocketEntry` and `SocketMode`
+types. `NamedSocketOptions` is `{ mode?, port?, mcastGroup? }`, the CLI's `--mode`,
+`--port` and `--group`; an omitted mode is the platform default, and the resolved mode is
+what is stored. A created link is explicit, so remove it yourself, after the machines:
+
+```ts
+import { QuickCHR, createNamedSocket, removeNamedSocket } from "@tikoci/quickchr";
+
+createNamedSocket("lab-switch");   // the platform default; or { mode: "listen-connect" }, …
+const mine: string[] = [];          // only machines this code created
+try {
+  // add() refuses a name that exists (MACHINE_EXISTS), so cleanup below never removes a
+  // machine that was someone else's.
+  for (const name of ["r1", "r2"]) {
+    await QuickCHR.add({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
+    mine.push(name);
+  }
+  // One at a time: on Windows' default (listen-connect) the listener starts first.
+  for (const name of mine) await QuickCHR.start({ name });
+  // … use the link …
+} finally {
+  // Each machine on its own, so one failure does not strand the others — then the link,
+  // which is yours to remove and refuses while a machine is still on it.
+  for (const name of mine) {
+    await QuickCHR.get(name)?.remove().catch((e) => console.error(`remove ${name}:`, e));
+  }
+  removeNamedSocket("lab-switch");
+}
+```
+
+`createNamedSocket` throws `STATE_ERROR` for a name that exists (it never adopts or
+reconfigures a link) and `INVALID_NETWORK` for an option that is unknown, out of range or
+does not apply to the mode — checked at runtime, before anything is written, so a
+JavaScript caller gets the same refusals as the CLI. `removeNamedSocket` returns `false`
+for a name that does not exist and throws `STATE_ERROR` while a machine is on the link.
+The returned entries describe the registry; they are copies, and changing one changes
+nothing.
 
 For platform internals (vmnet quirks, TAP creation, bridged-mode
 restrictions, half-open SLiRP under TCG), see `docs/networking.md`.

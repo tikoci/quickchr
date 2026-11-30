@@ -3168,10 +3168,8 @@ async function showInterfaces() {
 	console.log(table(["Device", "Name", "Alias", "Link", "MAC"], rows));
 }
 
-const SOCKET_MODES = ["dgram", "listen-connect", "mcast"] as const;
-
 async function handleSockets(argv: string[]) {
-	const { listNamedSockets, createNamedSocket, removeNamedSocket, defaultSocketMode } = await import("../lib/socket-registry.ts");
+	const { listNamedSockets, createNamedSocket, removeNamedSocket, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport } = await import("../lib/network.ts");
 	const { bold, dim, table: fmtTable } = await import("./format.ts");
 
@@ -3210,6 +3208,8 @@ async function handleSockets(argv: string[]) {
 			}
 		}
 		const mode = flag(flags, "mode");
+		// The library refuses these too (#336); checked here first so the message names
+		// the flag the user typed rather than the option it became.
 		if (mode !== undefined && !(SOCKET_MODES as readonly string[]).includes(mode)) {
 			console.error(`Error: unknown --mode "${mode}" — expected one of ${SOCKET_MODES.join(", ")}.`);
 			process.exit(1);

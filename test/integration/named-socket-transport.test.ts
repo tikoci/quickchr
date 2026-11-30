@@ -1,11 +1,8 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import {
-	_resetSocketCache,
-	createNamedSocket,
-	getNamedSocket,
-	getSocketSlot,
-	removeNamedSocket,
-} from "../../src/lib/socket-registry.ts";
+// The lifecycle comes from the package root, as a consumer imports it (#336); only the
+// test-only cache reset and the slot reader are internal.
+import { createNamedSocket, getNamedSocket, removeNamedSocket } from "../../src/index.ts";
+import { _resetSocketCache, getSocketSlot } from "../../src/lib/socket-registry.ts";
 import { imageTarget } from "./image-target.ts";
 import { bootTestTimeout } from "./timeouts.ts";
 
@@ -40,6 +37,10 @@ import { bootTestTimeout } from "./timeouts.ts";
  * default a Windows user gets from `networks sockets create <name>` carries frames at
  * all. Until #166 the mode was unreachable (`isFirst` was never true, so nobody ever
  * listened), and DESIGN.md's transport table still records it as never measured.
+ *
+ * Both arms also prove the ownership contract of the root API (#336): a link created
+ * with `createNamedSocket()` is explicit, so removing it under running machines is
+ * refused, and removing the machines leaves it for its owner to remove.
  */
 
 const SKIP = !process.env.QUICKCHR_INTEGRATION;
@@ -67,6 +68,37 @@ async function cleanupMachine(name: string): Promise<void> {
 	if (!existing) return;
 	try { await existing.stop(); } catch { /* ignore */ }
 	try { await existing.remove(); } catch { /* ignore */ }
+}
+
+/** The explicit-link half of #336, run after the link has carried traffic: removal is
+ *  refused while machines use it, and removing them leaves it in place. */
+async function assertCallerOwnsLink(link: string, machines: string[]): Promise<void> {
+	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+	expect(() => removeNamedSocket(link)).toThrow(/in use by/);
+	expect(getNamedSocket(link)?.members.length).toBe(machines.length);
+
+	// Strict, unlike cleanupMachine(): a stop alone drops membership, so a remove() that
+	// failed quietly would still leave the link looking unused.
+	for (const machine of machines) {
+		const instance = QuickCHR.get(machine);
+		if (!instance) throw new Error(`${machine} vanished before its removal`);
+		await instance.remove();
+		expect(QuickCHR.get(machine)).toBeNull();
+	}
+
+	const left = getNamedSocket(link);
+	expect(left?.autoCreated).toBe(false);
+	expect(left?.members).toEqual([]);
+}
+
+/** A loopback TCP port nothing is listening on right now. The registry allocates from
+ *  4000 upwards without asking the host, so the Windows arm passes one of these instead
+ *  (#332: live tests use ports that are actually free). */
+function freeTcpPort(): number {
+	const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+	const { port } = probe;
+	probe.stop(true);
+	return port;
 }
 
 /** Structural, so neither arm needs a static import of quickchr.ts at module scope. */
@@ -164,10 +196,14 @@ describe.skipIf(SKIP || IS_WINDOWS)("named socket default transport — dgram", 
 			expect(getSocketSlot(restarted, FIRST)).toBe(1);
 
 			expect(await pingConverges(from, "10.74.0.2")).toBe(true);
+
+			await assertCallerOwnsLink(LINK, [FIRST, SECOND]);
 		} finally {
 			await cleanupMachine(FIRST);
 			await cleanupMachine(SECOND);
+			removeNamedSocket(LINK);
 		}
+		expect(getNamedSocket(LINK)).toBeUndefined();
 	}, bootTestTimeout({ boots: 3 }));
 });
 
@@ -192,10 +228,11 @@ describe.skipIf(SKIP || !IS_WINDOWS)("named socket default transport — listen-
 		let connector: Instance | undefined;
 
 		// No `mode`: the point is the transport a bare `networks sockets create` picks
-		// here, not one this test names.
-		const created = createNamedSocket(LC_LINK);
+		// here, not one this test names. The port is one the host has free.
+		const port = freeTcpPort();
+		const created = createNamedSocket(LC_LINK, { port });
 		expect(created.mode).toBe("listen-connect");
-		expect(typeof created.port).toBe("number");
+		expect(created.port).toBe(port);
 
 		try {
 			// Start order is load-bearing, unlike the dgram arm: slot 0 takes `listen=`
@@ -226,10 +263,14 @@ describe.skipIf(SKIP || !IS_WINDOWS)("named socket default transport — listen-
 			expect(await pingConverges(listener, "10.75.0.2")).toBe(true);
 			expect((await listener.exec("/ping 10.75.0.2 count=3")).output).toContain("packet-loss=0%");
 			expect((await connector.exec("/ping 10.75.0.1 count=3")).output).toContain("packet-loss=0%");
+
+			await assertCallerOwnsLink(LC_LINK, [LISTENER, CONNECTOR]);
 		} finally {
 			await cleanupMachine(LISTENER);
 			await cleanupMachine(CONNECTOR);
+			removeNamedSocket(LC_LINK);
 		}
+		expect(getNamedSocket(LC_LINK)).toBeUndefined();
 		// No restart leg here, deliberately. QEMU's `listen=` accepts one peer and the
 		// reconnect is not modelled, so a restart is a known-dead case for this
 		// transport (DESIGN.md, "What the transports actually do") — which is exactly

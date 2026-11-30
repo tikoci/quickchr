@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { QuickCHR } from "../../src/index.ts";
+import { listNamedSockets, QuickCHR, removeNamedSocket } from "../../src/index.ts";
+import { defaultSocketMode } from "../../src/lib/socket-registry.ts";
 import { defaultBootTimeout } from "../../src/lib/quickchr.ts";
 import { runExample } from "../../examples/lib.ts";
 import { detectAccel, hostChrArch } from "../../src/lib/platform.ts";
@@ -78,6 +79,11 @@ interface Runnable {
 	 * the tell in #102 was a double space where that name should have been.
 	 */
 	expect: string[];
+	/**
+	 * The example creates named links of its own: once it exits, no link whose name starts
+	 * with this prefix may be left that was not there before the run.
+	 */
+	removesLinks?: string;
 }
 
 /** Emitted by `quickchr inspect` — proof the CLI ran, not just the example's echo. */
@@ -142,22 +148,26 @@ const RUNNABLE: Runnable[] = [
 	{
 		name: "mlag",
 		lang: "ts",
-		cmd: ["bun", "run", "examples/mlag/mlag.ts", ...LAB_TARGET],
+		// An explicit --socket-mode in the platform's own transport: the links are created
+		// and removed through the library (#336) instead of auto-created, on the same wire.
+		cmd: ["bun", "run", "examples/mlag/mlag.ts", ...LAB_TARGET, "--socket-mode", defaultSocketMode()],
 		optIn: true,
 		timeoutMs: LAB_TIMEOUT,
 		// "booted RouterOS" carries the version read back over REST; the partner IDs
 		// are read from the hosts' LACP state.
 		expect: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		removesLinks: "examples-mlag-",
 	},
 	{
 		name: "mlag-ps1",
 		lang: "ps1",
-		cmd: ["pwsh", "examples/mlag/mlag.ps1", ...LAB_TARGET],
+		cmd: ["pwsh", "examples/mlag/mlag.ps1", ...LAB_TARGET, "--socket-mode", "listen-connect"],
 		env: QUICKCHR_ENV,
 		os: ["win32"],
 		optIn: true,
 		timeoutMs: LAB_TIMEOUT,
 		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		removesLinks: "examples-mlag-",
 	},
 ];
 
@@ -240,12 +250,25 @@ describe.skipIf(SKIP)("examples smoke", () => {
 				}
 			}
 		}
+		// Then the named links such a run created (mlag --socket-mode): after the machines,
+		// because a link still in use refuses removal. A per-test leak check only runs when
+		// the example passed; a failed or killed one would otherwise leave links that hold
+		// ports into later runs.
+		for (const link of listNamedSockets()) {
+			if (!link.name.startsWith("examples-")) continue;
+			try {
+				removeNamedSocket(link.name);
+			} catch {
+				/* ignore */
+			}
+		}
 	});
 
 	for (const r of RUNNABLE) {
 		test.skipIf(!want(r) || !applies(r))(
 			`${r.name} (${r.lang}) runs clean`,
 			async () => {
+				const linksBefore = new Set(listNamedSockets().map((l) => l.name));
 				const { code, out, errOut } = await run(r.cmd, r.env, r.name);
 				// Replay both streams only when they were NOT already streamed —
 				// under STREAM (i.e. in CI) drain() has printed every line as it
@@ -262,6 +285,13 @@ describe.skipIf(SKIP)("examples smoke", () => {
 				// which is what distinguishes "wrong result" from "did nothing at all".
 				// Subsumes the old `out.length > 0` check, which #102 sailed through.
 				expect(r.expect.filter((marker) => !out.includes(marker))).toEqual([]);
+				if (r.removesLinks) {
+					const prefix = r.removesLinks;
+					const left = listNamedSockets()
+						.map((l) => l.name)
+						.filter((n) => n.startsWith(prefix) && !linksBefore.has(n));
+					expect(left).toEqual([]);
+				}
 			},
 			r.timeoutMs ?? PER_TEST_TIMEOUT,
 		);
