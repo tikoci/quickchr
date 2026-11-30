@@ -140,27 +140,30 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 
 ## Results
 
-**CI, current script** (integration.yml dispatched on the branch at `8805064`, RouterOS 7.25.2,
+**CI, current script** (integration.yml dispatched on the branch at `8d2b337`, RouterOS 7.25.2,
 default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
-| linux-x86 | library | KVM | 3.9 min |
-| linux-arm64 | library | TCG, arm64 CHR | 5.1 min |
-| macos-arm64 | library | TCG, arm64 CHR | 5.0 min |
-| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 6.9 min |
+| linux-x86 | library | KVM | 4.0 min |
+| linux-arm64 | library | TCG, arm64 CHR | 4.8 min |
+| macos-arm64 | library | TCG, arm64 CHR | 4.9 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.9 min |
 
 | Fault | Across the four platforms | narrowin Small limit |
 |---|---|---|
-| Cable down | 0–0.4 s (2.9 s once in an earlier macos-arm64 run) | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.6–2.8 s | ≤ 4 s |
-| Silent member at the switch's end | 2.7–3.2 s | ≤ 4 s |
-| …back | 2.5–3.1 s | ≤ 4 s |
+| Cable down | 0–0.2 s (2.9 s once in an earlier macos-arm64 run) | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.6–2.9 s | ≤ 4 s |
+| Silent member at the switch's end | 2.6–3.1 s | ≤ 4 s |
+| …back | 2.6–2.9 s | ≤ 4 s |
 | Silent member at host1's end | **still down after 11.2–11.3 s** | ≤ 4 s |
-| …back: longest gap (from the step's start, stream already down) | 3.7–5.1 s (5.1 s on macos-arm64, over the limit) | ≤ 4 s |
-| …back: first reply after the restore was requested | 2.5–3.7 s | — |
-| Power loss on the primary | 0.2–0.5 s | ≤ 4 s |
-| Power back on the primary (probed past readiness) | 0–0.4 s | ≤ 4 s |
+| …back: longest gap (from the step's start, stream already down) | 3.5–5.1 s (5.1 s on macos-arm64, over the limit) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.5–3.5 s | — |
+| Power loss on the primary | 0–0.5 s | ≤ 4 s |
+| Power back on the primary (probed past readiness) | 0 s | ≤ 4 s |
+
+windows-x86 retried one refused probe connection during power back; it stayed inside the
+coverage bound.
 
 To run it there:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
