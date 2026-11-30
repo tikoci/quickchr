@@ -1,0 +1,31 @@
+--- examples/mlag/mlag.ts	2026-11-30 10:26:11.105939080 -0800
++++ examples/mlag/mlag.ts (pid-poll)	2026-11-30 10:28:06.876583197 -0800
+@@ -752,7 +752,9 @@
+ 	const crossed = [switchOf(path.tx), switchOf(path.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
+ 	console.log(`  (power faults hit the primary, switch1: ${crossed})`);
+ 	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
++	let cutAt = 0;
+ 	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
++		cutAt = Date.now();
+ 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
+ 		await setLinks(lab, farEnds, false);
+ 	}, quick));
+@@ -771,6 +773,18 @@
+ 	console.log(`✓ switch2 MLAG state "${peerState}"; each host bond runs on its cable to switch2`);
+ 	// Not asserted: which LACP system ID the survivor presents is RouterOS behavior.
+ 	compareIds("after power loss", partnerIds, await partnerIdsNow(lab));
++	// Research (#343): poll the partner IDs for 30 s, to see whether and when the survivor's ID changes.
++	{
++		const t0 = Date.now();
++		console.log(`  pid-poll starts ${((t0 - cutAt) / 1000).toFixed(1)} s after the power cut`);
++		let last = "";
++		while (Date.now() - t0 < 30_000) {
++			const now = (await partnerIdsNow(lab)).join(" ");
++			if (now !== last) console.log(`  pid-poll t+${((Date.now() - t0) / 1000).toFixed(1)}s: ${now}${now === partnerIds.join(" ") ? " (baseline)" : " (changed)"}`);
++			last = now;
++			await Bun.sleep(500);
++		}
++	}
+ 
+ 	// Power back: boot the primary again and give its neighbors carrier. The probing goes on until
+ 	// MLAG has reconnected and both host bonds are whole again, then a 75 s observation period

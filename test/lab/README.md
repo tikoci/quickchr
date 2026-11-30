@@ -26,6 +26,7 @@ Each subdirectory is a self-contained lab covering one subsystem:
 | `windows-pipe-chardev/` | Can monitor/serial/QGA use Windows `-chardev pipe` across reconnects? (#57) — no | probe | `qemu.instructions.md` |
 | `pxe-netinstall/` | PXE / netinstall into blank VMs; `netinstall-cli` vs the CHR `netinstall` package (#329) | — (shell) | — |
 | `filter-dump/` | QEMU `filter-dump` pcaps on the `dgram`, `listen-connect`, `mcast` and `user` transports: run-time switching, direction, timestamps, cost (#338); `lab.yml` job | probe | `qemu.instructions.md` |
+| `mlag-approaches/` | `examples/mlag` across RouterOS 7.24.7–7.26beta8, against the forum's MLAG research and the containerlab suite (#343) | runs | `REPORT.md` |
 
 Each directory contains:
 
