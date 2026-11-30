@@ -135,27 +135,27 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 
 ## Results
 
-**CI, current script** (integration.yml dispatched on the branch at `ea23d07`, RouterOS 7.25.2,
+**CI, current script** (integration.yml dispatched on the branch at `76b5ca1`, RouterOS 7.25.2,
 default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
 | linux-x86 | library | KVM | 4.0 min |
-| linux-arm64 | library | TCG, arm64 CHR | 4.8 min |
+| linux-arm64 | library | TCG, arm64 CHR | 5.0 min |
 | macos-arm64 | library | TCG, arm64 CHR | 4.7 min |
-| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.1 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 6.9 min |
 
 | Fault | Across the four platforms | narrowin Small limit |
 |---|---|---|
-| Cable down | 0–0.2 s (one earlier run: 2.9 s on macos-arm64) | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.6–2.9 s | ≤ 4 s |
-| Silent member at the switch's end | 2.2–3.4 s | ≤ 4 s |
-| …back | 2.5–3.0 s | ≤ 4 s |
-| Silent member at host1's end | **still down after 11.1–11.2 s** | ≤ 4 s |
-| …back: longest gap (from the step's start, stream already down) | 3.7–4.5 s (over the limit on three of four) | ≤ 4 s |
-| …back: first reply after the restore was requested | 2.7–3.3 s | — |
+| Cable down | 0 s (earlier runs: 0.2 s; 2.9 s once on macos-arm64) | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.7–2.9 s | ≤ 4 s |
+| Silent member at the switch's end | 2.7–3.2 s | ≤ 4 s |
+| …back | 2.7–2.8 s | ≤ 4 s |
+| Silent member at host1's end | **still down after 11.2–11.3 s** | ≤ 4 s |
+| …back: longest gap (from the step's start, stream already down) | 3.7–4.1 s (4.1 s on linux-arm64, over the limit; 4.5 s in an earlier run) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.5–2.9 s | — |
 | Power loss on the primary | 0.2–0.5 s | ≤ 4 s |
-| Power back on the primary (probed through `mlag-init-delay`) | 0–0.9 s | ≤ 4 s |
+| Power back on the primary (probed through `mlag-init-delay`) | 0–0.5 s | ≤ 4 s |
 
 To run it there:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
