@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
 import { linkFlagValues } from "../../src/cli/flags.ts";
@@ -18,7 +19,8 @@ import type { LinkState, MachineState, NetworkConfig } from "../../src/lib/types
  * continue.test.ts and channels.test.ts).
  */
 
-const TEST_DIR = join(import.meta.dir, ".tmp-link");
+// Under tmpdir(): the monitor fixtures bind Unix sockets, which FUSE-mounted checkouts don't support.
+const TEST_DIR = join(tmpdir(), "quickchr-tmp-link");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 

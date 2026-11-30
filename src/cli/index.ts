@@ -2340,8 +2340,9 @@ async function cmdSet(argv: string[]) {
 	if (linkValues.length > 0) {
 		const { parseLinkAssignments } = await import("../lib/link.ts");
 		const links = parseLinkAssignments(linkValues);
-		// A runtime carrier fault stays clear of reboots and stopped-only changes:
-		// mixed in, a power cycle would silently undo it. Presence, not effect: an
+		// A runtime carrier fault stays clear of reboots and stopped-only changes: a
+		// device-mode power cycle starts a new QEMU with every NIC up, a package install
+		// reboots the guest, and --qemu-arg needs a stopped machine. Presence, not effect: an
 		// empty `--package=` or a stray `--level` is refused too, not dropped.
 		const others = SET_FLAGS.filter((key) => key !== "link" && key !== "name" && key in flags).map((key) => `--${key}`);
 		if (others.length > 0) {

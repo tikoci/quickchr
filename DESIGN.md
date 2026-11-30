@@ -1098,7 +1098,8 @@ needs both, so the caller says which by naming the machines. `stop()` stays a pu
 
 **Nothing persisted.** No desired link state is stored and nothing re-applies it. A new QEMU
 launch starts every NIC up. Storing it would need the desired/runtime split (#58) and a rule for
-every relaunch path (device-mode, package reboot), all for a fault-injection primitive.
+every relaunch path (start, the device-mode power cycle), all for a fault-injection primitive. A
+package install's activation reboot is a guest reboot inside the same QEMU, not a relaunch.
 
 **Batch semantics.** Every port and state is validated before any monitor call. Then each port is
 one `set_link` under the machine lock (op `link`), after the usual refresh and same-machine
@@ -1107,8 +1108,9 @@ applied and what wasn't attempted. There's no rollback: undoing an applied `down
 same way. A monitor *error* (timeout, socket gone) says the failed port's outcome is unknown.
 Any non-empty HMP reply counts as a refusal, since success is an empty reply.
 
-**CLI isolation.** `set --link` refuses the other `set` flags: package and device-mode power
-cycles would silently undo a link fault, and `--qemu-arg` needs a stopped machine.
+**CLI isolation.** `set --link` refuses the other `set` flags. A device-mode power cycle starts a
+new QEMU and would silently undo a link fault, a package install reboots the guest under it, and
+`--qemu-arg` needs a stopped machine. One call stays one kind of change.
 
 ### Background is not detachment, and `--bg` never claimed to be
 

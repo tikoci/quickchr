@@ -1657,15 +1657,18 @@ await chr.link({ ether2: "up", ether3: "down" });
   end keeps carrier. One end down is a *silent member*: the peer still has link and
   only its protocol timeouts notice. A *cable pull* is a `--link …=down` on both
   machines. `stop()` is a power cut and does not change the far end either.
-- **Runtime only.** Nothing is saved. Any new QEMU launch (start, a device-mode or
-  package power cycle) brings every NIC up. Repeating a state is a no-op.
+- **Runtime only.** Nothing is saved. A new QEMU launch (`start`, or a
+  device-mode power cycle) brings every NIC up. A guest reboot inside the same
+  QEMU, such as a package install's activation reboot, is not a new launch.
+  Repeating a state is a no-op.
 - **RouterOS config is not touched.** The port stays enabled (`disabled=no`); it
   loses carrier (`running=no`), as with an unplugged cable.
 - **Validated first, then applied in order.** Every port and state is checked before
   any changes. QEMU applies each port on its own, so if one fails the error names
   the ports already changed and those not attempted; nothing is rolled back.
 - **Running only** (`MACHINE_STOPPED` otherwise). `set --link` can't be combined with
-  the other `set` flags, so a reboot can't undo it in the same call. A foreground
+  the other `set` flags, so a runtime fault isn't mixed with a reboot or a
+  stopped-only change in one call. A foreground
   session (`start --fg`) holds the machine lock, as for `--receive`.
 
 `examples/mlag/` uses both forms for its cable pulls and silent members.

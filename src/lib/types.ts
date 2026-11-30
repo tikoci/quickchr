@@ -963,8 +963,9 @@ export interface ChrInstance {
 	 *  Local and runtime only:
 	 *  - The far end of a socket link keeps its carrier. A cable pull is a `link()` on
 	 *    both machines; one end alone is a silent member (carrier, no traffic).
-	 *  - Nothing is recorded. A new QEMU launch (start, restart, device-mode or package
-	 *    power cycle) brings every NIC up. `stop()` is unchanged.
+	 *  - Nothing is recorded. A new QEMU launch (start, or a device-mode power cycle)
+	 *    brings every NIC up; a guest reboot inside the same QEMU (a package install's
+	 *    activation reboot) is not one. `stop()` is unchanged.
 	 *  - Idempotent: downing a down port is a no-op.
 	 *  - The guest's administrative config (`/interface disable`) is not touched.
 	 *
