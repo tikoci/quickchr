@@ -108,6 +108,13 @@ docs do not say any of it.
   blocked. Interfaces up, addresses assigned, 100% loss, nothing logged anywhere — and
   quickchr cannot detect it, because the failure lives in the host kernel and, for a
   sandboxed guest, is per-process.
+- **`mcast` does not start on Windows.** QEMU binds the socket to the group address,
+  which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000: can't bind ip=230.0.0.1 to
+  socket: Unknown error`, and QEMU exits (windows-latest, QEMU 11.1.0, #338's lab).
+- **An `mcast` member hears its own frames.** QEMU sets `IP_MULTICAST_LOOP=1` so that
+  several QEMUs on one host can share a group, and the sender gets each frame back too: a
+  capture of the guest's inbound frames holds its own requests (ubuntu-latest, QEMU 10.2.1,
+  #338's lab). What RouterOS makes of its own MAC arriving on a port wasn't tested.
 
 That asymmetry is the whole basis of the default: `dgram`/`listen-connect` failures are
 member count and endpoint occupancy, both already in the registry, so they can be
@@ -148,6 +155,33 @@ port still `disabled=no`. A new QEMU process starts every NIC up, and repeating 
 accepted. A successful `set_link` answers with nothing; an unknown id answers
 `Error: Device '<id>' not found` (QEMU 11.1.2, 7.25.2, `test/integration/link-state.test.ts`).
 quickchr exposes it by port name as `link()` / `set --link` (#334).
+
+### `filter-dump`: a pcap of one NIC, from QEMU
+
+`-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`
+writes every frame crossing that netdev to a libpcap file (Ethernet linktype). Grounded on
+QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest) and 11.1.0 (windows-latest) on `dgram`,
+`listen-connect`, `mcast` and `user` netdevs; `test/lab/filter-dump/REPORT.md` has the runs.
+
+- **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
+  filter created at boot and toggled with `qom-set /objects/<id> status on|off`.
+- **`queue=` is named from the netdev's side**: `rx` holds the guest's *outgoing* frames
+  and `tx` the frames delivered *to* the guest. The default `all` has both.
+- **A NIC that is down (`set_link off`) captures nothing, in either direction.** QEMU drops
+  the frame before its filters see it. Capture a silent member from its far end.
+- **A capture shows what the NIC handed to the backend, not what arrived.** On a failing
+  `mcast` segment each end captured only its own frames.
+- **Timestamps are good within one file and wrong across files.** A record's time is
+  `QEMU_CLOCK_VIRTUAL` (since VM start, frozen while paused) plus `start_ts`, set when the
+  filter is created from `mktime()` of the guest RTC's UTC date. So a filter is off by the
+  host's UTC offset unless QEMU runs with `TZ=UTC`, plus up to about 1 s (whole-second
+  `start_ts`). A filter added with `object_add` is also off by the VM's age at that moment.
+  Align two machines' captures on a frame both saw.
+- **The file is opened with `O_TRUNC`**, so a filter re-created on the next boot (stored
+  `qemuArgs`) erases the last capture.
+- **Cost is per frame**, one unbuffered `writev()` on QEMU's main loop: invisible at lab
+  rates. For bulk traffic, a full-frame capture cost about 20 % of throughput on ubuntu-latest
+  and windows-latest, and about 85 % writing to btrfs on a local host.
 
 ### A restarted `listen-connect` listener strands its connector
 

@@ -64,6 +64,7 @@ bpdu
 bpf
 brname
 btest
+btrfs
 bubbletea
 buildx
 bunfig
@@ -254,6 +255,7 @@ kmgt
 kmod
 kvm
 lacp
+lacpdu
 lanbridge
 larsa
 lastexitcode
@@ -463,6 +465,7 @@ rsc
 rst
 rstp
 rta
+rtc
 rtt
 runneradmin
 runspace
@@ -544,12 +547,15 @@ tib
 tikbook
 tikoci
 tiktoml
+timedate
 tlv
 tlvs
+tmpfs
 toctou
 tonistiigi
 totalmem
 tpm
+trunc
 tsc
 tshark
 Tsvg
@@ -560,6 +566,7 @@ tzsp
 udevadm
 udp
 uefi
+ufw
 uid
 unc
 uncharacterized
@@ -624,6 +631,7 @@ wireshark
 worktree
 wrappable
 writability
+writev
 wsl
 xdg
 xzf
