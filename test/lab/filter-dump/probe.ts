@@ -365,45 +365,76 @@ async function transportCase(mode: string): Promise<Record<string, unknown>> {
 	const aCap = await readPcap(file("a-boot"));
 	const bCap = await readPcap(file("b-boot"));
 	const rtCap = await readPcap(file("a-rt"));
-	const inBlock = (cap: PcapFile, kind: string, own: string, blk: { first: number; last: number }) =>
+	type Block = { first: number; last: number };
+	const inBlock = (cap: PcapFile, kind: string, own: string, blk: Block) =>
 		cap.frames.filter(f => f.kind === kind && f.src === own && (f.icmpSeq ?? -1) >= blk.first && (f.icmpSeq ?? -1) <= blk.last);
-	const aMainReq = inBlock(aCap, "icmp-request", ownA, main);
+	/** Records and distinct sequence numbers of `kind` from `own` in a block. On `mcast` a
+	 *  guest hears its own frames, so one sequence can appear as two records. */
+	const count = (cap: PcapFile, kind: string, own: string, blk: Block) => {
+		const fs = inBlock(cap, kind, own, blk);
+		return { records: fs.length, sequences: new Set(fs.map(f => f.icmpSeq)).size };
+	};
+	/** The block's every sequence number is present, and nothing of `kind` from `own` outside it. */
+	const complete = (where: string, cap: PcapFile, kind: string, own: string, blk: Block) => {
+		const n = blk.last - blk.first + 1;
+		const c = count(cap, kind, own, blk);
+		const outside = cap.frames.filter(f => f.kind === kind && f.src === own && ((f.icmpSeq ?? -1) < blk.first || (f.icmpSeq ?? -1) > blk.last)).length;
+		check(c.sequences === n, `${mode}: ${where} holds ${c.sequences}/${n} ${kind} sequences of block ${blk.first}–${blk.last}`);
+		return { ...c, outside };
+	};
+	const qRx = await readPcap(file("a-queue-rx"));
+	const qTx = await readPcap(file("a-queue-tx"));
+	const checks = {
+		aBootRequests: complete("A's boot capture", aCap, "icmp-request", ownA, main),
+		aBootReplies: complete("A's boot capture", aCap, "icmp-reply", ownB, main),
+		bBootRequests: complete("B's boot capture", bCap, "icmp-request", ownA, main),
+		bBootReplies: complete("B's boot capture", bCap, "icmp-reply", ownB, main),
+		rtRequests: complete("the run-time capture", rtCap, "icmp-request", ownA, during),
+		rtReplies: complete("the run-time capture", rtCap, "icmp-reply", ownB, during),
+		queueRxRequests: complete("queue=rx", qRx, "icmp-request", ownA, queued),
+		queueTxReplies: complete("queue=tx", qTx, "icmp-reply", ownB, queued),
+	};
+	check(checks.rtRequests.outside === 0 && checks.rtReplies.outside === 0, `${mode}: the run-time capture holds pings outside its block`);
+	check(qRx.frames.filter(f => f.kind === "icmp-reply").length === 0, `${mode}: queue=rx holds replies (expected the guest's outgoing frames only)`);
+	const ownInTx = qTx.frames.filter(f => f.kind === "icmp-request" && f.src === ownA).length;
+	check(mode === "mcast" ? ownInTx === 5 : ownInTx === 0, `${mode}: queue=tx holds ${ownInTx} of A's own requests`);
+
+	// Clock: the first record of each sequence (on mcast the later copy is the echo).
+	const firstPerSeq = (fs: PcapFrame[]) => {
+		const m = new Map<number, PcapFrame>();
+		for (const f of fs) if (f.icmpSeq !== undefined && !m.has(f.icmpSeq)) m.set(f.icmpSeq, f);
+		return [...m.values()].sort((x, y) => (x.icmpSeq ?? 0) - (y.icmpSeq ?? 0));
+	};
+	const aMainReq = firstPerSeq(inBlock(aCap, "icmp-request", ownA, main));
 	const firstReq = frameWithSeq([aCap], "icmp-request", [ownA], main.first);
 	const firstRep = frameWithSeq([bCap], "icmp-reply", [ownB], main.first);
 	check(firstReq && firstRep, `${mode}: the main block's first request/reply pair is missing from the captures`);
 	const offA = (firstReq?.tsMs ?? Number.NaN) - main.t0;
 	const offB = (firstRep?.tsMs ?? Number.NaN) - main.t0;
-	const rtReq = rtCap.frames.filter(f => f.kind === "icmp-request" && f.src === ownA);
-	const sequencesOf = (fs: PcapFrame[]) => [...new Set(fs.map(f => f.icmpSeq))].sort((x, y) => (x ?? 0) - (y ?? 0));
-	const rtSequences = sequencesOf(rtReq);
-	check(
-		rtSequences.length === 10 && rtSequences[0] === during.first && rtSequences.at(-1) === during.last,
-		`${mode}: the run-time capture holds requests ${rtSequences.join(",")}, not exactly the ${during.first}–${during.last} block`,
-	);
 	const shift = baseShift(aCap, rtCap);
 	const row = {
 		kvm,
 		pings: { main: main.stats, during: during.stats, after: after.stats, queue: queued.stats },
 		linktype: aCap.linktype,
 		snaplen: aCap.snaplen,
-		// Frames of the 20-ping block, picked by sequence number.
-		aMainBlock: { requestsOut: aMainReq.length, repliesIn: inBlock(aCap, "icmp-reply", ownB, main).length },
-		bMainBlock: { requestsIn: inBlock(bCap, "icmp-request", ownA, main).length, repliesOut: inBlock(bCap, "icmp-reply", ownB, main).length },
+		// Records and distinct sequences per capture and block, picked by sequence number.
+		blocks: { main: `${main.first}–${main.last}`, during: `${during.first}–${during.last}`, queue: `${queued.first}–${queued.last}`, ...checks },
 		// pcap time − host time for the block's first request (A) and its reply (B), with the
 		// standard-time UTC offset removed. Includes the REST call's latency to the first ping.
 		clock: {
 			stdOffsetMs,
 			aBootOffsetMs: Math.round(offA - stdOffsetMs),
 			bBootOffsetMs: Math.round(offB - stdOffsetMs),
+			// Between consecutive sequence numbers, first record of each.
 			requestSpacingMs: aMainReq.slice(1).map((f, i) => Math.round(f.tsMs - (aMainReq[i]?.tsMs ?? f.tsMs))),
 			// The run-time filter's base against the boot filter's, from frames in both files.
 			rtVsBootShift: shift,
 			launcherElapsedAtObjectAddMs: addAt - (startCalledAt.get(a.name) ?? addAt),
 		},
-		rt: { requests: rtReq.length, sequences: `${rtSequences[0]}–${rtSequences.at(-1)}`, block: `${during.first}–${during.last}`, tally: tally(rtCap.frames, ownA) },
+		rtTally: tally(rtCap.frames, ownA),
 		// Source-MAC tallies: in a queue file the queue is the direction; the MAC says whose frame.
-		queueRx: tally((await readPcap(file("a-queue-rx"))).frames, ownA),
-		queueTx: tally((await readPcap(file("a-queue-tx"))).frames, ownA),
+		queueRx: tally(qRx.frames, ownA),
+		queueTx: tally(qTx.frames, ownA),
 		totalFrames: { a: aCap.frames.length, b: bCap.frames.length, rt: rtCap.frames.length },
 		kindsSeenA: tally(aCap.frames, ownA),
 		infoNetworkListsFilter: /boot0|filter-dump/.test(infoNetwork),
@@ -616,8 +647,15 @@ async function costCase(): Promise<Record<string, unknown>> {
 				if (file) await hmp(chr, "object_del c");
 				const hostSeconds = (span.last - span.first) / 1000;
 				const pcapBytes = target === "file" && file ? Bun.file(file).size : 0;
-				// A file arm that wrote no frames would be a silently empty sample.
-				if (target === "file") check(pcapBytes > 24 + 16, `cost: ${arm} rep ${r} wrote ${pcapBytes} bytes`);
+				// A file arm counts only if it captured the whole transfer. QEMU stops a dump on a
+				// short write (logging "network dump write error") and keeps forwarding, so a
+				// partial capture would understate the cost and still look like a sample.
+				if (target === "file" && file) {
+					const log = await Bun.file(join(chr.state.machineDir, "qemu.log")).text().catch(() => "");
+					check(!/network dump write error/.test(log), `cost: ${arm} rep ${r}: QEMU stopped the dump on a write error`);
+					const wire = (await readPcap(file)).frames.filter(f => f.kind === "tcp").reduce((n, f) => n + f.origLen, 0);
+					check(wire >= bytes, `cost: ${arm} rep ${r}: the capture's TCP frames total ${wire} bytes on the wire, less than the ${bytes} transferred`);
+				}
 				const mbitPerS = +((bytes * 8) / 1e6 / hostSeconds).toFixed(1);
 				samples[arm] ??= [];
 				samples[arm].push({ hostSeconds: +hostSeconds.toFixed(3), mbitPerS, execSeconds: +execSeconds.toFixed(2), pcapBytes });

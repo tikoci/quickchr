@@ -149,8 +149,10 @@ REST call's latency to the first ping is included):
 
 - **The run-time filter's shift is whole seconds**, because both filters share the virtual
   clock and differ only in `start_ts`. It's the wall time between creating the boot filter
-  and the run-time one, rounded by the two whole-second `start_ts` values; the launch time
-  includes setup before QEMU runs, which is why it's larger.
+  and the run-time one, including any time the VM was paused (the default RTC follows the
+  host clock), rounded by the two whole-second `start_ts` values. quickchr's launch time is
+  only a rough scale for it: it counts from before QEMU starts, and the rounding can put the
+  shift on either side of it (51.6 s against 52 s for `listen-connect`).
 - **Boot-time filters were behind host time by 0.03–1.02 s** in these runs, never ahead. The
   whole-second `start_ts` accounts for up to 1 s; the slower TCG legs reached 1.02 s. That's
   the observed range, not a bound.
@@ -185,7 +187,9 @@ so that run's baseline is left out.
 - **The filter path alone cost about half the throughput under KVM**, and writing to btrfs cost
   2–4× more on top. `maxlen=128` writes 10× fewer bytes and was only about 30 % faster, so the
   cost is mostly per frame.
-- **The filesystem matters.** tmpfs was about 2× faster than btrfs here.
+- **tmpfs ran about 2× faster than btrfs here**, but those sets differ in size (128 vs 256 MiB)
+  and in what else the host was running, so how much of that is the filesystem wasn't
+  isolated.
 - On the CI runners (see "CI"), all TCG, a full-frame capture cost about 10 % on ubuntu-latest
   and windows-latest and about 37 % on macos-latest, from two 16 MiB repetitions each.
 - `maxlen` defaults to 65536. 128 bytes keeps LACP (124 bytes) and most IPv4/TCP headers, but

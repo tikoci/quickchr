@@ -179,8 +179,10 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
   `QEMU_CLOCK_VIRTUAL` (µs since VM start, frozen while paused) plus `start_ts`, whole
   seconds, set when the filter is created from `mktime()` of the guest RTC's UTC date with
   daylight saving off. So a filter is ahead of host time by the host's *standard-time* UTC
-  offset (PST and PDT alike: 8 h), and a filter added with `object_add` is also off by the
-  virtual clock's value at that moment. Running QEMU with `TZ=UTC` removed the UTC part in the
+  offset (PST and PDT alike: 8 h). A filter added with `object_add` shares the boot filter's
+  virtual clock but takes its own `start_ts`, so it is a further whole number of seconds off:
+  the wall time between the two filters' creation, including any time paused (with the
+  default RTC, which follows the host clock). Running QEMU with `TZ=UTC` removed the UTC part in the
   one case tested (Linux, unpaused VM, default RTC). Align captures on frames they share, not
   on their timestamps.
 - **The file is opened with `O_TRUNC` when the filter is created**, `status=off` or not, so a
