@@ -83,7 +83,7 @@ async function assertCallerOwnsLink(link: string, machines: string[]): Promise<v
 		const instance = QuickCHR.get(machine);
 		if (!instance) throw new Error(`${machine} vanished before its removal`);
 		await instance.remove();
-		expect(QuickCHR.get(machine)).toBeUndefined();
+		expect(QuickCHR.get(machine)).toBeNull();
 	}
 
 	const left = getNamedSocket(link);
