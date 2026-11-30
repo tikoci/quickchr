@@ -737,20 +737,37 @@ export function removeSocketMember(name: string, machineName: string): void {
 	});
 }
 
+/** Drop `machineName` from one link if that link, re-read under its own lock, holds it.
+ *  Returns whether it did. A link that doesn't hold the name is left exactly as it is —
+ *  including an empty auto-created one, which only its own members' removal deletes. */
+function releaseFromEntry(name: string, machineName: string): boolean {
+	return withEntryLock(name, () => {
+		const entry = reloadEntry(name);
+		if (!entry || (!entry.members.includes(machineName) && !entry.endpoints?.includes(machineName))) return false;
+		entry.members = entry.members.filter((m) => m !== machineName);
+		if (entry.endpoints) {
+			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));
+		}
+		if (entry.members.length === 0 && entry.autoCreated) removeEntry(name);
+		else saveEntry(entry);
+		return true;
+	});
+}
+
 /** Drop `machineName` from every named socket that lists it, as a member or as an
  *  endpoint holder. Returns the names of the links it was dropped from.
  *
  *  For a machine with no readable `machine.json` (#350): `start()` joins its links
  *  before it first saves state, so a start killed in between leaves a directory that
- *  cannot say which links it joined — the registry is the only record. Each entry is
- *  changed through {@link removeSocketMember}, which re-reads it under its own lock, so
- *  a scan that saw a stale copy changes nothing it should not. */
+ *  cannot say which links it joined — the registry is the only record. The scan only
+ *  enumerates links: whether a link holds the name is decided under that link's lock
+ *  from a fresh read, never from the listing. On Windows the listing can return this
+ *  process's own copy of a link it wrote within the last second, which would miss a
+ *  member another process added since (see {@link OWN_WRITE_GRACE_MS}). */
 export function releaseSocketMemberships(machineName: string): string[] {
 	const released: string[] = [];
-	for (const entry of listNamedSockets()) {
-		if (!entry.members.includes(machineName) && !entry.endpoints?.includes(machineName)) continue;
-		removeSocketMember(entry.name, machineName);
-		released.push(entry.name);
+	for (const { name } of listNamedSockets()) {
+		if (releaseFromEntry(name, machineName)) released.push(name);
 	}
 	return released;
 }

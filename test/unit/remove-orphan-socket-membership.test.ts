@@ -14,6 +14,7 @@ import {
 	addSocketMember,
 	createNamedSocket,
 	getNamedSocket,
+	getSocketRegistryDir,
 	joinNamedSocket,
 	releaseSocketMemberships,
 	removeNamedSocket,
@@ -178,5 +179,35 @@ describe("releaseSocketMemberships", () => {
 		expect(getNamedSocket("two")?.members).toEqual(["n"]);
 		expect(releaseSocketMemberships("m")).toEqual([]);
 		expect(releaseSocketMemberships("nobody")).toEqual([]);
+	});
+
+	test("decides from the link as stored, not this process's recent copy of it", () => {
+		// This process writes the link, then another writer adds the orphan to the stored
+		// entry. On Windows the listing would return this process's own copy for a second
+		// after its write (OWN_WRITE_GRACE_MS), which doesn't hold the orphan's name.
+		createNamedSocket("shared", { mode: "dgram" });
+		addSocketMember("shared", "live");
+		const file = join(getSocketRegistryDir(), "shared.json");
+		const stored = JSON.parse(readFileSync(file, "utf8")) as { members: string[]; endpoints: Array<string | null> };
+		stored.members.push("orphan");
+		stored.endpoints = ["live", "orphan"];
+		writeFileSync(file, JSON.stringify(stored, null, "\t"));
+
+		expect(releaseSocketMemberships("orphan")).toEqual(["shared"]);
+		_resetSocketCache();
+		expect(getNamedSocket("shared")?.members).toEqual(["live"]);
+		expect(getNamedSocket("shared")?.endpoints).toEqual(["live", null]);
+	});
+
+	test("leaves a link that doesn't hold the name untouched, even an empty auto-created one", () => {
+		mkdirSync(getSocketRegistryDir(), { recursive: true });
+		const file = join(getSocketRegistryDir(), "idle.json");
+		const idle = { name: "idle", mode: "dgram", createdAt: new Date().toISOString(), members: [], endpoints: [null, null], autoCreated: true };
+		writeFileSync(file, JSON.stringify(idle, null, "\t"));
+		const before = readFileSync(file, "utf8");
+
+		expect(releaseSocketMemberships("orphan")).toEqual([]);
+		expect(existsSync(file)).toBe(true);
+		expect(readFileSync(file, "utf8")).toBe(before);
 	});
 });
