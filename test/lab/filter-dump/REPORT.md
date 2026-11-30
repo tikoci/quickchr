@@ -17,7 +17,7 @@ on and off. LACP, LLDP, CDP and MNDP frames are in it in both directions.
 The caveats:
 
 1. **Timestamps have the wrong base.** They have microsecond resolution, and within one file
-   the 100 ms ping spacing reads 91–138 ms. Against the host clock, a filter is ahead by the
+   the 100 ms ping spacing reads 83–138 ms across the local and CI runs. Against the host clock, a filter is ahead by the
    host's standard-time UTC offset (QEMU passes a UTC date to `mktime()`), and a filter added
    at run time is also off by the whole seconds since the boot filter was created. Running QEMU
    with `TZ=UTC` and switching a boot-time filter with `status` both helped in the cases tested
@@ -261,6 +261,11 @@ Windows), and quickchr chose TCG on all three: this job doesn't set up `/dev/kvm
 - `mcast`'s self-echo comes from QEMU itself: `net/socket.c` sets `IP_MULTICAST_LOOP=1`
   ("Force mcast msgs to loopback (eg. several QEMUs in same host)"), so the sender is one of
   the receivers. The local run couldn't show it because its `mcast` link carried nothing.
+- A re-run at `f88ee6c` ([46516635707](https://github.com/tikoci/quickchr/actions/runs/46516635707)),
+  after the final review, checks every sequence of every block in the boot, run-time and queue
+  captures. All three legs passed with nothing left over. On ubuntu's `mcast` each of the 20
+  block requests is one sequence with two records (the echo), and per-sequence spacing reads
+  94–106 ms; across legs it read 83–136 ms.
 - An earlier dispatch (run 46483604730, probe `e069852`) agreed on every capture result. Its
   clock and cost figures came from the probe's calibration and unit bugs and are superseded.
 
