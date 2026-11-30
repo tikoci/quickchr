@@ -996,6 +996,18 @@ field report had to read `machine.json` is a place quickchr knew the answer and 
 print it. The same reasoning applies to the CLI's own options — a `--group` that cannot
 apply is an error rather than a silently dropped argument.
 
+**The library lifecycle checks its own input (#336).** `createNamedSocket` and friends are
+on the package root, so a JavaScript caller (or a value forwarded from a config file)
+reaches `createEntry()` without the CLI's flag parsing in front of it. Mode, port range,
+group syntax and unknown option keys are therefore checked in the registry, before the
+entry lock writes anything; the CLI keeps its own flag-named messages in front of that.
+`autoCreated` is deliberately not a creation option — an explicit link that deleted itself
+with its last machine would remove something its owner still meant to use — and an
+unknown key is refused rather than ignored, so it cannot be smuggled in. Lookups hand out
+copies: the in-process cache is a write-through workaround for Bun on Windows, and a
+caller mutating a cached `members` array would change what every later lookup in that
+process sees.
+
 #### Still open
 
 `dgram` and `listen-connect` both cap at two machines, and `mcast` — the N-way answer —

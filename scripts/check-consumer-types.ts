@@ -54,6 +54,15 @@ const HOUSE_COMPILER_OPTIONS = {
 // public option types, as a strict caller forwarding its own options would.
 const CONSUMER_SOURCE = `import * as quickchr from "@tikoci/quickchr";
 import { defaultBootTimeout, QuickCHR, type Channel, type StartOptions } from "@tikoci/quickchr";
+import {
+	createNamedSocket,
+	getNamedSocket,
+	listNamedSockets,
+	removeNamedSocket,
+	type NamedSocketOptions,
+	type SocketEntry,
+	type SocketMode,
+} from "@tikoci/quickchr";
 
 export { quickchr };
 
@@ -62,6 +71,14 @@ const extra = process.env.EXTRA === undefined ? undefined : Number(process.env.E
 export const options: StartOptions = { channel, timeoutExtra: extra, name: undefined };
 export const budgetMs: number = defaultBootTimeout("x86") + (extra ?? 0);
 export const start = () => QuickCHR.start(options);
+
+// #336: the named-socket lifecycle, with options forwarded as possibly-undefined.
+const mode = process.env.MODE as SocketMode | undefined;
+export const socketOptions: NamedSocketOptions = { mode, port: extra, mcastGroup: undefined };
+export const link: SocketEntry = createNamedSocket("link", socketOptions);
+export const found: SocketEntry | undefined = getNamedSocket(link.name);
+export const all: SocketEntry[] = listNamedSockets();
+export const removed: boolean = removeNamedSocket(link.name);
 `;
 
 function run(cmd: string[], cwd: string): { ok: boolean; out: string } {

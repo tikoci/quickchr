@@ -23,7 +23,16 @@
  *   --keep              leave the lab running after a successful run
  */
 import { join } from "node:path";
-import { QuickCHR, type Channel, type ChrInstance, type LinkState, type NetworkInput } from "../../src/index.ts";
+import {
+	createNamedSocket,
+	QuickCHR,
+	removeNamedSocket,
+	type Channel,
+	type ChrInstance,
+	type LinkState,
+	type NetworkInput,
+	type SocketMode,
+} from "../../src/index.ts";
 import { check, exampleMachineName, runExample } from "../lib.ts";
 
 const argv = process.argv.slice(2);
@@ -43,7 +52,7 @@ const version = operand("version");
 const channel = operand("channel");
 check(!(version && channel), "--version and --channel are exclusive");
 check(!channel || ["stable", "long-term", "testing", "development"].includes(channel), "--channel must be stable, long-term, testing or development");
-const requestedSocketMode = operand("socket-mode");
+const requestedSocketMode = operand("socket-mode") as SocketMode | undefined;
 check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requestedSocketMode), `--socket-mode must be dgram, listen-connect or mcast`);
 /** The transport of the links: quickchr picks listen-connect on Windows, dgram elsewhere. */
 const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "listen-connect" : "dgram");
@@ -521,9 +530,11 @@ async function reachable(lab: Lab): Promise<boolean> {
 // ── The lab ───────────────────────────────────────────────────────────────────
 
 /**
- * Remove the lab by machine name, then any links the lab created itself. By name, because a
+ * Remove the lab by machine name, then the links the lab created itself. By name, because a
  * `start()` that threw (or an interrupt) can leave a machine this process holds no handle for.
- * Links that quickchr created on the fly go with their last machine.
+ * Links come after the machines: quickchr refuses to remove a link a machine is still on. Links
+ * that quickchr created on the fly go with their last machine; the ones `--socket-mode` created
+ * are the lab's own, and only those that were actually created are listed.
  */
 async function removeLab(prefix: string, createdLinks: string[]): Promise<void> {
 	const fail = (what: string, error: unknown, fix: string) => {
@@ -538,8 +549,6 @@ async function removeLab(prefix: string, createdLinks: string[]): Promise<void> 
 			fail(name, error, `quickchr remove ${name}`);
 		}
 	}
-	// A link is listed before its create runs (an interrupt can land between the create
-	// persisting it and the CLI returning), so "not found" means there was nothing to remove.
 	for (const link of createdLinks) {
 		const removal = await removeLink(link).catch((error: unknown) => error instanceof Error ? error.message : String(error));
 		if (removal) fail(link, new Error(removal), `quickchr networks sockets remove ${link}`);
@@ -548,6 +557,10 @@ async function removeLab(prefix: string, createdLinks: string[]): Promise<void> 
 
 /** Remove one named link; returns an error text, or undefined when it is gone (or never was). */
 async function removeLink(link: string): Promise<string | undefined> {
+	if (!cliMode) {
+		removeNamedSocket(link); // false: already gone; throws while a machine is still on it
+		return undefined;
+	}
 	const invocation = process.env.QUICKCHR?.trim().split(/\s+/) ?? ["bun", "run", join(import.meta.dir, "../../src/cli/index.ts")];
 	const child = Bun.spawn([...invocation, "networks", "sockets", "remove", link], { stdout: "pipe", stderr: "pipe" });
 	const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
@@ -644,12 +657,21 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		lacpStrict ? "lacp-strict=yes" : "", noLacpFallback ? "mlag-lacp-fallback=no" : ""].filter(Boolean);
 	if (requestedSocketMode) {
 		// quickchr creates a named link on first use in the platform's mode; an explicit mode
-		// means creating the links first. The library has no call for it, so this is the CLI.
+		// means creating the links first. Links created this way belong to the lab, not to
+		// their machines, so teardown removes them. A link is listed only once its create has
+		// succeeded — a failed create may have met someone else's link of the same name.
 		for (const cableName of new Set(Object.values(CABLES).flat())) {
 			checkInterrupted();
 			const link = `${prefix}-${cableName}`;
-			createdLinks.push(link);
-			await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]));
+			if (cliMode) {
+				// Listed inside the tracked work, so an interrupt's teardown, which waits for it,
+				// always sees the link.
+				await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode])
+					.then(() => { createdLinks.push(link); }));
+			} else {
+				createNamedSocket(link, { mode: requestedSocketMode });
+				createdLinks.push(link);
+			}
 		}
 	}
 	console.log(`Booting switch1, switch2, host1 and host2 (${flags.join(", ")})`);

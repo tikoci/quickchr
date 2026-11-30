@@ -234,14 +234,16 @@ As an external consumer:
 - **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
   `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
   ([#334](https://github.com/tikoci/quickchr/issues/334))
-- **No library call creates a named link in a chosen mode.** `--socket-mode` creates the
-  links with `quickchr networks sockets create --mode` and removes them at teardown.
-  ([#336](https://github.com/tikoci/quickchr/issues/336))
+- ~~No library call creates a named link in a chosen mode.~~ Resolved by
+  [#336](https://github.com/tikoci/quickchr/issues/336): with `--socket-mode`, the library
+  driver creates the links with `createNamedSocket(link, { mode })` from the package root and
+  removes them with `removeNamedSocket()` after the machines; the `--cli` driver still uses
+  `quickchr networks sockets create --mode` / `remove`.
 - **A TCP link does not survive its listener restarting.** When one end of a link restarts
   while its peer keeps running, the restarting end must be that link's connector, so the lab
   boots switch1 last. A link whose listener must restart, or whose two ends restart at
   different times, needs a transport that reconnects.
-  ([#336](https://github.com/tikoci/quickchr/issues/336))
+  ([#337](https://github.com/tikoci/quickchr/issues/337))
 - **Measurement goes through the library.** In `--cli` mode the probes still use `exec()`:
   a CLI process per 100 ms probe would be far too slow, and leave unmeasured time.
 

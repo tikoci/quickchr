@@ -13,6 +13,18 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Named-socket lifecycle in the library (#336): `createNamedSocket(name, { mode, port,
+  mcastGroup })`, `getNamedSocket`, `listNamedSockets` and `removeNamedSocket` are exported from
+  the package root, with the `NamedSocketOptions`, `SocketEntry` and `SocketMode` types — the
+  library form of `quickchr networks sockets create|remove`. A link created this way belongs to
+  the caller: stopping or removing every machine on it leaves it in place, and the caller removes
+  it, after those machines (removal still refuses a link in use). Links that `start()` creates
+  for an unknown `socket::<name>` still go with their last machine. Options are checked at
+  runtime in the library, so a JavaScript caller gets the CLI's refusals before anything is
+  written: an unknown mode or option key (including `autoCreated`), a port outside 1–65535 or
+  on `dgram`, and a group that is not IPv4 multicast or not on `mcast`. Lookups return copies.
+  `examples/mlag --socket-mode` creates and removes its links through it in library mode.
+
 - Link state by port name (#334): `chr.link("ether2", "down")`, the batch form
   `chr.link({ ether2: "down", ether3: "up" })`, and `quickchr set <m> --link ether2=down`
   (repeatable; the last value per port wins). It drops or restores carrier on the machine's own

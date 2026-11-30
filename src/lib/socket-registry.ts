@@ -23,6 +23,32 @@ import { assertValidResourceName, assertPathSafeName } from "./names.ts";
  */
 export type SocketMode = "mcast" | "listen-connect" | "dgram";
 
+/** Every transport a named socket can be created with. The runtime list behind
+ *  {@link SocketMode}: a JavaScript caller is not held to the type, so creation checks
+ *  against this rather than trusting it. */
+export const SOCKET_MODES: readonly SocketMode[] = ["dgram", "listen-connect", "mcast"];
+
+/** Options for {@link createNamedSocket} — the same three the CLI's
+ *  `networks sockets create` takes (`--mode`, `--port`, `--group`).
+ *
+ *  Every field is optional, and one that cannot apply to the resolved mode is an error
+ *  rather than a silently dropped option. */
+export interface NamedSocketOptions {
+	/** Transport. Omitted: the platform default ({@link defaultSocketMode}) — `dgram`,
+	 *  or `listen-connect` on Windows. The resolved mode is persisted with the link and
+	 *  never re-derived. */
+	mode?: SocketMode | undefined;
+	/** Host port, an integer 1–65535, for `listen-connect` and `mcast`. Omitted: the next
+	 *  free one from 4000. An error on `dgram`, which uses no port. */
+	port?: number | undefined;
+	/** IPv4 multicast group for `mcast` (default `230.0.0.1`). An error on any other mode. */
+	mcastGroup?: string | undefined;
+}
+
+/** A named socket as the registry records it.
+ *
+ *  Descriptive, not a handle: the lookup and create functions return a copy, so
+ *  changing one changes nothing in the registry. */
 export interface SocketEntry {
 	name: string;
 	mode: SocketMode;
@@ -44,7 +70,10 @@ export interface SocketEntry {
 	 *  by the time the resolver asked whether it was first, and every member resolved
 	 *  to `connect=`. Nobody ever listened. */
 	endpoints?: (string | null)[] | undefined;
-	/** Auto-created by `start()` (true) vs explicit user/CLI creation (false). */
+	/** Who owns the link. `true`: `start()` created it for an unknown `socket::<name>`,
+	 *  and it goes with its last member. `false`: created explicitly (the CLI's
+	 *  `networks sockets create`, or {@link createNamedSocket}) and kept until its owner
+	 *  removes it. */
 	autoCreated: boolean;
 }
 
@@ -112,6 +141,17 @@ function normalizeEntry(raw: Partial<SocketEntry> & { name: string; mode: Socket
 			? [...raw.endpoints]
 			: raw.mode === "mcast" ? undefined : [null, null],
 		autoCreated: typeof raw.autoCreated === "boolean" ? raw.autoCreated : false,
+	};
+}
+
+/** A caller's copy of an entry. The cache hands out the object it holds, and the public
+ *  lookups are on the package root, so returning it would let a caller's
+ *  `entry.members.push(...)` rewrite what every later lookup in this process sees. */
+function copyEntry(entry: SocketEntry): SocketEntry {
+	return {
+		...entry,
+		members: [...entry.members],
+		endpoints: entry.endpoints ? [...entry.endpoints] : undefined,
 	};
 }
 
@@ -296,33 +336,105 @@ function allocatePort(): number {
 	return Math.max(...used) + 1;
 }
 
-export function createNamedSocket(
-	name: string,
-	opts?: { mode?: SocketMode | undefined; port?: number | undefined; mcastGroup?: string | undefined; autoCreated?: boolean },
-): SocketEntry {
+/** Register a named L2 link, owned by the caller.
+ *
+ *  The library form of `quickchr networks sockets create`. The link is explicit
+ *  (`autoCreated: false`): stopping or removing the machines on it leaves it in place,
+ *  and its owner removes it with {@link removeNamedSocket}. A link that `start()`
+ *  creates for an unknown `socket::<name>` is the other kind and goes with its last
+ *  machine.
+ *
+ *  Throws `STATE_ERROR` if the name is taken (an existing link is never adopted or
+ *  reconfigured), `INVALID_NAME` for a bad name and `INVALID_NETWORK` for a bad option —
+ *  all before anything is written. Returns a copy of the new entry. */
+export function createNamedSocket(name: string, opts?: NamedSocketOptions): SocketEntry {
+	if (typeof name !== "string") {
+		throw new QuickCHRError("INVALID_NAME", `A named socket's name must be a string, got ${typeof name}.`);
+	}
+	const options = assertCreateOptions(name, opts);
 	return withEntryLock(name, () => {
 		if (reloadEntry(name)) {
 			throw new QuickCHRError("STATE_ERROR", `Named socket "${name}" already exists`);
 		}
-		return createEntry(name, opts);
+		return copyEntry(createEntry(name, { ...options, autoCreated: false }));
 	});
 }
 
+const CREATE_OPTION_KEYS: readonly string[] = ["mode", "port", "mcastGroup"] satisfies (keyof NamedSocketOptions)[];
+
+/** Check creation options at runtime. TypeScript holds a typed caller to
+ *  {@link NamedSocketOptions}; a JavaScript one — or a value forwarded from a config
+ *  file — is held to nothing, and whatever reaches `saveEntry()` is persisted and
+ *  later handed to QEMU. */
+function assertCreateOptions(name: string, opts: unknown): NamedSocketOptions {
+	if (opts === undefined) return {};
+	if (typeof opts !== "object" || opts === null || Array.isArray(opts)) {
+		throw new QuickCHRError("INVALID_NETWORK", `Options for named socket "${name}" must be an object.`);
+	}
+	// An unknown key is refused, not ignored: the CLI's `group` passed as an option
+	// would otherwise create a link on the default group, and `autoCreated` is not the caller's to set —
+	// an explicit link that deleted itself with its last machine would surprise its owner.
+	for (const key of Object.keys(opts)) {
+		if (!CREATE_OPTION_KEYS.includes(key)) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Unknown option "${key}" for named socket "${name}" — expected ${CREATE_OPTION_KEYS.join(", ")}.`,
+			);
+		}
+	}
+	const { mode, port, mcastGroup } = opts as Record<string, unknown>;
+	if (mode !== undefined && !(SOCKET_MODES as readonly unknown[]).includes(mode)) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Unknown mode ${JSON.stringify(mode)} for named socket "${name}" — expected one of ${SOCKET_MODES.join(", ")}.`,
+		);
+	}
+	if (port !== undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`port for named socket "${name}" must be an integer between 1 and 65535, got ${JSON.stringify(port) ?? String(port)}.`,
+		);
+	}
+	if (mcastGroup !== undefined && (typeof mcastGroup !== "string" || !isIpv4Multicast(mcastGroup))) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`mcastGroup for named socket "${name}" must be an IPv4 multicast address (224.0.0.0–239.255.255.255), got ${JSON.stringify(mcastGroup) ?? String(mcastGroup)}.`,
+		);
+	}
+	return {
+		mode: mode as SocketMode | undefined,
+		port: port as number | undefined,
+		mcastGroup: mcastGroup as string | undefined,
+	};
+}
+
+/** Dotted-quad IPv4 in 224.0.0.0/4 — the only group QEMU's `-netdev socket,mcast=`
+ *  takes (it binds a `sockaddr_in`). */
+function isIpv4Multicast(addr: string): boolean {
+	const parts = addr.split(".");
+	if (parts.length !== 4) return false;
+	const octets = parts.map((p) => (/^(0|[1-9]\d{0,2})$/.test(p) ? Number(p) : Number.NaN));
+	if (!octets.every((o) => o >= 0 && o <= 255)) return false;
+	const first = octets[0] as number;
+	return first >= 224 && first <= 239;
+}
+
 /** Build and persist a new entry. Caller holds the entry lock and has already
- *  established that the name is free. */
+ *  established that the name is free; options from a public caller have been through
+ *  `assertCreateOptions()`. */
 function createEntry(
 	name: string,
-	opts?: { mode?: SocketMode | undefined; port?: number | undefined; mcastGroup?: string | undefined; autoCreated?: boolean },
+	opts: NamedSocketOptions & { autoCreated: boolean },
 ): SocketEntry {
 	// The name becomes a filename under networks/ and is echoed back in every
 	// `--add-network socket::<name>`, so it is validated before anything is written —
 	// `networks sockets create --help` used to persist a socket called "--help" (#156).
 	assertValidResourceName(name, "named socket");
 
-	const mode = opts?.mode ?? defaultSocketMode();
+	const mode = opts.mode ?? defaultSocketMode();
 	// Silently dropping an option the caller passed is the class of bug this whole
 	// area is about, so a group that cannot apply is an error rather than a no-op.
-	if (opts?.mcastGroup !== undefined && mode !== "mcast") {
+	if (opts.mcastGroup !== undefined && mode !== "mcast") {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
 			`mcastGroup only applies to mode "mcast" — named socket "${name}" is ${mode}.`,
@@ -330,14 +442,14 @@ function createEntry(
 	}
 	// The CLI rejects this; the library has to as well, or it can persist an entry whose
 	// port is meaningless and which nothing ever reports.
-	if (opts?.port !== undefined && mode === "dgram") {
+	if (opts.port !== undefined && mode === "dgram") {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
 			`port does not apply to mode "dgram" — named socket "${name}" is a unix datagram pair and uses no port.`,
 		);
 	}
 
-	const mcastGroup = mode === "mcast" ? (opts?.mcastGroup ?? DEFAULT_MCAST_GROUP) : undefined;
+	const mcastGroup = mode === "mcast" ? (opts.mcastGroup ?? DEFAULT_MCAST_GROUP) : undefined;
 
 	// Fail at create, not at spawn: a path over sun_path only surfaces as a QEMU
 	// startup error that names a path the caller never chose.
@@ -352,7 +464,7 @@ function createEntry(
 			createdAt: new Date().toISOString(),
 			members: [],
 			endpoints: mode === "mcast" ? undefined : [null, null],
-			autoCreated: opts?.autoCreated ?? false,
+			autoCreated: opts.autoCreated,
 		};
 		saveEntry(entry);
 		return entry;
@@ -361,26 +473,28 @@ function createEntry(
 	// A dgram link needs no port, and an explicit one is the caller's to pick — neither
 	// reads the rest of the registry, so neither needs the registry-wide lock.
 	if (mode === "dgram") return build(undefined);
-	if (opts?.port !== undefined) return build(opts.port);
+	if (opts.port !== undefined) return build(opts.port);
 
 	// Allocating reads every entry, so the read and the write that follows it have to be
 	// one critical section against every other name.
 	return withRegistryLock(() => build(allocatePort()));
 }
 
+/** Look up a named socket. Returns a copy, or `undefined` when there is no such link. */
 export function getNamedSocket(name: string): SocketEntry | undefined {
 	const cached = _cache.get(name);
-	if (cached) return cached;
+	if (cached) return copyEntry(cached);
 	try {
 		const raw = JSON.parse(readFileSync(socketPath(name), "utf-8"));
 		const entry = normalizeEntry(raw);
 		_cache.set(name, entry);
-		return entry;
+		return copyEntry(entry);
 	} catch {
 		return undefined;
 	}
 }
 
+/** Every named socket, explicit and auto-created alike (see `autoCreated`). Copies. */
 export function listNamedSockets(): SocketEntry[] {
 	const dir = getSocketRegistryDir();
 	const merged = new Map(_cache);
@@ -398,9 +512,14 @@ export function listNamedSockets(): SocketEntry[] {
 			}
 		}
 	} catch {}
-	return Array.from(merged.values());
+	return Array.from(merged.values(), copyEntry);
 }
 
+/** Remove a named socket and its endpoint files.
+ *
+ *  Returns `false` when there is no such link. Throws `STATE_ERROR` while any machine
+ *  is still a member — removing the link would break it under them — so remove a link
+ *  after the machines using it. */
 export function removeNamedSocket(name: string): boolean {
 	return withEntryLock(name, () => {
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
