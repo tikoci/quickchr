@@ -401,8 +401,18 @@ function describeValue(value: unknown): string {
 	try {
 		return JSON.stringify(value) ?? String(value);
 	} catch {
-		return typeof value === "bigint" ? `${value}n` : String(value);
+		if (typeof value === "bigint") return `${value}n`;
+		try { return String(value); } catch { return "(unprintable value)"; }
 	}
+}
+
+/** Whether two stored-form specifiers name the same transport: equal strings, or the
+ *  same object type with equal defining fields (key order and extra keys ignored). */
+function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
+	if (typeof a === "string" || typeof b === "string") return a === b;
+	if (a.type !== b.type) return false;
+	const fields = Object.hasOwn(TRANSPORT_FIELDS, a.type) ? TRANSPORT_FIELDS[a.type] : [];
+	return fields.every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
 }
 
 /** Split a public {@link NetworkInput} into the transport specifier stored on
@@ -439,9 +449,10 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
  *  Speed and duplex are fixed at creation, and an existing machine boots from its
  *  stored NICs. A request that sets one to a value the stored NIC doesn't have can't
  *  be honored, so it's refused rather than dropped in silence (#176). Restating the
- *  stored values is accepted, so rerunning the same `start` stays idempotent. NICs that
- *  set neither property are not compared, matching how `start` treats `networks` on an
- *  existing machine. */
+ *  stored values is accepted, so rerunning the same `start` stays idempotent. A NIC that
+ *  sets a property must also name the stored transport at its position, so reordered
+ *  links are refused rather than matched by position. NICs that set neither property
+ *  are not compared, matching how `start` treats `networks` on an existing machine. */
 export function assertNicPropertiesUnchanged(
 	requested: NetworkInput[] | undefined,
 	stored: NetworkConfig[],
@@ -451,10 +462,21 @@ export function assertNicPropertiesUnchanged(
 		const want = normalizeNetworkInput(input);
 		if (want.speed === undefined && want.duplex === undefined) return;
 		const have = stored[i];
+		const ether = `ether${i + 1}`;
+		// Properties belong to the NIC at this position, so the transport there must be
+		// the one requested too: otherwise reordered links could match position by
+		// position while each link keeps its old values.
+		if (have && !sameTransport(want.specifier, have.specifier)) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+				`${ether} is ${describeValue(have.specifier)}, not ${describeValue(want.specifier)}. ` +
+				"Give the NICs in their stored order, or remove the machine and start it again.",
+			);
+		}
 		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
 			(want.duplex !== undefined && have?.duplex !== want.duplex);
 		if (!differs) return;
-		const ether = `ether${i + 1}`;
 		const current = have
 			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}`
 			: "no such NIC";

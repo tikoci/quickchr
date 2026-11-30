@@ -178,6 +178,11 @@ describe("normalizeNetworkInput — library object forms", () => {
 		const bad = { type: "socket", name: "x", speed: 1n } as unknown as NetworkInput;
 		expect(() => normalizeNetworkInput(bad)).toThrow(/speed must be a whole number of Mbps .* got 1n/);
 		expect(() => normalizeNetworkInput(5n as unknown as NetworkInput)).toThrow(/got 5n/);
+		// Neither JSON nor String() can print this; the message still comes out.
+		const cyclic = Object.create(null) as Record<string, unknown>;
+		cyclic.self = cyclic;
+		const unprintable = { type: "socket", name: "x", speed: cyclic } as unknown as NetworkInput;
+		expect(() => normalizeNetworkInput(unprintable)).toThrow(/got \(unprintable value\)/);
 	});
 
 	test("an explicit undefined is the same as omitted", () => {
@@ -340,6 +345,21 @@ describe("existing machines — properties are fixed at creation", () => {
 			.toContain("ether2 has speed=10000, duplex=full");
 		expect(invalid(() => assertNicPropertiesUnchanged(["user", "user", { type: "user", speed: 1 }], stored, "lab")))
 			.toContain("ether3 has no such NIC");
+	});
+
+	test("reordered links are refused, not matched by position", () => {
+		const pair = resolveStartNetworks([
+			{ type: "socket", name: "a", speed: 1000 },
+			{ type: "socket", name: "b", speed: 10000 },
+		]);
+		// Same speeds position by position, but each link would keep its old value.
+		expect(invalid(() => assertNicPropertiesUnchanged([
+			{ type: "socket", name: "b", speed: 1000 },
+			{ type: "socket", name: "a", speed: 10000 },
+		], pair, "lab"))).toContain('ether1 is {"type":"socket","name":"a"}, not {"type":"socket","name":"b"}');
+		// Key order and the shorthand form don't count as a different transport.
+		assertNicPropertiesUnchanged([{ name: "a", type: "socket", speed: 1000 } as NetworkInput], pair, "lab");
+		assertNicPropertiesUnchanged([{ type: "user", speed: 10000, duplex: "full" }], resolveStartNetworks(["user,speed=10000,duplex=full"].map(parseNetworkInput)), "lab");
 	});
 });
 
