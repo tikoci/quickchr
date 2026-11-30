@@ -1,22 +1,34 @@
 #!/usr/bin/env bun
 /**
  * filter-dump lab (#338): does QEMU's `-object filter-dump` give a usable pcap of what crosses
- * a quickchr NIC, on every transport quickchr creates, at run time, and at what cost?
+ * a quickchr NIC, on the transports quickchr creates, at run time, and at what cost?
  *
- *   bun run test/lab/filter-dump/probe.ts [--phase transports|lacp|cost|all]
+ *   bun run test/lab/filter-dump/probe.ts [--phase transports,lacp,toggle,cost|all]
  *       [--transports dgram,listen-connect,mcast,user] [--version 7.25.2] [--work <dir>]
  *       [--cost-mb 64] [--cost-reps 3] [--lacp-mode dgram|listen-connect]
+ *       [--expect-fail mcast]
  *
- * Machines are `lab-fd-<unique>-*` and every one is stopped and removed in `finally`, with its
- * links. Captures go to --work (default ~/.cache/quickchr-lab/filter-dump/<stamp>), not /tmp.
- * See REPORT.md for what each phase established.
+ * Machines are `lab-fd-<unique>-*`. Each is tracked by name before it starts and removed,
+ * with its links, at the end of its phase, on failure, and on SIGINT/SIGTERM; anything left
+ * over is named and the probe exits 1. A transport that fails is an unexpected failure (exit
+ * 1) unless it's a known platform limitation (mcast on Windows and macOS) or named in
+ * --expect-fail. Captures go to --work (default ~/.cache/quickchr-lab/filter-dump/<stamp>),
+ * not /tmp. See REPORT.md for what each phase established.
  */
 import { mkdirSync } from "node:fs";
-import { homedir, platform, arch } from "node:os";
+import { arch, homedir, platform } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { type ChrInstance, createNamedSocket, QuickCHR, removeNamedSocket, type SocketMode } from "../../../src/index.ts";
-import { between, type PcapFrame, readPcap, tally } from "./pcap.ts";
+import {
+	type ChrInstance,
+	createNamedSocket,
+	detectAccel,
+	hostChrArch,
+	QuickCHR,
+	removeNamedSocket,
+	type SocketMode,
+} from "../../../src/index.ts";
+import { between, type PcapFile, type PcapFrame, readPcap, tally } from "./pcap.ts";
 
 const { values: opt } = parseArgs({
 	options: {
@@ -27,6 +39,7 @@ const { values: opt } = parseArgs({
 		"cost-mb": { type: "string", default: "64" },
 		"cost-reps": { type: "string", default: "3" },
 		"lacp-mode": { type: "string" },
+		"expect-fail": { type: "string" },
 	},
 });
 
@@ -35,15 +48,113 @@ const work = opt.work ?? join(homedir(), ".cache", "quickchr-lab", "filter-dump"
 mkdirSync(work, { recursive: true });
 const defaultModes: string[] = platform() === "win32" ? ["listen-connect", "mcast", "user"] : ["dgram", "listen-connect", "mcast", "user"];
 const transports = opt.transports ? opt.transports.split(",") : defaultModes;
-const phases = opt.phase === "all" ? ["transports", "lacp", "cost"] : (opt.phase ?? "all").split(",");
+const phases = (opt.phase ?? "all") === "all" ? ["transports", "lacp", "toggle", "cost"] : (opt.phase ?? "").split(",");
 const FD10G = { speed: 10000, duplex: "full" } as const;
 
-const machines: ChrInstance[] = [];
-const links: string[] = [];
+/** Known transport failures, matched by platform and error, so they don't fail the probe. */
+const KNOWN_FAILURES: Record<string, RegExp> =
+	platform() === "win32" ? { mcast: /can't bind ip=/ } : platform() === "darwin" ? { mcast: /timed out waiting for first ping/ } : {};
+const expectFail = new Set((opt["expect-fail"] ?? "").split(",").filter(Boolean));
+
+/** Unexpected failures; any entry makes the probe exit 1 after writing results.json. */
+const failures: string[] = [];
 const results: Record<string, unknown> = {
-	host: { platform: platform(), arch: arch(), accel: process.env.QUICKCHR_ACCEL ?? "auto", bun: Bun.version },
+	host: { platform: platform(), arch: arch(), accelEnv: process.env.QUICKCHR_ACCEL ?? "auto", bun: Bun.version },
 	work,
 };
+
+// ── Ownership and teardown ──────────────────────────────────────────────────────────────
+
+const ownedMachines = new Set<string>();
+const ownedLinks = new Set<string>();
+
+/** Remove every owned machine and link. A failed removal stays owned for the next attempt. */
+async function teardown(): Promise<string[]> {
+	const problems: string[] = [];
+	for (const name of [...ownedMachines].reverse()) {
+		try {
+			const chr = QuickCHR.get(name);
+			// No machine.json: a start that never finished. removeOrphan() clears the
+			// directory, or refuses (naming the PID) while its QEMU still runs (#294).
+			if (chr) await chr.remove();
+			else QuickCHR.removeOrphan(name);
+			ownedMachines.delete(name);
+		} catch (e) {
+			problems.push(`${name}: ${(e as Error).message}`);
+		}
+	}
+	for (const link of [...ownedLinks]) {
+		try {
+			removeNamedSocket(link);
+			ownedLinks.delete(link);
+		} catch (e) {
+			problems.push(`${link}: ${(e as Error).message}`);
+		}
+	}
+	return problems;
+}
+
+/** Tear down between phases; a problem is an unexpected failure, and the final pass retries. */
+async function phaseTeardown(phase: string): Promise<void> {
+	for (const p of await teardown()) failures.push(`${phase} teardown: ${p}`);
+}
+
+/** The `QuickCHR.start()` in flight, if any. A signal waits for it, so the machine it is
+ *  creating is either finished (and removable) or failed, not half-made with QEMU running. */
+let inflight: Promise<unknown> | null = null;
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+	process.on(sig, () => {
+		if (stopping) return;
+		stopping = true;
+		console.error(`\n${sig}: waiting for a start in progress, then removing the lab's machines and links…`);
+		const settled = inflight ? Promise.race([inflight.catch(() => {}), Bun.sleep(180_000)]) : Promise.resolve();
+		settled
+			.then(() => teardown())
+			.then(left => {
+				if (left.length) {
+					console.error(`TEARDOWN PROBLEMS: ${left.join("; ")}`);
+					console.error(`Left over: machines ${[...ownedMachines].join(", ") || "none"}; links ${[...ownedLinks].join(", ") || "none"}.`);
+					console.error("Clear with 'quickchr remove <machine>' (after the kill it names), then 'quickchr networks sockets remove <link>'.");
+				}
+				process.exit(130);
+			});
+	});
+}
+
+function createLink(name: string, mode: SocketMode): void {
+	ownedLinks.add(name);
+	createNamedSocket(name, { mode });
+}
+
+type Nets = NonNullable<NonNullable<Parameters<typeof QuickCHR.start>[0]>["networks"]>;
+/** When `boot()` called `QuickCHR.start()`: launcher time, which includes setup before QEMU runs. */
+const startCalledAt = new Map<string, number>();
+
+async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, file: string]>): Promise<ChrInstance> {
+	const name = `lab-fd-${uid}-${role}`;
+	const qemuArgs = dumps.flatMap(([netdev, file], i) => ["-object", `filter-dump,id=boot${i},netdev=${netdev},file=${file}`]);
+	ownedMachines.add(name);
+	const started = Date.now();
+	startCalledAt.set(name, started);
+	if (stopping) throw new Error("stopping");
+	const starting = QuickCHR.start({
+		name,
+		...(opt.version ? { version: opt.version } : { channel: "stable" as const }),
+		mem: 256,
+		networks,
+		qemuArgs,
+		onProgress: () => {},
+	});
+	inflight = starting;
+	const chr = await starting.finally(() => {
+		inflight = null;
+	});
+	console.log(`  booted ${chr.name} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+	return chr;
+}
+
+// ── Guest and monitor helpers ───────────────────────────────────────────────────────────
 
 const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value|value of \S+ out of range)/m;
 
@@ -53,10 +164,18 @@ async function run(chr: ChrInstance, cmd: string, timeoutMs = 30_000): Promise<s
 	return output;
 }
 
-async function hmp(chr: ChrInstance, cmd: string): Promise<string> {
+/** An HMP command. A mutation (`object_add`, `object_del`, `qom-set`) answers with nothing on
+ *  success, so any output is its error and throws; `query` returns the text. */
+async function hmp(chr: ChrInstance, cmd: string, query = false): Promise<string> {
 	const out = (await chr.monitor(cmd)).trim();
 	console.log(`    [hmp ${chr.name.slice(-6)}] ${cmd}${out ? ` → ${out.split("\n")[0]}` : " → (ok)"}`);
+	if (!query && out) throw new Error(`${chr.name}: HMP ${cmd}: ${out}`);
 	return out;
+}
+
+/** Whether the launched VM runs under KVM, from its own monitor (`info kvm`). */
+async function kvmOf(chr: ChrInstance): Promise<string> {
+	return (await hmp(chr, "info kvm", true)).replace(/^kvm support:\s*/i, "");
 }
 
 function pingStats(out: string): { sent: number; received: number } {
@@ -83,51 +202,57 @@ function macOf(chr: ChrInstance, nic: number): string {
 	return mac.toLowerCase();
 }
 
-type Nets = NonNullable<NonNullable<Parameters<typeof QuickCHR.start>[0]>["networks"]>;
-const spawnedAt = new Map<string, number>();
-
-async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, file: string]>): Promise<ChrInstance> {
-	const qemuArgs = dumps.flatMap(([netdev, file], i) => ["-object", `filter-dump,id=boot${i},netdev=${netdev},file=${file}`]);
-	const started = Date.now();
-	const chr = await QuickCHR.start({
-		name: `lab-fd-${uid}-${role}`,
-		...(opt.version ? { version: opt.version } : { channel: "stable" as const }),
-		mem: 256,
-		networks,
-		qemuArgs,
-		onProgress: () => {},
-	});
-	machines.push(chr);
-	spawnedAt.set(chr.name, started);
-	console.log(`  booted ${chr.name} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
-	return chr;
+function check(cond: unknown, what: string): void {
+	if (!cond) failures.push(what);
 }
 
-/** What QEMU adds by passing a UTC date to `mktime()`: the host is west of UTC by this many ms (PST: +8 h). */
-const tzOffsetMs = new Date().getTimezoneOffset() * 60_000;
+// ── Clock helpers ───────────────────────────────────────────────────────────────────────
+
+/** QEMU's `start_ts` is `mktime()` of a UTC date with daylight saving off, so the pcap is ahead of
+ *  host time by the host's *standard-time* offset west of UTC (PST and PDT alike: +8 h). */
+function standardOffsetMs(): number {
+	const y = new Date().getFullYear();
+	return Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset()) * 60_000;
+}
+const stdOffsetMs = standardOffsetMs();
 
 /** Shift frame times by `offsetMs` (pcap time − host time), so they can be windowed on the host clock. */
 function onHostClock(frames: PcapFrame[], offsetMs: number): PcapFrame[] {
 	return frames.map(f => ({ ...f, tsMs: f.tsMs - offsetMs }));
 }
 
-async function teardown(): Promise<string[]> {
-	const problems: string[] = [];
-	for (const chr of machines.splice(0).reverse()) {
-		try {
-			await chr.remove();
-		} catch (e) {
-			problems.push(`${chr.name}: ${(e as Error).message}`);
+/** Highest RouterOS ping sequence `own` has sent in these captures (0 if none). The files are
+ *  written unbuffered, so this is current as soon as the ping that sent it has returned. */
+async function maxSeq(paths: string[], own: string[]): Promise<number> {
+	let max = 0;
+	for (const path of paths) {
+		for (const f of (await readPcap(path)).frames) {
+			if (f.kind === "icmp-request" && own.includes(f.src) && (f.icmpSeq ?? 0) > max) max = f.icmpSeq ?? 0;
 		}
 	}
-	for (const link of links.splice(0)) {
-		try {
-			removeNamedSocket(link);
-		} catch (e) {
-			problems.push(`${link}: ${(e as Error).message}`);
-		}
+	return max;
+}
+
+/** The first frame of `kind` from one of `own` carrying `seq`. */
+function frameWithSeq(caps: PcapFile[], kind: string, own: string[], seq: number): PcapFrame | undefined {
+	return caps
+		.flatMap(c => c.frames)
+		.filter(f => f.kind === kind && own.includes(f.src) && f.icmpSeq === seq)
+		.sort((x, y) => x.tsMs - y.tsMs)[0];
+}
+
+/** Time-base difference between two captures of one NIC, from frames both hold (same bytes). */
+function baseShift(earlier: PcapFile, later: PcapFile): { matched: number; medianMs: number; minMs: number; maxMs: number } | null {
+	const byHash = new Map<string, number>();
+	for (const f of earlier.frames) if (!byHash.has(f.hash)) byHash.set(f.hash, f.tsMs);
+	const d: number[] = [];
+	for (const f of later.frames) {
+		const t = byHash.get(f.hash);
+		if (t !== undefined) d.push(f.tsMs - t);
 	}
-	return problems;
+	if (d.length === 0) return null;
+	d.sort((x, y) => x - y);
+	return { matched: d.length, medianMs: Math.round(d[Math.floor(d.length / 2)] ?? 0), minMs: Math.round(d[0] ?? 0), maxMs: Math.round(d.at(-1) ?? 0) };
 }
 
 // ── Phase 1: every transport, boot-time and run-time capture ────────────────────────────
@@ -136,107 +261,139 @@ async function transportCase(mode: string): Promise<Record<string, unknown>> {
 	const file = (n: string) => join(work, `${mode}-${n}.pcap`);
 	if (mode === "user") {
 		const chr = await boot("user", ["user"], [["net0", file("boot")]]);
-		const own = macOf(chr, 0);
-		const t0 = Date.now();
+		const kvm = await kvmOf(chr);
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
+		const addAt = Date.now();
 		await hmp(chr, `object_add filter-dump,id=rt,netdev=net0,file=${file("rt")}`);
-		const r0 = Date.now();
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
-		const r1 = Date.now();
 		await hmp(chr, "object_del rt");
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
-		const t1 = Date.now();
-		const infoNetwork = await hmp(chr, "info network");
+		const infoNetwork = await hmp(chr, "info network", true);
 		const bootCap = await readPcap(file("boot"));
 		const rtCap = await readPcap(file("rt"));
+		const shift = baseShift(bootCap, rtCap);
+		check(rtCap.frames.length > 0, "user: run-time capture is empty");
+		check(shift && shift.matched === rtCap.frames.length, "user: not every run-time frame is in the boot capture");
 		const row = {
+			kvm,
 			linktype: bootCap.linktype,
 			snaplen: bootCap.snaplen,
 			bootFrames: bootCap.frames.length,
-			bootInWindow: tally(between(bootCap.frames, t0 - 50, t1 + 50), own),
 			rtFrames: rtCap.frames.length,
-			rtOutsideItsWindow: rtCap.frames.filter(f => f.tsMs < r0 - 200 || f.tsMs > r1 + 1000).length,
-			rtTally: tally(rtCap.frames, own),
+			rtTally: tally(rtCap.frames, macOf(chr, 0)),
+			// Same frames in both files: how far the run-time filter's time base is from the boot one.
+			rtVsBootShift: shift,
+			launcherElapsedAtObjectAddMs: addAt - (startCalledAt.get(chr.name) ?? addAt),
 			infoNetworkListsFilter: /boot0|filter-dump/.test(infoNetwork),
-			infoNetwork,
 		};
-		await teardown();
+		await phaseTeardown(`transport ${mode}`);
 		return row;
 	}
 
 	const link = `lab-fd-${uid}-${mode}`;
-	createNamedSocket(link, { mode: mode as SocketMode });
-	links.push(link);
+	createLink(link, mode as SocketMode);
 	const nets = ["user" as const, { type: "socket" as const, name: link }];
 	// listen-connect: the first machine listens, so it starts first.
 	const a = await boot(`${mode}-a`, nets, [["net1", file("a-boot")]]);
 	const b = await boot(`${mode}-b`, nets, [["net1", file("b-boot")]]);
+	const kvm = await kvmOf(a);
+	const ownA = macOf(a, 1);
+	const ownB = macOf(b, 1);
 	await run(a, "/ip/address/add address=10.99.0.1/24 interface=ether2");
 	await run(b, "/ip/address/add address=10.99.0.2/24 interface=ether2");
 	await until("first ping", async () => pingStats(await run(a, "/ping 10.99.0.2 count=1")).received === 1, 60_000);
 
-	const t0 = Date.now();
-	const main = pingStats(await run(a, "/ping 10.99.0.2 count=20 interval=100ms"));
-	const t1 = Date.now();
+	// Each block's requests are the next `count` sequence numbers after the highest one in
+	// the capture when it starts (RouterOS keeps one counter across /ping calls).
+	const block = async (count: number) => {
+		const first = (await maxSeq([file("a-boot")], [ownA])) + 1;
+		const t0 = Date.now();
+		const stats = pingStats(await run(a, `/ping 10.99.0.2 count=${count} interval=100ms`));
+		return { stats, t0, t1: Date.now(), first, last: first + count - 1 };
+	};
+	const main = await block(20);
 	await hmp(a, `object_add filter-dump,id=rt,netdev=net1,file=${file("a-rt")}`);
-	const r0 = Date.now();
-	const during = pingStats(await run(a, "/ping 10.99.0.2 count=10 interval=100ms"));
-	const r1 = Date.now();
+	const addAt = Date.now();
+	const during = await block(10);
 	await hmp(a, "object_del rt");
-	const after = pingStats(await run(a, "/ping 10.99.0.2 count=10 interval=100ms"));
+	const after = await block(10);
 	// QEMU names `queue=` from the netdev's side. Which one holds the guest's own frames?
 	await hmp(a, `object_add filter-dump,id=rx,netdev=net1,queue=rx,file=${file("a-queue-rx")}`);
 	await hmp(a, `object_add filter-dump,id=tx,netdev=net1,queue=tx,file=${file("a-queue-tx")}`);
-	await run(a, "/ping 10.99.0.2 count=5 interval=100ms");
+	const queued = await block(5);
 	await hmp(a, "object_del rx");
 	await hmp(a, "object_del tx");
-	const infoNetwork = await hmp(a, "info network");
+	const infoNetwork = await hmp(a, "info network", true);
 
-	const ownA = macOf(a, 1);
-	const ownB = macOf(b, 1);
+	for (const [what, blk, n] of [["main", main, 20], ["during", during, 10], ["after", after, 10], ["queue", queued, 5]] as const) {
+		check(blk.stats.received === n, `${mode}: ${what} block got ${blk.stats.received}/${n} replies`);
+	}
 	const aCap = await readPcap(file("a-boot"));
 	const bCap = await readPcap(file("b-boot"));
 	const rtCap = await readPcap(file("a-rt"));
-	// Calibrate each file on a host-timed event: the first request of the 20-ping block is
-	// the 40th-from-last request a sent (20 + 10 + 10 follow the readiness pings), and b's
-	// reply to it is b's 40th-from-last reply.
-	const aRequests = aCap.frames.filter(f => f.kind === "icmp-request" && f.src === ownA);
-	const bReplies = bCap.frames.filter(f => f.kind === "icmp-reply" && f.src === ownB);
-	const rtRequestFrames = rtCap.frames.filter(f => f.kind === "icmp-request");
-	const offA = (aRequests.at(-40)?.tsMs ?? Number.NaN) - t0;
-	const offB = (bReplies.at(-40)?.tsMs ?? Number.NaN) - t0;
-	const offRt = (rtRequestFrames[0]?.tsMs ?? Number.NaN) - r0;
-	const ageAtAdd = r0 - (spawnedAt.get(a.name) ?? r0);
+	const inBlock = (cap: PcapFile, kind: string, own: string, blk: { first: number; last: number }) =>
+		cap.frames.filter(f => f.kind === kind && f.src === own && (f.icmpSeq ?? -1) >= blk.first && (f.icmpSeq ?? -1) <= blk.last);
+	const aMainReq = inBlock(aCap, "icmp-request", ownA, main);
+	const firstReq = frameWithSeq([aCap], "icmp-request", [ownA], main.first);
+	const firstRep = frameWithSeq([bCap], "icmp-reply", [ownB], main.first);
+	check(firstReq && firstRep, `${mode}: the main block's first request/reply pair is missing from the captures`);
+	const offA = (firstReq?.tsMs ?? Number.NaN) - main.t0;
+	const offB = (firstRep?.tsMs ?? Number.NaN) - main.t0;
+	const rtReq = rtCap.frames.filter(f => f.kind === "icmp-request" && f.src === ownA);
+	const sequencesOf = (fs: PcapFrame[]) => [...new Set(fs.map(f => f.icmpSeq))].sort((x, y) => (x ?? 0) - (y ?? 0));
+	const rtSequences = sequencesOf(rtReq);
+	check(
+		rtSequences.length === 10 && rtSequences[0] === during.first && rtSequences.at(-1) === during.last,
+		`${mode}: the run-time capture holds requests ${rtSequences.join(",")}, not exactly the ${during.first}–${during.last} block`,
+	);
+	const shift = baseShift(aCap, rtCap);
 	const row = {
-		pings: { main, during, after },
+		kvm,
+		pings: { main: main.stats, during: during.stats, after: after.stats, queue: queued.stats },
 		linktype: aCap.linktype,
 		snaplen: aCap.snaplen,
-		aBoot: tally(between(onHostClock(aCap.frames, offA), t0 - 50, t1 + 50), ownA),
-		bBoot: tally(between(onHostClock(bCap.frames, offB), t0 - 50, t1 + 50), ownB),
-		// pcap time − host time, ms. A boot-time filter: ≈ the host's UTC offset. A run-time
-		// filter: that plus the VM's age when it was added (QEMU_CLOCK_VIRTUAL + start_ts).
+		// Frames of the 20-ping block, picked by sequence number.
+		aMainBlock: { requestsOut: aMainReq.length, repliesIn: inBlock(aCap, "icmp-reply", ownB, main).length },
+		bMainBlock: { requestsIn: inBlock(bCap, "icmp-request", ownA, main).length, repliesOut: inBlock(bCap, "icmp-reply", ownB, main).length },
+		// pcap time − host time for the block's first request (A) and its reply (B), with the
+		// standard-time UTC offset removed. Includes the REST call's latency to the first ping.
 		clock: {
-			tzOffsetMs,
-			aBootOffsetMinusTzMs: Math.round(offA - tzOffsetMs),
-			bBootOffsetMinusTzMs: Math.round(offB - tzOffsetMs),
-			rtOffsetMinusTzMs: Math.round(offRt - tzOffsetMs),
-			aAgeAtObjectAddMs: ageAtAdd,
-			// Spacing of the 20 requests sent 100 ms apart, as the file records it.
-			aRequestSpacingMs: aRequests.slice(-40, -20).map((f, i, all) => (i === 0 ? 0 : Math.round(f.tsMs - (all[i - 1]?.tsMs ?? f.tsMs)))).slice(1),
+			stdOffsetMs,
+			aBootOffsetMs: Math.round(offA - stdOffsetMs),
+			bBootOffsetMs: Math.round(offB - stdOffsetMs),
+			requestSpacingMs: aMainReq.slice(1).map((f, i) => Math.round(f.tsMs - (aMainReq[i]?.tsMs ?? f.tsMs))),
+			// The run-time filter's base against the boot filter's, from frames in both files.
+			rtVsBootShift: shift,
+			launcherElapsedAtObjectAddMs: addAt - (startCalledAt.get(a.name) ?? addAt),
 		},
-		rt: tally(rtCap.frames, ownA),
-		rtRequests: rtRequestFrames.length,
-		// queue=rx: frames the netdev receives from the guest NIC (guest tx); queue=tx: the reverse.
+		rt: { requests: rtReq.length, sequences: `${rtSequences[0]}–${rtSequences.at(-1)}`, block: `${during.first}–${during.last}`, tally: tally(rtCap.frames, ownA) },
+		// Source-MAC tallies: in a queue file the queue is the direction; the MAC says whose frame.
 		queueRx: tally((await readPcap(file("a-queue-rx"))).frames, ownA),
 		queueTx: tally((await readPcap(file("a-queue-tx"))).frames, ownA),
-		rtWindowMs: r1 - r0,
 		totalFrames: { a: aCap.frames.length, b: bCap.frames.length, rt: rtCap.frames.length },
 		kindsSeenA: tally(aCap.frames, ownA),
 		infoNetworkListsFilter: /boot0|filter-dump/.test(infoNetwork),
-		infoNetwork,
 	};
-	await teardown();
+	await phaseTeardown(`transport ${mode}`);
 	return row;
+}
+
+/** What a failed transport's captures hold, if it got far enough to write any. */
+async function failedCaptures(mode: string): Promise<Record<string, unknown>> {
+	const out: Record<string, unknown> = {};
+	for (const who of ["a", "b"]) {
+		const path = join(work, `${mode}-${who}-boot.pcap`);
+		if (!(await Bun.file(path).exists())) continue;
+		const cap = await readPcap(path);
+		const bySrc: Record<string, Record<string, number>> = {};
+		for (const f of cap.frames) {
+			const k = bySrc[f.src] ?? {};
+			bySrc[f.src] = k;
+			k[f.kind] = (k[f.kind] ?? 0) + 1;
+		}
+		out[who] = { frames: cap.frames.length, bySource: bySrc };
+	}
+	return out;
 }
 
 // ── Phase 2: LACP and link-local frames, one-ended set_link, power cut ─────────────────
@@ -245,10 +402,8 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	const mode = (opt["lacp-mode"] ?? (platform() === "win32" ? "listen-connect" : "dgram")) as SocketMode;
 	const l2 = `lab-fd-${uid}-l2`;
 	const l3 = `lab-fd-${uid}-l3`;
-	for (const l of [l2, l3]) {
-		createNamedSocket(l, { mode });
-		links.push(l);
-	}
+	createLink(l2, mode);
+	createLink(l3, mode);
 	const nets = ["user" as const, { type: "socket" as const, name: l2, ...FD10G }, { type: "socket" as const, name: l3, ...FD10G }];
 	const f = (who: string, port: string) => join(work, `lacp-${who}-${port}.pcap`);
 	const a = await boot("lacp-a", nets, [["net1", f("a", "ether2")], ["net2", f("a", "ether3")]]);
@@ -261,19 +416,23 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 
 	const files = { aE2: f("a", "ether2"), aE3: f("a", "ether3"), bE2: f("b", "ether2"), bE3: f("b", "ether3") };
 	const owns = { aE2: macOf(a, 1), aE3: macOf(a, 2), bE2: macOf(b, 1), bE3: macOf(b, 2) };
-	// Calibrate each machine's files on one host-timed ping: a's request and b's reply are
-	// the last of their kind in that machine's two files.
+	const ownA = [owns.aE2, owns.aE3];
+	const ownB = [owns.bE2, owns.bE3];
+	// Calibrate each machine's files on one host-timed ping, matched by sequence number:
+	// a's request and b's reply to it, on whichever member the hash picked.
+	const seq = (await maxSeq([files.aE2, files.aE3], ownA)) + 1;
 	const c0 = Date.now();
-	await run(a, "/ping 10.98.0.2 count=1");
-	const lastOf = async (paths: string[], kind: string, own: string[]) => {
-		const all = (await Promise.all(paths.map(readPcap))).flatMap(c => c.frames);
-		return Math.max(...all.filter(x => x.kind === kind && own.includes(x.src)).map(x => x.tsMs));
-	};
-	const offA = (await lastOf([files.aE2, files.aE3], "icmp-request", [owns.aE2, owns.aE3])) - c0;
-	const offB = (await lastOf([files.bE2, files.bE3], "icmp-reply", [owns.bE2, owns.bE3])) - c0;
+	const calibration = pingStats(await run(a, "/ping 10.98.0.2 count=1"));
+	if (calibration.received !== 1) throw new Error("lacp: the calibration ping got no reply");
+	const caps = async (paths: string[]) => Promise.all(paths.map(readPcap));
+	const req = frameWithSeq(await caps([files.aE2, files.aE3]), "icmp-request", ownA, seq);
+	const rep = frameWithSeq(await caps([files.bE2, files.bE3]), "icmp-reply", ownB, seq);
+	if (!req || !rep) throw new Error(`lacp: calibration ping ${seq} is missing from the captures`);
+	const offA = req.tsMs - c0;
+	const offB = rep.tsMs - c0;
 	const offsetOf = (k: string) => (k.startsWith("a") ? offA : offB);
 	const window = async (from: number, to: number) => {
-		const out: Record<string, unknown> = {};
+		const out: Record<string, ReturnType<typeof tally>> = {};
 		for (const [k, path] of Object.entries(files)) {
 			const frames = onHostClock((await readPcap(path)).frames, offsetOf(k));
 			out[k] = tally(between(frames, from, to), owns[k as keyof typeof owns]);
@@ -284,44 +443,46 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	// Steady state: 12 s of an idle bond.
 	const s0 = Date.now();
 	await Bun.sleep(12_000);
-	const s1 = Date.now();
-	const steady = await window(s0, s1);
+	const steady = await window(s0, Date.now());
+	for (const [k, t] of Object.entries(steady)) {
+		check((t.lacp?.tx ?? 0) >= 8 && (t.lacp?.rx ?? 0) >= 8, `lacp: ${k} idle window has ${JSON.stringify(t.lacp)} LACPDUs`);
+	}
 
-	// One-ended set_link: a's ether2 only.
+	// One-ended set_link: a's ether2 only. Windows start after each call has returned.
 	await a.link("ether2", "down");
 	const d0 = Date.now();
 	await Bun.sleep(8_000);
 	const d1 = Date.now();
 	await a.link("ether2", "up");
+	const u0 = Date.now();
 	await Bun.sleep(8_000);
-	const u1 = Date.now();
-	const linkDown = await window(d0 + 100, d1);
-	const linkUp = await window(d1 + 100, u1);
+	const linkDown = await window(d0, d1);
+	const linkUp = await window(u0, Date.now());
+	check(Object.keys(linkDown.aE2 ?? {}).length === 0, `lacp: a's down end captured ${JSON.stringify(linkDown.aE2)}`);
+	check((linkDown.bE2?.lacp?.tx ?? 0) > 0 && (linkDown.bE2?.lacp?.rx ?? 0) === 0, `lacp: b's far end during the down window: ${JSON.stringify(linkDown.bE2)}`);
 
-	// Power cut on a: its captures must still parse, and b keeps sending into the dead cable.
+	// Power cut on a: whether its captures end on a whole record, and what b sends meanwhile.
 	const p0 = Date.now();
 	await a.stop();
 	const p1 = Date.now();
 	await Bun.sleep(6_000);
-	const p2 = Date.now();
+	const bWhileADown = await window(p1, Date.now());
 	const aE2 = await readPcap(files.aE2);
 	const powerCut = {
 		stopMs: p1 - p0,
 		aTrailingBytes: { e2: aE2.trailingBytes, e3: (await readPcap(files.aE3)).trailingBytes },
-		aLastFrameAfterStopMs: Math.round((aE2.frames.at(-1)?.tsMs ?? 0) - offA - p0),
-		bWhileADown: await window(p1, p2),
+		bWhileADown,
 	};
-	await teardown();
-	return { mode, steady, steadySeconds: (s1 - s0) / 1000, linkDown, linkUp, powerCut };
+	await phaseTeardown("lacp");
+	return { mode, kvm: "see transports", calibration: { seq, offAMs: Math.round(offA - stdOffsetMs), offBMs: Math.round(offB - stdOffsetMs) }, steady, linkDown, linkUp, powerCut };
 }
 
-// ── Phase 2b: a boot-time filter created off and switched with qom-set ───────────────
+// ── Phase 2b: a boot-time filter switched off and on with qom-set ──────────────────────
 
 async function toggleCase(): Promise<Record<string, unknown>> {
 	const mode = (platform() === "win32" ? "listen-connect" : "dgram") as SocketMode;
 	const link = `lab-fd-${uid}-toggle`;
-	createNamedSocket(link, { mode });
-	links.push(link);
+	createLink(link, mode);
 	const file = join(work, "toggle-a.pcap");
 	const nets = ["user" as const, { type: "socket" as const, name: link }];
 	// A boot-time filter (boot() names it boot0), switched off once the guest is up.
@@ -341,18 +502,18 @@ async function toggleCase(): Promise<Record<string, unknown>> {
 	await hmp(a, "qom-set /objects/boot0 status off");
 	await run(a, "/ping 10.97.0.2 count=5 interval=100ms");
 	const offAfter = (await requests()).length;
-	const age = t0 - (spawnedAt.get(a.name) ?? t0);
+	check(offBefore === 0 && on.length === 5 && offAfter === 5, `toggle: requests captured off/on/off = ${offBefore}/${on.length}/${offAfter - on.length}`);
 	const row = {
 		mode,
 		requestsWhileOffBefore: offBefore,
 		requestsWhileOn: on.length,
 		requestsAfterOffAgain: offAfter - on.length,
-		// A boot-time filter: ≈ 0 once the host's UTC offset is taken out (none with TZ=UTC).
-		offsetMinusTzMs: Math.round((on[0]?.tsMs ?? Number.NaN) - t0 - tzOffsetMs),
-		vmAgeAtFirstOnMs: age,
+		// A boot-time filter: ≈ 0 once the standard-time UTC offset is taken out (none with TZ=UTC).
+		offsetMs: Math.round((on[0]?.tsMs ?? Number.NaN) - t0 - stdOffsetMs),
+		launcherElapsedMs: t0 - (startCalledAt.get(a.name) ?? t0),
 		tzEnv: process.env.TZ ?? null,
 	};
-	await teardown();
+	await phaseTeardown("toggle");
 	return row;
 }
 
@@ -361,9 +522,10 @@ async function toggleCase(): Promise<Record<string, unknown>> {
 async function costCase(): Promise<Record<string, unknown>> {
 	const mb = Number(opt["cost-mb"]);
 	const reps = Number(opt["cost-reps"]);
+	const bytes = mb * 1024 * 1024;
 	const chunk = new Uint8Array(256 * 1024);
 	crypto.getRandomValues(chunk.subarray(0, 65536));
-	const chunks = (mb * 1024 * 1024) / chunk.length;
+	const chunks = bytes / chunk.length;
 	// The host times the transfer: from the first chunk pulled to the last. RouterOS's
 	// /tool/fetch only reports whole seconds, and its exec returns on a 1 s status tick.
 	let span = { first: 0, last: 0 };
@@ -384,12 +546,13 @@ async function costCase(): Promise<Record<string, unknown>> {
 						}
 					},
 				}),
-				{ headers: { "content-length": String(mb * 1024 * 1024) } },
+				{ headers: { "content-length": String(bytes) } },
 			);
 		},
 	});
 	try {
 		const chr = await boot("cost", ["user"], []);
+		const kvm = await kvmOf(chr);
 		const url = `http://${chr.hostGatewayIp}:${server.port}/blob`;
 		await run(chr, `/tool/fetch url=${url} output=none`, 600_000); // warm-up
 		const nul = platform() === "win32" ? "NUL" : "/dev/null";
@@ -399,7 +562,7 @@ async function costCase(): Promise<Record<string, unknown>> {
 			snap128: ["file", ",maxlen=128"],
 			discard: [nul, ""],
 		};
-		const samples: Record<string, Array<{ hostSeconds: number; mbps: number; execSeconds: number; pcapBytes: number }>> = {};
+		const samples: Record<string, Array<{ hostSeconds: number; mbitPerS: number; execSeconds: number; pcapBytes: number }>> = {};
 		for (let r = 0; r < reps; r++) {
 			for (const [arm, [target, extra]] of Object.entries(arms)) {
 				const file = target === "file" ? join(work, `cost-${arm}-${r}.pcap`) : target;
@@ -410,22 +573,25 @@ async function costCase(): Promise<Record<string, unknown>> {
 				if (file) await hmp(chr, "object_del c");
 				const hostSeconds = (span.last - span.first) / 1000;
 				const pcapBytes = target === "file" && file ? Bun.file(file).size : 0;
-				const mbps = +((mb * 8) / hostSeconds).toFixed(1);
+				// A file arm that wrote no frames would be a silently empty sample.
+				if (target === "file") check(pcapBytes > 24 + 16, `cost: ${arm} rep ${r} wrote ${pcapBytes} bytes`);
+				const mbitPerS = +((bytes * 8) / 1e6 / hostSeconds).toFixed(1);
 				samples[arm] ??= [];
-				samples[arm].push({ hostSeconds: +hostSeconds.toFixed(3), mbps, execSeconds: +execSeconds.toFixed(2), pcapBytes });
-				console.log(`    ${arm.padEnd(8)} rep ${r}: ${hostSeconds.toFixed(3)} s (exec ${execSeconds.toFixed(2)} s), ${mbps} Mbit/s, pcap ${pcapBytes} B`);
+				samples[arm].push({ hostSeconds: +hostSeconds.toFixed(3), mbitPerS, execSeconds: +execSeconds.toFixed(2), pcapBytes });
+				console.log(`    ${arm.padEnd(8)} rep ${r}: ${hostSeconds.toFixed(3)} s (exec ${execSeconds.toFixed(2)} s), ${mbitPerS} Mbit/s, pcap ${pcapBytes} B`);
 			}
 		}
-		await teardown();
-		return { mb, reps, samples };
+		await phaseTeardown("cost");
+		return { kvm, mib: mb, reps, samples };
 	} finally {
 		server.stop(true);
 	}
 }
 
 async function main(): Promise<void> {
-	const qemuVersion = (await new Response(Bun.spawn([process.platform === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64", "--version"]).stdout).text()).split("\n")[0];
-	(results.host as Record<string, unknown>).qemu = qemuVersion;
+	const qemuBin = process.platform === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
+	const qemuVersion = (await new Response(Bun.spawn([qemuBin, "--version"]).stdout).text()).split("\n")[0]?.trim();
+	Object.assign(results.host as Record<string, unknown>, { qemu: qemuVersion, quickchrAccel: await detectAccel(hostChrArch()), stdOffsetMs });
 	console.log(`filter-dump lab: ${platform()}/${arch()}, ${qemuVersion}, work=${work}`);
 	try {
 		if (phases.includes("transports")) {
@@ -435,33 +601,44 @@ async function main(): Promise<void> {
 				try {
 					rows[mode] = await transportCase(mode);
 				} catch (e) {
-					rows[mode] = { error: (e as Error).message };
-					const left = await teardown();
-					if (left.length) rows[`${mode}-teardown`] = left;
+					const msg = (e as Error).message;
+					const known = KNOWN_FAILURES[mode]?.test(msg) || expectFail.has(mode);
+					rows[mode] = { error: msg, expected: known, captures: await failedCaptures(mode) };
+					if (!known) failures.push(`transport ${mode}: ${msg.split("\n")[0]}`);
+					await phaseTeardown(`transport ${mode}`);
 				}
-				console.log(JSON.stringify(rows[mode], null, 1).replace(/"infoNetwork": "[^"]*"/, '"infoNetwork": "…"'));
+				console.log(JSON.stringify(rows[mode]));
 			}
 			results.transports = rows;
 		}
-		if (phases.includes("lacp")) {
-			console.log("\n── LACP / set_link / power cut");
-			results.lacp = await lacpCase();
-			console.log(JSON.stringify(results.lacp, null, 1));
-		}
-		if (phases.includes("toggle")) {
-			console.log("\n── status=off filter switched with qom-set");
-			results.toggle = await toggleCase();
-			console.log(JSON.stringify(results.toggle));
-		}
-		if (phases.includes("cost")) {
-			console.log("\n── cost");
-			results.cost = await costCase();
-		}
+		const phase = async (name: string, fn: () => Promise<Record<string, unknown>>) => {
+			if (!phases.includes(name)) return;
+			console.log(`\n── ${name}`);
+			try {
+				results[name] = await fn();
+				console.log(JSON.stringify(results[name]));
+			} catch (e) {
+				results[name] = { error: (e as Error).message };
+				failures.push(`${name}: ${(e as Error).message.split("\n")[0]}`);
+				await phaseTeardown(name);
+			}
+		};
+		await phase("lacp", lacpCase);
+		await phase("toggle", toggleCase);
+		await phase("cost", costCase);
 	} finally {
 		const left = await teardown();
-		results.teardownProblems = left;
+		for (const p of left) failures.push(`final teardown: ${p}`);
+		results.failures = failures;
+		results.leftOver = { machines: [...ownedMachines], links: [...ownedLinks] };
 		await Bun.write(join(work, "results.json"), JSON.stringify(results, null, 2));
-		console.log(`\nresults: ${join(work, "results.json")}${left.length ? `\nTEARDOWN PROBLEMS: ${left.join("; ")}` : "\nteardown: clean"}`);
+		console.log(`\nresults: ${join(work, "results.json")}`);
+		if (left.length) console.log(`TEARDOWN PROBLEMS: ${left.join("; ")}`);
+		else console.log("teardown: clean");
+		if (failures.length) {
+			console.log(`UNEXPECTED FAILURES (${failures.length}):\n  ${failures.join("\n  ")}`);
+			process.exitCode = 1;
+		}
 	}
 }
 

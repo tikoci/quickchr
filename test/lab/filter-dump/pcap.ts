@@ -1,7 +1,8 @@
 /**
  * Minimal libpcap reader for the filter-dump lab (#338). No tshark on the Windows runner,
- * so the probe classifies frames itself: enough Ethernet/IPv4 to tell ICMP echo, TCP, MNDP,
- * LACP, LLDP and CDP apart.
+ * so the probe classifies frames itself: enough Ethernet/IPv4/IPv6 to tell ICMP echo, TCP,
+ * MNDP, LACP, LLDP and CDP apart. Research-only: pcap code for products belongs in
+ * tikoci/tzsp-sniff.
  */
 
 export interface PcapFrame {
@@ -14,6 +15,11 @@ export interface PcapFrame {
 	src: string;
 	dst: string;
 	kind: FrameKind;
+	/** ICMP echo sequence, read little-endian: RouterOS's `/ping` writes its counter that way
+	 *  and keeps one counter (and one identifier) across calls. Absent for other frames. */
+	icmpSeq?: number;
+	/** A hash of the stored bytes, to find the same frame in two captures of one NIC. */
+	hash: string;
 }
 
 export type FrameKind =
@@ -43,7 +49,9 @@ export interface PcapFile {
 const mac = (b: Uint8Array, at: number): string =>
 	Array.from(b.subarray(at, at + 6), x => x.toString(16).padStart(2, "0")).join(":");
 
-function classify(b: Uint8Array): { src: string; dst: string; kind: FrameKind } {
+type Classified = { src: string; dst: string; kind: FrameKind; icmpSeq?: number };
+
+function classify(b: Uint8Array): Classified {
 	if (b.length < 14) return { src: "", dst: "", kind: "other" };
 	const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
 	const u8 = (at: number) => (at < b.length ? dv.getUint8(at) : -1);
@@ -63,8 +71,11 @@ function classify(b: Uint8Array): { src: string; dst: string; kind: FrameKind } 
 	switch (type) {
 		case 0x0806:
 			return { src, dst, kind: "arp" };
-		case 0x86dd:
+		case 0x86dd: {
+			// No extension headers from RouterOS here; next header 17 is UDP at +40.
+			if (u8(off + 6) === 17 && (u16(off + 40) === 5678 || u16(off + 42) === 5678)) return { src, dst, kind: "mndp" };
 			return { src, dst, kind: "ipv6" };
+		}
 		case 0x88cc:
 			return { src, dst, kind: "lldp" };
 		case 0x8809:
@@ -74,7 +85,9 @@ function classify(b: Uint8Array): { src: string; dst: string; kind: FrameKind } 
 			const proto = u8(off + 9);
 			if (proto === 1) {
 				const t = u8(l4);
-				return { src, dst, kind: t === 8 ? "icmp-request" : t === 0 ? "icmp-reply" : "icmp-other" };
+				const icmpSeq = l4 + 7 < b.length ? dv.getUint16(l4 + 6, true) : undefined;
+				const kind: FrameKind = t === 8 ? "icmp-request" : t === 0 ? "icmp-reply" : "icmp-other";
+				return icmpSeq === undefined ? { src, dst, kind } : { src, dst, kind, icmpSeq };
 			}
 			if (proto === 6) return { src, dst, kind: "tcp" };
 			if (proto === 17) {
@@ -115,7 +128,13 @@ export function parsePcap(bytes: Uint8Array): PcapFile {
 		const origLen = dv.getUint32(at + 12, le);
 		if (at + 16 + inclLen > bytes.length) break;
 		const data = bytes.subarray(at + 16, at + 16 + inclLen);
-		frames.push({ tsMs: sec * 1000 + (nanosecond ? frac / 1e6 : frac / 1e3), inclLen, origLen, ...classify(data) });
+		frames.push({
+			tsMs: sec * 1000 + (nanosecond ? frac / 1e6 : frac / 1e3),
+			inclLen,
+			origLen,
+			hash: Bun.hash(data).toString(16),
+			...classify(data),
+		});
 		at += 16 + inclLen;
 	}
 	return { linktype, snaplen, nanosecond, frames, trailingBytes: bytes.length - at };
@@ -125,7 +144,9 @@ export async function readPcap(path: string): Promise<PcapFile> {
 	return parsePcap(new Uint8Array(await Bun.file(path).arrayBuffer()));
 }
 
-/** Frame counts by kind, split by whether the frame left (`tx`) or reached (`rx`) the NIC with `ownMac`. */
+/** Frame counts by kind, split by source MAC: `tx` = from `ownMac`, `rx` = from anyone else.
+ *  That is direction only on a NIC that never receives its own frames back; an `mcast` member
+ *  does (IP_MULTICAST_LOOP), so there `tx` counts its own frames in either direction. */
 export function tally(frames: PcapFrame[], ownMac: string): Record<string, { tx: number; rx: number }> {
 	const out: Record<string, { tx: number; rx: number }> = {};
 	for (const f of frames) {

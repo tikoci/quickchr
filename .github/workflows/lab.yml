@@ -388,8 +388,9 @@ jobs:
 
   # test/lab/filter-dump — QEMU filter-dump pcaps on every transport quickchr creates
   # (issue #338): boot-time and run-time (object_add) capture, LACP and link-local
-  # frames, one-ended set_link and power-cut semantics, and the cost. Dispatch only:
-  # each leg boots about ten CHRs. ubuntu-latest also contrasts the distro QEMU (8.2).
+  # frames, one-ended set_link and power-cut semantics, run-time switching, and the
+  # cost. Dispatch only: each leg boots about twelve CHRs. ubuntu-latest runs Ubuntu's
+  # own QEMU, an older build than the other two legs.
   filter-dump:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'filter-dump' }}
     strategy:
@@ -464,6 +465,7 @@ jobs:
         run: |
           mkdir -p lab-out
           cp probe.log lab-out/ 2>/dev/null || true
+          shopt -s nullglob
           for f in "$RUNNER_TEMP"/fd/*; do
             case "$(basename "$f")" in cost-*) ;; *) cp "$f" lab-out/ ;; esac
           done
