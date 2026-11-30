@@ -41,8 +41,10 @@ How each step is measured:
 
 - **Probes.** host1 pings host2 once per REST call (`/ping count=1`), every 100 ms, and this
   script timestamps each call. An answered ping returns in a few ms and a lost one after its
-  100 ms interval, so every probe's time is known to within its own call. Each call is sent
-  exactly once (no REST retry).
+  100 ms interval, so every probe's time is known to within its own call. A call is sent once;
+  only a refused connection (which never reached RouterOS) is retried at once, and the retry
+  counts toward the coverage bound below. The windows-x86 CI runner refused one now and then;
+  the step's line reports how many were retried.
 - **Lead-in.** Ten probes run before the fault, and all must be answered — except in the step
   that undoes a host-end silent fault, which may still be holding the stream down. So probing
   is running when the fault is applied.

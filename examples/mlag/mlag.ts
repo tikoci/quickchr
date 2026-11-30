@@ -252,10 +252,28 @@ interface Probe { sent: number; returned: number; ok: boolean }
  * 100 ms interval, so each probe's time is known to within its own call. `via: "rest"` sends
  * exactly once: the default transport may retry a refused connection after a 2 s backoff.
  */
+/**
+ * Connections refused while probing. A refused connection never reached RouterOS (so retrying
+ * cannot run the ping twice); the windows-x86 TCG runner refused one now and then. probe()
+ * retries it at once, keeping the first attempt's send time, so the retry counts against the
+ * 1 s coverage bound like any other delay.
+ */
+let refusedRetries = 0;
+
 async function probe(lab: Lab): Promise<Probe> {
 	const sent = performance.now();
-	const output = (await lab.host1.exec(`:put [/ping ${TARGET} count=1 interval=${INTERVAL_MS}ms]`,
-		{ via: "rest", timeout: 10_000 })).output;
+	let output: string | undefined;
+	while (output === undefined) {
+		try {
+			output = (await lab.host1.exec(`:put [/ping ${TARGET} count=1 interval=${INTERVAL_MS}ms]`,
+				{ via: "rest", timeout: 10_000 })).output;
+		} catch (error) {
+			const refused = /ECONNREFUSED/.test(error instanceof Error ? error.message : String(error));
+			if (!refused || performance.now() - sent > MAX_BLIND_MS) throw error;
+			refusedRetries++;
+			await Bun.sleep(50);
+		}
+	}
 	const returned = performance.now();
 	// The command prints the ping row, then the number of replies on the last line.
 	const replies = output.trim().split("\n").at(-1)?.trim();
@@ -403,10 +421,12 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		check(blind <= MAX_BLIND_MS, `${name}: inconclusive — ${Math.round(blind)} ms passed between two probes' request and response`);
 	}
 	const outage = outageOf(probes, faultStarted);
+	const retried = refusedRetries > 0 ? `, ${refusedRetries} refused connection(s) retried` : "";
+	refusedRetries = 0;
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
 		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
 	const note = outage.recovered ? "" : " — still down at the end";
-	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after})${note}`);
+	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after}${retried})${note}`);
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage };
 }
