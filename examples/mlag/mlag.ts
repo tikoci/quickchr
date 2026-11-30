@@ -370,17 +370,25 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		await fault();
 		faultReturned = now();
 		if (window.until) {
+			// Poll readiness for as long as the pinger runs, not just until it first holds: if it
+			// drops while settling, the settle period starts over, so a late reconvergence is
+			// probed. The deadline (from when the fault returned) applies while it does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
 			const late = () => new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
-			while (readyAt === undefined) {
+			let pingerDone = false;
+			pinger.then(() => { pingerDone = true; }, () => { pingerDone = true; });
+			while (!pingerDone) {
 				if (pingerError) throw pingerError;
-				if (now() > deadline) throw late();
+				if (readyAt === undefined && now() > deadline) throw late();
 				const ready = await window.until().catch(() => false);
 				// A poll that started in time but answered after the deadline does not count.
-				if (now() > deadline) throw late();
-				if (ready) readyAt = now();
-				else await Bun.sleep(1000);
+				if (readyAt === undefined && now() > deadline) throw late();
+				if (!ready) readyAt = undefined;
+				else if (readyAt === undefined) readyAt = now();
+				if (!pingerDone) await Bun.sleep(1000);
 			}
+			// The window ended on a settled lab only if readiness still holds now.
+			check(await window.until().catch(() => false), `${name}: inconclusive — the lab was no longer settled when probing ended`);
 		}
 		await pinger;
 	} finally {
@@ -690,10 +698,11 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	compareIds("after power loss", partnerIds, await partnerIdsNow(lab));
 
 	// Power back: boot the primary again and give its neighbors carrier. The probing goes on until
-	// MLAG has reconnected and both host bonds are whole again, and 75 s past both that and the
-	// restart: MLAG reports connected soon after boot, but mlag-init-delay (1 min by default) runs
-	// from there, and the thread's CHR reports see their outage when a peer comes back. No rejoin
-	// within 4 min fails the step as inconclusive.
+	// MLAG has reconnected and both host bonds are whole again, then a 75 s observation period
+	// that restarts whenever that stops holding — longer than the default mlag-init-delay (1 min
+	// from reboot, per the RouterOS 7.25 bridge reference, ending early once the peers have
+	// synchronized system IDs). The thread's CHR reports see their outage when a peer comes back.
+	// No rejoin within 4 min of the restart and carrier returning fails the step as inconclusive.
 	steps.push(await measure(lab, "power back on the primary", "≤ 4 s", async () => {
 		checkInterrupted();
 		await tracked<unknown>(cliMode ? cli(["start", lab[primary].name]) : QuickCHR.start({ name: lab[primary].name }));
@@ -744,13 +753,10 @@ if (import.meta.main) {
 			})();
 			return teardown;
 		};
+		// A repeated signal waits on the same teardown instead of cutting it short.
 		const onSignal = async (signal: string) => {
-			if (interrupt.requested) {
-				console.error(`\n${signal} again: leaving the lab; clear it with: quickchr remove ${prefix}-<role>`);
-				process.exit(130);
-			}
+			console.error(interrupt.requested ? `\n${signal}: still removing the lab…` : `\n${signal}: removing the lab…`);
 			interrupt.requested = true;
-			console.error(`\n${signal}: removing the lab…`);
 			await tearDown();
 			process.exit(130);
 		};

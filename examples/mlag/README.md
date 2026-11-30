@@ -35,7 +35,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `set_link … off` on the switch's end only, on the cable host1 sends on |
 | Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `set_link … off` on host1's end only, on the cable the replies come back on |
 | Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
-| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, and 75 s past both that and the restart, which covers `mlag-init-delay` (1 min) |
+| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through a 75 s observation period that restarts if that stops holding |
 
 How each step is measured:
 
@@ -48,9 +48,12 @@ How each step is measured:
   is running when the fault is applied.
 - **Window.** Probing goes on until the fault has returned and a settle time has passed, and
   stops only after a probe sent at or past the end of the window, so the end is probed too. For
-  power back it goes on until MLAG has reconnected and both bonds are whole, and 75 s past both
-  that and the restart (MLAG reports connected soon after boot; `mlag-init-delay`, 1 min, runs
-  from there). No rejoin within 4 min fails the step as inconclusive.
+  power back it goes on until MLAG has reconnected and both bonds are whole, then for a 75 s
+  observation period. Readiness is polled throughout; if it stops holding, the period starts
+  over, and it must still hold when probing ends. 75 s is longer than the default
+  `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 bridge reference, ending early
+  once the peers have synchronized system IDs). No rejoin within 4 min of the restart and
+  carrier returning fails the step as inconclusive.
 - **Coverage.** From one probe's request to the next probe's response may take at most 1 s
   (normally ~110 ms), on a monotonic clock. Otherwise an outage could have fit between them
   unseen, and the step is inconclusive and fails.
@@ -179,8 +182,8 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
   (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
   7.26beta7, and every CI run; through either switch) the replies did not reach host1 for
-  the rest of the step (11.1–11.2 s in the last CI run). Once host1's end came back, the first
-  reply took 2.5–3.3 s. That matches
+  the rest of the step (11.2–11.3 s in the latest CI run). Once host1's end came back, the first
+  reply took 2.5–2.9 s in the latest CI run (up to 3.4 s in earlier runs). That matches
   the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.

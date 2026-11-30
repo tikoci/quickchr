@@ -4,4 +4,5 @@
 set -eu
 . "$(dirname "$0")/../common.sh"
 export QUICKCHR
-bun run "$(dirname "$0")/mlag.ts" --cli "$@"
+# exec: bun must receive Ctrl-C/TERM itself, so the lab's own teardown runs.
+exec bun run "$(dirname "$0")/mlag.ts" --cli "$@"
