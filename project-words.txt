@@ -361,6 +361,7 @@ nsec
 nsh
 ntstatus
 nul
+nullglob
 nvme
 nvram
 oack
@@ -490,6 +491,7 @@ settimeout
 setuid
 sfc
 shellcheck
+shopt
 siaddr
 sidegrade
 sigill
