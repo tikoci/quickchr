@@ -224,12 +224,13 @@ under test stops working.
   virtual clock stops while host time doesn't, so a product should record pause and resume
   times next to the capture rather than promise host time. Check first that nothing else in
   quickchr's QEMU use depends on the host TZ; the guest RTC defaults to UTC and doesn't.
-- **Files:** under the machine dir, one per NIC per QEMU run. QEMU opens with `O_TRUNC` when
-  the filter is created, `status=off` or not, so quickchr must name a file per start (for
-  example `captures/ether2-<start>.pcap`), or the next boot erases the last one. Remove them
-  with the machine unless the caller gave a path. A caller-given path is truncated at each
-  start too; the API has to say whether it refuses an existing file, appends a suffix, or
-  overwrites.
+- **Files:** by default under the machine dir, one per NIC per QEMU run. QEMU opens with
+  `O_TRUNC` when the filter is created, `status=off` or not, so quickchr must name a file per
+  start (for example `captures/ether2-<start>.pcap`), or the next boot erases the last one, and
+  remove them with the machine. A caller can name a directory instead; there the names need the
+  machine too (both ends of a link may share it), quickchr never deletes them, and it never
+  overwrites an existing file. (Settled with the maintainer on 2026-11-30; #338 holds the
+  implementation contract.)
 - **Aligning both ends** belongs in whatever reads the files: match a frame both captured.
   Analysis code goes in `tikoci/tzsp-sniff`, the intended home for tikoci's pcap and sniffing
   code, not in quickchr.
