@@ -262,12 +262,14 @@ libc
 libexec
 libfdt
 libglib
+libpcap
 libpixman
 libsecret
 libslirp
 libuv
 lic
 limactl
+linktype
 listallhardwareports
 lldp
 llm
@@ -290,6 +292,8 @@ makefiles
 markdownlint
 matrica
 maxconnect
+maxlen
+mbit
 mbps
 mbr
 mcast
@@ -305,6 +309,7 @@ mikrotik
 mipsbe
 misattributed
 mktemp
+mktime
 mlag
 mmcfg
 mmfr
@@ -495,6 +500,7 @@ smips
 smp
 snapafter
 snapbefore
+snaplen
 snapname
 sni
 snmp
