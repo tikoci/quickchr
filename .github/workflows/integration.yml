@@ -410,7 +410,7 @@ jobs:
             # tight so a hang is caught quickly.
             timeout=60
             # `long`: a full suite that runs on TCG every time — sized from the
-            # measured suite plus `start-stop`'s ~486 s, not open-ended. Retuned
+            # measured suite plus `start-stop`'s ~486 s, not open-ended. Raised
             # 75 → 85 after #340/#341 added ~3.5 min of files (ci.instructions.md).
             [ "$budget" = "long" ] && timeout=85
             if [ "$budget" = "extended" ]; then
