@@ -296,7 +296,7 @@ function assertNicSpeed(value: unknown, where: string): asserts value is number 
 	if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > NIC_SPEED_MAX) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`${where}: speed must be a whole number of Mbps from 1 to ${NIC_SPEED_MAX} (e.g. 10000), got ${JSON.stringify(value)}`,
+			`${where}: speed must be a whole number of Mbps from 1 to ${NIC_SPEED_MAX} (e.g. 10000), got ${describeValue(value)}`,
 		);
 	}
 }
@@ -305,7 +305,7 @@ function assertNicDuplex(value: unknown, where: string): asserts value is NicDup
 	if (!NIC_DUPLEX_VALUES.includes(value as NicDuplex)) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`${where}: duplex must be "full" or "half", got ${JSON.stringify(value)}`,
+			`${where}: duplex must be "full" or "half", got ${describeValue(value)}`,
 		);
 	}
 }
@@ -367,22 +367,42 @@ export function parseNetworkInput(input: string): NetworkInput {
 	return { ...object, ...props } as NetworkInput;
 }
 
-/** The transport fields of a specifier object, without its NIC properties.
+/** The fields each object transport is defined by (see {@link NetworkSpecifier}). Typed
+ *  against the union, so adding a transport without listing its fields fails to compile. */
+const TRANSPORT_FIELDS: { readonly [T in Extract<NetworkSpecifier, object>["type"]]: readonly string[] } = {
+	socket: ["name"],
+	"socket-listen": ["port"],
+	"socket-connect": ["port"],
+	"socket-mcast": ["group", "port"],
+	bridged: ["iface"],
+	"vmnet-bridged": ["iface"],
+	tap: ["ifname"],
+};
+
+/** The transport specifier of an object that also carries NIC properties.
  *
- *  Object rest would copy only own enumerable properties, so a class instance whose
- *  transport fields are prototype getters would lose them. This reads every
- *  non-function property up the prototype chain (short of `Object.prototype`) through
- *  the object itself, so getters resolve, and drops `speed` and `duplex`. */
-function transportFields(object: object): NetworkSpecifier {
-	const out: Record<string, unknown> = {};
-	for (let o: object | null = object; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
-		for (const key of Object.getOwnPropertyNames(o)) {
-			if (key === "constructor" || key === "speed" || key === "duplex" || key in out) continue;
-			const value = (object as Record<string, unknown>)[key];
-			if (typeof value !== "function") out[key] = value;
-		}
+ *  Only the fields the transport defines are read, and they are read through the object
+ *  itself, so a class instance whose fields are prototype getters keeps them (object
+ *  rest would copy only own enumerable properties). Anything else the caller's object
+ *  carries stays out of the stored specifier. An unknown type is kept as is, for the
+ *  resolver to refuse. */
+function transportFields(object: { type: unknown }): NetworkSpecifier {
+	const type = object.type;
+	const out: Record<string, unknown> = { type };
+	const fields = Object.hasOwn(TRANSPORT_FIELDS, type as string) ? TRANSPORT_FIELDS[type as keyof typeof TRANSPORT_FIELDS] : [];
+	for (const key of fields) {
+		if (key in object) out[key] = (object as Record<string, unknown>)[key];
 	}
 	return out as unknown as NetworkSpecifier;
+}
+
+/** A value for an error message. Never throws, unlike JSON.stringify (BigInt, cycles). */
+function describeValue(value: unknown): string {
+	try {
+		return JSON.stringify(value) ?? String(value);
+	} catch {
+		return typeof value === "bigint" ? `${value}n` : String(value);
+	}
 }
 
 /** Split a public {@link NetworkInput} into the transport specifier stored on
@@ -395,7 +415,7 @@ function transportFields(object: object): NetworkSpecifier {
 export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex"> {
 	if (typeof input === "string") return { specifier: input };
 	if (typeof input !== "object" || input === null) {
-		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${JSON.stringify(input)}`);
+		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${describeValue(input)}`);
 	}
 	const object = input as (Extract<NetworkSpecifier, object> | { type: "user" | "shared" | "vmnet-shared" }) & NicProperties;
 	const shorthand = object.type === "user" || object.type === "shared" || object.type === "vmnet-shared";
@@ -403,7 +423,7 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 	// no existing input (a class instance with getters included) changes shape.
 	if (!shorthand && !("speed" in object) && !("duplex" in object)) return { specifier: object as NetworkSpecifier };
 	const { speed, duplex } = object;
-	const where = `network ${JSON.stringify(input)}`;
+	const where = `network ${describeValue(object.type)}`;
 	if (speed !== undefined) assertNicSpeed(speed, where);
 	if (duplex !== undefined) assertNicDuplex(duplex, where);
 	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : transportFields(object);

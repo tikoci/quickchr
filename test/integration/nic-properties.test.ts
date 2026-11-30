@@ -44,13 +44,15 @@ async function cleanup(): Promise<void> {
 		try { await existing.remove(); } catch (e) { removeError = e; }
 	}
 	_resetSocketCache();
+	// A link that was never created returns false; anything that throws is a leak.
+	const socketErrors: unknown[] = [];
 	for (const link of LINKS) {
-		try { removeNamedSocket(link); } catch { /* not created */ }
+		try { removeNamedSocket(link); } catch (e) { socketErrors.push(e); }
 	}
-	// Sockets are cleaned either way; a machine left behind fails the run instead of passing.
-	if (QuickCHR.get(NAME)) {
-		throw new Error(`cleanup left machine ${NAME} behind`, { cause: removeError });
-	}
+	// Every link is attempted either way; a machine or link left behind fails the run.
+	const leaks: unknown[] = [...socketErrors];
+	if (QuickCHR.get(NAME)) leaks.unshift(new Error(`cleanup left machine ${NAME} behind`, { cause: removeError }));
+	if (leaks.length > 0) throw new AggregateError(leaks, `cleanup of ${NAME} left resources behind`);
 }
 
 type Guest = { exec(command: string): Promise<{ output: string }> };

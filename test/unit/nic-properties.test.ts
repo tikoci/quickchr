@@ -155,15 +155,29 @@ describe("normalizeNetworkInput — library object forms", () => {
 			get port() { return 5201; }
 			get speed() { return 10000; }
 			duplex = "full" as const;
+			// Caller metadata that isn't part of the transport: never read, never stored.
+			get controllerId() { return 42n; }
+			get broken(): never { throw new Error("must not be read"); }
 			toJSON() { return { type: this.type, port: this.port }; }
 		}
 		const listen = new Listen();
 		expect(normalizeNetworkInput(listen)).toEqual({
 			specifier: { type: "socket-listen", port: 5201 }, speed: 10000, duplex: "full",
 		});
+		expect(() => JSON.stringify(normalizeNetworkInput(listen))).not.toThrow();
 		const [config] = resolveStartNetworks([listen]);
 		expect(config?.specifier).toEqual({ type: "socket-listen", port: 5201 });
 		expect(deviceArgs(config as NetworkConfig)).toEqual(["-device", "virtio-net-pci,netdev=net0,speed=10000,duplex=full"]);
+	});
+
+	test("only the transport's own fields are stored, and odd values don't break messages", () => {
+		const tagged = { type: "socket", name: "x", speed: 1000, label: "uplink", id: 1n } as unknown as NetworkInput;
+		expect(normalizeNetworkInput(tagged)).toEqual({ specifier: { type: "socket", name: "x" }, speed: 1000 });
+		const user = { type: "user", speed: 1000, id: 1n } as unknown as NetworkInput;
+		expect(normalizeNetworkInput(user)).toEqual({ specifier: "user", speed: 1000 });
+		const bad = { type: "socket", name: "x", speed: 1n } as unknown as NetworkInput;
+		expect(() => normalizeNetworkInput(bad)).toThrow(/speed must be a whole number of Mbps .* got 1n/);
+		expect(() => normalizeNetworkInput(5n as unknown as NetworkInput)).toThrow(/got 5n/);
 	});
 
 	test("an explicit undefined is the same as omitted", () => {
