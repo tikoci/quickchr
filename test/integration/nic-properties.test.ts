@@ -49,14 +49,25 @@ async function cleanup(): Promise<void> {
 
 type Guest = { exec(command: string): Promise<{ output: string }> };
 
+/** How long a port may take to answer the monitor after boot. On linux-arm64 TCG the first
+ *  monitor call right after REST came up returned empty output (CI run 46342122782); the
+ *  value under test is what the port reports once it answers, so wait for an answer. */
+const MONITOR_READY_MS = 60_000;
+
 /** What RouterOS reports for one port: its rate (empty when it has none) and full-duplex. */
 async function reported(chr: Guest, ether: string): Promise<{ rate: string; fullDuplex: string }> {
-	const { output } = await chr.exec(
-		`:local m [/interface/ethernet/monitor ${ether} once as-value]; :put ("rate=" . ($m->"rate") . ";full-duplex=" . ($m->"full-duplex"))`,
-	);
-	const match = /rate=([^;\n]*);full-duplex=(\S*)/.exec(output);
-	if (!match) throw new Error(`unexpected monitor output for ${ether}: ${JSON.stringify(output)}`);
-	return { rate: match[1] ?? "", fullDuplex: match[2] ?? "" };
+	const deadline = Date.now() + MONITOR_READY_MS;
+	let output = "";
+	for (;;) {
+		({ output } = await chr.exec(
+			`:local m [/interface/ethernet/monitor ${ether} once as-value]; :put ("rate=" . ($m->"rate") . ";full-duplex=" . ($m->"full-duplex"))`,
+		));
+		const match = /rate=([^;\n]*);full-duplex=(true|false)\b/.exec(output);
+		if (match) return { rate: match[1] ?? "", fullDuplex: match[2] ?? "" };
+		if (Date.now() > deadline) break;
+		await Bun.sleep(1000);
+	}
+	throw new Error(`no monitor answer for ${ether} within ${MONITOR_READY_MS / 1000} s; last output ${JSON.stringify(output)}`);
 }
 
 async function assertPorts(chr: Guest, when: string, ports: Port[]): Promise<void> {
