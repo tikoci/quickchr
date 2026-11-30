@@ -149,6 +149,23 @@ describe("normalizeNetworkInput — library object forms", () => {
 		expect(deviceArgs(resolveStartNetworks([listen])[0] as NetworkConfig)).toEqual(["-device", "virtio-net-pci,netdev=net0"]);
 	});
 
+	test("a getter-backed object with a property keeps its transport fields", () => {
+		class Listen {
+			get type() { return "socket-listen" as const; }
+			get port() { return 5201; }
+			get speed() { return 10000; }
+			duplex = "full" as const;
+			toJSON() { return { type: this.type, port: this.port }; }
+		}
+		const listen = new Listen();
+		expect(normalizeNetworkInput(listen)).toEqual({
+			specifier: { type: "socket-listen", port: 5201 }, speed: 10000, duplex: "full",
+		});
+		const [config] = resolveStartNetworks([listen]);
+		expect(config?.specifier).toEqual({ type: "socket-listen", port: 5201 });
+		expect(deviceArgs(config as NetworkConfig)).toEqual(["-device", "virtio-net-pci,netdev=net0,speed=10000,duplex=full"]);
+	});
+
 	test("an explicit undefined is the same as omitted", () => {
 		expect(normalizeNetworkInput({ type: "socket", name: "x", speed: undefined, duplex: undefined })).toEqual({
 			specifier: { type: "socket", name: "x" },

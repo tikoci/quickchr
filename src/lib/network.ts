@@ -367,6 +367,24 @@ export function parseNetworkInput(input: string): NetworkInput {
 	return { ...object, ...props } as NetworkInput;
 }
 
+/** The transport fields of a specifier object, without its NIC properties.
+ *
+ *  Object rest would copy only own enumerable properties, so a class instance whose
+ *  transport fields are prototype getters would lose them. This reads every
+ *  non-function property up the prototype chain (short of `Object.prototype`) through
+ *  the object itself, so getters resolve, and drops `speed` and `duplex`. */
+function transportFields(object: object): NetworkSpecifier {
+	const out: Record<string, unknown> = {};
+	for (let o: object | null = object; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o)) {
+		for (const key of Object.getOwnPropertyNames(o)) {
+			if (key === "constructor" || key === "speed" || key === "duplex" || key in out) continue;
+			const value = (object as Record<string, unknown>)[key];
+			if (typeof value !== "function") out[key] = value;
+		}
+	}
+	return out as unknown as NetworkSpecifier;
+}
+
 /** Split a public {@link NetworkInput} into the transport specifier stored on
  *  `NetworkConfig.specifier` and its NIC properties (#335).
  *
@@ -384,11 +402,11 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 	// An object without either property is a pre-#335 specifier: store it untouched, so
 	// no existing input (a class instance with getters included) changes shape.
 	if (!shorthand && !("speed" in object) && !("duplex" in object)) return { specifier: object as NetworkSpecifier };
-	const { speed, duplex, ...rest } = object;
+	const { speed, duplex } = object;
 	const where = `network ${JSON.stringify(input)}`;
 	if (speed !== undefined) assertNicSpeed(speed, where);
 	if (duplex !== undefined) assertNicDuplex(duplex, where);
-	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : (rest as NetworkSpecifier);
+	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : transportFields(object);
 	return {
 		specifier,
 		...(speed !== undefined ? { speed } : {}),
