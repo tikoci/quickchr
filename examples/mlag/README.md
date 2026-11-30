@@ -1,0 +1,254 @@
+# `mlag` — an MLAG switch pair and LACP-bonded hosts on socket links
+
+**Status:** ⚠ Lab · four CHRs · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
+
+**Validated against:** RouterOS 7.25.2 and 7.26beta7, x86 CHR under KVM; 7.25.2 in CI on
+linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
+another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
+
+## What it does
+
+It boots four CHRs and wires them with quickchr named socket links:
+
+| Cable | One end | Other end |
+|---|---|---|
+| peer link | switch1 `ether2` | switch2 `ether2` |
+| host1 → switch1 | host1 `ether2` | switch1 `ether3` |
+| host1 → switch2 | host1 `ether3` | switch2 `ether3` |
+| host2 → switch1 | host2 `ether2` | switch1 `ether4` |
+| host2 → switch2 | host2 `ether3` | switch2 `ether4` |
+
+`switch1` and `switch2` run MLAG with spanning tree off. `host1` and `host2` each bond one
+cable to each switch with LACP (802.3ad, `lacp-rate=1sec`) and sit in VLAN 10
+(`10.0.10.0/24`). Each machine's `ether1` is a user-mode NIC that only quickchr uses. Its
+forwards are reachable from the host's network, so every machine gets a quickchr-managed
+login and the factory `admin` account is disabled.
+
+`switch1` is the MLAG primary (`mlag-priority=64`; the lower value wins, default 128).
+
+The script checks that the lab came up, then runs ten faults while `host1` pings `host2`
+every 100 ms. Each fault reports the longest run of lost pings:
+
+| Fault | How the lab makes it |
+|---|---|
+| Cable down, cable back (to the primary, then the secondary) | QEMU monitor `set_link … off` on **both** ends of the socket link |
+| Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `set_link … off` on the switch's end only, on the cable host1 sends on |
+| Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `set_link … off` on host1's end only, on the cable the replies come back on |
+| Power loss on the primary | `stop()` (QEMU power cut), then `set_link off` on the far end of each of its cables |
+| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through a 75 s observation period that restarts if that stops holding |
+
+How each step is measured:
+
+- **Probes.** host1 pings host2 once per REST call (`/ping count=1`), every 100 ms, and this
+  script timestamps each call. An answered ping returns in a few ms and a lost one after its
+  100 ms interval, so every probe's time is known to within its own call. A call is sent once;
+  only a refused connection (which never reached RouterOS) is retried at once, and the retry
+  counts toward the coverage bound below. The windows-x86 CI runner refused one now and then;
+  the step's line reports how many were retried.
+- **Lead-in.** Ten probes run before the fault, and all must be answered — except in the step
+  that undoes a host-end silent fault, which may still be holding the stream down. So probing
+  is running when the fault is applied.
+- **Window.** Probing goes on until the fault has returned and a settle time has passed, and
+  stops only after a probe sent at or past the end of the window, so the end is probed too. For
+  power back it goes on until MLAG has reconnected and both bonds are whole, then for a 75 s
+  observation period. Readiness is polled throughout; if it stops holding, the period starts
+  over, and it must still hold when probing ends. 75 s is longer than the default
+  `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 bridge reference, ending early
+  once the peers have synchronized system IDs). No rejoin within 4 min of the restart and
+  carrier returning fails the step as inconclusive.
+- **Coverage.** From one probe's request to the next probe's response may take at most 1 s
+  (normally ~110 ms), on a monotonic clock. Otherwise an outage could have fit between them
+  unseen, and the step is inconclusive and fails.
+- **Gap.** The longest time without a reply, from those timestamps: between two answers with
+  lost probes in between, from the start of the step when it began down, and to the end when
+  it ended down. 0.0 s means no probe was lost at this cadence. For the step that undoes a
+  host-end silent fault, the time from when the restore was requested to the first reply is
+  printed too.
+- **Pass.** The last three probes and at least eight of the last ten came back: up to two
+  drops among the first seven of the last ten (adjacent or not), which still count toward the
+  gap — except the host-end silent step, which reports a stream that is still down instead of
+  failing.
+
+RouterOS answers REST requests one at a time (see `routeros-rest.instructions.md`). Each probe
+is one short call, so a read of host1's state during a step (the power-back readiness check)
+typically waits one probe (~100 ms). If a read and a probe queue behind each other long enough
+to stretch two adjacent probes past 1 s, the step is inconclusive rather than wrong.
+
+The LACP hash picks a cable per MAC pair on each side, so the path changes from run to run.
+Right before each silent fault, the script counts packets on host1's two ports during a ping
+burst to find the cable its pings leave on and the one the replies come back on, and aims the
+fault there. It stops if the counters do not single out one cable. A silent member on a cable the stream does not use costs nothing and shows nothing.
+
+The lab is a cut-down copy of the **Small** lab in
+[narrowin/mikrotik-mlag-testsuite](https://github.com/narrowin/mikrotik-mlag-testsuite)
+(Apache-2.0), which runs the same design in containerlab. The switch configuration is adapted
+from its `tests/small/lab/switch.rsc`, and the reference limits in the report come from its
+`bond-member-loss` and `switch-reboot` tests. It keeps two hosts instead of three and leaves
+out the syslog collector, the spanning tree variants and the packet-loss and delay tests.
+The silent faults, the power-back step and the two options follow the CHR cases in Larsa's
+forum thread
+[RouterOS MLAG: use cases, known issues and fixes](https://forum.mikrotik.com/t/routeros-mlag-use-cases-known-issues-and-fixes/274744)
+(UC1 and UC9 are this design).
+
+## What it shows
+
+- **LACP crosses a quickchr socket link.** A socket link is two QEMU processes exchanging
+  frames directly: over a unix datagram socket (`dgram`, the default on Linux and macOS) or a
+  TCP connection (`listen-connect`, the default on Windows). No Linux bridge is in the path, so
+  nothing has to be told to pass link-local frames. A Linux bridge keeps the LACP address `01:80:C2:00:00:02` to
+  itself unless the port has a per-port `group_fwd_mask` that allows it; the narrowin suite's
+  containerlab CHR nodes avoid the bridge with `tc` redirects between the veth and the tap.
+- **A CHR port needs to report full duplex, or LACP never starts.** QEMU's virtio-net leaves
+  speed and duplex unspecified by default; RouterOS then shows the port with no rate and
+  `full-duplex: no`, and gives the bond member LACP key 0. The bond never forms. The lab passes
+  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full` through
+  `qemuArgs` / `--qemu-arg`, so every port reports `10Gbps` full duplex. The narrowin suite
+  hit the same wall in containerlab
+  ([ADR 0008](https://github.com/narrowin/mikrotik-mlag-testsuite/blob/main/docs/adr/0008-labs-need-containerlab-with-native-chr-support-and-the-qemu-wrapper-is-retired.md)).
+- **MLAG makes two switches one LACP partner.** The script checks that both of a host's bond
+  members report the same `partner-sys-id`.
+- **`set_link` only drops carrier on one end.** A socket link has no shared wire, so the far
+  end keeps `link-ok`. A cable pull is `set_link` on both ends; one end alone is a silent
+  failure that only the LACP timeout can catch.
+
+## Run it
+
+```sh
+# Library API:
+bun run mlag.ts
+bun run mlag.ts --version 7.26beta7   # pin a build
+bun run mlag.ts --channel long-term   # or the latest build of a channel
+bun run mlag.ts --version 7.26beta7 --lacp-strict   # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
+bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (7.25+)
+bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
+bun run mlag.ts --keep                # leave the lab running after a successful run
+
+# CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
+sh mlag.sh
+# Windows:
+pwsh mlag.ps1
+```
+
+Expected time: about 4 minutes with KVM, most of it the power-back window. Each CHR gets
+256 MiB. Ctrl-C removes the lab.
+
+On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
+listens and its second connects. A connector must start after its listener, and a listener
+that restarts strands its connectors, so with these links the lab boots one machine at a time,
+switch1 last, which makes switch1 (the machine the power faults restart) the connector on
+every link. `--socket-mode listen-connect` runs the same transport on Linux or macOS.
+
+## Results
+
+**CI, current script** (integration.yml dispatched on the branch at `8d2b337`, RouterOS 7.25.2,
+default options). All four platforms passed:
+
+| Platform | Driver | Accelerator | Time |
+|---|---|---|---|
+| linux-x86 | library | KVM | 4.0 min |
+| linux-arm64 | library | TCG, arm64 CHR | 4.8 min |
+| macos-arm64 | library | TCG, arm64 CHR | 4.9 min |
+| windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 7.9 min |
+
+| Fault | Across the four platforms | narrowin Small limit |
+|---|---|---|
+| Cable down | 0–0.2 s (2.9 s once in an earlier macos-arm64 run) | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.6–2.9 s | ≤ 4 s |
+| Silent member at the switch's end | 2.6–3.1 s | ≤ 4 s |
+| …back | 2.6–2.9 s | ≤ 4 s |
+| Silent member at host1's end | **still down after 11.2–11.3 s** | ≤ 4 s |
+| …back: longest gap (from the step's start, stream already down) | 3.5–5.1 s (5.1 s on macos-arm64, over the limit) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.5–3.5 s | — |
+| Power loss on the primary | 0–0.5 s | ≤ 4 s |
+| Power back on the primary (probed past readiness) | 0 s | ≤ 4 s |
+
+windows-x86 retried one refused probe connection during power back; it stayed inside the
+coverage bound.
+
+To run it there:
+`gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
+and `-f platforms=windows-x86 -f example-filter=mlag-ps1` for the PowerShell driver (one lab per
+leg keeps a TCG leg inside the job budget).
+
+**Local, options compared** (one x86 Linux host under KVM, 29 November 2026, with the
+script's earlier 5 s ping calls; same faults). `--lacp-strict` was run on 7.26beta7 twice and
+`--no-lacp-fallback` on 7.25.2 twice; the default runs were 7.25.2 and 7.26beta7:
+
+| Fault | Default | `--lacp-strict` |
+|---|---|---|
+| Cable back, on the cable carrying the stream | 2.5–2.6 s | 0–0.1 s |
+| Silent member at the switch's end, back | 2.5–2.6 s | 0–0.1 s |
+| Silent member at host1's end | **still down at the end of the step** | 2.2–2.6 s |
+| …back | 2.9–3.6 s | 0.2 s |
+
+What the runs showed, local and CI together (RouterOS behavior in a VM, not on switch hardware):
+
+- **A member silent at the host's end was not caught without `lacp-strict`.** The switch
+  keeps carrier, and `monitor-slaves` shows its member defaulted and not distributing
+  (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
+  7.26beta7, and every CI run; through either switch) the replies did not reach host1 for
+  the rest of the step (11.2–11.3 s in the latest CI run). Once host1's end came back, the first
+  reply took 2.5–3.7 s. That matches
+  the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
+  `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
+  The script reports this step instead of failing on it.
+- **A returning member cost about 2.5 s without `lacp-strict` (0.7–2.9 s), and 0–0.1 s with it.** The
+  thread reports the same 2.5 s for CHR with spanning tree off and attributes it to RouterOS
+  sending on the member before LACP lets it carry traffic; these runs show the gap, not its
+  cause.
+- **A silent member at the switch's end cost 2.1–3.4 s**, about three missed 1 s LACP
+  messages, because host1 never loses carrier. A cable pull with carrier loss cost at most
+  0.2 s, except under TCG: 2.0 s once on linux-arm64 and 2.9 s once on macos-arm64.
+- **After the primary loses power, the survivor presents a different LACP system ID** (the
+  thread's UC5 says this is by design). It changed in every run without
+  `--no-lacp-fallback` and stayed the same in both runs with it, and returned when the primary
+  came back. Here it cost at most 0.5 s; the thread reports Cisco Catalyst dropping the
+  port-channel over it.
+- **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
+  *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
+  cycle does not, so the two are not the same fault.
+
+Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
+10 to 23 s outages are), access switches or a second MLAG pair below the pair, VRRP on or
+behind the peers, peer-link loss, and `edge`/`bpdu-guard` settings.
+
+## If you copied only this directory
+
+The script imports quickchr from the repo (`../../src/index.ts`) and helpers from `../lib.ts`.
+As an external consumer:
+
+- Replace `../../src/index.ts` with `@tikoci/quickchr` (`bun add @tikoci/quickchr`).
+- Copy `../lib.ts` alongside, or inline `runExample`, `exampleMachineName` and `check`.
+- The CLI scripts also need `../common.sh` (`mlag.sh`) and `../common.ps1` (`mlag.ps1`); copy
+  them alongside.
+- The CLI scripts resolve quickchr through `$QUICKCHR` (default: the repo source CLI); set
+  `QUICKCHR=quickchr` to use an installed binary.
+
+## Friction found
+
+- **No CLI for link state.** A cable pull needs the QEMU monitor, which only the library
+  exposes (`monitor("set_link net1 off")`), so the `--cli` driver still uses the library for
+  cable faults. The caller also has to know that `ether<N>` is netdev `net<N-1>`.
+  ([#334](https://github.com/tikoci/quickchr/issues/334))
+- **NIC speed and duplex go through a raw QEMU passthrough.** `-global` works because it
+  sets defaults for every `virtio-net-pci` device; quickchr has no per-NIC option.
+  ([#335](https://github.com/tikoci/quickchr/issues/335))
+- **A power cut does not drop the far end's carrier.** On a socket link the neighbors keep
+  `link-ok` after `stop()`, so the lab drops their carrier itself to match hardware.
+  ([#334](https://github.com/tikoci/quickchr/issues/334))
+- **No library call creates a named link in a chosen mode.** `--socket-mode` creates the
+  links with `quickchr networks sockets create --mode` and removes them at teardown.
+  ([#336](https://github.com/tikoci/quickchr/issues/336))
+- **A TCP link does not survive its listener restarting.** When one end of a link restarts
+  while its peer keeps running, the restarting end must be that link's connector, so the lab
+  boots switch1 last. A link whose listener must restart, or whose two ends restart at
+  different times, needs a transport that reconnects.
+  ([#336](https://github.com/tikoci/quickchr/issues/336))
+- **Measurement goes through the library.** In `--cli` mode the probes still use `exec()`:
+  a CLI process per 100 ms probe would be far too slow, and leave unmeasured time.
+
+## See also
+
+- [`../cmr/`](../cmr/) — another four-CHR socket-link lab (OSPF and CMR).
+- [`../COVERAGE.md`](../COVERAGE.md) — which capability each example grounds.
+- [MikroTik MLAG manual](https://manual.mikrotik.com/docs/high-availability-solutions/multi-chassis-link-aggregation-group/)

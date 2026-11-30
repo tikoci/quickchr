@@ -113,6 +113,28 @@ That asymmetry is the whole basis of the default: `dgram`/`listen-connect` failu
 member count and endpoint occupancy, both already in the registry, so they can be
 refused before spawn. See DESIGN.md "A named socket says what it is".
 
+### virtio-net speed and duplex: RouterOS LACP needs them set
+
+virtio-net leaves speed and duplex unspecified unless `speed=`/`duplex=` are set on the
+device. RouterOS (7.25.2, 7.26beta7) then shows the port with no `rate` and
+`full-duplex: no` in `/interface/ethernet/monitor`, and an 802.3ad bond gives that member
+LACP key 0: the bond never forms. With `-global virtio-net-pci.speed=10000 -global
+virtio-net-pci.duplex=full` every port reports `10Gbps` full duplex and LACP negotiates over
+named socket links (`dgram` and `listen-connect`). quickchr sets neither today; the
+`examples/mlag/` lab passes them through `qemuArgs` (PR #333). The narrowin MLAG suite hit
+the same thing with containerlab's CHR nodes.
+
+### A restarted `listen-connect` listener strands its connector
+
+A restarted connector reconnects to a live listener and the link works again (MLAG lab: the
+power-cycled switch rejoined on every TCP link, Linux QEMU 11.1.2 and windows-x86 CI). A
+restarted *listener* does not get its peer back: `connect=` never retries (above), so the
+surviving connector stays disconnected — reproduced with two QEMU processes in the #333
+review. So whenever one end of a link restarts while its peer keeps running, the restarting end
+must be that link's connector (join it last). Machines on disjoint links can each be the
+connector of their own links; a link whose *both* ends restart at different times, or whose
+listener must restart, needs a transport that reconnects (#336).
+
 ### Named socket endpoints are slots, never derived from live membership
 
 `registerSocketMembers()` runs *before* `resolveAllNetworks()`, so a resolver asking

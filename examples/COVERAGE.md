@@ -22,11 +22,12 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `snapshot` (save/load/list/delete) | ✅ rollback | |
 | `--forward` | ✅ service-forward | |
 | `--add-network` (socket:connect) | ✅ mndp `.sh` | |
-| `--add-network` (`socket::<name>`) | ✅ cmr CLI driver | four-router topology |
+| `--add-network` (`socket::<name>`) | ✅ cmr, mlag CLI drivers | four-router topologies |
+| `--qemu-arg` | ✅ mlag CLI driver | `-global` sets every NIC to 10 Gbit/s full duplex so LACP gives ports a key |
 | `--add-package` | ✅ dude, version-matrix | |
 | `--device-mode-enable` | ✅ device-mode | |
 | `remove` | ✅ all (teardown) | |
-| `stop` | 📘 | cmr uses the library method for its extended outage probe |
+| `stop` | ✅ mlag CLI driver | power cut of the MLAG primary (cmr uses the library method) |
 | `clean` | 📘 | disk reset; low educational value vs `snapshot`/`remove` |
 | `console` | 📘 | interactive serial TTY — not scriptable in a runnable example |
 | `qga` | 📘🧪 | x86-only + KVM-gated; flaky as an example (see `test/integration/exec`) |
@@ -55,15 +56,17 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `StartOptions.deviceMode` | ✅ device-mode | |
 | `StartOptions.extraPorts` | ✅ service-forward | |
 | `StartOptions.networks` (socket-connect) | ✅ mndp | |
-| `StartOptions.networks` (named socket) | ✅ cmr | three named links, OSPF and routed CMR |
-| `stop()` | ✅ cmr `--probe` | down alert, restart and automatic reconnect |
+| `StartOptions.networks` (named socket) | ✅ cmr, mlag | three named links, OSPF and routed CMR (cmr); five links carrying LACP and MLAG (mlag) |
+| `StartOptions.qemuArgs` | ✅ mlag | `-global virtio-net-pci.speed/duplex`; with them unspecified RouterOS shows `full-duplex: no` and gives a port LACP key 0 |
+| `stop()` | ✅ cmr `--probe`, mlag | down alert and reconnect (cmr); MLAG primary power loss (mlag) |
 | `StartOptions.packages` / `portBase` | ✅ version-matrix | |
 | `StartOptions.bootDiskFormat` | ✅ rollback | |
 | `hostGatewayIp` | ✅ udp-gateway | |
 | `waitFor()` | 📘 | custom-condition poll; JSDoc has the canonical example |
 | `setDeviceMode()` (live) | 📘 | power-cycles the VM; `device-mode` at-start is the safe path |
 | `availablePackages()` | 📘 | listing only; `installPackage` is the action |
-| `monitor()` / `serial()` / `qga()` | 📘🧪 | low-level / interactive / KVM-gated |
+| `monitor()` | ✅ mlag | `set_link` cable pulls and one-sided (silent) link failures |
+| `serial()` / `qga()` | 📘🧪 | interactive / KVM-gated |
 | `queryLoad()` | 📘 | monitor sampling; niche |
 | `clean()` / `destroy()` | 📘 | lifecycle variants of `remove()` |
 | `StartOptions.installAllPackages` | 📘 | heavy + slow; `packages` covers the pattern |

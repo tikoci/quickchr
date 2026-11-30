@@ -4,6 +4,8 @@ import { QuickCHR } from "../../src/index.ts";
 import { defaultBootTimeout } from "../../src/lib/quickchr.ts";
 import { runExample } from "../../examples/lib.ts";
 import { detectAccel, hostChrArch } from "../../src/lib/platform.ts";
+import { bootTestTimeout } from "./timeouts.ts";
+import { imageTarget } from "./image-target.ts";
 
 /**
  * examples-smoke — runs a CURATED SUBSET of the runnable examples end-to-end.
@@ -15,6 +17,10 @@ import { detectAccel, hostChrArch } from "../../src/lib/platform.ts";
  * Gated by QUICKCHR_INTEGRATION (needs QEMU). In CI this runs in extended
  * verification, not the per-push pipeline. `trial-license` is intentionally
  * EXCLUDED (MikroTik rate-limits). Filter with EXAMPLE_FILTER="quickstart,rollback".
+ *
+ * Opt-in entries (`optIn: true`) are labs too heavy for the curated subset — they run
+ * only when EXAMPLE_FILTER names them, e.g. a branch dispatch of integration.yml with
+ * `-f example-filter=mlag,mlag-ps1`.
  */
 
 // Double-gated: needs QEMU (QUICKCHR_INTEGRATION) AND an explicit opt-in
@@ -40,6 +46,11 @@ const bootBudgetMs = defaultBootTimeout(guestArch, false, accel);
 // post-boot REST/exec headroom) so accelerated platforms are unaffected; TCG
 // platforms scale up with their own larger boot budget instead of undershooting it.
 const PER_TEST_TIMEOUT = Math.max(360_000, bootBudgetMs + 150_000);
+// Five boots (four, then the primary's restart) plus the lab's fault windows, capped under
+// integration.yml's 60 min job budget so a slow TCG leg fails as a test (with forensics)
+// instead of a killed runner. The cap binds once the boot budget passes ~350 s, i.e. on the
+// TCG legs; the slowest so far (windows-x86) finished the lab in 8.4 min.
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 5, extraMs: 900_000 }), 50 * 60_000);
 
 interface Runnable {
 	name: string;
@@ -48,6 +59,10 @@ interface Runnable {
 	env?: Record<string, string>;
 	// Restrict to these platforms (process.platform). Omitted = all.
 	os?: NodeJS.Platform[];
+	/** Run only when EXAMPLE_FILTER names it: a lab too heavy for the curated subset. */
+	optIn?: boolean;
+	/** Per-test timeout override, for labs that boot several machines. */
+	timeoutMs?: number;
 	/**
 	 * Substrings that must appear in stdout for the run to count as a pass.
 	 *
@@ -74,6 +89,14 @@ const INSPECT_MARKER = '"descriptorVersion": 1';
 //   - .sh + .py on POSIX (run .py via `uv run`, the documented launcher);
 //   - .ps1 on Windows (where the .sh/.py mirrors aren't the documented path).
 // Kept small — each entry boots a real CHR.
+// The MLAG lab boots QUICKCHR_TEST_TARGET, parsed like every other integration test: a
+// channel name (local `QUICKCHR_TEST_TARGET=stable`) is passed as --channel, anything else
+// (integration.yml's resolved pin) as --version, which the lab asserts against the booted build.
+const LAB_TARGET = (() => {
+	const target = imageTarget();
+	return "version" in target ? ["--version", target.version] : ["--channel", target.channel];
+})();
+
 const RUNNABLE: Runnable[] = [
 	{
 		name: "quickstart",
@@ -113,6 +136,29 @@ const RUNNABLE: Runnable[] = [
 		os: ["win32"],
 		expect: ["starting examples-quickstart-", "connection descriptor", INSPECT_MARKER],
 	},
+	// Four CHRs and ~4 min under KVM: opt-in only. Most of the time is the power-back step,
+	// which probes until MLAG rejoins and 75 s past that, plus the fault steps; the boots and
+	// MLAG convergence scale with the accelerator.
+	{
+		name: "mlag",
+		lang: "ts",
+		cmd: ["bun", "run", "examples/mlag/mlag.ts", ...LAB_TARGET],
+		optIn: true,
+		timeoutMs: LAB_TIMEOUT,
+		// "booted RouterOS" carries the version read back over REST; the partner IDs
+		// are read from the hosts' LACP state.
+		expect: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+	},
+	{
+		name: "mlag-ps1",
+		lang: "ps1",
+		cmd: ["pwsh", "examples/mlag/mlag.ps1", ...LAB_TARGET],
+		env: QUICKCHR_ENV,
+		os: ["win32"],
+		optIn: true,
+		timeoutMs: LAB_TIMEOUT,
+		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+	},
 ];
 
 // Known case names (every platform's representatives + the failure-path case), so a
@@ -131,7 +177,8 @@ if (!SKIP && unknownFilter.length > 0) {
 	);
 }
 
-const want = (name: string) => FILTER.length === 0 || FILTER.includes(name);
+const want = (r: { name: string; optIn?: boolean }) =>
+	FILTER.length === 0 ? !r.optIn : FILTER.includes(r.name);
 const applies = (r: Runnable) => !r.os || r.os.includes(process.platform);
 
 // Live-stream when running under CI (or on demand locally). `new Response(…).text()`
@@ -196,7 +243,7 @@ describe.skipIf(SKIP)("examples smoke", () => {
 	});
 
 	for (const r of RUNNABLE) {
-		test.skipIf(!want(r.name) || !applies(r))(
+		test.skipIf(!want(r) || !applies(r))(
 			`${r.name} (${r.lang}) runs clean`,
 			async () => {
 				const { code, out, errOut } = await run(r.cmd, r.env, r.name);
@@ -216,13 +263,13 @@ describe.skipIf(SKIP)("examples smoke", () => {
 				// Subsumes the old `out.length > 0` check, which #102 sailed through.
 				expect(r.expect.filter((marker) => !out.includes(marker))).toEqual([]);
 			},
-			PER_TEST_TIMEOUT,
+			r.timeoutMs ?? PER_TEST_TIMEOUT,
 		);
 	}
 
 	// The case that actually matters: a body that throws AFTER the VM is created
 	// must still tear the machine down (runExample's finally), not strand it.
-	test.skipIf(!want("failure-path"))(
+	test.skipIf(!want({ name: "failure-path" }))(
 		"teardown fires even when an example throws after VM creation",
 		async () => {
 			const name = `examples-smoke-fail-${Date.now().toString(36)}`;

@@ -11,6 +11,21 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Added
+
+- `examples/mlag/`: an MLAG switch pair and two LACP-bonded hosts on named socket links.
+  While host1 pings host2 every 100 ms it pulls cables, silences one end of the cable the
+  stream uses, and cuts and restores the MLAG primary's power, then reports the longest gap
+  of each step. `--lacp-strict` and `--no-lacp-fallback` try fixes from the MikroTik forum's
+  MLAG known-issues thread. On 7.25.2 and 7.26beta7 it reproduces a CHR report from that
+  thread: with a member silent at the host's end, the stream did not come back for the rest
+  of the step (about 10 s of probing), locally and on all four CI platforms; with
+  `--lacp-strict` it came back in about 2.5 s. LACP also needs every NIC to report full
+  duplex, which the example sets with
+  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full`; with virtio-net's
+  default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and gives a bond
+  member LACP key 0.
+
 ### Fixed
 
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer

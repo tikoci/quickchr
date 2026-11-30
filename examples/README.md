@@ -40,6 +40,7 @@ machine down on success *or* failure via `runExample()`.
 | [`quickstart/`](./quickstart/) | boot one CHR, query REST, tear down *(was `vienk`)* |
 | [`grounding/`](./grounding/) | apply config with `exec()`, read back with `rest()` — the `bun:test` reference |
 | [`cmr/`](./cmr/) | four socket-linked CHRs, OSPF, CMR pairing, alerts and webhooks; the CMR grounding lab, with per-build [findings](./cmr/FINDINGS.md) (7.26beta7) |
+| [`mlag/`](./mlag/) | an MLAG switch pair and two LACP-bonded hosts on socket links; cable pulls, a silent member and a power cut, timed with 100 ms pings |
 | [`dude/`](./dude/) | install a package (`installPackage`), enable + read it back (x86 **and** arm64) |
 | [`harness/`](./harness/) | drive an external tool via `subprocessEnv()` / `descriptor()` |
 | [`rollback/`](./rollback/) | snapshot → change → restore (`snapshot.save/load/list`) |
