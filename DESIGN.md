@@ -1074,8 +1074,13 @@ future default is its own decision, made on the measured guest table in
 **CLI grammar.** The first comma ends the whole base specifier, and each later comma is one
 `key=value`, split at its first `=`. The base keeps its own colon grammar, so a future
 colon form (#271) composes without touching option parsing. `parseNetworkSpecifier()` now
-refuses a comma rather than folding it into a name or iface: QEMU splits its own options on
-commas, so such a name could never have worked. The grammar is deliberately not a general
+refuses a comma rather than folding it into a name or iface. Before, `bridged:en0,speed=1`
+silently became iface `en0,speed=1`. The one input this costs is a TAP name with a comma: QEMU
+reads a doubled comma as a literal one, so `tap:nic,,review` used to reach QEMU as `nic,review`.
+The CLI now refuses it. The library form `{type:"tap", ifname:"nic,,review"}` still passes the
+escape through verbatim, while `ifname: "nic,review"` fails QEMU's option parsing. The same
+change makes the socket forms count their colon fields, so `socket:listen:5201:typo` is refused
+instead of reading as port 5201. The grammar is deliberately not a general
 QEMU `-device` passthrough. PCI placement (`bus`/`addr`) needs whole-machine layout
 validation (#257), and stays out.
 

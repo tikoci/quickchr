@@ -3,7 +3,9 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { formatNetworks } from "../../src/cli/format.ts";
+import { QuickCHR } from "../../src/lib/quickchr.ts";
 import {
+	assertNicPropertiesUnchanged,
 	assignMacs,
 	deviceArgs,
 	hasUserModeNetwork,
@@ -107,6 +109,13 @@ describe("parseNetworkInput — CLI comma options", () => {
 		expect(invalid(() => parseNetworkInput("nope,speed=10"))).toContain("Unknown network specifier");
 	});
 
+	test("socket forms refuse extra colon fields, with or without options", () => {
+		for (const raw of ["socket:listen:5201:typo", "socket:connect:5201:x", "socket:mcast:230.0.0.1:4001:x"]) {
+			invalid(() => parseNetworkSpecifier(raw));
+			invalid(() => parseNetworkInput(`${raw},speed=1000`));
+		}
+	});
+
 	test("parseNetworkSpecifier refuses a comma rather than folding it into a name", () => {
 		// Before #335, `bridged:en0,speed=1` became iface "en0,speed=1".
 		expect(invalid(() => parseNetworkSpecifier("bridged:en0,speed=1"))).toContain("contains a comma");
@@ -125,6 +134,19 @@ describe("normalizeNetworkInput — library object forms", () => {
 		expect(normalizeNetworkInput({ type: "socket", name: "x", speed: 10000, duplex: "full" })).toEqual({
 			specifier: { type: "socket", name: "x" }, speed: 10000, duplex: "full",
 		});
+	});
+
+	test("an object without the properties is stored exactly as given", () => {
+		// A pre-#335 input keeps its identity, getters and all: nothing re-spreads it.
+		class Listen {
+			get type() { return "socket-listen" as const; }
+			get port() { return 5201; }
+			toJSON() { return { type: this.type, port: this.port }; }
+		}
+		const listen = new Listen();
+		const { specifier } = normalizeNetworkInput(listen);
+		expect(specifier).toBe(listen);
+		expect(deviceArgs(resolveStartNetworks([listen])[0] as NetworkConfig)).toEqual(["-device", "virtio-net-pci,netdev=net0"]);
 	});
 
 	test("an explicit undefined is the same as omitted", () => {
@@ -218,6 +240,15 @@ describe("NIC device emission — speed and duplex", () => {
 	});
 });
 
+function machine(networks: NetworkConfig[], dataDir = process.env.QUICKCHR_DATA_DIR ?? ""): MachineState {
+	return {
+		name: "nic-props", version: "7.25.2", arch: "x86", cpu: 1, mem: 256,
+		networks, ports: {}, packages: [], portBase: 9100, excludePorts: [],
+		extraPorts: [], createdAt: new Date(0).toISOString(), status: "stopped",
+		machineDir: join(dataDir, "machines", "nic-props"),
+	} as unknown as MachineState;
+}
+
 describe("persistence", () => {
 	const TEST_DIR = join(import.meta.dir, ".tmp-nic-properties");
 	const origDataDir = process.env.QUICKCHR_DATA_DIR;
@@ -232,15 +263,6 @@ describe("persistence", () => {
 		else process.env.QUICKCHR_DATA_DIR = origDataDir;
 	});
 
-	function machine(networks: NetworkConfig[]): MachineState {
-		return {
-			name: "nic-props", version: "7.25.2", arch: "x86", cpu: 1, mem: 256,
-			networks, ports: {}, packages: [], portBase: 9100, excludePorts: [],
-			extraPorts: [], createdAt: new Date(0).toISOString(), status: "stopped",
-			machineDir: join(TEST_DIR, "machines", "nic-props"),
-		} as unknown as MachineState;
-	}
-
 	test("machine.json keeps speed and duplex, so a restart emits them again", () => {
 		const networks = assignMacs("nic-props", resolveStartNetworks([
 			"user", { type: "socket", name: "bond-a", speed: 10000, duplex: "full" },
@@ -253,11 +275,40 @@ describe("persistence", () => {
 		expect(args.filter((a) => a.startsWith("virtio-net-pci"))[1]).toEndWith(",speed=10000,duplex=full");
 	});
 
+	test("start() on an existing machine refuses a changed value before any I/O", async () => {
+		saveMachine(machine(assignMacs("nic-props", resolveStartNetworks(["user"]))));
+		const err = await QuickCHR.start({ name: "nic-props", version: "7.25.2", networks: [{ type: "user", speed: 1000 }] })
+			.then(() => undefined, (e: unknown) => e);
+		expect(err).toBeInstanceOf(QuickCHRError);
+		expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+		expect((err as QuickCHRError).message).toContain("set when a machine is created");
+	});
+
 	test("legacy state without the fields boots with today's argv", () => {
 		const networks = assignMacs("nic-props", resolveStartNetworks(["user", { type: "socket", name: "bond-a" }]));
 		saveMachine(machine(networks));
 		const reloaded = loadMachine("nic-props");
 		expect(reloaded?.networks.every((n) => !("speed" in n) && !("duplex" in n))).toBe(true);
+	});
+});
+
+describe("existing machines — properties are fixed at creation", () => {
+	const stored = resolveStartNetworks(["user", { type: "socket", name: "bond-a", speed: 10000, duplex: "full" }]);
+
+	test("restating the stored values, or omitting them, is accepted", () => {
+		assertNicPropertiesUnchanged(undefined, stored, "lab");
+		assertNicPropertiesUnchanged(["user", { type: "socket", name: "bond-a" }], stored, "lab");
+		assertNicPropertiesUnchanged(["user", { type: "socket", name: "bond-a", speed: 10000, duplex: "full" }], stored, "lab");
+		assertNicPropertiesUnchanged(["user", { type: "socket", name: "bond-a", duplex: "full" }], stored, "lab");
+	});
+
+	test("a different or new value is refused, naming the port", () => {
+		expect(invalid(() => assertNicPropertiesUnchanged([{ type: "user", speed: 1000 }], stored, "lab")))
+			.toContain("ether1 has no speed, no duplex");
+		expect(invalid(() => assertNicPropertiesUnchanged(["user", { type: "socket", name: "bond-a", duplex: "half" }], stored, "lab")))
+			.toContain("ether2 has speed=10000, duplex=full");
+		expect(invalid(() => assertNicPropertiesUnchanged(["user", "user", { type: "user", speed: 1 }], stored, "lab")))
+			.toContain("ether3 has no such NIC");
 	});
 });
 
@@ -277,18 +328,43 @@ describe("CLI", () => {
 
 	afterEach(() => rmSync(TEST_DIR, { recursive: true, force: true }));
 
-	test("a malformed option is refused before any machine state exists", async () => {
-		const proc = Bun.spawn([process.execPath, CLI, "add", "lab", "--version", "7.25.2", "--arch", "x86",
-			"--add-network", "user", "--add-network", "socket::bond-a,speed=fast"], {
-			env: { ...process.env, QUICKCHR_DATA_DIR: TEST_DIR, HOME: join(TEST_DIR, "home"), NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" },
+	async function run(args: string[]): Promise<{ code: number; out: string }> {
+		const proc = Bun.spawn([process.execPath, CLI, ...args], {
+			env: { ...process.env, QUICKCHR_DATA_DIR: TEST_DIR, HOME: join(TEST_DIR, "home"), NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1", QUICKCHR_NO_TIPS: "1" },
 			stdout: "pipe",
 			stderr: "pipe",
 		});
 		const [stdout, stderr, code] = await Promise.all([
 			new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
 		]);
+		return { code, out: `${stdout}${stderr}` };
+	}
+
+	test("start with no target still refuses a malformed option", async () => {
+		const { code, out } = await run(["start", "--add-network", "user,speed=fast"]);
 		expect(code).not.toBe(0);
-		expect(`${stdout}${stderr}`).toContain("speed must be");
+		expect(out).toContain("speed must be");
+	});
+
+	test("start on an existing machine refuses a changed value, dry run included", async () => {
+		const orig = process.env.QUICKCHR_DATA_DIR;
+		process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+		try {
+			saveMachine(machine(assignMacs("nic-props", resolveStartNetworks(["user"])), TEST_DIR));
+		} finally {
+			if (orig === undefined) delete process.env.QUICKCHR_DATA_DIR;
+			else process.env.QUICKCHR_DATA_DIR = orig;
+		}
+		const { code, out } = await run(["start", "nic-props", "--add-network", "user,speed=1000", "--no-wait", "--dry-run"]);
+		expect(code).not.toBe(0);
+		expect(out).toContain("set when a machine is created");
+	});
+
+	test("a malformed option is refused before any machine state exists", async () => {
+		const { code, out } = await run(["add", "lab", "--version", "7.25.2", "--arch", "x86",
+			"--add-network", "user", "--add-network", "socket::bond-a,speed=fast"]);
+		expect(code).not.toBe(0);
+		expect(out).toContain("speed must be");
 		const machines = join(TEST_DIR, "machines");
 		expect(existsSync(machines) ? readdirSync(machines) : []).toEqual([]);
 	});

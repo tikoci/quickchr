@@ -21,6 +21,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   (`{ type: "user", speed: 1000 }`) under the new `NetworkInput` type. Both values are optional
   and independent; they're stored at creation and reused on every boot, and `list`/`status` show
   them. Omitted values emit the same QEMU arguments as before, so existing machines are unchanged.
+  Speed and duplex are fixed at creation, so `start` on an existing machine refuses values that
+  differ from the stored ones instead of dropping them. Restating the stored values is accepted.
 
 - `examples/mlag/`: an MLAG switch pair and two LACP-bonded hosts on named socket links.
   While host1 pings host2 every 100 ms it pulls cables, silences one end of the cable the
@@ -33,6 +35,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   full duplex, which the example sets with the new per-NIC `speed`/`duplex` options; with
   virtio-net's default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and
   gives a bond member LACP key 0.
+
+### Changed
+
+- `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the
+  NIC options. A TAP name with a QEMU-escaped comma (`tap:nic,,review`) can no longer be given on
+  the CLI; the library's `{ type: "tap", ifname: "nic,,review" }` still works. The socket forms
+  also refuse extra colon fields: `socket:listen:5201:typo` used to read as port 5201.
 
 ### Fixed
 

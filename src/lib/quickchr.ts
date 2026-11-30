@@ -43,7 +43,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -2898,6 +2898,7 @@ export class QuickCHR {
 		// Check if machine already exists
 		const existing = existingByName ?? loadMachine(name);
 		if (existing) {
+			assertNicPropertiesUnchanged(opts.networks, existing.networks, existing.name);
 			// Both paths below re-launch a guest quickchr did not just create, so neither
 			// can run provisioning. Refuse before either of them: dropping the options in
 			// silence is what #176 removes, and the running-machine path is the quieter of

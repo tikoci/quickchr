@@ -379,19 +379,53 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 	if (typeof input !== "object" || input === null) {
 		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${JSON.stringify(input)}`);
 	}
-	const { speed, duplex, ...rest } = input as (Extract<NetworkSpecifier, object> | { type: "user" | "shared" | "vmnet-shared" }) & NicProperties;
+	const object = input as (Extract<NetworkSpecifier, object> | { type: "user" | "shared" | "vmnet-shared" }) & NicProperties;
+	const shorthand = object.type === "user" || object.type === "shared" || object.type === "vmnet-shared";
+	// An object without either property is a pre-#335 specifier: store it untouched, so
+	// no existing input (a class instance with getters included) changes shape.
+	if (!shorthand && !("speed" in object) && !("duplex" in object)) return { specifier: object as NetworkSpecifier };
+	const { speed, duplex, ...rest } = object;
 	const where = `network ${JSON.stringify(input)}`;
 	if (speed !== undefined) assertNicSpeed(speed, where);
 	if (duplex !== undefined) assertNicDuplex(duplex, where);
-	const specifier: NetworkSpecifier =
-		rest.type === "user" || rest.type === "shared" || rest.type === "vmnet-shared"
-			? rest.type
-			: (rest as NetworkSpecifier);
+	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : (rest as NetworkSpecifier);
 	return {
 		specifier,
 		...(speed !== undefined ? { speed } : {}),
 		...(duplex !== undefined ? { duplex } : {}),
 	};
+}
+
+/** Refuse NIC properties that would be dropped on an existing machine (#335).
+ *
+ *  Speed and duplex are fixed at creation, and an existing machine boots from its
+ *  stored NICs. A request that sets one to a value the stored NIC doesn't have can't
+ *  be honored, so it's refused rather than dropped in silence (#176). Restating the
+ *  stored values is accepted, so rerunning the same `start` stays idempotent. NICs that
+ *  set neither property are not compared, matching how `start` treats `networks` on an
+ *  existing machine. */
+export function assertNicPropertiesUnchanged(
+	requested: NetworkInput[] | undefined,
+	stored: NetworkConfig[],
+	machine: string,
+): void {
+	(requested ?? []).forEach((input, i) => {
+		const want = normalizeNetworkInput(input);
+		if (want.speed === undefined && want.duplex === undefined) return;
+		const have = stored[i];
+		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
+			(want.duplex !== undefined && have?.duplex !== want.duplex);
+		if (!differs) return;
+		const ether = `ether${i + 1}`;
+		const current = have
+			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}`
+			: "no such NIC";
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+			`${ether} has ${current}. Remove the machine and start it again with the new values, or drop them from this start.`,
+		);
+	});
 }
 
 /** Parse a user-provided network specifier string into a `NetworkSpecifier`.
@@ -493,7 +527,7 @@ function parseSocketSpecifier(input: string): NetworkSpecifier {
 
 	if (subtype === "listen" || subtype === "connect") {
 		const port = Number(parts[2]);
-		if (!parts[2] || !Number.isInteger(port) || port < 1 || port > 65535) {
+		if (parts.length !== 3 || !parts[2] || !Number.isInteger(port) || port < 1 || port > 65535) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
 				`socket:${subtype}: requires a valid port number (1–65535)`,
@@ -507,6 +541,7 @@ function parseSocketSpecifier(input: string): NetworkSpecifier {
 		const group = parts[2];
 		const port = Number(parts[3]);
 		if (
+			parts.length !== 4 ||
 			!group ||
 			!parts[3] ||
 			!Number.isInteger(port) ||
