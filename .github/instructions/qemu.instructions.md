@@ -160,8 +160,9 @@ quickchr exposes it by port name as `link()` / `set --link` (#334).
 
 `-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`
 writes every frame crossing that netdev to a libpcap file (Ethernet linktype). Grounded on
-QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest) and 11.1.0 (windows-latest) on `dgram`,
-`listen-connect`, `mcast` and `user` netdevs; `test/lab/filter-dump/REPORT.md` has the runs.
+QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
+(windows-latest) on `dgram`, `listen-connect`, `mcast` and `user` netdevs (not `stream` or
+`tap`); `test/lab/filter-dump/REPORT.md` has the runs.
 
 - **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
   filter created at boot and toggled with `qom-set /objects/<id> status on|off`.
@@ -170,18 +171,24 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest) and 11.1.0 (windows-latest) on `dgra
 - **A NIC that is down (`set_link off`) captures nothing, in either direction.** QEMU drops
   the frame before its filters see it. Capture a silent member from its far end.
 - **A capture shows what the NIC handed to the backend, not what arrived.** On a failing
-  `mcast` segment each end captured only its own frames.
-- **Timestamps are good within one file and wrong across files.** A record's time is
-  `QEMU_CLOCK_VIRTUAL` (since VM start, frozen while paused) plus `start_ts`, set when the
-  filter is created from `mktime()` of the guest RTC's UTC date. So a filter is off by the
-  host's UTC offset unless QEMU runs with `TZ=UTC`, plus up to about 1 s (whole-second
-  `start_ts`). A filter added with `object_add` is also off by the VM's age at that moment.
-  Align two machines' captures on a frame both saw.
-- **The file is opened with `O_TRUNC`**, so a filter re-created on the next boot (stored
-  `qemuArgs`) erases the last capture.
-- **Cost is per frame**, one unbuffered `writev()` on QEMU's main loop: invisible at lab
-  rates. For bulk traffic, a full-frame capture cost about 20 % of throughput on ubuntu-latest
-  and windows-latest, and about 85 % writing to btrfs on a local host.
+  `mcast` segment each end captured only its own frames. On a working one each member also
+  captures its own frames coming back (IP_MULTICAST_LOOP, below), so a source MAC isn't a
+  direction there; the `queue=` is.
+- **Timestamps have µs resolution and the wrong base.** From `net/dump.c`: a record's time is
+  `QEMU_CLOCK_VIRTUAL` (µs since VM start, frozen while paused) plus `start_ts`, whole
+  seconds, set when the filter is created from `mktime()` of the guest RTC's UTC date with
+  daylight saving off. So a filter is ahead of host time by the host's *standard-time* UTC
+  offset (PST and PDT alike: 8 h), and a filter added with `object_add` is also off by the
+  virtual clock's value at that moment. Running QEMU with `TZ=UTC` removed the UTC part in the
+  one case tested (Linux, unpaused VM, default RTC). Align captures on frames they share, not
+  on their timestamps.
+- **The file is opened with `O_TRUNC` when the filter is created**, `status=off` or not, so a
+  filter re-created on the next boot (stored `qemuArgs`) erases the last capture.
+- **Cost is per frame**: one `writev()` per frame on QEMU's main loop. For a bulk download
+  through `user` networking, a full-frame capture cost about 10 % of throughput on
+  ubuntu-latest and windows-latest and about 37 % on macos-latest (TCG, two small runs each),
+  and far more writing to btrfs on a local host (see the report). Lab traffic rates weren't
+  measured.
 
 ### A restarted `listen-connect` listener strands its connector
 
