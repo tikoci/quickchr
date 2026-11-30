@@ -1010,8 +1010,11 @@ process sees.
 
 The group check is about shape, not resolution: QEMU resolves `mcast=<group>` itself, so
 a host name or an `inet_aton` shorthand (`230.1`) passes through as it always did from
-`--group`. Only a plain four-part decimal address outside 224.0.0.0/4, and any `,` `:` `=`
-or whitespace (which would end the value or start another netdev option), is refused.
+`--group`. Only a four-part numeric address outside 224.0.0.0/4 — its parts read as
+`inet_aton` reads them, so `010` is octal — and any `,` `:` `=` or whitespace (which would
+end the value or start another netdev option), is refused. Explicit-port creates take the
+registry-wide lock like allocation does, so an allocator never scans past a create that
+is about to write its port.
 
 Lookups also read the disk, not the cache. A cache that outlives the write it covers is
 stale in the other direction: a long-running library caller kept listing a link another

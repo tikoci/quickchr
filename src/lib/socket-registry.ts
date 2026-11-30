@@ -501,15 +501,26 @@ function assertOptionsApply(name: string, mode: SocketMode, opts: NamedSocketOpt
  *  is 230.0.0.1) — and the CLI has always passed `--group` through, so only QEMU judges
  *  most values. Refused here: any character that would end the value or start another
  *  option (`,` `:` `=` or whitespace), and the one case that is unambiguous without
- *  resolving anything — a plain four-part decimal address outside 224.0.0.0/4. */
+ *  resolving anything — a four-part numeric address outside 224.0.0.0/4. Its parts are
+ *  read as `inet_aton` reads them, so `010` is octal 8 and `0xe6` is 230, not decimal. */
 function isUsableMcastGroup(group: string): boolean {
 	if (!/^[A-Za-z0-9.-]+$/.test(group)) return false;
-	const quad = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(group);
-	if (!quad) return true; // a host name or a shorthand address: QEMU resolves it
-	const octets = quad.slice(1).map(Number);
-	if (!octets.every((o) => o <= 255)) return false;
+	const parts = group.split(".");
+	if (parts.length !== 4 || !parts.every((p) => /^(0x[0-9a-f]+|\d+)$/i.test(p))) {
+		return true; // a host name or a shorthand address: QEMU resolves it
+	}
+	const octets = parts.map(inetAtonPart);
+	if (!octets.every((o) => o >= 0 && o <= 255)) return false;
 	const first = octets[0] as number;
 	return first >= 224 && first <= 239;
+}
+
+/** One dotted part as `inet_aton` reads it: `0x` hex, a leading `0` octal, else decimal.
+ *  `NaN` for a part it would reject, such as `08`. */
+function inetAtonPart(part: string): number {
+	if (/^0x/i.test(part)) return Number.parseInt(part.slice(2), 16);
+	if (part.length > 1 && part.startsWith("0")) return /^[0-7]+$/.test(part) ? Number.parseInt(part, 8) : Number.NaN;
+	return Number(part);
 }
 
 /** Build and persist a new entry. Caller holds the entry lock and has already
@@ -548,14 +559,15 @@ function createEntry(
 		return entry;
 	};
 
-	// A dgram link needs no port, and an explicit one is the caller's to pick — neither
-	// reads the rest of the registry, so neither needs the registry-wide lock.
+	// A dgram link needs no port and reads nothing else in the registry.
 	if (mode === "dgram") return build(undefined);
-	if (opts.port !== undefined) return build(opts.port);
 
 	// Allocating reads every entry, so the read and the write that follows it have to be
-	// one critical section against every other name.
-	return withRegistryLock(() => build(allocatePort()));
+	// one critical section against every other name. An explicit port writes under the same
+	// lock: otherwise an allocator can scan while this create is between its own checks and
+	// `saveEntry()`, and hand out the port this link is about to take.
+	const explicit = opts.port;
+	return withRegistryLock(() => build(explicit ?? allocatePort()));
 }
 
 /** Look up a named socket. Returns a copy, or `undefined` when there is no such link.

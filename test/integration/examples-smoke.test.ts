@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { listNamedSockets, QuickCHR } from "../../src/index.ts";
+import { listNamedSockets, QuickCHR, removeNamedSocket } from "../../src/index.ts";
 import { defaultSocketMode } from "../../src/lib/socket-registry.ts";
 import { defaultBootTimeout } from "../../src/lib/quickchr.ts";
 import { runExample } from "../../examples/lib.ts";
@@ -248,6 +248,18 @@ describe.skipIf(SKIP)("examples smoke", () => {
 				} catch {
 					/* ignore */
 				}
+			}
+		}
+		// Then the named links such a run created (mlag --socket-mode): after the machines,
+		// because a link still in use refuses removal. A per-test leak check only runs when
+		// the example passed; a failed or killed one would otherwise leave links that hold
+		// ports into later runs.
+		for (const link of listNamedSockets()) {
+			if (!link.name.startsWith("examples-")) continue;
+			try {
+				removeNamedSocket(link.name);
+			} catch {
+				/* ignore */
 			}
 		}
 	});

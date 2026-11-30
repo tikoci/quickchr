@@ -490,6 +490,10 @@ describe("public lifecycle API (#336)", () => {
 			["group-unicast", { mode: "mcast", mcastGroup: "10.0.0.1" }, /IPv4 multicast/],
 			["group-junk", { mode: "mcast", mcastGroup: "230.0.0.256" }, /IPv4 multicast/],
 			["group-inject", { mode: "mcast", mcastGroup: "230.0.0.1,localaddr=1.2.3.4" }, /IPv4 multicast/],
+			// inet_aton reads a leading zero as octal: 10.001.1.1 is 10.1.1.1, still unicast.
+			["group-zeros", { mode: "mcast", mcastGroup: "10.001.1.1" }, /IPv4 multicast/],
+			["group-octal", { mode: "mcast", mcastGroup: "0300.0.0.1" }, /IPv4 multicast/],
+			["group-bad-octal", { mode: "mcast", mcastGroup: "230.08.0.1" }, /IPv4 multicast/],
 			["group-port", { mode: "mcast", mcastGroup: "230.0.0.1:5000" }, /IPv4 multicast/],
 			["group-empty", { mode: "mcast", mcastGroup: "" }, /IPv4 multicast/],
 			["group-number", { mode: "mcast", mcastGroup: 230 }, /IPv4 multicast/],
@@ -512,6 +516,9 @@ describe("public lifecycle API (#336)", () => {
 		expect(createNamedSocket("named-group", { mode: "mcast", mcastGroup: "lab-mcast" }).mcastGroup).toBe("lab-mcast");
 		// inet_aton shorthand: QEMU reads 230.1 as 230.0.0.1.
 		expect(createNamedSocket("short-group", { mode: "mcast", mcastGroup: "230.1" }).mcastGroup).toBe("230.1");
+		// Four-part, read as inet_aton does: 0346 is octal 230, 0xe6 is hex 230.
+		expect(createNamedSocket("octal-group", { mode: "mcast", mcastGroup: "0346.0.0.1" }).mcastGroup).toBe("0346.0.0.1");
+		expect(createNamedSocket("hex-group", { mode: "mcast", mcastGroup: "0xe6.0.0.1" }).mcastGroup).toBe("0xe6.0.0.1");
 	});
 
 	test("a valid explicit port and group are kept", () => {
