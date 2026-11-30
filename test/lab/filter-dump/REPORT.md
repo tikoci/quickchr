@@ -9,7 +9,9 @@ both ends of a stream, and quickchr had no capture of its own.
 **YES, with two caveats a product surface has to handle.** `-object filter-dump` attached to a
 quickchr netdev writes a valid libpcap file (`tcpdump -r` decodes it, LACP included) on the
 `dgram`, `listen-connect`, `mcast` and `user` transports, without root, a bridge or guest
-configuration. It can be added and removed on a running machine, or created at boot and switched
+configuration. Two platform limits come from the transports, not the filter: Windows has no
+`dgram` (no AF_UNIX `SOCK_DGRAM`), and QEMU can't start an `mcast` netdev there (#344), so a
+filter on Windows covers `listen-connect` and `user`. It can be added and removed on a running machine, or created at boot and switched
 on and off. LACP, LLDP, CDP and MNDP frames are in it in both directions.
 
 The caveats:
@@ -212,9 +214,12 @@ under test stops working.
   via `qom-set … status`, not `object_add`, so a NIC keeps one time base. A NIC with no
   boot-time filter would need `object_add`, and its offset from the boot filter then has to
   be measured from shared frames.
-- **Spawn QEMU with `TZ=UTC`** (or correct the offset when reading) so pcap times are host UTC
-  to within about a second. Check first that nothing else in quickchr's QEMU use depends on the
-  host TZ; the guest RTC defaults to UTC and doesn't.
+- **Spawn QEMU with `TZ=UTC`** (or correct the offset when reading). In the case tested (a
+  boot-time filter, the default RTC, a VM that was never paused) that put pcap times within
+  about a second of host time. A VM paused for a while drifts by the paused time, because the
+  virtual clock stops while host time doesn't, so a product should record pause and resume
+  times next to the capture rather than promise host time. Check first that nothing else in
+  quickchr's QEMU use depends on the host TZ; the guest RTC defaults to UTC and doesn't.
 - **Files:** under the machine dir, one per NIC per QEMU run. QEMU opens with `O_TRUNC` when
   the filter is created, `status=off` or not, so quickchr must name a file per start (for
   example `captures/ether2-<start>.pcap`), or the next boot erases the last one. Remove them

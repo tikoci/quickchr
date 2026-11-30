@@ -162,7 +162,8 @@ quickchr exposes it by port name as `link()` / `set --link` (#334).
 writes every frame crossing that netdev to a libpcap file (Ethernet linktype). Grounded on
 QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
 (windows-latest) on `dgram`, `listen-connect`, `mcast` and `user` netdevs (not `stream` or
-`tap`); `test/lab/filter-dump/REPORT.md` has the runs.
+`tap`); on Windows only `listen-connect` and `user`, since `dgram` doesn't exist there and
+`mcast` doesn't start (below). `test/lab/filter-dump/REPORT.md` has the runs.
 
 - **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
   filter created at boot and toggled with `qom-set /objects/<id> status on|off`.

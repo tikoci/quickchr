@@ -428,10 +428,13 @@ jobs:
             echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
             [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
           done
-          if [ ! -x "$qemu_dir/qemu-system-x86_64.exe" ]; then
-            echo "::error::QEMU install failed after 3 attempts"
-            exit 1
-          fi
+          # Both binaries, as integration.yml's install step asserts (ci.instructions.md).
+          for bin in qemu-system-x86_64.exe qemu-img.exe; do
+            if [ ! -x "$qemu_dir/$bin" ]; then
+              echo "::error::QEMU install failed — $bin absent from C:\\Program Files\\qemu after 3 attempts. Infrastructure failure: no probe ran."
+              exit 1
+            fi
+          done
           echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
 
       # Each platform runs the transports quickchr offers there; mcast is kept on

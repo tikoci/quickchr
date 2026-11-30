@@ -48,7 +48,26 @@ const work = opt.work ?? join(homedir(), ".cache", "quickchr-lab", "filter-dump"
 mkdirSync(work, { recursive: true });
 const defaultModes: string[] = platform() === "win32" ? ["listen-connect", "mcast", "user"] : ["dgram", "listen-connect", "mcast", "user"];
 const transports = opt.transports ? opt.transports.split(",") : defaultModes;
-const phases = (opt.phase ?? "all") === "all" ? ["transports", "lacp", "toggle", "cost"] : (opt.phase ?? "").split(",");
+const ALL_PHASES = ["transports", "lacp", "toggle", "cost"];
+const phases = (opt.phase ?? "all") === "all" ? ALL_PHASES : (opt.phase ?? "").split(",");
+const unknownPhases = phases.filter(p => !ALL_PHASES.includes(p));
+if (phases.length === 0 || unknownPhases.length > 0) {
+	console.error(`--phase: unknown ${JSON.stringify(unknownPhases)}; use all or a comma list of ${ALL_PHASES.join(", ")}`);
+	process.exit(2);
+}
+const unknownTransports = (opt.transports ?? "").split(",").filter(t => t && !["dgram", "listen-connect", "mcast", "user"].includes(t));
+if (unknownTransports.length > 0) {
+	console.error(`--transports: unknown ${JSON.stringify(unknownTransports)}`);
+	process.exit(2);
+}
+// The cost server streams 256 KiB chunks and stops at an exact count, so a size must be whole MiB.
+for (const flag of ["cost-mb", "cost-reps"] as const) {
+	const v = Number(opt[flag]);
+	if (!Number.isInteger(v) || v < 1) {
+		console.error(`--${flag} must be a positive integer, got ${opt[flag]}`);
+		process.exit(2);
+	}
+}
 const FD10G = { speed: 10000, duplex: "full" } as const;
 
 /** Known transport failures, matched by platform and error, so they don't fail the probe. */
@@ -99,23 +118,32 @@ async function phaseTeardown(phase: string): Promise<void> {
 	for (const p of await teardown()) failures.push(`${phase} teardown: ${p}`);
 }
 
-/** The `QuickCHR.start()` in flight, if any. A signal waits for it, so the machine it is
- *  creating is either finished (and removable) or failed, not half-made with QEMU running. */
+/** The `QuickCHR.start()` in flight, if any. A signal waits for it to settle, so the machine
+ *  it is creating is either finished (and removable) or failed, not half-made with QEMU
+ *  running. No cap of our own: start() is bounded by quickchr's boot budget (several minutes
+ *  under TCG), and a shorter cap would strand exactly the QEMU this waits for. A second
+ *  signal exits at once and names what is left. */
 let inflight: Promise<unknown> | null = null;
 let stopping = false;
+function leftOverHint(): void {
+	console.error(`Left over: machines ${[...ownedMachines].join(", ") || "none"}; links ${[...ownedLinks].join(", ") || "none"}.`);
+	console.error("Clear with 'quickchr remove <machine>' (after the kill it names), then 'quickchr networks sockets remove <link>'.");
+}
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
 	process.on(sig, () => {
-		if (stopping) return;
+		if (stopping) {
+			console.error(`\n${sig} again: exiting without waiting.`);
+			leftOverHint();
+			process.exit(130);
+		}
 		stopping = true;
-		console.error(`\n${sig}: waiting for a start in progress, then removing the lab's machines and links…`);
-		const settled = inflight ? Promise.race([inflight.catch(() => {}), Bun.sleep(180_000)]) : Promise.resolve();
-		settled
+		console.error(`\n${sig}: waiting for a start in progress, then removing the lab's machines and links (signal again to exit now)…`);
+		(inflight ? inflight.catch(() => {}) : Promise.resolve())
 			.then(() => teardown())
 			.then(left => {
 				if (left.length) {
 					console.error(`TEARDOWN PROBLEMS: ${left.join("; ")}`);
-					console.error(`Left over: machines ${[...ownedMachines].join(", ") || "none"}; links ${[...ownedLinks].join(", ") || "none"}.`);
-					console.error("Clear with 'quickchr remove <machine>' (after the kill it names), then 'quickchr networks sockets remove <link>'.");
+					leftOverHint();
 				}
 				process.exit(130);
 			});
@@ -243,12 +271,18 @@ function frameWithSeq(caps: PcapFile[], kind: string, own: string[], seq: number
 
 /** Time-base difference between two captures of one NIC, from frames both hold (same bytes). */
 function baseShift(earlier: PcapFile, later: PcapFile): { matched: number; medianMs: number; minMs: number; maxMs: number } | null {
-	const byHash = new Map<string, number>();
-	for (const f of earlier.frames) if (!byHash.has(f.hash)) byHash.set(f.hash, f.tsMs);
+	// Only frames whose bytes occur once in each file: a periodic frame that repeats with
+	// identical bytes (LLDP, CDP, LACP) would pair with the wrong repetition.
+	const once = (cap: PcapFile) => {
+		const seen = new Map<string, number | null>();
+		for (const f of cap.frames) seen.set(f.hash, seen.has(f.hash) ? null : f.tsMs);
+		return seen;
+	};
+	const a = once(earlier);
 	const d: number[] = [];
-	for (const f of later.frames) {
-		const t = byHash.get(f.hash);
-		if (t !== undefined) d.push(f.tsMs - t);
+	for (const [hash, t] of once(later)) {
+		const t0 = a.get(hash);
+		if (t !== null && t0 !== null && t0 !== undefined) d.push(t - t0);
 	}
 	if (d.length === 0) return null;
 	d.sort((x, y) => x - y);
@@ -384,7 +418,13 @@ async function failedCaptures(mode: string): Promise<Record<string, unknown>> {
 	for (const who of ["a", "b"]) {
 		const path = join(work, `${mode}-${who}-boot.pcap`);
 		if (!(await Bun.file(path).exists())) continue;
-		const cap = await readPcap(path);
+		let cap: PcapFile;
+		try {
+			cap = await readPcap(path);
+		} catch (e) {
+			out[who] = { unreadable: (e as Error).message };
+			continue;
+		}
 		const bySrc: Record<string, Record<string, number>> = {};
 		for (const f of cap.frames) {
 			const k = bySrc[f.src] ?? {};
@@ -423,6 +463,9 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	const seq = (await maxSeq([files.aE2, files.aE3], ownA)) + 1;
 	const c0 = Date.now();
 	const calibration = pingStats(await run(a, "/ping 10.98.0.2 count=1"));
+	// The request went out somewhere in [c0, c1], and offA/offB pin it to c0, so a frame can
+	// read up to c1 − c0 early on the host clock. Window ends are trimmed by that much.
+	const slackMs = Date.now() - c0;
 	if (calibration.received !== 1) throw new Error("lacp: the calibration ping got no reply");
 	const caps = async (paths: string[]) => Promise.all(paths.map(readPcap));
 	const req = frameWithSeq(await caps([files.aE2, files.aE3]), "icmp-request", ownA, seq);
@@ -456,7 +499,7 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	await a.link("ether2", "up");
 	const u0 = Date.now();
 	await Bun.sleep(8_000);
-	const linkDown = await window(d0, d1);
+	const linkDown = await window(d0, d1 - slackMs);
 	const linkUp = await window(u0, Date.now());
 	check(Object.keys(linkDown.aE2 ?? {}).length === 0, `lacp: a's down end captured ${JSON.stringify(linkDown.aE2)}`);
 	check((linkDown.bE2?.lacp?.tx ?? 0) > 0 && (linkDown.bE2?.lacp?.rx ?? 0) === 0, `lacp: b's far end during the down window: ${JSON.stringify(linkDown.bE2)}`);
@@ -474,7 +517,7 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 		bWhileADown,
 	};
 	await phaseTeardown("lacp");
-	return { mode, kvm: "see transports", calibration: { seq, offAMs: Math.round(offA - stdOffsetMs), offBMs: Math.round(offB - stdOffsetMs) }, steady, linkDown, linkUp, powerCut };
+	return { mode, kvm: "see transports", calibration: { seq, slackMs, offAMs: Math.round(offA - stdOffsetMs), offBMs: Math.round(offB - stdOffsetMs) }, steady, linkDown, linkUp, powerCut };
 }
 
 // ── Phase 2b: a boot-time filter switched off and on with qom-set ──────────────────────
