@@ -119,29 +119,34 @@ export function formatReceive(slots: { name: string; port: number; proto: string
 }
 
 /** Format a network config array for display. */
-export function formatNetworks(networks: { specifier: unknown; id: string }[]): string {
+export function formatNetworks(networks: { specifier: unknown; id: string; speed?: number | undefined; duplex?: string | undefined }[]): string {
 	if (!networks || networks.length === 0) return "none";
 	return networks.map((n) => {
-		const spec = n.specifier;
-		if (typeof spec === "string") return spec;
-		if (typeof spec === "object" && spec !== null) {
-			const s = spec as Record<string, unknown>;
-			if (s.type === "vmnet-bridged") return `vmnet-bridge (${s.iface})`;
-			if (s.type === "bridged") return `bridged (${s.iface})`;
-			if (s.type === "socket-listen") return `socket:listen:${s.port}`;
-			if (s.type === "socket-connect") return `socket:connect:${s.port}`;
-			if (s.type === "socket-mcast") return `socket:mcast:${s.group}:${s.port}`;
-			// `{type:"socket"}` is what `parseNetworkSpecifier` emits. This tested for
-			// "socket-named", a type name nothing ever produced, so the branch could not
-			// match and every named socket fell through to JSON.stringify — part of why
-			// the field report had to open machine.json to find out what its link was
-			// (#158).
-			if (s.type === "socket") return `socket::${s.name}`;
-			if (s.type === "tap") return `tap:${s.ifname}`;
-			return JSON.stringify(spec);
-		}
-		return String(spec);
+		// The same suffix `--add-network` takes (#335), so a NIC reads back as it was given.
+		const props = `${n.speed !== undefined ? `,speed=${n.speed}` : ""}${n.duplex !== undefined ? `,duplex=${n.duplex}` : ""}`;
+		return `${formatSpecifier(n.specifier)}${props}`;
 	}).join(", ");
+}
+
+function formatSpecifier(spec: unknown): string {
+	if (typeof spec === "string") return spec;
+	if (typeof spec === "object" && spec !== null) {
+		const s = spec as Record<string, unknown>;
+		if (s.type === "vmnet-bridged") return `vmnet-bridge (${s.iface})`;
+		if (s.type === "bridged") return `bridged (${s.iface})`;
+		if (s.type === "socket-listen") return `socket:listen:${s.port}`;
+		if (s.type === "socket-connect") return `socket:connect:${s.port}`;
+		if (s.type === "socket-mcast") return `socket:mcast:${s.group}:${s.port}`;
+		// `{type:"socket"}` is what `parseNetworkSpecifier` emits. This tested for
+		// "socket-named", a type name nothing ever produced, so the branch could not
+		// match and every named socket fell through to JSON.stringify — part of why
+		// the field report had to open machine.json to find out what its link was
+		// (#158).
+		if (s.type === "socket") return `socket::${s.name}`;
+		if (s.type === "tap") return `tap:${s.ifname}`;
+		return JSON.stringify(spec);
+	}
+	return String(spec);
 }
 
 /** Format a clickable URL (some terminals support this). */

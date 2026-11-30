@@ -23,7 +23,7 @@
  *   --keep              leave the lab running after a successful run
  */
 import { join } from "node:path";
-import { QuickCHR, type Channel, type ChrInstance, type NetworkSpecifier } from "../../src/index.ts";
+import { QuickCHR, type Channel, type ChrInstance, type NetworkInput } from "../../src/index.ts";
 import { check, exampleMachineName, runExample } from "../lib.ts";
 
 const argv = process.argv.slice(2);
@@ -51,10 +51,10 @@ const socketMode = requestedSocketMode ?? (process.platform === "win32" ? "liste
 /**
  * QEMU's virtio-net leaves speed and duplex unspecified unless it is told otherwise, and RouterOS
  * then shows the port with no rate and `full-duplex: no`. It gives such a port LACP key 0, and
- * the bond never forms. These two globals apply to every virtio-net-pci NIC of the machine, so
- * every port reports 10 Gbit/s full duplex.
+ * the bond never forms. Every cable NIC therefore reports 10 Gbit/s full duplex: the `speed` and
+ * `duplex` NIC options, or the same suffix on `--add-network`.
  */
-const FULL_DUPLEX_10G = ["-global", "virtio-net-pci.speed=10000", "-global", "virtio-net-pci.duplex=full"];
+const FULL_DUPLEX_10G = { speed: 10000, duplex: "full" } as const;
 
 type Role = "switch1" | "switch2" | "host1" | "host2";
 const ROLES: Role[] = ["switch1", "switch2", "host1", "host2"];
@@ -135,12 +135,13 @@ async function cli(args: string[]): Promise<string> {
  */
 async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	const name = `${prefix}-${role}`;
-	const cables: NetworkSpecifier[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}` }));
+	const cables: NetworkInput[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}`, ...FULL_DUPLEX_10G }));
 	if (cliMode) {
 		const args = ["start", name, ...(version ? ["--version", version] : ["--channel", channel ?? "stable"]),
 			"--secure-login", "--disable-admin", "--mem", "256", "--add-network", "user"];
-		for (const cable of CABLES[role]) args.push("--add-network", `socket::${prefix}-${cable}`);
-		for (const arg of FULL_DUPLEX_10G) args.push(`--qemu-arg=${arg}`);
+		for (const cable of CABLES[role]) {
+			args.push("--add-network", `socket::${prefix}-${cable},speed=${FULL_DUPLEX_10G.speed},duplex=${FULL_DUPLEX_10G.duplex}`);
+		}
 		await cli(args);
 		const chr = QuickCHR.get(name);
 		check(chr, `${name}: the CLI started no machine`);
@@ -153,7 +154,6 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 		disableAdmin: true,
 		mem: 256,
 		networks: ["user", ...cables],
-		qemuArgs: FULL_DUPLEX_10G,
 	});
 }
 

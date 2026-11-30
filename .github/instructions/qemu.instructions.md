@@ -118,11 +118,26 @@ refused before spawn. See DESIGN.md "A named socket says what it is".
 virtio-net leaves speed and duplex unspecified unless `speed=`/`duplex=` are set on the
 device. RouterOS (7.25.2, 7.26beta7) then shows the port with no `rate` and
 `full-duplex: no` in `/interface/ethernet/monitor`, and an 802.3ad bond gives that member
-LACP key 0: the bond never forms. With `-global virtio-net-pci.speed=10000 -global
-virtio-net-pci.duplex=full` every port reports `10Gbps` full duplex and LACP negotiates over
-named socket links (`dgram` and `listen-connect`). quickchr sets neither today; the
-`examples/mlag/` lab passes them through `qemuArgs` (PR #333). The narrowin MLAG suite hit
-the same thing with containerlab's CHR nodes.
+LACP key 0: the bond never forms. With speed 10000 and duplex full, every port reports
+`10Gbps` full duplex and LACP negotiates over named socket links (`dgram` and
+`listen-connect`). The narrowin MLAG suite hit the same thing with containerlab's CHR nodes.
+
+quickchr emits both per NIC, from `NetworkConfig.speed`/`.duplex`, in `deviceArgs()` (#335).
+They're opt-in, and an omitted one emits nothing, so QEMU's default stands. On QEMU, speed
+is `int32` (−1 = unknown, which is the default) and duplex is exactly `half`/`full`. Each
+one is independent in the guest (7.25.2, `test/integration/nic-properties.test.ts`):
+
+| NIC gets | RouterOS `rate` | `full-duplex` |
+|---|---|---|
+| neither | (none) | `false` |
+| `speed=1000,duplex=full` / `speed=10000,duplex=full` | `1Gbps` / `10Gbps` | `true` |
+| `speed=1000,duplex=half` | `1Gbps` | `false` |
+| `speed=10000` only | `10Gbps` | `false` |
+| `duplex=full` only | (none) | `true` |
+
+A per-device property beats `-global virtio-net-pci.*` whatever the argv order, and
+`-global` still fills any property the device omits (QEMU 11.1.2, `info qtree`). The
+`qemuArgs` passthrough therefore can't override a NIC that sets its own value.
 
 ### A restarted `listen-connect` listener strands its connector
 

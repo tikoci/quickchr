@@ -10,8 +10,11 @@ import {
 	type ChrPorts,
 	type MachineState,
 	type NetworkConfig,
+	type NetworkInput,
 	type NetworkMode,
 	type NetworkSpecifier,
+	type NicDuplex,
+	type NicProperties,
 	type PlatformInfo,
 	type PortMapping,
 	type ResolvedNetwork,
@@ -285,11 +288,220 @@ export function networkModeToConfigs(mode: NetworkMode): NetworkConfig[] {
 	return [{ specifier: "user", id: "net0" }];
 }
 
-/** Parse a user-provided network specifier string into a `NetworkSpecifier`. */
+/** QEMU's virtio-net `speed` property is a signed 32-bit int (-1 = unknown). */
+const NIC_SPEED_MAX = 2_147_483_647;
+const NIC_DUPLEX_VALUES: readonly NicDuplex[] = ["full", "half"];
+
+function assertNicSpeed(value: unknown, where: string): asserts value is number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > NIC_SPEED_MAX) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`${where}: speed must be a whole number of Mbps from 1 to ${NIC_SPEED_MAX} (e.g. 10000), got ${describeValue(value)}`,
+		);
+	}
+}
+
+function assertNicDuplex(value: unknown, where: string): asserts value is NicDuplex {
+	if (!NIC_DUPLEX_VALUES.includes(value as NicDuplex)) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`${where}: duplex must be "full" or "half", got ${describeValue(value)}`,
+		);
+	}
+}
+
+/** Parse one `--add-network` value: a base specifier, then optional comma options
+ *  (`socket::bond-a,speed=10000,duplex=full`, `user,speed=1000`) (#335).
+ *
+ *  The first comma ends the whole base specifier, colon-qualified parts included, and
+ *  the base goes through {@link parseNetworkSpecifier} unchanged. Each later comma
+ *  starts one `key=value` option, split at its first `=`. Unknown or repeated keys,
+ *  empty segments and malformed values are refused here, before any state exists.
+ *  With no options the result is exactly what `parseNetworkSpecifier` returns, so
+ *  `"user"` stays the string `"user"`. */
+export function parseNetworkInput(input: string): NetworkInput {
+	const trimmed = input.trim();
+	const comma = trimmed.indexOf(",");
+	if (comma < 0) return parseNetworkSpecifier(trimmed);
+
+	const base = trimmed.slice(0, comma);
+	const specifier = parseNetworkSpecifier(base);
+	const props: NicProperties = {};
+	const seen = new Set<string>();
+	for (const segment of trimmed.slice(comma + 1).split(",")) {
+		if (!segment) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Empty option in network specifier "${trimmed}" (options are comma-separated key=value pairs)`,
+			);
+		}
+		const eq = segment.indexOf("=");
+		if (eq <= 0) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Network option "${segment}" in "${trimmed}" is not key=value (supported: speed=<Mbps>, duplex=full|half)`,
+			);
+		}
+		const key = segment.slice(0, eq);
+		const value = segment.slice(eq + 1);
+		if (seen.has(key)) {
+			throw new QuickCHRError("INVALID_NETWORK", `Network option "${key}" is given twice in "${trimmed}"`);
+		}
+		seen.add(key);
+		if (key === "speed") {
+			// Digits only: Number() would also take "1e4", "0x10" and " 10".
+			const speed: unknown = /^[0-9]+$/.test(value) ? Number(value) : value;
+			assertNicSpeed(speed, `"${trimmed}"`);
+			props.speed = speed;
+		} else if (key === "duplex") {
+			assertNicDuplex(value, `"${trimmed}"`);
+			props.duplex = value;
+		} else {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Unknown network option "${key}" in "${trimmed}" (supported: speed, duplex)`,
+			);
+		}
+	}
+	const object = typeof specifier === "string" ? { type: specifier } : specifier;
+	return { ...object, ...props } as NetworkInput;
+}
+
+/** The fields each object transport is defined by (see {@link NetworkSpecifier}). Typed
+ *  against the union, so adding a transport without listing its fields fails to compile. */
+const TRANSPORT_FIELDS: { readonly [T in Extract<NetworkSpecifier, object>["type"]]: readonly string[] } = {
+	socket: ["name"],
+	"socket-listen": ["port"],
+	"socket-connect": ["port"],
+	"socket-mcast": ["group", "port"],
+	bridged: ["iface"],
+	"vmnet-bridged": ["iface"],
+	tap: ["ifname"],
+};
+
+/** The transport specifier of an object that also carries NIC properties.
+ *
+ *  Only the fields the transport defines are read, and they are read through the object
+ *  itself, so a class instance whose fields are prototype getters keeps them (object
+ *  rest would copy only own enumerable properties). Anything else the caller's object
+ *  carries stays out of the stored specifier. An unknown type is kept as is, for the
+ *  resolver to refuse. */
+function transportFields(object: { type: unknown }): NetworkSpecifier {
+	const type = object.type;
+	const out: Record<string, unknown> = { type };
+	const fields = Object.hasOwn(TRANSPORT_FIELDS, type as string) ? TRANSPORT_FIELDS[type as keyof typeof TRANSPORT_FIELDS] : [];
+	for (const key of fields) {
+		if (key in object) out[key] = (object as Record<string, unknown>)[key];
+	}
+	return out as unknown as NetworkSpecifier;
+}
+
+/** A value for an error message. Never throws, unlike JSON.stringify (BigInt, cycles). */
+function describeValue(value: unknown): string {
+	try {
+		return JSON.stringify(value) ?? String(value);
+	} catch {
+		if (typeof value === "bigint") return `${value}n`;
+		try { return String(value); } catch { return "(unprintable value)"; }
+	}
+}
+
+/** Whether two stored-form specifiers name the same transport: equal strings, or the
+ *  same object type with equal defining fields (key order and extra keys ignored). */
+function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
+	if (typeof a === "string" || typeof b === "string") return a === b;
+	if (a.type !== b.type) return false;
+	const fields = Object.hasOwn(TRANSPORT_FIELDS, a.type) ? TRANSPORT_FIELDS[a.type] : [];
+	return fields.every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
+}
+
+/** Split a public {@link NetworkInput} into the transport specifier stored on
+ *  `NetworkConfig.specifier` and its NIC properties (#335).
+ *
+ *  `{type:"user"}` and the other shorthand objects collapse back to their string, so
+ *  every `specifier === "user"` check keeps working whichever form the caller used.
+ *  Properties never ride inside the specifier: it is the transport, shared by the
+ *  named-socket registry and every resolver, while speed and duplex are per NIC. */
+export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex"> {
+	if (typeof input === "string") return { specifier: input };
+	if (typeof input !== "object" || input === null) {
+		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${describeValue(input)}`);
+	}
+	const object = input as (Extract<NetworkSpecifier, object> | { type: "user" | "shared" | "vmnet-shared" }) & NicProperties;
+	const shorthand = object.type === "user" || object.type === "shared" || object.type === "vmnet-shared";
+	// An object without either property is a pre-#335 specifier: store it untouched, so
+	// no existing input (a class instance with getters included) changes shape.
+	if (!shorthand && !("speed" in object) && !("duplex" in object)) return { specifier: object as NetworkSpecifier };
+	const { speed, duplex } = object;
+	const where = `network ${describeValue(object.type)}`;
+	if (speed !== undefined) assertNicSpeed(speed, where);
+	if (duplex !== undefined) assertNicDuplex(duplex, where);
+	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : transportFields(object);
+	return {
+		specifier,
+		...(speed !== undefined ? { speed } : {}),
+		...(duplex !== undefined ? { duplex } : {}),
+	};
+}
+
+/** Refuse NIC properties that would be dropped on an existing machine (#335).
+ *
+ *  Speed and duplex are fixed at creation, and an existing machine boots from its
+ *  stored NICs. A request that sets one to a value the stored NIC doesn't have can't
+ *  be honored, so it's refused rather than dropped in silence (#176). Restating the
+ *  stored values is accepted, so rerunning the same `start` stays idempotent. A NIC that
+ *  sets a property must also name the stored transport at its position, so reordered
+ *  links are refused rather than matched by position. NICs that set neither property
+ *  are not compared, matching how `start` treats `networks` on an existing machine. */
+export function assertNicPropertiesUnchanged(
+	requested: NetworkInput[] | undefined,
+	stored: NetworkConfig[],
+	machine: string,
+): void {
+	(requested ?? []).forEach((input, i) => {
+		const want = normalizeNetworkInput(input);
+		if (want.speed === undefined && want.duplex === undefined) return;
+		const have = stored[i];
+		const ether = `ether${i + 1}`;
+		// Properties belong to the NIC at this position, so the transport there must be
+		// the one requested too: otherwise reordered links could match position by
+		// position while each link keeps its old values.
+		if (have && !sameTransport(want.specifier, have.specifier)) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+				`${ether} is ${describeValue(have.specifier)}, not ${describeValue(want.specifier)}. ` +
+				"Give the NICs in their stored order, or remove the machine and start it again.",
+			);
+		}
+		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
+			(want.duplex !== undefined && have?.duplex !== want.duplex);
+		if (!differs) return;
+		const current = have
+			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}`
+			: "no such NIC";
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+			`${ether} has ${current}. Remove the machine and start it again with the new values, or drop them from this start.`,
+		);
+	});
+}
+
+/** Parse a user-provided network specifier string into a `NetworkSpecifier`.
+ *  The base form only: comma options belong to {@link parseNetworkInput}. */
 export function parseNetworkSpecifier(input: string): NetworkSpecifier {
 	const trimmed = input.trim();
 	if (!trimmed) {
 		throw new QuickCHRError("INVALID_NETWORK", "Empty network specifier");
+	}
+	// A comma is QEMU's own option separator, so it can never be part of a name or
+	// iface; reaching here with one means options were given to the base parser.
+	if (trimmed.includes(",")) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Network specifier "${trimmed}" contains a comma. Options such as speed and duplex go after the base specifier, e.g. socket::link,speed=10000,duplex=full.`,
+		);
 	}
 
 	// Exact literal matches
@@ -375,7 +587,7 @@ function parseSocketSpecifier(input: string): NetworkSpecifier {
 
 	if (subtype === "listen" || subtype === "connect") {
 		const port = Number(parts[2]);
-		if (!parts[2] || !Number.isInteger(port) || port < 1 || port > 65535) {
+		if (parts.length !== 3 || !parts[2] || !Number.isInteger(port) || port < 1 || port > 65535) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
 				`socket:${subtype}: requires a valid port number (1–65535)`,
@@ -389,6 +601,7 @@ function parseSocketSpecifier(input: string): NetworkSpecifier {
 		const group = parts[2];
 		const port = Number(parts[3]);
 		if (
+			parts.length !== 4 ||
 			!group ||
 			!parts[3] ||
 			!Number.isInteger(port) ||
@@ -411,16 +624,16 @@ function parseSocketSpecifier(input: string): NetworkSpecifier {
 
 /** Build default `NetworkConfig[]` from `StartOptions.networks` or legacy `network`. */
 export function resolveStartNetworks(
-	networks?: NetworkSpecifier[],
+	networks?: NetworkInput[],
 	legacyNetwork?: NetworkMode,
 ): NetworkConfig[] {
 	// An explicit empty array means no NICs (`--no-network`); only `undefined` takes
 	// the default (#287).
 	if (networks) {
-		return networks.map((specifier, i) => ({
-			specifier,
-			id: `net${i}`,
-		}));
+		return networks.map((input, i) => {
+			const { specifier, ...props } = normalizeNetworkInput(input);
+			return { specifier, id: `net${i}`, ...props };
+		});
 	}
 	if (legacyNetwork) {
 		return networkModeToConfigs(legacyNetwork);
@@ -530,7 +743,11 @@ export interface ResolutionContext {
  *  bridged onto one L2 segment would collide (#154). */
 export function deviceArgs(config: NetworkConfig): string[] {
 	const mac = config.mac ? `,mac=${config.mac}` : "";
-	return ["-device", `virtio-net-pci,netdev=${config.id}${mac}`];
+	// Per-device, so these beat a `-global virtio-net-pci.speed=` in qemuArgs; a NIC
+	// with neither set emits exactly the pre-#335 argv and still takes any -global.
+	const speed = config.speed !== undefined ? `,speed=${config.speed}` : "";
+	const duplex = config.duplex !== undefined ? `,duplex=${config.duplex}` : "";
+	return ["-device", `virtio-net-pci,netdev=${config.id}${mac}${speed}${duplex}`];
 }
 
 function resolveUser(

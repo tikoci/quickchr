@@ -1056,6 +1056,34 @@ syscall, and loopback multicast fails independently of egress. The lesson is the
 section already argues elsewhere — the answer came from running the commands on the actual
 host, not from reasoning about what a sandbox is likely to permit.
 
+### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
+
+`speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in
+the named-socket registry. A link is shared by two machines, but the rate a port reports belongs
+to that port, and the specifier is the transport that every resolver and `=== "user"` check
+reads. So the public `NetworkInput` (a specifier, or an object form carrying the properties)
+is normalized once, in `resolveStartNetworks()`, into a bare specifier plus the properties.
+`{type:"user"}` collapses back to `"user"`.
+
+**There's no default.** The maintainer chose opt-in over defaulting virtio NICs to full duplex.
+A default would need a speed as well, since duplex alone still reports no rate, and RouterOS
+derives STP cost from the rate, so it would change what every existing machine reports. A
+future default is its own decision, made on the measured guest table in
+`qemu.instructions.md`.
+
+**CLI grammar.** The first comma ends the whole base specifier, and each later comma is one
+`key=value`, split at its first `=`. The base keeps its own colon grammar, so a future
+colon form (#271) composes without touching option parsing. `parseNetworkSpecifier()` now
+refuses a comma rather than folding it into a name or iface. Before, `bridged:en0,speed=1`
+silently became iface `en0,speed=1`. The one input this costs is a TAP name with a comma: QEMU
+reads a doubled comma as a literal one, so `tap:nic,,review` used to reach QEMU as `nic,review`.
+The CLI now refuses it. The library form `{type:"tap", ifname:"nic,,review"}` still passes the
+escape through verbatim, while `ifname: "nic,review"` fails QEMU's option parsing. The same
+change makes the socket forms count their colon fields, so `socket:listen:5201:typo` is refused
+instead of reading as port 5201. The grammar is deliberately not a general
+QEMU `-device` passthrough. PCI placement (`bus`/`addr`) needs whole-machine layout
+validation (#257), and stays out.
+
 ### Background is not detachment, and `--bg` never claimed to be
 
 `spawnQemu()` backgrounds QEMU and calls `unref()`. That is enough for the parent to

@@ -23,7 +23,8 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `--forward` | ✅ service-forward | |
 | `--add-network` (socket:connect) | ✅ mndp `.sh` | |
 | `--add-network` (`socket::<name>`) | ✅ cmr, mlag CLI drivers | four-router topologies |
-| `--qemu-arg` | ✅ mlag CLI driver | `-global` sets every NIC to 10 Gbit/s full duplex so LACP gives ports a key |
+| `--add-network` NIC options (`,speed=…,duplex=…`) | ✅ mlag CLI drivers | every cable reports 10 Gbit/s full duplex so LACP gives its port a key |
+| `--qemu-arg` | 🧪 | raw passthrough escape hatch; no example needs one since NIC options replaced mlag's `-global` |
 | `--add-package` | ✅ dude, version-matrix | |
 | `--device-mode-enable` | ✅ device-mode | |
 | `remove` | ✅ all (teardown) | |
@@ -57,7 +58,8 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `StartOptions.extraPorts` | ✅ service-forward | |
 | `StartOptions.networks` (socket-connect) | ✅ mndp | |
 | `StartOptions.networks` (named socket) | ✅ cmr, mlag | three named links, OSPF and routed CMR (cmr); five links carrying LACP and MLAG (mlag) |
-| `StartOptions.qemuArgs` | ✅ mlag | `-global virtio-net-pci.speed/duplex`; with them unspecified RouterOS shows `full-duplex: no` and gives a port LACP key 0 |
+| `StartOptions.networks` NIC `speed`/`duplex` | ✅ mlag | with them unspecified RouterOS shows `full-duplex: no` and gives a port LACP key 0 |
+| `StartOptions.qemuArgs` | 🧪 | raw passthrough escape hatch; no example needs one since NIC options replaced mlag's `-global` |
 | `stop()` | ✅ cmr `--probe`, mlag | down alert and reconnect (cmr); MLAG primary power loss (mlag) |
 | `StartOptions.packages` / `portBase` | ✅ version-matrix | |
 | `StartOptions.bootDiskFormat` | ✅ rollback | |

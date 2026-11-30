@@ -13,6 +13,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Per-NIC link speed and duplex (#335). `--add-network socket::bond-a,speed=10000,duplex=full`
+  or `networks: [{ type: "socket", name: "bond-a", speed: 10000, duplex: "full" }]` sets what
+  RouterOS reports as the port's rate and duplex. An LACP bond member needs both: with neither
+  set, RouterOS shows `full-duplex: no` and gives the member LACP key 0. The comma options work
+  after every specifier (`user,speed=1000`), and the string shorthands gain object forms
+  (`{ type: "user", speed: 1000 }`) under the new `NetworkInput` type. Both values are optional
+  and independent; they're stored at creation and reused on every boot, and `list`/`status` show
+  them. Omitted values emit the same QEMU arguments as before, so existing machines are unchanged.
+  Speed and duplex are fixed at creation, so `start` on an existing machine refuses values that
+  differ from the stored ones instead of dropping them. Restating the stored values is accepted.
+
 - `examples/mlag/`: an MLAG switch pair and two LACP-bonded hosts on named socket links.
   While host1 pings host2 every 100 ms it pulls cables, silences one end of the cable the
   stream uses, and cuts and restores the MLAG primary's power, then reports the longest gap
@@ -20,11 +31,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   MLAG known-issues thread. On 7.25.2 and 7.26beta7 it reproduces a CHR report from that
   thread: with a member silent at the host's end, the stream did not come back for the rest
   of the step (about 10 s of probing), locally and on all four CI platforms; with
-  `--lacp-strict` it came back in about 2.5 s. LACP also needs every NIC to report full
-  duplex, which the example sets with
-  `-global virtio-net-pci.speed=10000 -global virtio-net-pci.duplex=full`; with virtio-net's
-  default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and gives a bond
-  member LACP key 0.
+  `--lacp-strict` it came back in about 2.5 s. LACP also needs every cable NIC to report
+  full duplex, which the example sets with the new per-NIC `speed`/`duplex` options; with
+  virtio-net's default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and
+  gives a bond member LACP key 0.
+
+### Changed
+
+- `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the
+  NIC options. A TAP name with a QEMU-escaped comma (`tap:nic,,review`) can no longer be given on
+  the CLI; the library's `{ type: "tap", ifname: "nic,,review" }` still works. The socket forms
+  also refuse extra colon fields: `socket:listen:5201:typo` used to read as port 5201.
 
 ### Fixed
 
