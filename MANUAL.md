@@ -1749,8 +1749,13 @@ what is stored. A created link is explicit, so remove it yourself, after the mac
 ```ts
 import { QuickCHR, createNamedSocket, removeNamedSocket } from "@tikoci/quickchr";
 
-createNamedSocket("lab-switch");   // the platform default; or { mode: "listen-connect" }, …
 const machines = ["r1", "r2"];
+// Names this recipe will own — refused up front, so cleanup below never removes a
+// machine (or a link) that was someone else's.
+for (const name of machines) {
+  if (QuickCHR.get(name)) throw new Error(`machine ${name} already exists`);
+}
+createNamedSocket("lab-switch");   // the platform default; or { mode: "listen-connect" }, …
 try {
   // One at a time: on Windows' default (listen-connect) the listener starts first.
   for (const name of machines) {

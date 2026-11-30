@@ -113,13 +113,15 @@ const _writtenAt: Map<string, number> = new Map();
  *  removes or changes stays visible here for the life of this process — a long-lived
  *  library caller saw a removed link listed, and a second `removeNamedSocket()` agree it
  *  was gone. So lookups read the disk, and fall back to the cache only for an entry this
- *  process wrote within this window. */
-const OWN_WRITE_GRACE_MS = 1_000;
+ *  process wrote within this window — on Windows only. POSIX reads its own writes, so
+ *  there the disk always wins. On Windows a link another process removes within a second
+ *  of this one writing it can still be seen here for the rest of that second. */
+const OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
 
 /** This process's own copy of an entry it wrote moments ago, else `undefined`. */
 function recentOwnWrite(name: string): SocketEntry | undefined {
 	const at = _writtenAt.get(name);
-	if (at === undefined || Date.now() - at > OWN_WRITE_GRACE_MS) return undefined;
+	if (at === undefined || OWN_WRITE_GRACE_MS === 0 || Date.now() - at > OWN_WRITE_GRACE_MS) return undefined;
 	return _cache.get(name);
 }
 
@@ -332,9 +334,10 @@ function reloadEntry(name: string): SocketEntry | undefined {
  *  opposite directions, so allocation unions them. That can only over-estimate the
  *  maximum, which wastes a port number; trusting either one alone under-estimates it
  *  and collides. */
-function portsInUse(): number[] {
+function portsInUse(opts: { wholeCache: boolean } = { wholeCache: true }): number[] {
 	const ports: number[] = [];
-	for (const entry of _cache.values()) {
+	for (const [name, entry] of _cache) {
+		if (!opts.wholeCache && !recentOwnWrite(name)) continue;
 		if (typeof entry.port === "number") ports.push(entry.port);
 	}
 	const dir = getSocketRegistryDir();
@@ -361,9 +364,17 @@ function allocatePort(): number {
 	if (used.size === 0) return DEFAULT_START_PORT;
 	const next = Math.max(...used) + 1;
 	if (next <= MAX_PORT) return next;
-	for (let port = DEFAULT_START_PORT; port <= MAX_PORT; port++) {
-		if (!used.has(port)) return port;
-	}
+	const lowestFree = (taken: Set<number>): number | undefined => {
+		for (let port = DEFAULT_START_PORT; port <= MAX_PORT; port++) {
+			if (!taken.has(port)) return port;
+		}
+		return undefined;
+	};
+	// Over-counting is harmless while it only skips a port; before refusing outright, drop
+	// cached ports for links this process has not just written — another process may have
+	// removed them since.
+	const port = lowestFree(used) ?? lowestFree(new Set(portsInUse({ wholeCache: false })));
+	if (port !== undefined) return port;
 	throw new QuickCHRError(
 		"NETWORK_UNAVAILABLE",
 		`No free port left for a named socket: every port from ${DEFAULT_START_PORT} to ${MAX_PORT} is taken by one. Remove unused links, or pass a port.`,
@@ -433,10 +444,10 @@ function assertCreateOptions(name: string, opts: unknown): NamedSocketOptions {
 			`port for named socket "${name}" must be an integer between 1 and ${MAX_PORT}, got ${describeValue(port)}.`,
 		);
 	}
-	if (mcastGroup !== undefined && (typeof mcastGroup !== "string" || !isIpv4Multicast(mcastGroup))) {
+	if (mcastGroup !== undefined && (typeof mcastGroup !== "string" || !isUsableMcastGroup(mcastGroup))) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`mcastGroup for named socket "${name}" must be an IPv4 multicast address (224.0.0.0–239.255.255.255), got ${describeValue(mcastGroup)}.`,
+			`mcastGroup for named socket "${name}" must be an IPv4 multicast address (224.0.0.0–239.255.255.255) or a host name, got ${describeValue(mcastGroup)}.`,
 		);
 	}
 	const options: NamedSocketOptions = {
@@ -480,10 +491,17 @@ function assertOptionsApply(name: string, mode: SocketMode, opts: NamedSocketOpt
 	}
 }
 
-/** Dotted-quad IPv4 in 224.0.0.0/4 — the only group QEMU's `-netdev socket,mcast=`
- *  takes (it binds a `sockaddr_in`). */
-function isIpv4Multicast(addr: string): boolean {
-	const parts = addr.split(".");
+/** A group QEMU's `-netdev socket,mcast=<group>:<port>` can be handed.
+ *
+ *  QEMU resolves the group itself, so a host name is as valid as an address and the CLI
+ *  has always passed `--group` through; only QEMU can tell whether a name resolves to a
+ *  multicast address. What is refused here is what cannot work or would rewrite the
+ *  argument: something shaped like an IPv4 address that is not multicast, and any
+ *  character that ends the value or starts another option (`,` `:` `=` or whitespace). */
+function isUsableMcastGroup(group: string): boolean {
+	if (!/^[A-Za-z0-9.-]+$/.test(group)) return false;
+	if (!/^[\d.]+$/.test(group)) return true; // a host name; QEMU resolves it
+	const parts = group.split(".");
 	if (parts.length !== 4) return false;
 	const octets = parts.map((p) => (/^(0|[1-9]\d{0,2})$/.test(p) ? Number(p) : Number.NaN));
 	if (!octets.every((o) => o >= 0 && o <= 255)) return false;

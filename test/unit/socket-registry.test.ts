@@ -489,6 +489,9 @@ describe("public lifecycle API (#336)", () => {
 			["port-nan", { mode: "listen-connect", port: Number.NaN }, /integer between 1 and 65535/],
 			["group-unicast", { mode: "mcast", mcastGroup: "10.0.0.1" }, /IPv4 multicast/],
 			["group-junk", { mode: "mcast", mcastGroup: "230.0.0.256" }, /IPv4 multicast/],
+			["group-inject", { mode: "mcast", mcastGroup: "230.0.0.1,localaddr=1.2.3.4" }, /IPv4 multicast/],
+			["group-port", { mode: "mcast", mcastGroup: "230.0.0.1:5000" }, /IPv4 multicast/],
+			["group-empty", { mode: "mcast", mcastGroup: "" }, /IPv4 multicast/],
 			["group-number", { mode: "mcast", mcastGroup: 230 }, /IPv4 multicast/],
 			["typo", { group: "230.1.1.1" }, /Unknown option "group"/],
 			["not-object", "dgram", /must be an object/],
@@ -503,6 +506,10 @@ describe("public lifecycle API (#336)", () => {
 		expect(() => untyped(42)).toThrow(/must be a string/);
 		_resetSocketCache();
 		expect(listNamedSockets()).toEqual([]);
+	});
+
+	test("a host name is a valid group: QEMU resolves it, as the CLI always allowed", () => {
+		expect(createNamedSocket("named-group", { mode: "mcast", mcastGroup: "lab-mcast" }).mcastGroup).toBe("lab-mcast");
 	});
 
 	test("a valid explicit port and group are kept", () => {
@@ -560,6 +567,14 @@ describe("review findings (#336) — cross-process reads, port range, validation
 		expect(listNamedSockets().find((e) => e.name === "moving")?.members).toEqual(["chr-x"]);
 	});
 
+	test.skipIf(process.platform === "win32")("on POSIX the disk always wins, even right after this process's own write", () => {
+		createNamedSocket("just-mine", { mode: "dgram" });
+		inOtherProcess(`removeNamedSocket("just-mine")`);
+		expect(getNamedSocket("just-mine")).toBeUndefined();
+		expect(listNamedSockets()).toEqual([]);
+		expect(removeNamedSocket("just-mine")).toBe(false);
+	});
+
 	test("this process's own write only outranks the disk briefly", async () => {
 		createNamedSocket("mine", { mode: "dgram" });
 		inOtherProcess(`removeNamedSocket("mine")`);
@@ -568,6 +583,20 @@ describe("review findings (#336) — cross-process reads, port range, validation
 		expect(getNamedSocket("mine")).toBeUndefined();
 		expect(listNamedSockets()).toEqual([]);
 	});
+
+	// POSIX only: on Windows this process's last second of writes still counts as its own,
+	// and sixty thousand file writes there are a slow way to prove the same branch.
+	test.skipIf(process.platform === "win32")("a range full only of links another process removed is not reported as exhausted", () => {
+		// Fill 4000–65535 as cached, explicit-port entries, then delete their files the way
+		// another process's removal would; only 65535 stays on disk.
+		const dir = getSocketRegistryDir();
+		createNamedSocket("keep", { mode: "listen-connect", port: 65535 });
+		for (let port = 4000; port < 65535; port += 1) {
+			createNamedSocket(`gone-${port}`, { mode: "listen-connect", port });
+			rmSync(join(dir, `gone-${port}.json`));
+		}
+		expect(createNamedSocket("fresh", { mode: "listen-connect" }).port).toBe(4000);
+	}, 60_000);
 
 	test("automatic allocation never persists a port past 65535", () => {
 		createNamedSocket("top", { mode: "listen-connect", port: 65535 });

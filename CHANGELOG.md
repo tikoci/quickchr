@@ -22,7 +22,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   for an unknown `socket::<name>` still go with their last machine. The library checks options
   at runtime, before anything is written, so a JavaScript caller gets the same refusals as the
   CLI for an unknown mode, a port outside 1–65535 or on `dgram`, and a group that is not IPv4
-  multicast or not on `mcast`; it also refuses an unknown option key, `autoCreated` included.
+  multicast or not on `mcast` (a host name is still passed to QEMU to resolve); it also refuses
+  an unknown option key, `autoCreated` included.
   Lookups read the registry from disk and return copies, so a link another process removed no
   longer shows up in a long-running caller.
   `examples/mlag --socket-mode` creates and removes its links through it in library mode.

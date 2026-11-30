@@ -1008,6 +1008,18 @@ copies: the in-process cache is a write-through workaround for Bun on Windows, a
 caller mutating a cached `members` array would change what every later lookup in that
 process sees.
 
+The group check is about shape, not resolution: QEMU resolves `mcast=<group>` itself, so
+a host name passes through as it always did from `--group`. A dotted quad outside
+224.0.0.0/4, and any `,` `:` `=` or whitespace (which would end the value or start another
+netdev option), is refused.
+
+Lookups also read the disk, not the cache. A cache that outlives the write it covers is
+stale in the other direction: a long-running library caller kept listing a link another
+process had removed. On POSIX the disk always wins; on Windows this process's own copy
+wins for one second after it writes, the window the Bun read-after-write bug needs.
+Allocation still unions disk and the whole cache (over-counting only skips a port), and
+re-checks against the disk alone before it reports the range exhausted.
+
 #### Still open
 
 `dgram` and `listen-connect` both cap at two machines, and `mcast` — the N-way answer —

@@ -667,11 +667,16 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 			if (cliMode) {
 				// Listed before the create runs: on Windows a console Ctrl-C reaches the CLI child
 				// too, and can end it after it has written the link but before it reports
-				// success. The name is checked free first, so whatever teardown finds under it is
-				// this lab's, and "not found" there means the create never got that far.
+				// success. The name is checked free first (and carries this run's random
+				// prefix), so whatever teardown finds under it is this lab's, and "not found"
+				// there means the create never got that far. A create that fails with no
+				// interrupt failed on its own — a duplicate included — so it is unlisted.
 				check(!getNamedSocket(link), `named link ${link} already exists`);
 				createdLinks.push(link);
-				await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode]));
+				await tracked(cli(["networks", "sockets", "create", link, "--mode", requestedSocketMode])).catch((error: unknown) => {
+					if (!interrupt.requested) createdLinks.splice(createdLinks.indexOf(link), 1);
+					throw error;
+				});
 			} else {
 				createNamedSocket(link, { mode: requestedSocketMode });
 				createdLinks.push(link);
