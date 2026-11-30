@@ -146,7 +146,7 @@ partner, and in both the stream stayed down by default for as long as the step r
 | Port speed and duplex | forced to 10G full duplex by their containerlab change | `speed`/`duplex` per NIC (#335) |
 | Hosts | Linux containers with Linux bonding | CHRs with RouterOS bonding |
 | Faults | cable down/up, reboot, power loss (pause + carrier withdrawn), netem delay and loss | `link()` per end (#334), power cut; no impairment yet (#339) |
-| Measurement | numbered pings every 100 ms, captured at both ends, judged by Networka and replayed from the saved evidence; syslog collected | single-ping REST calls every 100 ms, timed by the host; no captures yet (#338 found `filter-dump` works) |
+| Measurement | numbered pings every 100 ms, captured at both ends, judged by Networka and replayed from the saved evidence; syslog collected | single-ping REST calls every 100 ms, timed by the host; no captures yet (#338; the `filter-dump` lab in PR #347 found QEMU can capture each NIC) |
 | Versions | one pinned build (7.26beta7), by policy | any RouterOS 7 build the lab's settings exist on; this sweep was seven 4-minute runs |
 | Platforms | deployment qualified on arm64 and amd64; the published outage results are from arm64 | CI on linux-x86, linux-arm64, macos-arm64, windows-x86 (#333) |
 
@@ -177,7 +177,7 @@ RouterOS on CHR, not for offloaded hardware.
 | Gap | Raised by | Route |
 | --- | --- | --- |
 | One-way loss with carrier kept (narrowin's `cable-packet-loss`), delay | narrowin | #339 |
-| Captures at both ends of the faulted cable | narrowin ADR 0009 | #338 — `filter-dump` works; then #346 |
+| Captures at both ends of the faulted cable | narrowin ADR 0009 | #338 (the `filter-dump` lab, PR #347, found it works); then #346 |
 | Reboot vs power loss: a CHR reboot keeps carrier | Larsa (#16 in 274679); narrowin ADR 0015 | a reboot step in `examples/mlag` (#346) |
 | Two MLAG pairs: a primary reboot stops traffic between the pairs, 18.1–19.7 s on narrowin's current two-pair and two-pair strict labs, 25.7–25.9 s with RSTP, 19.7–23.3 s in the old suite (Finding 2); power loss there is unverified | narrowin | a new `examples/mlag-two-pair` (#345) |
 | Hung switch: guest frozen, carrier up | narrowin (reproduces Finding 2) | #337's in-process power cycle case; a pause primitive; then #345, #346 |
@@ -210,7 +210,7 @@ bun run examples/mlag/mlag.ts --version 7.26beta8 --lacp-strict
 git apply -p0 test/lab/mlag-approaches/runs/pid-poll.patch
 bun run examples/mlag/mlag.ts --version 7.25.2
 bun run examples/mlag/mlag.ts --version 7.25.2 --no-lacp-fallback
-git checkout examples/mlag/mlag.ts
+git apply -p0 -R test/lab/mlag-approaches/runs/pid-poll.patch   # reverses only this patch
 ```
 
 About 4 minutes each under KVM.
