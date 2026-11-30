@@ -401,7 +401,11 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 	assertValidResourceName(name, "named socket");
 	const options = assertCreateOptions(name, opts);
 	return withEntryLock(name, () => {
-		if (reloadEntry(name)) {
+		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
+		// stale disk read there would pass the check, and the create would overwrite a live
+		// link and drop its members. Erring toward refusal is the safe direction. Cache
+		// first, because a failed `reloadEntry()` evicts the cached copy.
+		if (recentOwnWrite(name) ?? reloadEntry(name)) {
 			throw new QuickCHRError("STATE_ERROR", `Named socket "${name}" already exists`);
 		}
 		return copyEntry(createEntry(name, { ...options, autoCreated: false }));

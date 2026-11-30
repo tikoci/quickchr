@@ -577,6 +577,14 @@ describe("review findings (#336) — cross-process reads, port range, validation
 		expect(removeNamedSocket("just-mine")).toBe(false);
 	});
 
+	// Windows only: there a read straight after this process's own write can be stale. The
+	// file is deleted to stand in for that stale read.
+	test.skipIf(process.platform !== "win32")("a duplicate create right after this process's own write is refused, not an overwrite", () => {
+		createNamedSocket("fresh-dup", { mode: "listen-connect", port: 4400 });
+		rmSync(join(getSocketRegistryDir(), "fresh-dup.json"));
+		expect(() => createNamedSocket("fresh-dup", { mode: "listen-connect", port: 4401 })).toThrow(/already exists/);
+	});
+
 	test("this process's own write only outranks the disk briefly", async () => {
 		createNamedSocket("mine", { mode: "dgram" });
 		inOtherProcess(`removeNamedSocket("mine")`);
