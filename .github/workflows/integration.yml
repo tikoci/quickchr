@@ -409,9 +409,10 @@ jobs:
             # give it a generous cap. Smoke/filtered slow legs and fast legs stay
             # tight so a hang is caught quickly.
             timeout=60
-            # `long`: a full suite that runs on TCG every time but finishes well
-            # inside 60 min plus the most recent growth — sized, not open-ended.
-            [ "$budget" = "long" ] && timeout=75
+            # `long`: a full suite that runs on TCG every time — sized from the
+            # measured suite plus `start-stop`'s ~486 s, not open-ended. Raised
+            # 75 → 85 after #340/#341 added ~3.5 min of files (ci.instructions.md).
+            [ "$budget" = "long" ] && timeout=85
             if [ "$budget" = "extended" ]; then
               if [ "$smoke" = "true" ] || [ -n "$FILTER" ]; then timeout=90; else timeout=300; fi
             fi
