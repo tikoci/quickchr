@@ -1749,23 +1749,22 @@ what is stored. A created link is explicit, so remove it yourself, after the mac
 ```ts
 import { QuickCHR, createNamedSocket, removeNamedSocket } from "@tikoci/quickchr";
 
-const machines = ["r1", "r2"];
-// Names this recipe will own — refused up front, so cleanup below never removes a
-// machine (or a link) that was someone else's.
-for (const name of machines) {
-  if (QuickCHR.get(name)) throw new Error(`machine ${name} already exists`);
-}
 createNamedSocket("lab-switch");   // the platform default; or { mode: "listen-connect" }, …
+const mine: string[] = [];          // only machines this code created
 try {
-  // One at a time: on Windows' default (listen-connect) the listener starts first.
-  for (const name of machines) {
-    await QuickCHR.start({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
+  // add() refuses a name that exists (MACHINE_EXISTS), so cleanup below never removes a
+  // machine that was someone else's.
+  for (const name of ["r1", "r2"]) {
+    await QuickCHR.add({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
+    mine.push(name);
   }
+  // One at a time: on Windows' default (listen-connect) the listener starts first.
+  for (const name of mine) await QuickCHR.start({ name });
   // … use the link …
 } finally {
   // Each machine on its own, so one failure does not strand the others — then the link,
   // which is yours to remove and refuses while a machine is still on it.
-  for (const name of machines) {
+  for (const name of mine) {
     await QuickCHR.get(name)?.remove().catch((e) => console.error(`remove ${name}:`, e));
   }
   removeNamedSocket("lab-switch");

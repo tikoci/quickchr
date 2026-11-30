@@ -493,18 +493,17 @@ function assertOptionsApply(name: string, mode: SocketMode, opts: NamedSocketOpt
 
 /** A group QEMU's `-netdev socket,mcast=<group>:<port>` can be handed.
  *
- *  QEMU resolves the group itself, so a host name is as valid as an address and the CLI
- *  has always passed `--group` through; only QEMU can tell whether a name resolves to a
- *  multicast address. What is refused here is what cannot work or would rewrite the
- *  argument: something shaped like an IPv4 address that is not multicast, and any
- *  character that ends the value or starts another option (`,` `:` `=` or whitespace). */
+ *  QEMU resolves the group itself — a host name, or any form `inet_aton` reads (`230.1`
+ *  is 230.0.0.1) — and the CLI has always passed `--group` through, so only QEMU judges
+ *  most values. Refused here: any character that would end the value or start another
+ *  option (`,` `:` `=` or whitespace), and the one case that is unambiguous without
+ *  resolving anything — a plain four-part decimal address outside 224.0.0.0/4. */
 function isUsableMcastGroup(group: string): boolean {
 	if (!/^[A-Za-z0-9.-]+$/.test(group)) return false;
-	if (!/^[\d.]+$/.test(group)) return true; // a host name; QEMU resolves it
-	const parts = group.split(".");
-	if (parts.length !== 4) return false;
-	const octets = parts.map((p) => (/^(0|[1-9]\d{0,2})$/.test(p) ? Number(p) : Number.NaN));
-	if (!octets.every((o) => o >= 0 && o <= 255)) return false;
+	const quad = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.exec(group);
+	if (!quad) return true; // a host name or a shorthand address: QEMU resolves it
+	const octets = quad.slice(1).map(Number);
+	if (!octets.every((o) => o <= 255)) return false;
 	const first = octets[0] as number;
 	return first >= 224 && first <= 239;
 }

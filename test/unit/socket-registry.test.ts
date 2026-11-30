@@ -508,8 +508,10 @@ describe("public lifecycle API (#336)", () => {
 		expect(listNamedSockets()).toEqual([]);
 	});
 
-	test("a host name is a valid group: QEMU resolves it, as the CLI always allowed", () => {
+	test("a host name or shorthand address is a valid group: QEMU resolves it, as the CLI always allowed", () => {
 		expect(createNamedSocket("named-group", { mode: "mcast", mcastGroup: "lab-mcast" }).mcastGroup).toBe("lab-mcast");
+		// inet_aton shorthand: QEMU reads 230.1 as 230.0.0.1.
+		expect(createNamedSocket("short-group", { mode: "mcast", mcastGroup: "230.1" }).mcastGroup).toBe("230.1");
 	});
 
 	test("a valid explicit port and group are kept", () => {
