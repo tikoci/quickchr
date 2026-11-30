@@ -140,27 +140,27 @@ every link. `--socket-mode listen-connect` runs the same transport on Linux or m
 
 ## Results
 
-**CI, current script** (integration.yml dispatched on the branch at `76b5ca1`, RouterOS 7.25.2,
+**CI, current script** (integration.yml dispatched on the branch at `8805064`, RouterOS 7.25.2,
 default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
-| linux-x86 | library | KVM | 4.0 min |
-| linux-arm64 | library | TCG, arm64 CHR | 5.0 min |
-| macos-arm64 | library | TCG, arm64 CHR | 4.7 min |
+| linux-x86 | library | KVM | 3.9 min |
+| linux-arm64 | library | TCG, arm64 CHR | 5.1 min |
+| macos-arm64 | library | TCG, arm64 CHR | 5.0 min |
 | windows-x86 | `mlag.ps1`, `listen-connect` links | TCG | 6.9 min |
 
 | Fault | Across the four platforms | narrowin Small limit |
 |---|---|---|
-| Cable down | 0 s (earlier runs: 0.2 s; 2.9 s once on macos-arm64) | ≤ 1 s |
-| Cable back, on the cable carrying the stream | 2.7–2.9 s | ≤ 4 s |
+| Cable down | 0–0.4 s (2.9 s once in an earlier macos-arm64 run) | ≤ 1 s |
+| Cable back, on the cable carrying the stream | 2.6–2.8 s | ≤ 4 s |
 | Silent member at the switch's end | 2.7–3.2 s | ≤ 4 s |
-| …back | 2.7–2.8 s | ≤ 4 s |
+| …back | 2.5–3.1 s | ≤ 4 s |
 | Silent member at host1's end | **still down after 11.2–11.3 s** | ≤ 4 s |
-| …back: longest gap (from the step's start, stream already down) | 3.7–4.1 s (4.1 s on linux-arm64, over the limit; 4.5 s in an earlier run) | ≤ 4 s |
-| …back: first reply after the restore was requested | 2.5–2.9 s | — |
+| …back: longest gap (from the step's start, stream already down) | 3.7–5.1 s (5.1 s on macos-arm64, over the limit) | ≤ 4 s |
+| …back: first reply after the restore was requested | 2.5–3.7 s | — |
 | Power loss on the primary | 0.2–0.5 s | ≤ 4 s |
-| Power back on the primary (probed through `mlag-init-delay`) | 0–0.5 s | ≤ 4 s |
+| Power back on the primary (probed past readiness) | 0–0.4 s | ≤ 4 s |
 
 To run it there:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86,linux-arm64,macos-arm64 -f run-integration=false -f example-filter=mlag`,
@@ -185,7 +185,7 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   (`ATGS--F-`), yet in every run without `lacp-strict` (seven local runs on 7.25.2, one on
   7.26beta7, and every CI run; through either switch) the replies did not reach host1 for
   the rest of the step (11.2–11.3 s in the latest CI run). Once host1's end came back, the first
-  reply took 2.5–2.9 s in the latest CI run (up to 3.4 s in earlier runs). That matches
+  reply took 2.5–3.7 s. That matches
   the forum thread's UC9 report (CHR 7.22.3 and 7.24rc3). With
   `lacp-strict=yes min-links=1` on the switches' host bonds the stream came back in 2.2–2.6 s.
   The script reports this step instead of failing on it.
