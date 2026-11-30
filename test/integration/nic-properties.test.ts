@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { _resetSocketCache, removeNamedSocket } from "../../src/lib/socket-registry.ts";
+import { existsSync } from "node:fs";
+import { _resetSocketCache, removeNamedSocket, socketEndpointPath } from "../../src/lib/socket-registry.ts";
 import type { NetworkInput } from "../../src/lib/types.ts";
 import { imageTarget } from "./image-target.ts";
 import { bootTestTimeout } from "./timeouts.ts";
@@ -48,6 +49,11 @@ async function cleanup(): Promise<void> {
 	const socketErrors: unknown[] = [];
 	for (const link of LINKS) {
 		try { removeNamedSocket(link); } catch (e) { socketErrors.push(e); }
+		// Removal swallows a failed endpoint unlink, so check the files themselves.
+		for (const slot of [0, 1]) {
+			const path = socketEndpointPath(link, slot);
+			if (existsSync(path)) socketErrors.push(new Error(`cleanup left socket endpoint ${path} behind`));
+		}
 	}
 	// Every link is attempted either way; a machine or link left behind fails the run.
 	const leaks: unknown[] = [...socketErrors];
