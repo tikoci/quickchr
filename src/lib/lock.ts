@@ -72,7 +72,8 @@ export type LockOperation =
 	| "status"
 	| "remove-orphan"
 	| "allocate"
-	| "storage";
+	| "storage"
+	| "link";
 
 /** Resources a machine creation has claimed but not yet persisted in `machine.json`.
  *  Carried in the creator's machine lock, so it lives exactly as long as the create

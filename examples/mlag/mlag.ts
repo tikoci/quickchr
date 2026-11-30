@@ -23,7 +23,7 @@
  *   --keep              leave the lab running after a successful run
  */
 import { join } from "node:path";
-import { QuickCHR, type Channel, type ChrInstance, type NetworkInput } from "../../src/index.ts";
+import { QuickCHR, type Channel, type ChrInstance, type LinkState, type NetworkInput } from "../../src/index.ts";
 import { check, exampleMachineName, runExample } from "../lib.ts";
 
 const argv = process.argv.slice(2);
@@ -61,7 +61,7 @@ const ROLES: Role[] = ["switch1", "switch2", "host1", "host2"];
 
 /**
  * The cables. Each machine's `ether1` is a user-mode NIC for quickchr's own management; the
- * cables follow in this order, so the first is `ether2` (QEMU netdev `net1`), and so on.
+ * cables follow in this order, so the first is `ether2`, and so on.
  */
 const CABLES: Record<Role, string[]> = {
 	switch1: ["peer", "h1-s1", "h2-s1"], // ether2 peer link, ether3 to host1, ether4 to host2
@@ -71,11 +71,11 @@ const CABLES: Record<Role, string[]> = {
 };
 
 /** Where one end of a cable plugs in. */
-interface End { role: Role; ether: string; netdev: string }
+interface End { role: Role; ether: string }
 function endsOf(cable: string): End[] {
 	return ROLES.flatMap(role => {
 		const index = CABLES[role].indexOf(cable);
-		return index < 0 ? [] : [{ role, ether: `ether${index + 2}`, netdev: `net${index + 1}` }];
+		return index < 0 ? [] : [{ role, ether: `ether${index + 2}` }];
 	});
 }
 
@@ -196,20 +196,25 @@ async function until(what: string, predicate: () => Promise<boolean>, timeoutMs 
 	throw new Error(`Timed out waiting for ${what}`);
 }
 
-// ── Cable and power faults (QEMU monitor) ─────────────────────────────────────
+// ── Cable and power faults (link state) ───────────────────────────────────────
 
 /**
- * `set_link` drops carrier on one NIC only: the far end of a socket link keeps `link-ok`. A real
- * cable pull is both ends; a silent failure, where one side keeps carrier but receives nothing,
- * is one end.
+ * `link()` (`quickchr set --link`) drops carrier on one machine's own NIC only: the far end of a
+ * socket link keeps `link-ok`. A real cable pull is both ends; a silent failure, where one side
+ * keeps carrier but receives nothing, is one end. One call per machine, the machines in parallel,
+ * so the two ends of a cable change together in CLI mode too.
  */
-async function setLink(lab: Lab, end: End, up: boolean): Promise<void> {
-	const response = await lab[end.role].monitor(`set_link ${end.netdev} ${up ? "on" : "off"}`);
-	check(!/error|not found/i.test(response), `set_link ${end.role} ${end.netdev}: ${response}`);
+async function setLinks(lab: Lab, ends: End[], up: boolean): Promise<void> {
+	const state: LinkState = up ? "up" : "down";
+	const byRole = new Map<Role, Record<string, LinkState>>();
+	for (const end of ends) byRole.set(end.role, { ...byRole.get(end.role), [end.ether]: state });
+	await Promise.all([...byRole].map(([role, ports]) => cliMode
+		? cli(["set", lab[role].name, ...Object.keys(ports).flatMap(port => ["--link", `${port}=${state}`])])
+		: lab[role].link(ports)));
 }
 
 async function cable(lab: Lab, name: string, up: boolean, only?: Role): Promise<void> {
-	for (const end of endsOf(name)) if (!only || end.role === only) await setLink(lab, end, up);
+	await setLinks(lab, endsOf(name).filter(end => !only || end.role === only), up);
 }
 
 // ── Measurement ───────────────────────────────────────────────────────────────
@@ -718,7 +723,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
 	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
-		for (const end of farEnds) await setLink(lab, end, false);
+		await setLinks(lab, farEnds, false);
 	}, quick));
 	const survivor = await mlagState(lab.switch2);
 	const peerState = survivor["mlag-state"];
@@ -749,7 +754,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		const restarted = QuickCHR.get(lab[primary].name);
 		check(restarted, "switch1 is gone after its restart");
 		lab[primary] = restarted;
-		for (const end of farEnds) await setLink(lab, end, true);
+		await setLinks(lab, farEnds, true);
 	}, {
 		minSeconds: 0,
 		settleSeconds: 75,

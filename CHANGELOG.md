@@ -13,6 +13,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Link state by port name (#334): `chr.link("ether2", "down")`, the batch form
+  `chr.link({ ether2: "down", ether3: "up" })`, and `quickchr set <m> --link ether2=down`
+  (repeatable; the last value per port wins). It drops or restores carrier on the machine's own
+  NIC through QEMU's `set_link`, so cable faults no longer need a raw `monitor()` call or the
+  QEMU netdev id. `etherN` is the NIC's default RouterOS name, also after the guest renames it.
+  Only that end changes: the far end of a socket link keeps carrier, so a cable pull is a call on
+  both machines. Nothing is saved, and a new QEMU launch brings every NIC up. The whole batch is
+  validated first; if QEMU refuses a port, the error names the ports already applied. `--link`
+  can't be combined with the other `set` flags. `examples/mlag` uses it in both drivers.
+
 - Per-NIC link speed and duplex (#335). `--add-network socket::bond-a,speed=10000,duplex=full`
   or `networks: [{ type: "socket", name: "bond-a", speed: 10000, duplex: "full" }]` sets what
   RouterOS reports as the port's rate and duplex. An LACP bond member needs both: with neither

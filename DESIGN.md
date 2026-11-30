@@ -1084,6 +1084,34 @@ instead of reading as port 5201. The grammar is deliberately not a general
 QEMU `-device` passthrough. PCI placement (`bus`/`addr`) needs whole-machine layout
 validation (#257), and stays out.
 
+### Link state is a local, runtime-only port operation (#334)
+
+`link()` / `set --link` is a typed front for HMP `set_link`, addressed by `etherN`, which maps
+to `state.networks[N-1].id`. That is the default hardware identity RouterOS assigns in NIC
+order (#257 keeps that order), so a guest rename doesn't matter and quickchr never asks the
+guest. Bridge, bond and renamed names, and `qemuArgs` passthrough NICs, are out of scope.
+
+**Local only.** It changes the named machine's NIC and nothing else. There's no peer traversal:
+"cable pull" (both ends) and "silent member" (one end) are different faults, and the MLAG lab
+needs both, so the caller says which by naming the machines. `stop()` stays a pure power cut
+(#143) and doesn't drop the far end's carrier.
+
+**Nothing persisted.** No desired link state is stored and nothing re-applies it. A new QEMU
+launch starts every NIC up. Storing it would need the desired/runtime split (#58) and a rule for
+every relaunch path (start, the device-mode power cycle), all for a fault-injection primitive. A
+package install's activation reboot is a guest reboot inside the same QEMU, not a relaunch.
+
+**Batch semantics.** Every port and state is validated before any monitor call. Then each port is
+one `set_link` under the machine lock (op `link`), after the usual refresh and same-machine
+check. HMP has no transaction, so the first failure stops the batch, and the error names what
+applied and what wasn't attempted. There's no rollback: undoing an applied `down` could fail the
+same way. A monitor *error* (timeout, socket gone) says the failed port's outcome is unknown.
+Any non-empty HMP reply counts as a refusal, since success is an empty reply.
+
+**CLI isolation.** `set --link` refuses the other `set` flags. A device-mode power cycle starts a
+new QEMU and would silently undo a link fault, a package install reboots the guest under it, and
+`--qemu-arg` needs a stopped machine. One call stays one kind of change.
+
 ### Background is not detachment, and `--bg` never claimed to be
 
 `spawnQemu()` backgrounds QEMU and calls `unref()`. That is enough for the parent to

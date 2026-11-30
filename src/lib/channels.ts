@@ -86,12 +86,18 @@ export function cleanMonitorResponse(raw: string): string {
 }
 
 /** Send a command to the QEMU monitor and return the cleaned response
- *  (command echo and ANSI control sequences stripped — see cleanMonitorResponse). */
+ *  (command echo and ANSI control sequences stripped — see cleanMonitorResponse).
+ *
+ *  By default a socket that closes after the command was written resolves with what
+ *  arrived, because that is how `quit` ends. `requirePrompt` makes that close an error
+ *  instead: for a command whose success is an empty reply (`set_link`), a close before
+ *  the next `(qemu)` prompt is not evidence the command ran (#334 review). */
 export async function monitorCommand(
 	machineDir: string,
 	command: string,
 	timeoutMs: number = MONITOR_FAST_QUERY_TIMEOUT_MS,
 	portBase?: number,
+	options?: { requirePrompt?: boolean | undefined },
 ): Promise<string> {
 	const socketPath = channelPath(machineDir, "monitor");
 	if (!channelFileExists(socketPath)) {
@@ -153,7 +159,12 @@ export async function monitorCommand(
 		// This is the normal outcome for `quit` — no further (qemu) prompt is sent.
 		socket.on("close", () => {
 			clearTimeout(timeout);
-			if (sentCommand) {
+			if (sentCommand && options?.requirePrompt) {
+				reject(new QuickCHRError(
+					"PROCESS_FAILED",
+					`Monitor closed after "${command}" was sent, before QEMU answered — ${summarizeMonitorPhases(phases)}`,
+				));
+			} else if (sentCommand) {
 				resolve(cleanMonitorResponse(buffer.replace(/\(qemu\)\s*/g, "")));
 			} else {
 				reject(new QuickCHRError(

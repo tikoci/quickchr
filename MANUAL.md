@@ -639,6 +639,7 @@ flags that were asked for so it can be run as given.
 | `--clear-qemu-args` | Drop the recorded QEMU passthrough args. Stopped only. |
 | `--receive <spec>` | Reserve a guest→host receive port (repeatable). Running or stopped; no restart. §7 "Receive slots". |
 | `--no-receive <name>` | Drop a receive slot by name (repeatable). Applied before `--receive`. |
+| `--link <etherN>=up\|down` | Drop or restore carrier on this machine's own NIC (repeatable). Running only; not combinable with the other flags. §7 "Link state". |
 
 **Device-mode restarts the machine.** RouterOS only applies a device-mode change
 across a power cycle, and quickchr owns the power button — which is why this lives
@@ -1632,6 +1633,45 @@ quickchr start lab && quickchr inspect lab | jq .receive   # running only: { "tz
   Add slots before a foreground boot (`start <name> --fg --receive …` records them),
   or run in the background.
 - `--forward tzsp` is refused with a pointer to `--receive`: a forward is host→guest.
+
+### Link state (`set --link`, `link()`)
+
+Drop or restore carrier on a running machine's own NIC, for cable-pull and
+silent-member faults. It is QEMU's `set_link`, addressed by port name:
+
+```sh
+quickchr set lab --link ether2=down                   # one port
+quickchr set lab --link ether2=down --link ether3=up  # several; the last value per port wins
+```
+
+```ts
+await chr.link("ether2", "down");
+await chr.link({ ether2: "up", ether3: "down" });
+```
+
+- **`etherN` is the NIC's default RouterOS name**: ether1 is the first
+  `--add-network`. It still means that NIC after the guest renames it. Bridge,
+  bond and guest-chosen names are not looked up, and `--qemu-arg` passthrough NICs
+  are not addressable. A port past the last quickchr NIC is refused.
+- **Only this machine's end changes.** A socket link has no shared wire, so the far
+  end keeps carrier. One end down is a *silent member*: the peer still has link and
+  only its protocol timeouts notice. A *cable pull* is a `--link …=down` on both
+  machines. `stop()` is a power cut and does not change the far end either.
+- **Runtime only.** Nothing is saved. A new QEMU launch (`start`, or a
+  device-mode power cycle) brings every NIC up. A guest reboot inside the same
+  QEMU, such as a package install's activation reboot, is not a new launch.
+  Repeating a state is a no-op.
+- **RouterOS config is not touched.** The port stays enabled (`disabled=no`); it
+  loses carrier (`running=no`), as with an unplugged cable.
+- **Validated first, then applied in order.** Every port and state is checked before
+  any changes. QEMU applies each port on its own, so if one fails the error names
+  the ports already changed and those not attempted; nothing is rolled back.
+- **Running only** (`MACHINE_STOPPED` otherwise). `set --link` can't be combined with
+  the other `set` flags, so a runtime fault isn't mixed with a reboot or a
+  stopped-only change in one call. A foreground
+  session (`start --fg`) holds the machine lock, as for `--receive`.
+
+`examples/mlag/` uses both forms for its cable pulls and silent members.
 
 ### Named L2 sockets
 
