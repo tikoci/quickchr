@@ -156,8 +156,11 @@ describe("parseLinkAssignments", () => {
 describe("linkFlagValues", () => {
 	test("every occurrence, in order, with both spellings", () => {
 		expect(linkFlagValues(["lab", "--link", "ether2=down", "--link=ether3=up"])).toEqual({ values: ["ether2=down", "ether3=up"] });
-		// Another value flag's value is not read as a link.
+		// A value flag missing its value does not swallow the following --link.
 		expect(linkFlagValues(["lab", "--name", "--link", "x"]).values).toEqual(["x"]);
+		// A flag-looking value in another flag's equals form is that flag's, not a link.
+		expect(linkFlagValues(["lab", "--qemu-arg=--link", "--link", "ether2=up"])).toEqual({ values: ["ether2=up"] });
+		expect(linkFlagValues(["lab", "--qemu-arg=--no-link"])).toEqual({ values: [] });
 		expect(linkFlagValues(["lab", "--package", "--link"]).error).toContain("missing its value");
 		expect(linkFlagValues(["lab", "--account", "x", "--link", "ether2=up"]).values).toEqual(["ether2=up"]);
 		expect(linkFlagValues(["lab", "--", "--link"])).toEqual({ values: [] });
