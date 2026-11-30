@@ -37,13 +37,19 @@ const MATRIX: Array<Port & { input: NetworkInput }> = [
 async function cleanup(): Promise<void> {
 	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 	const existing = QuickCHR.get(NAME);
+	let removeError: unknown;
 	if (existing) {
-		try { await existing.stop(); } catch { /* ignore */ }
-		try { await existing.remove(); } catch { /* ignore */ }
+		// stop() may refuse a machine that is already stopped; remove() is what must succeed.
+		try { await existing.stop(); } catch { /* already stopped */ }
+		try { await existing.remove(); } catch (e) { removeError = e; }
 	}
 	_resetSocketCache();
 	for (const link of LINKS) {
 		try { removeNamedSocket(link); } catch { /* not created */ }
+	}
+	// Sockets are cleaned either way; a machine left behind fails the run instead of passing.
+	if (QuickCHR.get(NAME)) {
+		throw new Error(`cleanup left machine ${NAME} behind`, { cause: removeError });
 	}
 }
 
