@@ -736,3 +736,21 @@ export function removeSocketMember(name: string, machineName: string): void {
 		}
 	});
 }
+
+/** Drop `machineName` from every named socket that lists it, as a member or as an
+ *  endpoint holder. Returns the names of the links it was dropped from.
+ *
+ *  For a machine with no readable `machine.json` (#350): `start()` joins its links
+ *  before it first saves state, so a start killed in between leaves a directory that
+ *  cannot say which links it joined — the registry is the only record. Each entry is
+ *  changed through {@link removeSocketMember}, which re-reads it under its own lock, so
+ *  a scan that saw a stale copy changes nothing it should not. */
+export function releaseSocketMemberships(machineName: string): string[] {
+	const released: string[] = [];
+	for (const entry of listNamedSockets()) {
+		if (!entry.members.includes(machineName) && !entry.endpoints?.includes(machineName)) continue;
+		removeSocketMember(entry.name, machineName);
+		released.push(entry.name);
+	}
+	return released;
+}

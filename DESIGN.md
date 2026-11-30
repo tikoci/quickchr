@@ -1084,6 +1084,28 @@ syscall, and loopback multicast fails independently of egress. The lesson is the
 section already argues elsewhere — the answer came from running the commands on the actual
 host, not from reasoning about what a sandbox is likely to permit.
 
+### The registry is the only record of a half-started machine's links (#350)
+
+`start()` joins its named sockets (`registerSocketMembers()`) before its first
+`saveMachine()`, because the resolver needs the slot. A start killed in that window
+leaves a machine directory with no `machine.json` whose name is still in each link's
+`members` and `endpoints`, and nothing else records which links those are. So
+`removeOrphan()` scans the registry and drops the name from every entry that lists it
+(`releaseSocketMemberships()`, each entry under its own lock, as the normal remove path
+does). It runs after the #294 live-QEMU refusals, so a refused removal changes nothing,
+and before `removeState()`, while the machine lock is still held: once the directory is
+gone the name is free, and a new machine of the same name could join a link first and
+lose its claim.
+
+**Not done: treating a member that names no machine as stale.** A link already stuck by a
+removal before this fix still lists a machine that has no directory at all, and
+`networks sockets remove` still refuses it. Dropping such members inside
+`removeNamedSocket()` would be safe for quickchr's own starts — `start()` holds the
+machine directory and its lock before it joins a link — but `removeNamedSocket()` is
+public library API (#336) whose contract is "refuses while any member is listed", and
+the registry does not otherwise know what a member name refers to. That is left as a
+separate decision rather than folded into this fix.
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in

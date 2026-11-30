@@ -87,7 +87,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, getSocketSlot } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -3830,6 +3830,15 @@ export class QuickCHR {
 					`If PID ${live.pid} is this machine's QEMU, stop it; if it is not, delete ${shellQuote(pidfile)}. Then run 'quickchr remove ${shellQuote(name)}' again.`,
 				);
 			}
+			// start() joins its named sockets before its first saveMachine(), so a start
+			// killed in between left this name in those links' members and endpoints, and
+			// with no machine.json nothing else knows which links. Left there, the link can
+			// never be removed (#350). Released here, after the liveness refusals and
+			// while the machine lock is still held: once removeState() frees the name, a
+			// new machine with the same name could join a link before this ran, and would
+			// lose its own claim. A release that throws deletes nothing, so a retry of
+			// remove finishes the job.
+			releaseSocketMemberships(name);
 			removeState(name);
 			return true;
 		} finally {
