@@ -896,7 +896,7 @@ the `listen-connect` column, measured later on `windows-x86`/TCG, CHR 7.24.4 (se
 
 | | `mcast` | `listen-connect` | `dgram` over unix |
 |---|---|---|---|
-| start order | any | listener first | **either end first** |
+| start order | any | listener first (the legacy `socket` pair measured here; on QEMU 8.0+ either end, #356) | **either end first** |
 | frames verified | broken on macOS | ICMP both ways | ICMP both ways, plus MNDP and IPv6 ND |
 | host ports | a multicast group | a TCP port | none |
 | send call | unconnected `sendto()`, `AF_INET` | TCP `send()` | `send()`, `AF_UNIX` |
@@ -966,7 +966,10 @@ A consequence worth stating, because it is easy to document wrongly: the roles a
 fixed when the two machines *first* join, so `listen-connect` still has a start order
 afterwards — the listening machine must be up before the connecting one, since
 `connect=` fails silently and never retries. `dgram` has no ordering constraint at any
-point. A claim is also released if the launch that made it never reaches persisted
+point. (Since #356 that holds only for the legacy backend, which quickchr now emits on
+QEMU 7.2 or an unreadable version. On QEMU 8.0+ a `listen-connect` link is a `-netdev
+stream` pair whose connector retries, so it has no start order either, and a listener
+that restarts gets its peer back; see `qemu.instructions.md`.) A claim is also released if the launch that made it never reaches persisted
 state, so a start that fails after claiming an endpoint does not leave a link occupied
 by a machine that is not running. The invariant is the plain one — **a machine that is
 not running holds no endpoint** — and every path that reaches "stopped" has to honour
@@ -1113,8 +1116,75 @@ spelling, so both are released. On a case-sensitive one they are two directories
 other machine's claim is kept.
 
 **Links already stuck** by a removal before this fix still list a machine that has no
-directory at all. #352 settles that separately: such members are pruned when a link is
-removed or joined, and `doctor` reports them.
+directory at all. #352 settles that separately; see the next section.
+
+### Dead named-socket members are pruned where membership decides something (#352, decided 2026-11-30)
+
+A registry member is **dead** when nothing that could be its machine directory
+(`getMachineDir(name)`) exists: `isDeadMember()` counts a missing path (`ENOENT`), a parent
+that isn't a directory (`ENOTDIR`), and a path that is something other than a directory (a
+regular file, which `quickchr remove` can't clear either). A path that can't be stat'ed for
+another reason (permissions) is kept. That can only be a leftover. Every member
+comes from quickchr's own `start()`, which creates the machine directory and holds its lock
+before it joins; a normal removal releases memberships before it deletes the directory; and
+the package root exports no way to add a member. A directory with no readable
+`machine.json` is **not** dead: it may be a start in progress, or a half-created machine that
+`quickchr remove` clears (with its memberships, after #351). Pruning it would take an end
+out from under a start that is about to spawn QEMU on it.
+
+A dead member does harm in exactly two places, and is pruned in exactly those two:
+
+- **`removeNamedSocket()`** drops dead members under the entry lock, then refuses while
+  any machine is left, as a member **or** as an endpoint holder: removing the entry unlinks
+  the endpoint sockets, so a live holder missing from `members` still counts. The error
+  names only live machines. Its signature and return value are unchanged.
+- **`joinNamedSocket()` into a full two-member link** drops dead holders (never the joiner
+  itself) under the same lock before refusing. A link with a free end, and `mcast`, are
+  never pruned here. `start()`'s pre-flight `assertNamedSocketsHaveRoom()` runs before any
+  I/O and only reads, so it doesn't count a dead holder as holding an end; the join does the
+  write.
+
+Nowhere else: `getNamedSocket()`, `listNamedSockets()` and `doctor` only read, and nothing
+prunes in the background. `addSocketMember()`, an internal and test helper, doesn't prune
+either. The prune shares `dropMembers()` with #351's `releaseFromEntry()`, reads the entry
+fresh from disk under its lock, and writes through `saveEntry()`, so this process's own
+Windows read-after-write handling (`OWN_WRITE_GRACE_MS`) still covers the result. Unlike a
+release it never deletes the entry, even an auto-created one left empty: its caller is about
+to join it or remove it. A link with no dead members isn't written at all. `saveEntry()`
+writes to the record's own `name` while only the requested link's lock is held, so a record
+whose `name` doesn't name its own file is refused with `STATE_ERROR` instead of pruned: the
+write would overwrite a different link. A spelling that differs only in case counts as its
+own where the filesystem folds case (`socket::LAB` reading `lab.json` on macOS or Windows),
+so the lock, the write and the cleanup all land on one file. That is checked twice, on
+inodes compared as bigints (OverlayFS inodes can exceed 2^53): both spellings must reach the
+lock file the caller just created exclusively, and the registry file must be one regular
+file with one link. A symlink, hard link or bind mount doesn't count: it has its own lock,
+and a write through the record's name would land on the other entry. A `name` that isn't a
+string never counts. The same refusal guards every other
+write that reads a record under one name's lock: a join or `addSocketMember()` checks before
+it claims an end, even when a free end means no prune; a leave checks before it drops a
+machine the record lists; and a machine's removal (#351's strict read) checks too. A leave
+from a link that doesn't list the machine writes nothing, so it keeps even an empty
+auto-created entry. Deleting a link is not a rewrite: `networks sockets remove` deletes the
+file it was asked for, whatever its record says, once nothing holds it and no dead member
+needs a rewrite to drop.
+
+A start propagates the refusal, and a registry lock timeout, as it does a full link — on an
+`mcast` link too, whose membership is what keeps the link from being removed while in use —
+instead of warning and spawning with no endpoint claimed. Its rollback releases only the
+links it joined: a link it never reached may hold a membership from before.
+
+The pruned names surface through internal helpers, not the package root: the CLI's
+`networks sockets remove` calls `removeNamedSocketPruning(link, onPrune)`, the same
+single-lock removal with a callback, and prints `staleMemberMessage()` to stderr for each
+member dropped (before a refusal too, since the prune is kept); and `start()` passes an
+`onPrune` callback that sends the same line to its logger's `warn`. One lock covers the
+prune and the removal, so a member that dies between two passes can't be dropped unnamed. `doctor` adds a **Named sockets** warning from
+`findSocketMemberIssues()`, a lock-free read that creates nothing, listing dead members
+(cleared by the next remove of that link, or by a start that finds both of its ends taken;
+on an `mcast` link or one with a free end, only the remove clears it) and members whose directory has no
+`machine.json` (cleared by `quickchr remove <name>`). It is silent when every member is
+consistent.
 
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 

@@ -96,6 +96,7 @@ afterEach(async () => {
 describe("removeOrphan releases named-socket membership (#350)", () => {
 	test("clears the directory and the membership, and the link can then be removed", () => {
 		createNamedSocket("lab", { mode: "dgram" });
+		mkdirSync(getMachineDir("lab-a"), { recursive: true }); // a live machine, not a dead member (#352)
 		addSocketMember("lab", "lab-a");
 		const dir = halfStarted("lab-b", ["lab"]);
 		expect(getNamedSocket("lab")?.members).toEqual(["lab-a", "lab-b"]);

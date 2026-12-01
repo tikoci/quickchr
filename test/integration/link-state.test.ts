@@ -19,8 +19,10 @@ import { bootTestTimeout } from "./timeouts.ts";
  * the call is idempotent, that the guest's admin config is untouched, and that a new
  * QEMU launch starts with every link up.
  *
- * A listen-connect link (Windows) strands its connectors when the listener restarts,
- * so A (first to start, the listener) is never restarted; B is.
+ * On QEMU 7.2 a listen-connect link (the Windows default) strands its connector when the
+ * listener restarts, so A (first to start, the listener) is never restarted; B is. On
+ * QEMU 8.0+ the link would survive either (#356), but the test keeps the order that
+ * works on both.
  */
 
 const SKIP = !process.env.QUICKCHR_INTEGRATION;

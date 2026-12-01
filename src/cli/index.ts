@@ -3200,7 +3200,7 @@ async function showInterfaces() {
 }
 
 async function handleSockets(argv: string[]) {
-	const { listNamedSockets, createNamedSocket, removeNamedSocket, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
+	const { listNamedSockets, createNamedSocket, removeNamedSocketPruning, staleMemberMessage, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport } = await import("../lib/network.ts");
 	const { bold, dim, table: fmtTable } = await import("./format.ts");
 
@@ -3293,7 +3293,8 @@ async function handleSockets(argv: string[]) {
 			console.error("Usage: quickchr networks sockets remove <name>");
 			process.exit(1);
 		}
-		const removed = removeNamedSocket(name);
+		// Name each dead member dropped (#352), before the result or the refusal.
+		const removed = removeNamedSocketPruning(name, (member) => console.error(staleMemberMessage(member)));
 		if (removed) {
 			console.log(`Removed named socket: ${bold(name)}`);
 		} else {
@@ -3349,8 +3350,14 @@ Transports:
   dgram            A pair of unix datagram sockets. No ports, no UDP syscalls,
                    and either machine may start first. Two machines. POSIX only.
   listen-connect   A TCP pair on loopback. Two machines; the first to join takes
-                   the listening end and keeps it, and must be started first
-                   thereafter. The Windows default.
+                   the listening end and keeps it. With QEMU 8.0 or newer the
+                   connecting end retries, so either machine may start first
+                   and either may restart. (A connecting machine that an older
+                   quickchr started doesn't retry until it starts again.)
+                   With QEMU 7.2, or a QEMU whose
+                   version quickchr can't read, the listening machine must be
+                   started first, and must not restart under a running peer.
+                   The Windows default.
   mcast            UDP multicast — the only N-way segment, but broken on macOS
                    and in UDP-blocked sandboxes, and silent when it fails.
 

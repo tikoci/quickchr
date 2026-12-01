@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { formatNetworks } from "../../src/cli/format.ts";
 import { describeSocketTransport, qemuSupportsDgram } from "../../src/lib/network.ts";
+import { getMachineDir } from "../../src/lib/state.ts";
 import {
 	_resetSocketCache,
 	addSocketMember,
@@ -261,6 +262,9 @@ describe("a machine that is not running holds no endpoint", () => {
 		const { registerAndResolveNetworks } = await import("../../src/lib/quickchr.ts");
 		createNamedSocket("link-a", { mode: "dgram" });
 		createNamedSocket("link-b", { mode: "dgram" });
+		// Live holders: a holder with no machine directory is dead, and the join would
+		// drop it and take its end (#352).
+		for (const m of ["other1", "other2"]) mkdirSync(getMachineDir(m), { recursive: true });
 		addSocketMember("link-b", "other1");
 		addSocketMember("link-b", "other2");
 

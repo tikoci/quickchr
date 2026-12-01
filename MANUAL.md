@@ -121,6 +121,13 @@ than the current long-term release. The exit code still reflects `ok`.
 
 `doctor` reports the tested Bun pin and warns when the running runtime is older.
 
+A **Named sockets** warning appears only when a link lists a member with no machine
+behind it, and names the fix for each. A member whose machine directory is gone is
+dropped by the next `quickchr networks sockets remove <link>`, or by a start that needs
+its end of the link. A member whose directory has no readable `machine.json` is never
+dropped (it may be a start in progress); `quickchr remove <name>` clears the directory
+and its memberships. The check only reads.
+
 ![quickchr doctor output](./docs/images/doctor-demo.gif)
 
 Use this whenever a `start` fails — the diagnostic almost always points
@@ -1692,7 +1699,7 @@ you never have to open a file under the data dir to find out what your link is.
 | `--mode` | Transport | Machines | Start order | Notes |
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
-| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | the listening end first | the first machine to *join* takes the listening end and keeps it; a connector never retries, so start that machine first |
+| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
 | `mcast` | UDP multicast on `230.0.0.1` | any number | any | the only N-way segment — **and the only one that fails silently** |
 
 `mcast` is worth the warning it prints at create time. Three separate hazards, all with
@@ -1711,12 +1718,27 @@ Use it when you genuinely need more than two machines on one segment, give it a 
 its own, and check the link before you trust it. For two machines, `dgram` is both
 confined to the filesystem and able to refuse a bad configuration up front.
 
-The two-machine modes hold their ends in named slots, so a machine that stops and
-starts again comes back on the same end. That is what makes a restart safe, and it is
-also why `listen-connect` has a start order at all: the roles are fixed when the two
-machines first join, and from then on the listening end has to be running before the
-connecting one starts, because QEMU's `connect=` fails silently and never retries.
-`dgram` has no such constraint — either end may start first, every time. A third machine is refused, with a pointer
+The two-machine modes hold their ends in numbered slots. A running machine holds its
+slot; a stopped one gives it up, and a start takes the first free slot. So a machine that
+stops and starts again while its peer is running gets its own end back, which is what makes
+a restart safe. If both machines stop, the ends are handed out again in the order they next
+start: for `listen-connect`, the first to start listens.
+
+With QEMU 8.0 or newer quickchr builds a `listen-connect` link as a `-netdev stream` pair
+whose connecting end retries (every 200 ms on QEMU 9.2+, every second on 8.0–9.1), so
+either end may start first, and either may stop and start again while the other keeps
+running. A machine keeps the netdev it was started with: a connecting end that an older
+quickchr started doesn't retry until it is stopped and started with this one. With QEMU 7.2,
+or a QEMU whose version quickchr can't read, it builds the older
+`socket` pair, where `connect=` fails silently and never retries: the listening end has to
+be running before the connecting one starts, and if the listening machine restarts under a
+running peer, the link stays down until the peer restarts too. On QEMU 8.0+ a listening
+port that something else holds is refused at start (`NETWORK_UNAVAILABLE`); the older pair
+fails the same way when QEMU starts. quickchr checks the port before starting QEMU, and for a
+background start also waits for QEMU to report the listener bound. A foreground start gets the
+first check only, and QEMU 8.x can't report "bound" apart from "still binding", so there the
+second check catches only a bind that has already failed. `dgram` has no ordering constraint — either end may
+start first, every time. A third machine is refused, with a pointer
 to `--mode mcast`:
 
 ```console
@@ -1727,9 +1749,28 @@ segment with 'quickchr networks sockets create <name> --mode mcast'.
 ```
 
 quickchr unregisters socket members on `stop`/`remove`/`clean`, which frees the end
-for another machine. `networks sockets remove` refuses a link that still has members —
+for another machine. `networks sockets remove` refuses a link that still has members (or a machine holding one of its ends) —
 removing it unlinks the endpoint sockets, which would kill a running link without
 saying so.
+
+A member whose machine directory no longer exists (left by a start that was killed, on
+a release before the #351 fix, or by a directory deleted by hand) can't be stopped, so
+it doesn't count. `networks sockets remove` drops such members first, one stderr line each, then
+applies the rule above to the members left:
+
+```console
+$ quickchr networks sockets remove lab-sw1
+dropped stale member chr9 (machine no longer exists)
+Removed named socket: lab-sw1
+```
+
+A start into a link whose two ends are taken does the same before it refuses, and
+prints the same line; if both ends are still held, the error names only the live
+holders. A member whose directory exists without a readable `machine.json` is never
+dropped, since it may be a start in progress: `quickchr remove <name>` clears it.
+`quickchr doctor` lists both kinds, with the commands that clear them. Nothing else
+prunes dead members (`stop`, `remove` and `clean` still release their own machine's
+membership as usual): `list` and the library lookups only read.
 
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket
@@ -1760,7 +1801,7 @@ try {
     await QuickCHR.add({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
     mine.push(name);
   }
-  // One at a time: on Windows' default (listen-connect) the listener starts first.
+  // One at a time: on QEMU 7.2, Windows' default (listen-connect) needs the listener first.
   for (const name of mine) await QuickCHR.start({ name });
   // … use the link …
 } finally {
@@ -1777,7 +1818,8 @@ try {
 reconfigures a link) and `INVALID_NETWORK` for an option that is unknown, out of range or
 does not apply to the mode — checked at runtime, before anything is written, so a
 JavaScript caller gets the same refusals as the CLI. `removeNamedSocket` returns `false`
-for a name that does not exist and throws `STATE_ERROR` while a machine is on the link.
+for a name that does not exist; it drops members whose machine no longer exists, then
+throws `STATE_ERROR` while any member is still listed.
 The returned entries describe the registry; they are copies, and changing one changes
 nothing.
 

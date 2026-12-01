@@ -24,16 +24,16 @@ import { bootTestTimeout } from "./timeouts.ts";
  *      question that gated the decision, since the earlier probe confirmed only that
  *      both processes *started*;
  *   2. start order genuinely does not matter, which is the whole reason it beat the
- *      TCP pair (a `connect=` netdev with no listener runs happily and silently never
- *      links, and never retries);
+ *      legacy TCP pair (a `connect=` netdev with no listener runs happily and silently
+ *      never links, and never retries; on QEMU 8.0+ quickchr's TCP pair retries, #356);
  *   3. a machine can stop and start again without the link going dead — the failure
  *      the old member-count role derivation caused.
  *
- * The connector-first case is the one that matters: it is exactly the case
- * `listen-connect` cannot serve.
+ * The connector-first case is the one that matters: it is exactly the case the legacy
+ * `listen-connect` pair (QEMU 7.2) cannot serve. listen-connect-reconnect.test.ts covers
+ * it for the stream pair quickchr builds on QEMU 8.0+.
  *
- * The Windows arm cannot claim any of those three — `listen-connect` has a start order
- * and no reconnect — so it proves the thing that is actually unproven there: that the
+ * The Windows arm proves the thing that was unproven there: that the
  * default a Windows user gets from `networks sockets create <name>` carries frames at
  * all. Until #166 the mode was unreachable (`isFirst` was never true, so nobody ever
  * listened), and DESIGN.md's transport table still records it as never measured.
@@ -235,9 +235,8 @@ describe.skipIf(SKIP || !IS_WINDOWS)("named socket default transport — listen-
 		expect(created.port).toBe(port);
 
 		try {
-			// Start order is load-bearing, unlike the dgram arm: slot 0 takes `listen=`
-			// and slot 1 `connect=`, and a `connect=` with nothing listening runs on
-			// silently and never retries. Slot 0 must therefore also start first.
+			// Listener first: with QEMU 7.2's legacy pair a `connect=` with nothing
+			// listening never retries. On 8.0+ the order doesn't matter (#356).
 			listener = await QuickCHR.start({
 				...imageTarget(),
 				background: true,
@@ -271,9 +270,7 @@ describe.skipIf(SKIP || !IS_WINDOWS)("named socket default transport — listen-
 			removeNamedSocket(LC_LINK);
 		}
 		expect(getNamedSocket(LC_LINK)).toBeUndefined();
-		// No restart leg here, deliberately. QEMU's `listen=` accepts one peer and the
-		// reconnect is not modelled, so a restart is a known-dead case for this
-		// transport (DESIGN.md, "What the transports actually do") — which is exactly
-		// why `dgram` is the default everywhere it exists.
+		// No restart leg here: listen-connect-reconnect.test.ts covers start order and a
+		// listener restart on every platform, where QEMU builds the reconnecting pair (#356).
 	}, bootTestTimeout({ boots: 2 }));
 });

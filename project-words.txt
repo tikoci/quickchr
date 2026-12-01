@@ -45,6 +45,7 @@ bak
 basicauth
 bavail
 bcfg
+bigints
 bigsnap
 binfmt
 biome
@@ -244,6 +245,7 @@ inaddr
 indev
 initcall
 initialise
+inodes
 insmod
 inttest
 invis
@@ -298,6 +300,7 @@ lru
 lsb
 lsp
 machdep
+macaddr
 mactelnet
 macvlan
 makefiles
@@ -670,6 +673,7 @@ EACCES
 EBUSY
 EHOSTUNREACH
 ENETUNREACH
+ENOTDIR
 guestfwd
 ipfix
 netflow

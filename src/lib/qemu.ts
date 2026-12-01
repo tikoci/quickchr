@@ -200,7 +200,7 @@ export function buildNetworkArgs(
 			);
 		} else if (typeof spec === "object" && spec.type === "socket-listen") {
 			args.push(
-				"-netdev", `socket,id=${id},listen=:${spec.port}`,
+				"-netdev", `socket,id=${id},listen=127.0.0.1:${spec.port}`,
 				...deviceArgs(net),
 			);
 		} else if (typeof spec === "object" && spec.type === "socket-connect") {

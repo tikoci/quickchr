@@ -169,9 +169,11 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 
 /**
  * Boot order for a two-member TCP link (`listen-connect`, the Windows transport). A link's first
- * machine listens and its second connects, and a connector must start after its listener. A
- * connector that restarts reconnects, but a listener that restarts strands its connectors, so
- * switch1 — the machine the power faults restart — joins every one of its links last.
+ * machine listens and its second connects. With QEMU 8.0 or newer quickchr makes the connector
+ * retry (#356), so neither the order nor which end restarts matters. With QEMU 7.2 a connector
+ * must start after its listener, and a listener that restarts strands its connectors, so the
+ * lab keeps this order on every QEMU: switch1, the machine the power faults restart, joins
+ * every one of its links last.
  */
 const SEQUENTIAL_ORDER: Role[] = ["switch2", "host1", "host2", "switch1"];
 

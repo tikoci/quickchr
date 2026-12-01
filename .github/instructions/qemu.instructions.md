@@ -71,7 +71,7 @@ macOS **arm64 guests never auto-select HVF** — see the Apple Silicon note belo
 ## Networking
 
 - User mode: `-netdev user,id=net0,hostfwd=...`
-- Socket (inter-VM L2): `-netdev dgram,id=net1,local.type=unix,local.path=...,remote.type=unix,remote.path=...` (default), or `-netdev socket,id=net1,listen=:4001` / `connect=127.0.0.1:4001`, or `-netdev socket,id=net1,mcast=230.0.0.1:4001`
+- Socket (inter-VM L2): `-netdev dgram,id=net1,local.type=unix,local.path=...,remote.type=unix,remote.path=...` (default), or `-netdev socket,id=net1,listen=127.0.0.1:4001` / `connect=127.0.0.1:4001` (loopback; a bare `listen=:port` binds every interface, #355), or `-netdev socket,id=net1,mcast=230.0.0.1:4001`
 - socket_vmnet (macOS, preferred): `-netdev stream,id=net0,server=off,addr.type=unix,addr.path=<socket>[,reconnect-ms=1000]` — QEMU (7.2+) connects to the daemon socket itself; no `socket_vmnet_client` wrapper, any number of such NICs per VM. `reconnect-ms` needs 9.2+ (the seconds-based `reconnect` is removed in current QEMU). A missing socket does not fail QEMU at startup, so check the daemon before spawning. Daemon runs as root, QEMU runs unprivileged
 - vmnet-shared (macOS, fallback): `-netdev vmnet-shared,id=net0` — requires entire QEMU as root
 - vmnet-bridged (macOS, fallback): `-netdev vmnet-bridged,id=net0,ifname=en0` — requires root
@@ -87,7 +87,7 @@ docs do not say any of it.
 
 | | `mcast` | `listen-connect` | `dgram` over unix |
 |---|---|---|---|
-| start order | any | listener first | either end first |
+| start order | any | either end first (QEMU 8.0+); listener first (7.2) | either end first |
 | host port | multicast group | TCP port | none |
 | UDP syscalls | yes | no | no |
 | machines | any | 2 | 2 |
@@ -95,7 +95,9 @@ docs do not say any of it.
 
 - **`connect=` to a dead port is not an error.** QEMU runs on, logs nothing, exits
   non-zero never, and does not retry when the listener appears later. Starting the
-  connector first means the link never forms, in silence.
+  connector first means the link never forms, in silence. This is the legacy
+  `listen-connect` backend, which quickchr now emits only on QEMU 7.2 or an unreadable
+  version (#356); on 8.0+ the connector is a retrying `-netdev stream` (below).
 - **`listen=` accepts exactly one peer** and keeps the listening socket open, so a
   third member's TCP connect succeeds at the kernel level and then receives nothing.
 - **A duplicate `dgram` `local.path` silently steals the link.** The second QEMU
@@ -247,16 +249,61 @@ from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPO
   `qom-set` is refused after realize. `-global` reaches every virtio-net-pci that doesn't set
   the property, including ether1.
 
-### A restarted `listen-connect` listener strands its connector
+### `listen-connect` is a reconnecting `stream` pair on QEMU 8.0+ (#356)
 
-A restarted connector reconnects to a live listener and the link works again (MLAG lab: the
-power-cycled switch rejoined on every TCP link, Linux QEMU 11.1.2 and windows-x86 CI). A
-restarted *listener* does not get its peer back: `connect=` never retries (above), so the
-surviving connector stays disconnected — reproduced with two QEMU processes in the #333
-review. So whenever one end of a link restarts while its peer keeps running, the restarting end
-must be that link's connector (join it last). Machines on disjoint links can each be the
-connector of their own links; a link whose *both* ends restart at different times, or whose
-listener must restart, needs a transport that reconnects (#336).
+quickchr picks the netdev behind a named `listen-connect` link by QEMU version, in
+`listenConnectNetdev()` (`network.ts`). The persisted mode, slots and port don't change.
+
+| QEMU | listener (slot 0) | connector (slot 1) |
+| --- | --- | --- |
+| 9.2+ | `stream,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=<p>` | same, `server=off,reconnect-ms=200` |
+| 8.0–9.1 | same | same, `server=off,reconnect=1` |
+| 7.2, older, or unreadable | `socket,listen=127.0.0.1:<p>` | `socket,connect=127.0.0.1:<p>` |
+
+On the stream pair either end may start first, and either may restart while the other keeps
+running: the connector reattaches with its QEMU unchanged. On the legacy pair a restarted
+connector reconnects to a live listener, but a restarted *listener* strands its connector for
+good (`connect=` never retries), so the restarting end must be that link's connector (join it
+last), and the listener must be up before the connector starts. A retrying stream client with
+no peer writes nothing to stderr or `qemu.log` (checked on QEMU 11.1.2).
+
+**A stream listener binds asynchronously, and QEMU keeps running when the bind fails.** A port
+already in use exits a legacy `socket,listen=` at startup; a stream listener just records the
+failure in `info network`. So quickchr checks the port before every spawn
+(`assertStreamListenPortsFree`), and after every background spawn (first launch, the
+hardware-accel retry, the device-mode power cycle; `spawnCheckedQemu()`) polls `info network`
+for up to 10 s, stopping QEMU on a failure or if the listener never settles. The status text
+changed in QEMU 9.0 (`net/stream.c`):
+
+| QEMU | binding | bound, no peer | failed | connected |
+| --- | --- | --- | --- | --- |
+| 9.0+ | `initializing` | `listening` | `error: <detail>` | peer address |
+| 8.x | (empty) | (empty) | `connection error` | peer address |
+
+On 8.x an empty status can't tell binding from bound, so it counts as bound; spawnQemu()'s 1.5 s
+early-exit wait comes first, so the check is best effort there (a bind delayed past it that then
+fails is missed). A foreground spawn blocks until QEMU exits and gets the pre-spawn check only.
+On a failed check quickchr stops QEMU and waits for it to exit before marking the machine stopped
+(`spawnCheckedQemu()`).
+
+Measured by `test/lab/tcp-pair-recovery/` (bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on
+Linux, 11.1.3 on macOS, 11.1.0 on Windows; guest frames on Linux 11.1.2 and Windows 11.1.0):
+
+- **Only the connector decides recovery.** A `-netdev stream,server=off,…` connector with a
+  reconnect option reattaches to a restarted listener with its own QEMU unchanged. QEMU reports
+  the connection whether the listener is `stream,server=on` or legacy `socket,listen=`; frames
+  were proven only for a stream pair, where the survivor's first ping after the restarted
+  listener's `start()` returned was answered within 5 ms (Linux) and 35 ms (Windows). A legacy
+  `connect=` connector never reattaches, to either kind of listener.
+- **The reconnect spelling depends on the QEMU version** (schema, `qapi/net.json`):
+  `reconnect=<s>` from 8.0, `reconnect-ms=<ms>` from 9.2, and `reconnect=` removed in 10.2.
+  Each is rejected at start with `Parameter '…' is unexpected` where it doesn't exist (seen on
+  8.2.2, 10.2.1 and 11.x). 7.2's stream netdev has neither.
+- **A dead TCP pair is not loss of carrier.** While its peer is stopped, the survivor's port stays
+  `running` on either backend: the guest sees silence. A manual `set_link off` on the connector's
+  NIC survives the listener reconnecting (the only fault case run).
+- **`socket,listen=:<port>` binds every interface** (`0.0.0.0`, or `*` on macOS), not loopback.
+  quickchr's connector always uses `127.0.0.1`, so `listen=127.0.0.1:<port>` loses nothing.
 
 ### Named socket endpoints are slots, never derived from live membership
 

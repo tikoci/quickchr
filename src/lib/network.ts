@@ -1136,15 +1136,149 @@ function resolveSocketNamed(
 		};
 	}
 
-	const netdevArg = slot === 0
-		? `socket,id=${config.id},listen=:${entry.port}`
-		: `socket,id=${config.id},connect=127.0.0.1:${entry.port}`;
+	if (entry.port === undefined) {
+		throw new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`Named socket "${name}" is a listen-connect link with no port in its record. ` +
+			`Recreate it with 'quickchr networks sockets remove ${name}' and 'quickchr networks sockets create ${name} --mode listen-connect'.`,
+		);
+	}
+	const streamListener = slot === 0 && listenConnectBackend(ctx.qemuVersion) !== "legacy";
 	return {
 		qemuNetdevArgs: [
-			"-netdev", netdevArg,
+			"-netdev", listenConnectNetdev(config.id, entry.port, slot, ctx.qemuVersion),
 			...deviceArgs(config),
 		],
+		...(streamListener
+			? { streamListen: { link: name, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
+			: {}),
 	};
+}
+
+function streamListenerInUse(link: string, port: number, detail: string): QuickCHRError {
+	return new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Named socket "${link}" listens on 127.0.0.1:${port}, and that port is in use (${detail}).`,
+		streamListenerHint(link, port),
+	);
+}
+
+function streamListenerHint(link: string, port: number): string {
+	return `Stop whatever holds port ${port}, or recreate the link on a free port: ` +
+		`quickchr networks sockets remove ${link}, then quickchr networks sockets create ${link} --mode listen-connect --port <free port>.`;
+}
+
+/** Refuse a launch whose stream listener's port can't be bound right now (#356).
+ *
+ *  The legacy `socket,listen=` made QEMU exit at startup on a port in use; a stream
+ *  listener keeps running and never links. This is the pre-spawn half: it covers
+ *  foreground launches too, where nothing can be checked after the spawn. A port taken
+ *  between this check and QEMU's bind is caught by {@link streamListenerBindErrors}. */
+export function assertStreamListenPortsFree(networks: NetworkConfig[]): void {
+	for (const net of networks) {
+		const listen = net.resolved?.streamListen;
+		if (!listen) continue;
+		try {
+			const probe = Bun.listen({ hostname: "127.0.0.1", port: listen.port, socket: { data() {} } });
+			probe.stop(true);
+		} catch (e) {
+			const code = (e as { code?: string }).code;
+			throw streamListenerInUse(listen.link, listen.port, code ?? (e as Error).message);
+		}
+	}
+}
+
+/** What `info network` says about one stream listener (#356), from QEMU's
+ *  `net/stream.c`, which changed its status text in 9.0:
+ *
+ *  - `failed`: `error: <detail>` (9.0+) or `connection error` (8.x).
+ *  - `pending`: on 9.0+, `initializing` (the asynchronous bind hasn't finished) or no line
+ *    for the netdev yet. On 8.x only a missing line: 8.x prints an empty status both
+ *    while binding and once bound with no peer, so an empty status counts as bound.
+ *    spawnQemu()'s early-exit wait comes first, which in practice outlasts the bind.
+ *  - `listening`: `listening`, or any other settled status, such as a connected peer's
+ *    address. */
+export interface StreamListenerState {
+	net: NetworkConfig;
+	state: "listening" | "failed" | "pending";
+	detail: string;
+}
+
+export function streamListenerStates(infoNetwork: string, networks: NetworkConfig[]): StreamListenerState[] {
+	const states: StreamListenerState[] = [];
+	for (const net of networks) {
+		if (!net.resolved?.streamListen) continue;
+		const id = net.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const line = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream(?:,(.*))?$`, "m"));
+		const status = line ? (line[1] ?? "").trim() : undefined;
+		const modern = net.resolved.streamListen.reportsListening;
+		if (status === undefined || (modern && (status === "" || status === "initializing"))) {
+			states.push({ net, state: "pending", detail: status || "no status yet" });
+		} else if (status.startsWith("error:")) {
+			states.push({ net, state: "failed", detail: status.slice("error:".length).trim() });
+		} else if (status === "connection error") {
+			states.push({ net, state: "failed", detail: status });
+		} else {
+			states.push({ net, state: "listening", detail: status || "no status (QEMU 8.x: bound, no peer yet)" });
+		}
+	}
+	return states;
+}
+
+/** The launch error for a stream listener that failed, or never settled, after spawn. */
+export function streamListenerFailure(listener: StreamListenerState): QuickCHRError {
+	const listen = listener.net.resolved?.streamListen;
+	const link = listen?.link ?? listener.net.id;
+	const port = listen?.port ?? 0;
+	const what = listener.state === "failed"
+		? `QEMU could not listen on 127.0.0.1:${port} (${listener.detail})`
+		: `QEMU did not confirm it is listening on 127.0.0.1:${port} (last status: ${listener.detail})`;
+	return new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Named socket "${link}": ${what}. The port is most likely in use.`,
+		streamListenerHint(link, port),
+	);
+}
+
+/** How long a `listen-connect` connector waits between attempts to reach its listener. */
+export const LISTEN_CONNECT_RECONNECT_MS = 200;
+
+/** Which QEMU netdev a named `listen-connect` link uses, by QEMU version (#356).
+ *
+ *  - `stream-ms`: QEMU 9.2+, a `-netdev stream` pair whose connector retries with
+ *    `reconnect-ms`.
+ *  - `stream-s`: QEMU 8.0–9.1, the same pair with the seconds-based `reconnect`
+ *    (QEMU 10.2 removed it; 9.2 added `reconnect-ms`).
+ *  - `legacy`: QEMU 7.2 (its stream netdev can't reconnect), anything older, and a
+ *    version quickchr couldn't read. `socket,listen=` / `socket,connect=`: a connector
+ *    never retries, so the listener must be up first and must not restart under it.
+ *
+ *  Only the netdev changes. The persisted mode stays `listen-connect`, and peers built
+ *  by an older quickchr keep working: a stream connector reattaches to a legacy
+ *  listener too (test/lab/tcp-pair-recovery). */
+export type ListenConnectBackend = "stream-ms" | "stream-s" | "legacy";
+
+export function listenConnectBackend(qemuVersion: string | undefined): ListenConnectBackend {
+	if (!qemuVersion || !/^\d+\.\d+/.test(qemuVersion)) return "legacy";
+	if (qemuAtLeast(qemuVersion, 9, 2)) return "stream-ms";
+	if (qemuAtLeast(qemuVersion, 8, 0)) return "stream-s";
+	return "legacy";
+}
+
+/** `-netdev` value for one end of a named `listen-connect` link. Slot 0 listens, slot 1
+ *  connects; both ends use loopback only (#355). */
+export function listenConnectNetdev(id: string, port: number, slot: number, qemuVersion: string | undefined): string {
+	const backend = listenConnectBackend(qemuVersion);
+	if (backend === "legacy") {
+		return slot === 0
+			? `socket,id=${id},listen=127.0.0.1:${port}`
+			: `socket,id=${id},connect=127.0.0.1:${port}`;
+	}
+	const base = `stream,id=${id},server=${slot === 0 ? "on" : "off"},addr.type=inet,addr.host=127.0.0.1,addr.port=${port}`;
+	if (slot === 0) return base;
+	return backend === "stream-ms"
+		? `${base},reconnect-ms=${LISTEN_CONNECT_RECONNECT_MS}`
+		: `${base},reconnect=${Math.max(1, Math.ceil(LISTEN_CONNECT_RECONNECT_MS / 1000))}`;
 }
 
 function resolveSocketListen(
@@ -1153,7 +1287,7 @@ function resolveSocketListen(
 ): ResolvedNetwork {
 	return {
 		qemuNetdevArgs: [
-			"-netdev", `socket,id=${config.id},listen=:${port}`,
+			"-netdev", `socket,id=${config.id},listen=127.0.0.1:${port}`,
 			...deviceArgs(config),
 		],
 	};

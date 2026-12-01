@@ -27,7 +27,7 @@ management; you add a *second* NIC for L2.)
 | Netdev (quickchr specifier) | Carries MNDP to host? | Root? | Notes |
 |---|---|---|---|
 | `user` | ❌ | no | management only (hostfwd) |
-| `socket-connect` / `socket-listen` (TCP) | ✅ **all platforms** | no | host is a TCP peer; QEMU streams length-prefixed frames; `socket-connect` is loopback-only (`socket-listen` binds `0.0.0.0`) |
+| `socket-connect` / `socket-listen` (TCP) | ✅ **all platforms** | no | host is a TCP peer; QEMU streams length-prefixed frames; both are loopback-only: `socket-listen` binds `127.0.0.1` and `socket-connect` dials it |
 | `socket-mcast` (`socket:mcast:…`, or a named socket created `--mode mcast`) | ✅ Linux · ❌ **macOS** | no | multi-VM L2 segment; macOS host capture & VM-to-VM both fail (see caveat) |
 | `socket::<name>` — a named link, in its two-machine transports: a unix datagram pair (default on macOS/Linux) or a TCP loopback pair (default on Windows) | ❌ | no | VM-to-VM only in both: a datagram pair addresses exactly its peer, and a `listen=` netdev accepts one peer and then stops accepting, so the host cannot join either. Carries MNDP *between* the two machines on every platform. For a host-visible named link use `--mode mcast` (row above) |
 | `vmnet-shared` / `bridged` (macOS) | ✅ | yes¹ | host is on the bridge; sniff the `bridgeN` iface |
@@ -36,9 +36,10 @@ management; you add a *second* NIC for L2.)
 ¹ rootless via `socket_vmnet` (macOS) or a pre-created user-owned TAP (Linux) — see
 [`networking.md`](./networking.md).
 
-**Recommended for host-side capture: `socket-connect`.** It is the only fully
-rootless, cross-platform, loopback-only option, and it needs no daemon or
-pre-created interface.
+**Recommended for host-side capture: `socket-connect`.** It is rootless,
+cross-platform and loopback-only, and it needs no daemon or pre-created
+interface. (`socket-listen` is loopback-only too; `socket-connect` is the
+recipe because the host owns the server, so it is listening before QEMU starts.)
 
 ## The recipe (`socket-connect`, verified)
 

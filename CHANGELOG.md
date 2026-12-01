@@ -77,6 +77,27 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
+- A named `listen-connect` link (the Windows default) now survives either end restarting
+  (#356). With QEMU 8.0 or newer quickchr builds it as a `-netdev stream` pair whose
+  connecting end retries (`reconnect-ms=200` on 9.2+, `reconnect=1` on 8.0–9.1), so either
+  machine may start first, and a listening machine that stops and starts gets its peer back
+  with the peer's QEMU untouched. Before, the listener had to start first, and restarting it
+  left the link down until the other machine restarted too. QEMU 7.2, or a QEMU whose version
+  quickchr can't read, keeps the old `socket` pair and its start order. The persisted mode,
+  slots and port are unchanged, and a peer started by an older quickchr still links. A
+  connecting machine that an older quickchr started keeps its non-retrying netdev until it
+  next starts, so restart it once to get the recovery.
+  A listening port something else holds is refused at start (`NETWORK_UNAVAILABLE`): QEMU's
+  stream listener keeps running on a failed bind, so quickchr checks the port before the
+  spawn and, for a background start (every spawn, including the hardware-accel boot retry and
+  the device-mode power cycle), waits up to 10 s for QEMU to report the listener bound. On an
+  error, or no confirmation, it stops QEMU, waits for it to exit, and fails the start. A
+  foreground start gets the port check only, and on QEMU 8.x, whose status can't tell bound
+  from still binding, the second check is best effort. quickchr now reads QEMU's version only
+  from a line starting `QEMU emulator version`, so a wrapper's banner can't pick the wrong
+  backend.
+  `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
+
 - License credentials passed to the library as half a pair (#323): `start({ license: { level,
   account } })` without a password, or the reverse, used to take the missing half from the OS
   secret store, which can hold a different account. The missing half now comes only from
@@ -90,6 +111,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- Named TCP links (`listen-connect`, the default named-link transport on Windows) and the
+  low-level `socket-listen` specifier now listen on `127.0.0.1` only. They bound every interface,
+  so while a link's peer wasn't connected, another host on the network could connect and exchange
+  frames with the guest. This is a deliberate behaviour change: quickchr's own connectors always
+  dialled `127.0.0.1` and keep working, but a peer on another host can no longer reach a
+  `socket-listen` port, which was documented as binding `0.0.0.0`. For a cross-host L2 segment use
+  `tap`/bridged networking or your own tunnel (#355).
 - `quickchr remove` of a half-created machine (a directory with no `machine.json`, left by a
   `start()` killed before its first save) now also releases that machine's place on every named
   socket it had joined. Before, the link kept listing the removed machine as a member, and
@@ -98,8 +126,19 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `STATE_ERROR` naming the file and keeps the machine directory, instead of leaving a link
   stuck. On a case-insensitive filesystem, a claim made under another spelling of the same
   machine is released too. A link
-  already stuck this way by an earlier release still needs its `networks/<link>.json` deleted
-  by hand until #352.
+  already stuck this way by an earlier release is cleared by `quickchr networks sockets remove`
+  (#352, below).
+- A named socket that lists a member whose machine no longer exists (its machine directory is
+  gone: a start killed on an earlier release, or a directory deleted by hand) no longer blocks
+  the link (#352). `quickchr networks sockets remove <link>` and the library's
+  `removeNamedSocket()` drop such members, then refuse only while a member is still listed; the
+  CLI prints `dropped stale member <name> (machine no longer exists)` to stderr for each. A start
+  into a two-member link whose ends are both taken drops a dead holder and takes its end, with
+  the same line, instead of failing with `NETWORK_UNAVAILABLE`. A member whose directory exists
+  without a readable `machine.json` is never dropped (it may be a start in progress);
+  `quickchr remove <name>` clears it. `quickchr doctor` has a new **Named sockets** warning,
+  shown only when a link lists either kind, naming the command that clears each. Nothing else
+  prunes: `list` and the library lookups only read.
 - A named socket created with an omitted port after one at port 65535 was given port 65536.
   Allocation now takes the lowest free port from 4000 once it passes 65535 (#336).
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer

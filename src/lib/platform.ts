@@ -494,13 +494,19 @@ export function getQemuInstallHint(pkgMgr?: PackageManager): string {
 export function getQemuVersion(binaryPath: string): string | undefined {
 	try {
 		const result = Bun.spawnSync([binaryPath, "--version"], { stdout: "pipe", stderr: "pipe" });
-		if (result.exitCode === 0) {
-			const output = new TextDecoder().decode(result.stdout);
-			const match = output.match(/version\s+([\d.]+)/);
-			return match?.[1];
-		}
+		if (result.exitCode === 0) return parseQemuVersion(new TextDecoder().decode(result.stdout));
 	} catch { /* not available */ }
 	return undefined;
+}
+
+/** The version from `qemu-system-* --version` output: the number on its
+ *  `QEMU emulator version` line, never the first "version" anywhere. A wrapper that
+ *  prints its own banner first would otherwise choose the netdev backend (#356) from
+ *  the wrapper's version. The line must start with it, so a wrapper quoting it
+ *  ("Expected QEMU emulator version 7.2.0") doesn't count either. Output with no such
+ *  line reads as unknown. */
+export function parseQemuVersion(output: string): string | undefined {
+	return output.match(/^QEMU emulator version\s+(\d+\.\d+(?:\.\d+)?)/m)?.[1];
 }
 
 /** Socket search directories for socket_vmnet daemons. */
