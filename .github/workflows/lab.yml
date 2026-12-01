@@ -46,6 +46,10 @@ on:
         description: "download-origin only: paired 8 MiB range rounds per runner"
         type: string
         default: "12"
+      link_impairment_phases:
+        description: "link-impairment only: --phase value (all, or a comma list)"
+        type: string
+        default: all
       chardev_arm:
         description: "windows-pipe-chardev: which arm to run"
         type: choice
@@ -544,9 +548,11 @@ jobs:
       - name: Probe
         shell: bash
         timeout-minutes: 140
+        env:
+          PHASES: ${{ inputs.link_impairment_phases }}
         run: |
           set -o pipefail
-          bun run test/lab/link-impairment/probe.ts --phase all --samples 40 --loss-samples 300 \
+          bun run test/lab/link-impairment/probe.ts --phase "${PHASES:-all}" --samples 40 --loss-samples 300 \
             --work "$RUNNER_TEMP/li" 2>&1 | tee probe.log
 
       - name: Reap QEMU
