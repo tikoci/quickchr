@@ -37,6 +37,7 @@ on:
           - windows-arm64-qemu
           - windows-pipe-chardev
           - filter-dump
+          - tcp-pair-recovery
       download-origin-budget-mb:
         description: "download-origin only: MB of full artifacts to hash per runner (both hosts count)"
         type: string
@@ -485,5 +486,101 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: filter-dump-${{ matrix.os }}
+          path: lab-out
+          if-no-files-found: warn
+
+  # test/lab/tcp-pair-recovery — can a TCP named pair (-netdev stream + reconnect-ms)
+  # survive either end restarting (issue #337)? mechanics.ts runs bare QEMUs (no guest):
+  # every leg, including ubuntu-24.04's QEMU 8.2 as the version boundary. guest.ts adds two
+  # CHRs and proves frames before and after each restart; it runs on windows-latest, where
+  # TCP pairs are the default named-link transport. Dispatch only.
+  tcp-pair-recovery:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'tcp-pair-recovery' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, guest: false }
+          - { os: ubuntu-latest, guest: false }
+          - { os: macos-latest, guest: false }
+          - { os: windows-latest, guest: true }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+
+      - name: Install QEMU (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          set -eo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ipxe-qemu
+      - name: Install QEMU (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: brew install qemu
+      - name: Install QEMU (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          qemu_dir="/c/Program Files/qemu"
+          for attempt in 1 2 3; do
+            choco install qemu -y --no-progress || true
+            [ -x "$qemu_dir/qemu-system-x86_64.exe" ] && break
+            echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
+            [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
+          done
+          for bin in qemu-system-x86_64.exe qemu-img.exe; do
+            if [ ! -x "$qemu_dir/$bin" ]; then
+              echo "::error::QEMU install failed — $bin absent from C:\\Program Files\\qemu after 3 attempts. Infrastructure failure: no probe ran."
+              exit 1
+            fi
+          done
+          echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
+
+      - name: Mechanics (bare QEMU)
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          mkdir -p lab-out
+          cd lab-out && bun run ../test/lab/tcp-pair-recovery/mechanics.ts --restarts 3 2>&1 | tee mechanics.log
+
+      - name: Guest proof (two CHRs)
+        if: ${{ matrix.guest }}
+        shell: bash
+        timeout-minutes: 55
+        run: |
+          set -o pipefail
+          bun run test/lab/tcp-pair-recovery/guest.ts --work "$RUNNER_TEMP/tcp" 2>&1 | tee lab-out/guest.log
+
+      - name: Reap QEMU
+        if: always()
+        shell: bash
+        run: |
+          # A leftover QEMU is a probe teardown bug, so it fails the job after the reap.
+          if [ "$RUNNER_OS" = Windows ]; then
+            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::error::QEMU outlived the probe; killed it"; exit 1; fi
+          elif pkill -f qemu-system; then
+            echo "::error::QEMU outlived the probe; killed it"; exit 1
+          fi
+
+      - name: Gather outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p lab-out
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/tcp/*.json; do cp "$f" lab-out/guest-results.json; done
+          ls -l lab-out
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tcp-pair-recovery-${{ matrix.os }}
           path: lab-out
           if-no-files-found: warn

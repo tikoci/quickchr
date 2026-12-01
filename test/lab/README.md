@@ -27,6 +27,7 @@ Each subdirectory is a self-contained lab covering one subsystem:
 | `pxe-netinstall/` | PXE / netinstall into blank VMs; `netinstall-cli` vs the CHR `netinstall` package (#329) | — (shell) | — |
 | `filter-dump/` | QEMU `filter-dump` pcaps on the `dgram`, `listen-connect`, `mcast` and `user` transports: run-time switching, direction, timestamps, cost (#338); `lab.yml` job | probe | `qemu.instructions.md` |
 | `mlag-approaches/` | `examples/mlag` across RouterOS 7.24.7–7.26beta8, against the forum's MLAG research and the containerlab suite (#343) | runs | `REPORT.md` |
+| `tcp-pair-recovery/` | Can a TCP named pair survive either end restarting? `-netdev stream` + reconnect vs legacy `socket`, QEMU 8.2–11.1 (#337); `lab.yml` job | probe | `qemu.instructions.md` |
 
 Each directory contains:
 
