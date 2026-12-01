@@ -321,20 +321,39 @@ function reloadEntry(name: string): SocketEntry | undefined {
 }
 
 /** {@link reloadEntry} for a caller that will write the entry back. `saveEntry()` writes
- *  to the record's own `name`, and only `name`'s lock is held, so a record whose `name`
- *  isn't its filename is refused with `STATE_ERROR` before anything is changed: the write
+ *  to the record's own `name`, and only `name`'s lock is held, so a record that doesn't
+ *  name its own file is refused with `STATE_ERROR` before anything is changed: the write
  *  would overwrite a different link (#352 review). */
 function reloadEntryForWrite(name: string, action: string): SocketEntry | undefined {
 	const entry = reloadEntry(name);
-	if (entry && entry.name !== name) throw misnamedEntryError(name, entry.name, action);
+	if (entry && !recordNamesFile(name, entry.name)) throw misnamedEntryError(name, entry.name, action);
 	return entry;
 }
 
-function misnamedEntryError(name: string, recordName: string, action: string): QuickCHRError {
+/** Whether a record read as `name` names that same registry file, so `saveEntry()` would
+ *  write it back where it came from: the same spelling, or another spelling of the same
+ *  file — `socket::LAB` reading `lab.json` on a case-insensitive filesystem. Anything else,
+ *  a name that isn't a string included, is a record for another link. */
+function recordNamesFile(name: string, recordName: unknown): boolean {
+	if (typeof recordName !== "string") return false;
+	if (recordName === name) return true;
+	try {
+		const file = statSync(socketPath(name));
+		const named = statSync(socketPath(recordName));
+		// No inode (0) can't prove the files are one: refuse rather than guess.
+		return file.ino !== 0 && file.dev === named.dev && file.ino === named.ino;
+	} catch {
+		return false;
+	}
+}
+
+function misnamedEntryError(name: string, recordName: unknown, action: string): QuickCHRError {
 	const path = socketPath(name);
+	// Never interpolate a non-string: a crafted object's toString() can throw.
+	const names = typeof recordName === "string" ? `names the link "${recordName}", not "${name}"` : "has no valid link name";
 	return new QuickCHRError(
 		"STATE_ERROR",
-		`Named socket registry file ${path} names the link "${recordName}", not "${name}", so quickchr won't rewrite it to ${action}.`,
+		`Named socket registry file ${path} ${names}, so quickchr won't rewrite it to ${action}.`,
 		`Fix or delete ${path}, then run the command again.`,
 	);
 }
@@ -789,7 +808,7 @@ export function isDeadMember(member: string): boolean {
 function pruneEntry(name: string, entry: SocketEntry, eligible: (member: string) => boolean = () => true): string[] {
 	const dead = new Set(holdersOf(entry).filter((m) => eligible(m) && isDeadMember(m)));
 	if (dead.size === 0) return [];
-	if (entry.name !== name) throw misnamedEntryError(name, entry.name, `drop ${[...dead].join(" and ")}`);
+	if (!recordNamesFile(name, entry.name)) throw misnamedEntryError(name, entry.name, `drop ${[...dead].join(" and ")}`);
 	const dropped = dropMembers(entry, (m) => dead.has(m));
 	saveEntry(entry);
 	return dropped;
@@ -861,7 +880,7 @@ export function removeSocketMember(name: string, machineName: string): void {
 		// Nothing to write when the link doesn't list the machine — such as the rollback of
 		// a start whose join was refused.
 		if (!entry || !holdersOf(entry).includes(machineName)) return;
-		if (entry.name !== name) throw misnamedEntryError(name, entry.name, `drop ${machineName}`);
+		if (!recordNamesFile(name, entry.name)) throw misnamedEntryError(name, entry.name, `drop ${machineName}`);
 		entry.members = entry.members.filter((m) => m !== machineName);
 		if (entry.endpoints) {
 			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));
@@ -910,7 +929,7 @@ function readEntryStrict(name: string): SocketEntry | undefined {
 	) {
 		throw bad("isn't a named-socket record");
 	}
-	if (r.name !== name) throw bad(`names the link "${r.name}", not "${name}"`);
+	if (!recordNamesFile(name, r.name)) throw bad(`names the link "${r.name}", not "${name}"`);
 	const entry = normalizeEntry(r as Parameters<typeof normalizeEntry>[0]);
 	_cache.set(name, entry);
 	return entry;

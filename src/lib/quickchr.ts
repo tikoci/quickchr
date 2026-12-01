@@ -384,7 +384,9 @@ function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefi
 	return bin ? getQemuVersion(bin) : undefined;
 }
 
-function registerSocketMembers(state: MachineState, logger: ProgressLogger): void {
+/** Join every named socket the machine uses, pushing each link it joined onto `joined`
+ *  as it goes, so a caller rolling back a failed start releases only those. */
+function registerSocketMembers(state: MachineState, logger: ProgressLogger, joined: string[] = []): void {
 	for (const name of getSocketNamedNetworks(state)) {
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
@@ -394,6 +396,7 @@ function registerSocketMembers(state: MachineState, logger: ProgressLogger): voi
 				autoCreated: true,
 				onPrune: (member) => logger.warn(staleMemberMessage(member)),
 			});
+			joined.push(name);
 		} catch (e) {
 			// A full two-member link is a refusal, not a warning: carrying on would spawn
 			// QEMU with no endpoint to bind, and on a `dgram` link a second machine
@@ -473,21 +476,24 @@ export function registerAndResolveNetworks(
 	hostfwd: string,
 	logger: ProgressLogger = createLogger(),
 ): NetworkConfig[] {
+	const joined: string[] = [];
 	try {
 		// Inside the try, not before it: this claims one endpoint per named socket, so a
 		// machine on two links whose second link is full would otherwise keep the first
 		// claim — and the caller cannot clean it either, since it only learns about the
 		// claim once this returns.
-		registerSocketMembers(state, logger);
+		registerSocketMembers(state, logger, joined);
 		return resolveAllNetworks(state.networks, { ...ctx, machine: state.name }, hostfwd);
 	} catch (e) {
-		unregisterSocketMembers(state);
+		// Only the links this start joined: a link it never reached (or one whose join was
+		// refused) may hold a membership this start must not take away (#352 review).
+		unregisterSocketMembers(state, joined);
 		throw e;
 	}
 }
 
-function unregisterSocketMembers(state: MachineState): void {
-	for (const name of getSocketNamedNetworks(state)) {
+function unregisterSocketMembers(state: MachineState, links: readonly string[] = getSocketNamedNetworks(state)): void {
+	for (const name of links) {
 		try {
 			removeSocketMember(name, state.name);
 		} catch (e) {

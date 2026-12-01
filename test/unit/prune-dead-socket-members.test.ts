@@ -9,7 +9,7 @@
  * Pruning happens on removal and on a join into a full link, nowhere else.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertNamedSocketsHaveRoom, QuickCHR, registerAndResolveNetworks } from "../../src/lib/quickchr.ts";
@@ -223,6 +223,79 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 
 		expect(registryBytes("target")).toBe(target);
 		expect(registryBytes("stale")).toBe(stale);
+	});
+
+	// Stands in for a case-insensitive filesystem: two spellings, one file.
+	test.skipIf(process.platform === "win32")("another spelling of the same file is the same link, not a misnamed one", () => {
+		createNamedSocket("lab", { mode: "dgram" });
+		live("newcomer");
+		symlinkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "LAB.json"));
+		_resetSocketCache();
+
+		joinNamedSocket("LAB", "newcomer");
+		_resetSocketCache();
+		expect(getNamedSocket("lab")?.members).toEqual(["newcomer"]);
+		removeSocketMember("LAB", "newcomer");
+		_resetSocketCache();
+		expect(getNamedSocket("lab")?.members).toEqual([]);
+	});
+
+	test("a failed start releases only the links it joined, and warns about none", () => {
+		createNamedSocket("first", { mode: "dgram" });
+		createNamedSocket("target", { mode: "dgram" });
+		createNamedSocket("stale", { mode: "dgram" });
+		editRegistry("stale", (raw) => { raw.name = "target"; });
+		createNamedSocket("third", { mode: "mcast" });
+		live("chr1");
+		// A membership from before this start, on a link the start never reaches.
+		addSocketMember("third", "chr1");
+		const stale = registryBytes("stale");
+
+		const state = {
+			name: "chr1",
+			networks: ["first", "stale", "third"].map((name, i) => ({ specifier: { type: "socket" as const, name }, id: `net${i}` })),
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+		const { logger } = capture();
+		const warned: string[] = [];
+		const warn = console.warn;
+		console.warn = (...args: unknown[]) => { warned.push(args.join(" ")); };
+		let start: { code?: string; message: string };
+		try {
+			start = errorOf(() => registerAndResolveNetworks(state, {
+				platform: { os: "linux", hostArch: "x64", packageManager: "apt", accelAvailable: [] } as never,
+				qemuVersion: "9.0.0",
+			}, "", logger));
+		} finally {
+			console.warn = warn;
+		}
+		expect(start.code).toBe("STATE_ERROR");
+		expect(warned).toEqual([]);
+		_resetSocketCache();
+		expect(getNamedSocket("first")?.members).toEqual([]);
+		expect(getNamedSocket("third")?.members).toEqual(["chr1"]);
+		expect(registryBytes("stale")).toBe(stale);
+	});
+
+	test("a record whose name isn't a string refuses a start, even on an mcast link", () => {
+		createNamedSocket("group", { mode: "mcast" });
+		live("chr1");
+		const path = join(getSocketRegistryDir(), "group.json");
+		const raw = JSON.parse(readFileSync(path, "utf-8"));
+		raw.name = { toString: "broken" };
+		writeFileSync(path, JSON.stringify(raw));
+		_resetSocketCache();
+
+		const state = {
+			name: "chr1",
+			networks: [{ specifier: { type: "socket" as const, name: "group" }, id: "net0" }],
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+		const { logger } = capture();
+		const start = errorOf(() => registerAndResolveNetworks(state, {
+			platform: { os: "linux", hostArch: "x64", packageManager: "apt", accelAvailable: [] } as never,
+			qemuVersion: "9.0.0",
+		}, "", logger));
+		expect(start.code).toBe("STATE_ERROR");
+		expect(start.message).toContain("has no valid link name");
 	});
 
 	test("removeNamedSocket alone prunes too: the library needs no extra call", () => {

@@ -1149,12 +1149,22 @@ Windows read-after-write handling (`OWN_WRITE_GRACE_MS`) still covers the result
 release it never deletes the entry, even an auto-created one left empty: its caller is about
 to join it or remove it. A link with no dead members isn't written at all. `saveEntry()`
 writes to the record's own `name` while only the requested link's lock is held, so a record
-whose `name` isn't its filename is refused with `STATE_ERROR` instead of pruned: the write
-would overwrite a different link. The same refusal guards every other write that reads a
-record under one name's lock: a join or `addSocketMember()` checks before it claims an end,
-even when a free end means no prune, and a leave checks before it drops a machine the record
-lists. A start propagates the refusal (as it does a full link) instead of warning and
-spawning with no endpoint claimed.
+whose `name` doesn't name its own file is refused with `STATE_ERROR` instead of pruned: the
+write would overwrite a different link. Another spelling of the same file counts as its own
+(`socket::LAB` reading `lab.json` on a case-insensitive filesystem, checked by device and
+inode), and a `name` that isn't a string never does. The same refusal guards every other
+write that reads a record under one name's lock: a join or `addSocketMember()` checks before
+it claims an end, even when a free end means no prune; a leave checks before it drops a
+machine the record lists; and a machine's removal (#351's strict read) checks too. A leave
+from a link that doesn't list the machine writes nothing, so it keeps even an empty
+auto-created entry. Deleting a link is not a rewrite: `networks sockets remove` deletes the
+file it was asked for, whatever its record says, once nothing holds it and no dead member
+needs a rewrite to drop.
+
+A start propagates the refusal, and a registry lock timeout, as it does a full link — on an
+`mcast` link too, whose membership is what keeps the link from being removed while in use —
+instead of warning and spawning with no endpoint claimed. Its rollback releases only the
+links it joined: a link it never reached may hold a membership from before.
 
 The pruned names surface through internal helpers, not the package root: the CLI's
 `networks sockets remove` calls `removeNamedSocketPruning(link, onPrune)`, the same
