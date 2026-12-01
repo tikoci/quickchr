@@ -87,20 +87,30 @@ async function state(q: Q): Promise<string> {
 }
 
 /** Poll until `pred(state)` holds or `ms` passes. Returns the elapsed ms, or null on timeout. */
-async function until(q: Q, pred: (s: string) => boolean, ms: number): Promise<{ ms: number | null; last: string }> {
+/** Poll both ends until each reports the connection, or `ms` passes. Returns the elapsed ms
+ *  (null on timeout) and both ends' last text. Both, because one end's text can be wrong
+ *  alone: on Windows a legacy connector reports `socket: connect to …` while its connect is
+ *  still pending, before any listener exists. */
+async function untilBoth(L: Q, C: Q, ms: number): Promise<{ ms: number | null; l: string; c: string }> {
 	const t0 = performance.now();
-	let last = "";
+	let l = "";
+	let c = "";
 	while (performance.now() - t0 < ms) {
-		last = await state(q);
-		if (pred(last)) return { ms: Math.round(performance.now() - t0), last };
+		[l, c] = [await state(L), await state(C)];
+		if (connected(l) && connected(c)) return { ms: Math.round(performance.now() - t0), l, c };
 		await Bun.sleep(100);
 	}
-	return { ms: null, last };
+	return { ms: null, l, c };
 }
+
+
+let clientReconnect = "reconnect-ms=200";
 
 const kinds = {
 	streamServer: (p: number) => `stream,id=n,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=${p}`,
-	streamClient: (p: number) => `stream,id=n,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${p},reconnect-ms=200`,
+	// The reconnect spelling this QEMU accepts: reconnect-ms (9.2+), else reconnect=1 (seconds,
+	// which current QEMU rejects). Set from optionSupport() before any case runs.
+	streamClient: (p: number) => `stream,id=n,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${p}${clientReconnect ? `,${clientReconnect}` : ""}`,
 	legacyListen: (p: number) => `socket,id=n,listen=:${p}`,
 	legacyConnect: (p: number) => `socket,id=n,connect=127.0.0.1:${p}`,
 };
@@ -117,8 +127,8 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 	let L = spawn("L", monL, kinds[listenKind](port));
 	await Bun.sleep(300);
 	let C = spawn("C", monC, kinds[connectKind](port));
-	const first = await until(C, connected, 3000);
-	rec.listenerFirst = { ms: first.ms, l: await state(L), c: first.last };
+	const first = await untilBoth(L, C, 3000);
+	rec.listenerFirst = first;
 	console.log("listener first:", JSON.stringify(rec.listenerFirst));
 	// 2. listener restarts, connector kept
 	const lr: unknown[] = [];
@@ -127,8 +137,8 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		await stop(L);
 		const down = await state(C);
 		L = spawn("L", monL, kinds[listenKind](port));
-		const back = await until(C, connected, 5000);
-		lr.push({ ms: back.ms, connectorPidUnchanged: C.proc.pid === cPid && C.proc.exitCode === null, cWhileDown: down, c: back.last, l: await state(L) });
+		const back = await untilBoth(L, C, 5000);
+		lr.push({ ms: back.ms, connectorPidUnchanged: C.proc.pid === cPid && C.proc.exitCode === null, cWhileDown: down, c: back.c, l: back.l });
 	}
 	rec.listenerRestarts = lr;
 	console.log("listener restarts:", JSON.stringify(lr));
@@ -139,8 +149,8 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		await stop(C);
 		const down = await state(L);
 		C = spawn("C", monC, kinds[connectKind](port));
-		const back = await until(C, connected, 5000);
-		cr.push({ ms: back.ms, listenerPidUnchanged: L.proc.pid === lPid && L.proc.exitCode === null, lWhileDown: down, c: back.last, l: await state(L) });
+		const back = await untilBoth(L, C, 5000);
+		cr.push({ ms: back.ms, listenerPidUnchanged: L.proc.pid === lPid && L.proc.exitCode === null, lWhileDown: down, c: back.c, l: back.l });
 	}
 	rec.connectorRestarts = cr;
 	console.log("connector restarts:", JSON.stringify(cr));
@@ -151,8 +161,8 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 	await Bun.sleep(3000);
 	const before = await state(C);
 	L = spawn("L", monL, kinds[listenKind](port));
-	const late = await until(C, connected, 5000);
-	rec.connectorFirst = { ms: late.ms, cBeforeListener: before, c: late.last, l: await state(L) };
+	const late = await untilBoth(L, C, 5000);
+	rec.connectorFirst = { ms: late.ms, cBeforeListener: before, c: late.c, l: late.l };
 	console.log("connector first:", JSON.stringify(rec.connectorFirst));
 	await stop(C);
 	await stop(L);
@@ -203,14 +213,18 @@ async function main() {
 		}
 	}
 	try {
+		results.optionSupport = await optionSupport(BASE + 6, BASE + 20);
+		console.log("stream client reconnect options:", JSON.stringify(results.optionSupport));
+		const support = results.optionSupport as Record<string, string>;
+		clientReconnect = support["reconnect-ms=200"]?.startsWith("accepted") ? "reconnect-ms=200" : support["reconnect=1"]?.startsWith("accepted") ? "reconnect=1" : "";
+		results.clientReconnect = clientReconnect || "(none accepted)";
+		console.log(`stream client uses: ${results.clientReconnect}`);
 		if (want("stream")) results.streamStream = await pairCase("stream/stream", "streamServer", "streamClient", BASE + 1, BASE + 11, BASE + 12);
 		if (want("legacy")) results.legacyLegacy = await pairCase("legacy/legacy", "legacyListen", "legacyConnect", BASE + 2, BASE + 13, BASE + 14);
 		if (want("mixed")) {
 			results.legacyListenStreamConnect = await pairCase("legacy→stream", "legacyListen", "streamClient", BASE + 3, BASE + 15, BASE + 16);
 			results.streamListenLegacyConnect = await pairCase("stream→legacy", "streamServer", "legacyConnect", BASE + 4, BASE + 17, BASE + 18);
 		}
-		results.optionSupport = await optionSupport(BASE + 6, BASE + 20);
-		console.log("\nstream client reconnect options:", JSON.stringify(results.optionSupport));
 		results.legacyListenBind = await legacyBindAddress(BASE + 5, BASE + 19);
 		console.log("\nlegacy listen= binds:", results.legacyListenBind);
 	} finally {
