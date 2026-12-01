@@ -23,11 +23,11 @@ import {
 	getSocketRegistryDir,
 	joinNamedSocket,
 	listNamedSockets,
-	pruneDeadMembers,
 	removeNamedSocket,
+	removeNamedSocketPruning,
 	staleMemberMessage,
 } from "../../src/lib/socket-registry.ts";
-import { getMachineDir } from "../../src/lib/state.ts";
+import { getMachineDir, getMachinesDir } from "../../src/lib/state.ts";
 
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
@@ -49,13 +49,30 @@ function saved(name: string): void {
 	}));
 }
 
-/** Rewrite a link's file by hand, to set up a state no public call produces. */
-function editRegistry(link: string, edit: (raw: { members: string[]; endpoints: (string | null)[] }) => void, pretty = false): void {
+/** Rewrite a link's file by hand, to set up a state no public call produces. Written
+ *  compact, never in the registry writer's own tab-indented format, so a test comparing
+ *  bytes catches an unconditional rewrite. */
+function editRegistry(link: string, edit: (raw: { name: string; members: string[]; endpoints: (string | null)[] }) => void): void {
 	const path = join(getSocketRegistryDir(), `${link}.json`);
 	const raw = JSON.parse(readFileSync(path, "utf-8"));
 	edit(raw);
-	writeFileSync(path, pretty ? `${JSON.stringify(raw, null, "\t")}\n` : JSON.stringify(raw));
+	writeFileSync(path, JSON.stringify(raw));
 	_resetSocketCache();
+}
+
+/** Re-save a link's file in a format the registry writer never produces. */
+function reformat(link: string): void {
+	editRegistry(link, () => {});
+}
+
+/** A removal that records what it pruned. */
+function removeReporting(link: string): { pruned: string[]; result?: boolean; error?: { code?: string; message: string } } {
+	const pruned: string[] = [];
+	try {
+		return { pruned, result: removeNamedSocketPruning(link, (m) => pruned.push(m)) };
+	} catch (e) {
+		return { pruned, error: e as { code?: string; message: string } };
+	}
 }
 
 function registryBytes(link: string): string {
@@ -113,11 +130,60 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 		createNamedSocket("lab", { mode: "dgram" });
 		addSocketMember("lab", "gone");
 
-		expect(pruneDeadMembers("lab")).toEqual(["gone"]);
-		expect(getNamedSocket("lab")?.members).toEqual([]);
-		expect(getNamedSocket("lab")?.endpoints).toEqual([null, null]);
-		expect(removeNamedSocket("lab")).toBe(true);
+		expect(removeReporting("lab")).toEqual({ pruned: ["gone"], result: true });
 		expect(getNamedSocket("lab")).toBeUndefined();
+	});
+
+	test("a regular file where the machine directory belongs counts as dead", () => {
+		// No quickchr command could clear it: `quickchr remove` fails with ENOTDIR.
+		createNamedSocket("lab", { mode: "dgram" });
+		addSocketMember("lab", "gone");
+		mkdirSync(getMachinesDir(), { recursive: true });
+		writeFileSync(getMachineDir("gone"), "not a machine");
+
+		expect(findSocketMemberIssues()).toEqual([{ link: "lab", member: "gone", kind: "dead" }]);
+		expect(removeReporting("lab")).toEqual({ pruned: ["gone"], result: true });
+	});
+
+	test("a live endpoint holder missing from members still refuses removal", () => {
+		createNamedSocket("lab", { mode: "dgram" });
+		live("alive");
+		addSocketMember("lab", "gone");
+		editRegistry("lab", (raw) => {
+			raw.members = ["gone"];
+			raw.endpoints = ["gone", "alive"];
+		});
+
+		const { pruned, error } = removeReporting("lab");
+		expect(pruned).toEqual(["gone"]);
+		expect(error?.code).toBe("STATE_ERROR");
+		expect(error?.message).toContain("in use by alive —");
+		_resetSocketCache();
+		expect(getNamedSocket("lab")?.endpoints).toEqual([null, "alive"]);
+	});
+
+	test("a record named for another link is refused, not pruned into that link", () => {
+		// saveEntry() writes to the record's own name, under only the requested link's lock.
+		createNamedSocket("target", { mode: "dgram" });
+		live("peer", "newcomer");
+		addSocketMember("target", "peer");
+		createNamedSocket("stale", { mode: "dgram" });
+		addSocketMember("stale", "gone");
+		addSocketMember("stale", "other-gone");
+		editRegistry("stale", (raw) => { raw.name = "target"; });
+		const target = registryBytes("target");
+		const stale = registryBytes("stale");
+
+		const removal = removeReporting("stale");
+		expect(removal.pruned).toEqual([]);
+		expect(removal.error?.code).toBe("STATE_ERROR");
+		expect(removal.error?.message).toContain('names the link "target", not "stale"');
+
+		const join = errorOf(() => joinNamedSocket("stale", "newcomer"));
+		expect(join.code).toBe("STATE_ERROR");
+
+		expect(registryBytes("target")).toBe(target);
+		expect(registryBytes("stale")).toBe(stale);
 	});
 
 	test("removeNamedSocket alone prunes too: the library needs no extra call", () => {
@@ -152,8 +218,9 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 		live("starting");
 		addSocketMember("lab", "starting");
 
-		expect(pruneDeadMembers("lab")).toEqual([]);
-		expect(errorOf(() => removeNamedSocket("lab")).message).toContain("in use by starting");
+		const { pruned, error } = removeReporting("lab");
+		expect(pruned).toEqual([]);
+		expect(error?.message).toContain("in use by starting");
 		expect(getNamedSocket("lab")?.members).toEqual(["starting"]);
 	});
 
@@ -163,7 +230,7 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 		addSocketMember("lab", "alive");
 		editRegistry("lab", (raw) => { raw.endpoints = ["alive", "gone"]; });
 
-		expect(pruneDeadMembers("lab")).toEqual(["gone"]);
+		expect(removeReporting("lab").pruned).toEqual(["gone"]);
 		expect(getNamedSocket("lab")?.endpoints).toEqual(["alive", null]);
 	});
 });
@@ -189,6 +256,7 @@ describe("joinNamedSocket drops dead holders of a full link (#352)", () => {
 		live("alpha", "beta", "gamma");
 		addSocketMember("pair", "alpha");
 		addSocketMember("pair", "beta");
+		reformat("pair");
 		const before = registryBytes("pair");
 
 		const err = errorOf(() => joinNamedSocket("pair", "gamma"));
@@ -235,6 +303,7 @@ describe("joinNamedSocket drops dead holders of a full link (#352)", () => {
 		live("alive", "beta");
 		addSocketMember("pair", "gone");
 		addSocketMember("pair", "alive");
+		reformat("pair");
 		const before = registryBytes("pair");
 
 		const { logger } = capture();
@@ -253,31 +322,20 @@ describe("joinNamedSocket drops dead holders of a full link (#352)", () => {
 });
 
 describe("a link with no dead members is left exactly as it is (#352)", () => {
-	test("pruning, a refused removal and list reads leave its file byte for byte", () => {
+	test("a refused removal, a refused join and list reads leave its file byte for byte", () => {
 		createNamedSocket("pair", { mode: "dgram" });
-		live("alpha", "beta");
+		live("alpha", "beta", "gamma");
 		addSocketMember("pair", "alpha");
 		addSocketMember("pair", "beta");
+		reformat("pair");
 		const before = registryBytes("pair");
 
-		expect(pruneDeadMembers("pair")).toEqual([]);
-		expect(() => removeNamedSocket("pair")).toThrow(/in use by alpha and beta/);
+		const { pruned, error } = removeReporting("pair");
+		expect(pruned).toEqual([]);
+		expect(error?.message).toMatch(/in use by alpha and beta/);
+		expect(() => joinNamedSocket("pair", "gamma")).toThrow(/already hold both ends/);
 		listNamedSockets();
 		expect(registryBytes("pair")).toBe(before);
-	});
-
-	test("an empty auto-created link survives a prune unchanged", () => {
-		live("chr-a");
-		joinNamedSocket("auto", "chr-a", { autoCreated: true });
-		// What a member's release leaves when it races a prune: empty, still on disk.
-		editRegistry("auto", (raw) => {
-			raw.members = [];
-			raw.endpoints = [null, null];
-		}, true);
-		const before = registryBytes("auto");
-
-		expect(pruneDeadMembers("auto")).toEqual([]);
-		expect(registryBytes("auto")).toBe(before);
 	});
 
 	test("reads never prune: get and list still show a dead member", () => {
@@ -332,6 +390,27 @@ describe("doctor reports dead and orphan socket members (#352)", () => {
 		expect(row?.detail).toContain("quickchr remove orphan");
 		expect(registryBytes("lab")).toBe(before);
 	}, 30_000);
+
+	test("the doctor's commands quote legacy names, so they address the right resource", async () => {
+		// Older machines and links keep the permissive naming rules; "quickchr remove lab old"
+		// would remove "lab".
+		createNamedSocket("lab", { mode: "mcast" });
+		live("lab", "lab old");
+		addSocketMember("lab", "lab old");
+		addSocketMember("lab", "gone");
+		editRegistry("lab", (raw) => { raw.name = "old lab"; });
+		const { renameSync } = await import("node:fs");
+		renameSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "old lab.json"));
+		_resetSocketCache();
+
+		const result = await QuickCHR.doctor();
+		const row = result.checks.find((c) => c.label === "Named sockets");
+		expect(row?.detail).toContain("clear both with: quickchr remove 'lab old'");
+		expect(row?.detail).toContain("'quickchr networks sockets remove 'old lab''");
+		const orphans = result.checks.find((c) => c.label === "Orphaned machine dirs");
+		expect(orphans?.detail).toContain("  quickchr remove 'lab old'");
+		expect(orphans?.detail).toMatch(/^ {2}quickchr remove lab$/m);
+	}, 30_000);
 });
 
 describe("CLI networks sockets remove (#352)", () => {
@@ -345,5 +424,37 @@ describe("CLI networks sockets remove (#352)", () => {
 		expect(stdout).toContain("Removed named socket: lab");
 		expect(stdout).not.toContain("dropped stale member");
 		expect(existsSync(join(getSocketRegistryDir(), "lab.json"))).toBe(false);
+	}, 30_000);
+
+	test("names what it dropped even when a live endpoint holder refuses the removal", async () => {
+		createNamedSocket("lab", { mode: "dgram" });
+		live("alive");
+		addSocketMember("lab", "gone");
+		editRegistry("lab", (raw) => {
+			raw.members = ["gone"];
+			raw.endpoints = ["gone", "alive"];
+		});
+
+		const { stdout, stderr, exitCode } = await runCli(["networks", "sockets", "remove", "lab"]);
+		expect(exitCode).not.toBe(0);
+		expect(stderr).toContain("dropped stale member gone (machine no longer exists)");
+		expect(stderr).toContain("in use by alive");
+		expect(stdout).not.toContain("Removed named socket");
+		expect(existsSync(join(getSocketRegistryDir(), "lab.json"))).toBe(true);
+	}, 30_000);
+
+	test("refuses a record named for another link without touching either file", async () => {
+		createNamedSocket("target", { mode: "dgram" });
+		live("peer");
+		addSocketMember("target", "peer");
+		createNamedSocket("stale", { mode: "dgram" });
+		addSocketMember("stale", "gone");
+		editRegistry("stale", (raw) => { raw.name = "target"; });
+		const target = registryBytes("target");
+
+		const { stderr, exitCode } = await runCli(["networks", "sockets", "remove", "stale"]);
+		expect(exitCode).not.toBe(0);
+		expect(stderr).toContain('names the link "target", not "stale"');
+		expect(registryBytes("target")).toBe(target);
 	}, 30_000);
 });

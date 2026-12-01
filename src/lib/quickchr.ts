@@ -4088,7 +4088,7 @@ export class QuickCHR {
 		if (existsSync(getMachinesDir())) {
 			const orphans = listOrphanMachineDirs();
 			if (orphans.length > 0) {
-				const removeLines = orphans.map((o) => `  quickchr remove ${o}`).join("\n");
+				const removeLines = orphans.map((o) => `  quickchr remove ${shellQuote(o)}`).join("\n");
 				checks.push({
 					label: "Orphaned machine dirs",
 					status: "warn",
@@ -4109,8 +4109,8 @@ export class QuickCHR {
 		if (socketIssues.length > 0) {
 			const lines = socketIssues.map((i) =>
 				i.kind === "dead"
-					? `  socket::${i.link}: member ${i.member} no longer exists; the next 'quickchr networks sockets remove ${i.link}', or a start that needs its end of socket::${i.link}, drops it`
-					: `  socket::${i.link}: member ${i.member} has no readable machine.json; clear both with: quickchr remove ${i.member}`,
+					? `  socket::${i.link}: member ${i.member} no longer exists; the next 'quickchr networks sockets remove ${shellQuote(i.link)}', or a start that finds both ends of socket::${i.link} taken, drops it`
+					: `  socket::${i.link}: member ${i.member} has no readable machine.json; clear both with: quickchr remove ${shellQuote(i.member)}`,
 			);
 			checks.push({
 				label: "Named sockets",

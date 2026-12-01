@@ -1732,7 +1732,7 @@ segment with 'quickchr networks sockets create <name> --mode mcast'.
 ```
 
 quickchr unregisters socket members on `stop`/`remove`/`clean`, which frees the end
-for another machine. `networks sockets remove` refuses a link that still has members —
+for another machine. `networks sockets remove` refuses a link that still has members (or a machine holding one of its ends) —
 removing it unlinks the endpoint sockets, which would kill a running link without
 saying so.
 
@@ -1751,8 +1751,9 @@ A start into a link whose two ends are taken does the same before it refuses, an
 prints the same line; if both ends are still held, the error names only the live
 holders. A member whose directory exists without a readable `machine.json` is never
 dropped, since it may be a start in progress: `quickchr remove <name>` clears it.
-`quickchr doctor` lists both kinds. Nothing else drops members: `list` and the library
-lookups only read.
+`quickchr doctor` lists both kinds, with the commands that clear them. Nothing else
+prunes dead members (`stop`, `remove` and `clean` still release their own machine's
+membership as usual): `list` and the library lookups only read.
 
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket
