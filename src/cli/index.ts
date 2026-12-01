@@ -2226,7 +2226,9 @@ async function cmdClean(argv: string[]) {
 	console.log(`${bold(name)} reset to fresh image.`);
 }
 
-async function applyLicense(argv: string[]) {
+/** `resolved` carries credentials `set` already read: a file is read once per command,
+ *  so one removed between the check and the license step cannot fail it half-applied. */
+async function applyLicense(argv: string[], resolved?: { account?: string | undefined; password?: string | undefined }) {
 	const { flags, positional } = parseFlags(argv);
 	const { QuickCHR } = await import("../lib/quickchr.ts");
 	const { bold, machineNotFoundMessage } = await import("./format.ts");
@@ -2254,7 +2256,7 @@ async function applyLicense(argv: string[]) {
 
 	const valueless = valuelessFlags(flags, SET_FLAGS);
 	if (valueless.length) throw new QuickCHRError("INVALID_ARGUMENT", valuelessFlagMessage(valueless, "license"));
-	let { account, password } = licenseCredentialInputs(licenseInputsFromFlags(flags), "");
+	let { account, password } = resolved ?? licenseCredentialInputs(licenseInputsFromFlags(flags), "");
 	const { normalizeLicenseLevel } = await import("../lib/license.ts");
 	const level = normalizeLicenseLevel(flag(flags, "level") ?? "p1");
 
@@ -2344,7 +2346,8 @@ async function cmdSet(argv: string[]) {
 	if (!wantsLicense && ("account-file" in flags || "password-file" in flags)) {
 		throw new QuickCHRError("INVALID_ARGUMENT", "--account-file and --password-file require set --license.");
 	}
-	if (wantsLicense) licenseCredentialInputs(licenseInputsFromFlags(flags), "");
+	// Read before anything applies: a bad or missing file refuses the whole call.
+	const licenseCredentials = wantsLicense ? licenseCredentialInputs(licenseInputsFromFlags(flags), "") : undefined;
 	const packages = csvList(flagList(flags, "package"));
 	const deviceMode = deviceModeFromFlags(flags);
 	const qemuArgs = flagList(flags, "qemu-arg");
@@ -2402,7 +2405,7 @@ async function cmdSet(argv: string[]) {
 		// reach applyLicense as the single value "p1,p10" instead of last-wins `p10`.
 		const subcmdArgs = [name, ...Object.entries(flags).flatMap(([k, v]) =>
 			v === true ? [`--${k}`] : Array.isArray(v) ? v.map((x) => `--${k}=${x}`) : [`--${k}=${v}`]), ...positional.slice(1)];
-		await applyLicense(subcmdArgs);
+		await applyLicense(subcmdArgs, licenseCredentials);
 	}
 }
 

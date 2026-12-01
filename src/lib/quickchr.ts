@@ -81,7 +81,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -555,6 +555,10 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	if (!existsSync(imgPath)) {
 		throw new QuickCHRError("MACHINE_NOT_FOUND", `Cached image not found: ${imgPath}`);
 	}
+	// Before any disk is touched: a credential store that cannot be updated (unreadable
+	// or invalid JSON is STATE_ERROR) must fail the reset while the guest and its record
+	// still agree, not after the disk is already factory-fresh (#323).
+	deleteInstanceCredentials(state.name);
 	// Drop boot.qcow2 and the extra disks, then rebuild the boot disk from the cache.
 	// A raw disk.img is replaced atomically. On a qcow2 machine, disk.img is the unused
 	// raw copy machines created before 0.5.1 kept: the new boot.qcow2 is converted from
@@ -565,7 +569,6 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
 	await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
 
-	deleteInstanceCredentials(state.name);
 	// The managed keypair authenticated to the account factory reset erased,
 	// so it is dead credential material sitting in the machine dir. Removing
 	// it also keeps a future re-provision viable: `ssh-keygen -f <path>` on an
@@ -831,9 +834,20 @@ async function removeUnderLock(state: MachineState): Promise<void> {
 		await stopQemu(state.pid);
 	}
 	unregisterSocketMembers(state);
-	// Clean up stored instance credentials
+	// Credentials go while the machine lock still guards the name: once removeState()
+	// frees it, a same-named `add` may store its own. A removal that fails leaves the
+	// machine, so its login comes back with it — for a never-booted machine the store
+	// holds the only copy of the pending `--add-user` password (#323).
+	const credentials = getInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
-	removeState(state.name);
+	try {
+		removeState(state.name);
+	} catch (err) {
+		if (credentials) {
+			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the removal error says what failed */ }
+		}
+		throw err;
+	}
 }
 
 /** The body of `clean()`, for a caller that already holds the machine lock. */

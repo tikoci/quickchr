@@ -1917,7 +1917,8 @@ file flags for a value, is an error. A selected bad file fails instead of fallin
 an explicit flag can replace an unavailable env file for that same value.
 
 Files must be readable UTF-8 regular files without NUL bytes. One trailing LF or CRLF is
-removed; other whitespace and colons are preserved. License values must be nonempty;
+removed, as is a leading UTF-8 byte-order mark (some Windows editors add one);
+other whitespace and colons are preserved. License values must be nonempty;
 a custom-user file may be empty, as an inline empty password may be. Files are never
 rewritten or deleted. Errors name the path without printing contents. `exec --password`
 has no file form; it normally uses the stored instance login.

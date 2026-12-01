@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
 import { quickchrConfigDir } from "../../src/lib/paths.ts";
 import { pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
-import { getMachineDir, loadMachine, saveMachine } from "../../src/lib/state.ts";
+import { getCacheDir, getMachineDir, loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { bootFailureGuestExec, QuickCHR } from "../../src/lib/quickchr.ts";
 import { channelPath } from "../../src/lib/channels.ts";
 import { resolveDisplayCredentials } from "../../src/cli/format.ts";
@@ -131,6 +131,34 @@ describe("pending custom-user credentials (#323)", () => {
 		// Once provisioning has landed, the stored login is the evidence and leads.
 		const provisioned = { ...pending, provisioning: { at: new Date().toISOString(), steps: ["user" as const] } };
 		expect(bootFailureGuestExec(provisioned)?.users).toEqual(["ops", "admin"]);
+	});
+
+	test("a failed remove keeps the pending password with the machine it leaves", async () => {
+		const original = state();
+		saveMachine(original);
+		// A file where the trash directory goes makes the move aside fail.
+		writeFileSync(join(TMP, ".removing"), "not a directory");
+		const instance = QuickCHR.get(original.name);
+		if (!instance) throw new Error("Missing test machine");
+		await expect(instance.remove()).rejects.toThrow();
+		expect(loadMachine(original.name)?.user?.passwordStored).toBe(true);
+		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
+	});
+
+	test("clean refuses a credential store it cannot update before touching the disk", async () => {
+		const original = state();
+		saveMachine({ ...original, lastStartedAt: new Date().toISOString(), disableAdmin: true });
+		mkdirSync(getCacheDir(), { recursive: true });
+		writeFileSync(join(getCacheDir(), "chr-7.25.2.img"), "factory image");
+		writeFileSync(join(original.machineDir, "disk.img"), "provisioned disk");
+		writeFileSync(join(quickchrConfigDir(), "com.quickchr.instance.json"), "not json");
+		const instance = QuickCHR.get(original.name);
+		if (!instance) throw new Error("Missing test machine");
+		await expect(instance.clean()).rejects.toMatchObject({ code: "STATE_ERROR" });
+		expect(readFileSync(join(original.machineDir, "disk.img"), "utf8")).toBe("provisioned disk");
+		const after = loadMachine(original.name);
+		expect(after?.user?.name).toBe("ops");
+		expect(after?.disableAdmin).toBe(true);
 	});
 
 	test("display credentials use the marker, not the placeholder text", async () => {

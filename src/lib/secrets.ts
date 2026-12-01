@@ -10,7 +10,7 @@
  * runtime detection and fallback.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, chownSync, rmSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { acquireLockNow, type HeldLock } from "./lock.ts";
@@ -69,6 +69,20 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 		}
 	}
 	try {
+		// Root (`sudo` with HOME kept) must not take the user's store away from them. A
+		// replacement keeps the store's owner, which writing in place used to preserve, and
+		// a lock directory root created first is handed to that same owner.
+		const isRoot = process.getuid?.() === 0;
+		const dirStat = statSync(dirname(path));
+		let owner = { uid: dirStat.uid, gid: dirStat.gid };
+		try {
+			const st = statSync(path);
+			owner = { uid: st.uid, gid: st.gid };
+		} catch { /* new store: the config directory's owner */ }
+		const keepOwner = isRoot && owner.uid !== 0;
+		if (keepOwner) {
+			try { chownSync(secretStoreLockPath(service), owner.uid, owner.gid); } catch { /* best effort */ }
+		}
 		const store = readConfigStore(service, true);
 		const { changed, result } = mutate(store);
 		if (changed) {
@@ -76,6 +90,7 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 			try {
 				writeFileSync(tmp, JSON.stringify(store, null, 2), { flag: "wx", mode: 0o600 });
 				chmodSync(tmp, 0o600);
+				if (keepOwner) chownSync(tmp, owner.uid, owner.gid);
 				renameWithRetry(tmp, path);
 			} finally { rmSync(tmp, { force: true }); }
 		}

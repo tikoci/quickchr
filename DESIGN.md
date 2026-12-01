@@ -1477,7 +1477,8 @@ remains a later comparison, after a working macOS model establishes the boundary
 ## Credential file inputs and pending passwords (#323)
 
 License credentials and custom-user passwords may come from mounted secret files.
-The source adapter reads a UTF-8 regular file, strips one final line ending, and passes
+The source adapter reads a UTF-8 regular file, strips one final line ending (and a
+leading byte-order mark, which TextDecoder drops by default), and passes
 an ordinary value into the existing operation. It never copies or removes the source
 file. Explicit sources conflict with their file counterpart, and failed selected files
 do not fall through to stored credentials. A complete license pair from flags/env/files

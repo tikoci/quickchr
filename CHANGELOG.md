@@ -17,7 +17,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `start --license-account-file` / `--license-password-file`, and
   `set --license --account-file` / `--password-file` (also on the deprecated `license`
   command). Custom users accept `--add-user <name> --add-user-password-file <path>` on
-  `add` and first `start`. Files preserve whitespace except one final line ending.
+  `add` and first `start`. Files preserve whitespace except one final line ending (and a
+  leading byte-order mark).
   Pending inline and file-sourced user passwords now live in the existing instance
   credential store from `add`, with only a placeholder in `machine.json`; the source
   file is unnecessary on a later plain `start`. Failed provisioning preserves the

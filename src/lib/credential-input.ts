@@ -2,7 +2,8 @@ import { readFileSync, statSync } from "node:fs";
 import { QuickCHRError } from "./types.ts";
 
 /** Read one explicit credential source. Never include file contents or raw I/O errors
- * in a diagnostic, and preserve password whitespace except one final line ending. */
+ * in a diagnostic, and preserve password whitespace except one final line ending. A
+ * leading UTF-8 byte-order mark is dropped too (TextDecoder default): editors add it. */
 export function credentialInput(value: string | undefined, file: string | undefined, label: string, allowEmpty = false): string | undefined {
 	if (value !== undefined && file !== undefined) {
 		throw new QuickCHRError("INVALID_ARGUMENT", `${label} and its file form conflict: supply only one.`);

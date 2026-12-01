@@ -33,6 +33,7 @@ describe("file credential inputs (#323)", () => {
 			expect(readFileSync(path, "utf8")).toBe(` a:b secret ${ending}`);
 		}
 		expect(credentialInput(undefined, file("pw\n\n"), "password")).toBe("pw\n");
+		expect(credentialInput(undefined, file("\uFEFFpw\r\n"), "password")).toBe("pw");
 	});
 	test("refuses conflicts, missing files, directories, NULs, empty license values and invalid UTF-8", () => {
 		const path = file("do-not-print-me");
