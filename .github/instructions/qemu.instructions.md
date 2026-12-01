@@ -224,7 +224,9 @@ nothing written to `qemu.log`. Same code on 8.2.2, 10.2.1, 11.1.2 and master (re
 source; crash reproduced on Linux 11.1.2, x86_64 KVM and aarch64 TCG with UEFI). When it
 crashes is guest timing: on CI's x86_64 KVM (10.2.1) around 6–7 s after the spawn, sometimes
 after the post-spawn check has read `error:`; on CI's linux arm64 (8.2.2, TCG, UEFI) before
-the check's first `info network` read, which then only ever saw a refused monitor.
+the check's first `info network` read returned, after which it only ever saw a refused monitor
+(run 46686607433; with the exit check, those starts fail in ~3.3 s against ~1.7 s on x86_64,
+run 46719901481).
 
 So quickchr checks the port before every spawn (`assertStreamListenPortsFree`), and after
 every background spawn (first launch, the hardware-accel retry, the device-mode power cycle;
