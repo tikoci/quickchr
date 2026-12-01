@@ -1502,3 +1502,15 @@ is atomically renamed into place, so lock-free readers see a complete old or new
 All config-store writers and deletions use that path; invalid existing JSON refuses an
 update instead of losing entries. Orphan removal deletes matching credential keys while
 the directory still exists, using the same directory-identity predicate as socket cleanup.
+
+`sudo quickchr` (native vmnet on macOS, TAP on Linux) can write the user's store as root
+when `HOME` is kept. The atomic replacement is chowned back to the store's owner (the
+config directory's owner for a new store), and a lock directory root has to create is
+created by quickchr and handed to that owner with `lchown`. Root never chowns entries
+it did not just create: the lock directory belongs to another account, and following a
+link planted there would let a quickchr-only sudo rule hand out arbitrary files. Lock
+records are written 0644 whatever the umask, so a record root left (also from a root
+process that died holding the lock) stays readable and its holder can be judged. Not
+covered: root creating `~/.config/quickchr` itself on first use, which leaves a
+root-owned directory, as the in-place writer before #323 left a root-owned store
+(tracked in #366).

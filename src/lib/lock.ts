@@ -47,7 +47,7 @@
  * helpers in quickchr.ts rather than the public methods.
  */
 
-import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachinesDir } from "./state.ts";
@@ -260,11 +260,18 @@ function ensureLockDir(lockDir: string): void {
 }
 
 /** Publish `content` at `path` only if nothing is there. Written to a temp file and
- *  `link()`ed into place, so the file never exists half-written. */
+ *  `link()`ed into place, so the file never exists half-written.
+ *
+ *  Records are readable by everyone, whatever the umask. They hold a pid, an operation
+ *  and a token, nothing secret, and every process that shares a lock must be able to
+ *  judge its holder: under `umask 077`, a record `sudo quickchr` wrote was readable
+ *  only by root, and the owner's next write found the lock held forever (#323). */
 function linkNew(path: string, content: string): boolean {
 	const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
 	try {
-		writeFileSync(tmp, content);
+		writeFileSync(tmp, content, { mode: 0o644 });
+		// `mode` on create is masked by the umask; this temp file is ours to widen.
+		chmodSync(tmp, 0o644);
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code === "ENOENT") throw missing(dirname(path));
 		throw e;

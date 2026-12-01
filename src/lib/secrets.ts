@@ -10,7 +10,7 @@
  * runtime detection and fallback.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync, chownSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, chownSync, lchownSync, rmSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { acquireLockNow, type HeldLock } from "./lock.ts";
@@ -57,6 +57,28 @@ export function secretStoreLockPath(service: string): string {
 function mutateConfigStore<T>(service: string, mutate: (store: Record<string, string>) => { changed: boolean; result: T }): T {
 	const path = configPath(service);
 	mkdirSync(dirname(path), { recursive: true });
+	// Root (`sudo` with HOME kept) must not take the user's store away from them (#323).
+	// A replacement keeps the store's owner, which writing in place used to preserve, and
+	// a lock directory root has to create is created here and given to that owner. Only
+	// paths this process just created are chowned, with lchown: root must not chown
+	// entries in a directory another account controls. What remains is documented in
+	// DESIGN.md ("Credential file inputs and pending passwords").
+	let owner: { uid: number; gid: number } | undefined;
+	if (process.getuid?.() === 0) {
+		const dirStat = statSync(dirname(path));
+		owner = { uid: dirStat.uid, gid: dirStat.gid };
+		try {
+			const st = statSync(path);
+			owner = { uid: st.uid, gid: st.gid };
+		} catch { /* new store: the config directory's owner */ }
+		if (owner.uid === 0) owner = undefined;
+	}
+	if (owner) {
+		const lockDir = secretStoreLockPath(service);
+		let created = false;
+		try { mkdirSync(lockDir); created = true; } catch { /* exists: whoever made it owns it */ }
+		if (created) lchownSync(lockDir, owner.uid, owner.gid);
+	}
 	const deadline = Date.now() + 5_000;
 	let lock: HeldLock;
 	for (;;) {
@@ -68,19 +90,7 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 			Bun.sleepSync(10);
 		}
 	}
-	// Root (`sudo` with HOME kept) must not take the user's store away from them. A
-	// replacement keeps the store's owner, which writing in place used to preserve.
-	let owner: { uid: number; gid: number } | undefined;
 	try {
-		if (process.getuid?.() === 0) {
-			const dirStat = statSync(dirname(path));
-			owner = { uid: dirStat.uid, gid: dirStat.gid };
-			try {
-				const st = statSync(path);
-				owner = { uid: st.uid, gid: st.gid };
-			} catch { /* new store: the config directory's owner */ }
-			if (owner.uid === 0) owner = undefined;
-		}
 		const store = readConfigStore(service, true);
 		const { changed, result } = mutate(store);
 		if (changed) {
@@ -93,25 +103,7 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 			} finally { rmSync(tmp, { force: true }); }
 		}
 		return result;
-	} finally {
-		try {
-			lock.release();
-		} finally {
-			if (owner) handLockBack(secretStoreLockPath(service), owner);
-		}
-	}
-}
-
-/** After a root write, give the lock directory and the records root left in it to the
- *  store's owner. Under `umask 077` root's records are 0600, and a lock whose records
- *  the owner cannot read stays held for them forever (`MACHINE_LOCKED`). Best effort. */
-function handLockBack(lockDir: string, owner: { uid: number; gid: number }): void {
-	try {
-		chownSync(lockDir, owner.uid, owner.gid);
-		for (const entry of readdirSync(lockDir)) {
-			try { chownSync(join(lockDir, entry), owner.uid, owner.gid); } catch { /* gone or replaced meanwhile */ }
-		}
-	} catch { /* best effort */ }
+	} finally { lock.release(); }
 }
 
 // --- Public API ---
