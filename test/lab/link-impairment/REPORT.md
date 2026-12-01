@@ -485,8 +485,15 @@ frames parsed intact and pending reached zero. A separate live QEMU check accept
 independent sinks on two NICs (including `queue=all`), rejected reuse of one sink, and
 removed both filters and sinks successfully.
 
+The first five mechanism phases passed on QEMU 11.1.2/KVM with CHR 7.25.2. The LACP
+phase then passed separately with spaces and a comma in its results directory, after
+correcting `object_add` argument syntax. Its native blackhole delivered no LACPDUs to B,
+and ether3 was active on both ends in only the initial 20 % of samples.
+
 An injected after-boot phase failure exited 1, copied both QEMU logs before removal,
-and left no machines or links. Direct HMP checks accepted Unix socket and capture paths
+and left no machines or links. An immediate QEMU spawn rejection also exited 1 and
+preserved the invalid-option diagnostic. The probe creates each machine before launching
+it so the library cannot remove the directory before the probe copies that log. Direct HMP checks accepted Unix socket and capture paths
 containing spaces, commas, quotes and backslashes. The command grammars differ:
 `chardev-add` takes one parsed string (`s`), so quote the whole options argument;
 `object_add` takes the raw remainder (`S`), so outer quotes become part of `qom-type`.

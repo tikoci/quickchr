@@ -101,7 +101,7 @@ const ownedLinks = new Set<string>();
 const ownedRelays = new Set<Relay>();
 let socketDir: string | undefined;
 let currentPhase = "setup";
-// Keep failed starts available until this probe has copied their QEMU log.
+// Keep timed-out starts available until this probe has copied their QEMU log.
 process.env.QUICKCHR_PRESERVE_ON_FAILURE = "1";
 
 function preserveLogs(phase: string): void {
@@ -200,14 +200,20 @@ async function boot(role: string, networks: Nets, qemuArgs: string[] = []): Prom
 	ownedMachines.add(name);
 	const started = Date.now();
 	if (stopping) throw new Error("stopping");
-	const starting = QuickCHR.start({
-		name,
-		...(opt.version ? { version: opt.version } : { channel: "stable" as const }),
-		mem: 256,
-		networks,
-		qemuArgs,
-		onProgress: () => {},
-	});
+	// Create first so an early QEMU spawn failure leaves its log for our teardown.
+	// start() on a new name may remove the directory before returning an error.
+	const starting = (async () => {
+		await QuickCHR.add({
+			name,
+			...(opt.version ? { version: opt.version } : { channel: "stable" as const }),
+			mem: 256,
+			networks,
+			qemuArgs,
+			onProgress: () => {},
+		});
+		if (stopping) throw new Error("stopping");
+		return QuickCHR.start({ name, onProgress: () => {} });
+	})();
 	inflight = starting;
 	const chr = await starting.finally(() => {
 		inflight = null;
