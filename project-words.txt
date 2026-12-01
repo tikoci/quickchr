@@ -450,6 +450,7 @@ qchrgw
 qcow
 qemu
 qga
+qio
 qmp
 qtree
 quickchr
@@ -517,6 +518,7 @@ siaddr
 sidegrade
 sigill
 signalable
+sigsegv
 skyfi
 slirp
 smccc

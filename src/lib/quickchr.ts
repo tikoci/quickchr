@@ -44,7 +44,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -71,7 +71,7 @@ import { ensureCachedImage, listCachedImages } from "./images.ts";
 import { autoPruneIfOverCap } from "./cache.ts";
 import { resolveSetting } from "./settings.ts";
 import { pidLiveness } from "./pid.ts";
-import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
+import { buildQemuArgs, spawnQemu, QemuEarlyExitError, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig, type QemuSpawn } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
@@ -117,7 +117,7 @@ import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
 import { admitStorage, estimateMachineCreation, formatQuickchrUsage, getQuickchrStorageReport } from "./storage.ts";
 import { pinCacheEntries } from "./storage-lease.ts";
-import { existsSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { acquireLock, acquireLockNow, allocationLockPath, legacyMachineLockPath, listReservations, machineLockPath, type HeldLock, type LockOperation } from "./lock.ts";
 import { dirname, join } from "node:path";
 
@@ -391,20 +391,27 @@ const STREAM_LISTEN_CONFIRM_MS = 10_000;
 
 /** After a background spawn: why the launch must fail, or undefined when every
  *  `listen-connect` stream listener is bound (#356). QEMU binds a stream listener
- *  asynchronously and keeps running when the bind fails, so the result shows only in
- *  `info network`; the legacy listener exited at startup instead. A failed bind is
- *  reported at once. A status that stays pending (`initializing`, or a monitor that
- *  can't be read) is reported at the deadline, because otherwise the launch would report
- *  a link that may have no listener. Each query is capped at the time left, and must end
- *  at the monitor prompt, so a partial reply from a QEMU that is exiting doesn't count.
- *  On QEMU 8.x an empty status reads as bound (see `streamListenerStates()`): there the
- *  check is best effort. */
-async function streamListenersFailure(state: MachineState, networks: NetworkConfig[]): Promise<QuickCHRError | undefined> {
+ *  asynchronously and, when the bind fails, keeps running with the error only in
+ *  `info network`, until the guest first transmits on that NIC, which crashes QEMU (see
+ *  `streamListenerExitFailure()`); the legacy listener exited at startup instead. A failed
+ *  bind is reported at once. A QEMU that has exited is reported at once too: polling its
+ *  monitor until the deadline would only end in "the monitor did not answer". A status
+ *  that stays pending (`initializing`, or a monitor that can't be read) is reported at the
+ *  deadline, because otherwise the launch would report a link that may have no listener.
+ *  Each query is capped at the time left, and must end at the monitor prompt, so a partial
+ *  reply from a QEMU that is exiting doesn't count. On QEMU 8.x an empty status reads as
+ *  bound (see `streamListenerStates()`): there the check is best effort. */
+async function streamListenersFailure(
+	state: MachineState,
+	networks: NetworkConfig[],
+	spawned: SpawnedQemu,
+): Promise<QuickCHRError | undefined> {
 	if (!networks.some((n) => n.resolved?.streamListen)) return undefined;
 	const deadline = Date.now() + STREAM_LISTEN_CONFIRM_MS;
 	let unresolved: StreamListenerState | undefined;
 	let monitorError: string | undefined;
 	for (;;) {
+		if (pidLiveness(spawned.pid) === "dead") return exitedStreamListenersFailure(networks, spawned);
 		const left = deadline - Date.now();
 		let info: string | undefined;
 		try {
@@ -429,6 +436,7 @@ async function streamListenersFailure(state: MachineState, networks: NetworkConf
 		if (Date.now() >= deadline) break;
 		await Bun.sleep(Math.min(250, Math.max(0, deadline - Date.now())));
 	}
+	if (pidLiveness(spawned.pid) === "dead") return exitedStreamListenersFailure(networks, spawned);
 	if (unresolved && !monitorError) return streamListenerFailure(unresolved);
 	const listen = networks.find((n) => n.resolved?.streamListen)?.resolved?.streamListen;
 	return new QuickCHRError(
@@ -437,6 +445,32 @@ async function streamListenersFailure(state: MachineState, networks: NetworkConf
 		`the QEMU monitor did not answer within ${STREAM_LISTEN_CONFIRM_MS / 1000} s (${monitorError}).`,
 		"Check qemu.log in the machine directory, then start the machine again.",
 	);
+}
+
+/** A background QEMU spawn, with where its output starts in `qemu.log` (the log is
+ *  appended to across launches). */
+interface SpawnedQemu extends QemuSpawn {
+	logPath: string;
+	logOffset: number;
+}
+
+function fileSize(path: string): number {
+	try { return statSync(path).size; } catch { return 0; }
+}
+
+/** The failure for a QEMU that exited during the post-spawn check: how it ended, as far as
+ *  the spawn handle tells, and what it wrote to `qemu.log` (#356). */
+function exitedStreamListenersFailure(networks: NetworkConfig[], spawned: SpawnedQemu): QuickCHRError {
+	const proc = spawned.process;
+	const exit = proc?.signalCode
+		? `was killed by ${proc.signalCode}`
+		: typeof proc?.exitCode === "number" ? `exited with status ${proc.exitCode}` : "exited";
+	let logTail = "";
+	try {
+		const log = readFileSync(spawned.logPath);
+		logTail = log.subarray(Math.max(spawned.logOffset, log.length - 800)).toString("utf-8");
+	} catch { /* no log: the error still names the port and the exit */ }
+	return streamListenerExitFailure(networks, exit, logTail);
 }
 
 /** Every QEMU spawn of a machine goes through here: the first launch, the hardware-accel
@@ -456,9 +490,25 @@ async function spawnCheckedQemu(
 	background: boolean,
 ): Promise<{ pid: number }> {
 	assertStreamListenPortsFree(networks);
-	const spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	const logPath = join(state.machineDir, "qemu.log");
+	const logOffset = fileSize(logPath);
+	let spawned: QemuSpawn;
+	try {
+		spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	} catch (error) {
+		if (error instanceof QemuEarlyExitError && networks.some((n) => n.resolved?.streamListen)) {
+			const failure = exitedStreamListenersFailure(networks, { ...error.spawned, logPath, logOffset });
+			// A free listener port is no evidence of a bind failure. Keep the original
+			// startup error (bad arguments, permissions, firmware, etc.) in that case.
+			if (failure.code === "NETWORK_UNAVAILABLE") {
+				finalizeStoppedState(state);
+				throw failure;
+			}
+		}
+		throw error;
+	}
 	if (!background) return spawned;
-	const failure = await streamListenersFailure(state, networks);
+	const failure = await streamListenersFailure(state, networks, { ...spawned, logPath, logOffset });
 	if (!failure) return spawned;
 	try { await stopQemu(spawned.pid); } catch { /* judged by the exit wait below */ }
 	if (await waitForPidExit(spawned.pid, 5000)) {

@@ -358,12 +358,27 @@ export function buildQemuErrorMessage(log: string): string {
 	return `QEMU exited immediately:\n${log}`;
 }
 
+export interface QemuSpawn {
+	pid: number;
+	process?: ReturnType<typeof Bun.spawn> | undefined;
+}
+
+/** A child that exited during the initial wait. Keep its context so a caller can
+ *  diagnose a failed asynchronous stream bind without catching unrelated spawn errors. */
+export class QemuEarlyExitError extends QuickCHRError {
+	readonly spawned: QemuSpawn;
+	constructor(spawned: QemuSpawn, message: string) {
+		super("SPAWN_FAILED", message);
+		this.spawned = spawned;
+	}
+}
+
 /** Spawn QEMU process. Returns the process or PID. */
 export async function spawnQemu(
 	qemuArgs: string[],
 	machineDir: string,
 	background: boolean,
-): Promise<{ pid: number; process?: ReturnType<typeof Bun.spawn> }> {
+): Promise<QemuSpawn> {
 	ensureDir(machineDir);
 
 	const logPath = join(machineDir, "qemu.log");
@@ -392,6 +407,8 @@ export async function spawnQemu(
 		// takes everything in it when the parent goes — and the two are not merged
 		// because only this one can be verified here.
 		let spawnedPid: number;
+		// POSIX only: the handle tells a caller how a QEMU that exited ended (a signal).
+		let spawnedProcess: ReturnType<typeof Bun.spawn> | undefined;
 
 		if (process.platform === "win32") {
 			// On Windows, Bun.spawn().unref() does NOT escape the Windows Job Object.
@@ -429,6 +446,7 @@ export async function spawnQemu(
 			// QEMU alive when the parent is signalled rather than exiting.
 			proc.unref();
 			spawnedPid = proc.pid;
+			spawnedProcess = proc;
 		}
 
 		// Record the pid before the first await. The child is already detached, so a
@@ -448,10 +466,13 @@ export async function spawnQemu(
 					logTail = readFileSync(logPath, "utf-8").slice(-800);
 				}
 			} catch { /* ignore */ }
-			throw new QuickCHRError("SPAWN_FAILED", buildQemuErrorMessage(logTail));
+			throw new QemuEarlyExitError(
+				{ pid: spawnedPid, process: spawnedProcess },
+				buildQemuErrorMessage(logTail),
+			);
 		}
 
-		return { pid: spawnedPid };
+		return spawnedProcess ? { pid: spawnedPid, process: spawnedProcess } : { pid: spawnedPid };
 	}
 
 	// Foreground — stdin/stdout connected to terminal. Blocks until QEMU exits.
