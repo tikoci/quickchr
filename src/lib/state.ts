@@ -12,6 +12,7 @@ import { networkModeToConfigs } from "./network.ts";
 import { assertPathSafeName, isPathSafeName } from "./names.ts";
 import { pidLiveness } from "./pid.ts";
 import { renameWithRetry } from "./rename.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { acquireLockNow, type HeldLock, legacyMachineLockPath, machineLockPath } from "./lock.ts";
 
 /** Get the quickchr data directory root. Override with QUICKCHR_DATA_DIR env var.
@@ -127,8 +128,11 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	const platform = io.platform ?? process.platform;
 	ensureDir(state.machineDir);
 	const target = machineJsonPath(state.name);
-	const body = JSON.stringify(state, null, "\t") + "\n";
-	// A replacement keeps the file's mode (machine.json can hold a password) and, when
+	const user = state.user;
+	const hasPassword = user !== undefined && user.password !== STORED_IN_SECRETS_PASSWORD;
+	const previous = hasPassword ? getInstanceCredentials(state.name) : null;
+	const body = JSON.stringify({ ...state, user: user ? { ...user, password: STORED_IN_SECRETS_PASSWORD } : undefined }, null, "\t") + "\n";
+	// A replacement keeps the file's mode and, when
 	// root saves a user's machine, its owner — what writing in place used to preserve.
 	let existing: { mode: number; uid: number; gid: number } | undefined;
 	try {
@@ -138,7 +142,12 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	// Unique per save, created exclusively: two saves in one process (workers share a
 	// pid) must not write or rename each other's temp file.
 	const tmp = join(state.machineDir, `.machine.json.${process.pid}.${randomUUID()}.tmp`);
+	let credentialsWritten = false;
 	try {
+		if (hasPassword) {
+			credentialsWritten = true;
+			saveInstanceCredentials(state.name, user.name, user.password);
+		}
 		writeFileSync(tmp, body, { flag: "wx", ...(existing ? { mode: existing.mode } : {}) });
 		// `mode` on create is masked by the umask, so set it outright: a 0660 file saved
 		// under umask 077 must stay 0660.
@@ -158,6 +167,13 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 				`Could not replace ${target} (${code}): another program has it open — an antivirus or indexer scan, typically. The previous state is unchanged; retry the command.`,
 			);
 		}
+	} catch (error) {
+		// A failed state commit must not change the credentials of the old record.
+		if (credentialsWritten) {
+			if (previous) saveInstanceCredentials(state.name, previous.user, previous.password);
+			else deleteInstanceCredentials(state.name);
+		}
+		throw error;
 	} finally {
 		// Gone after a successful rename; anything else (a failed write, a refused rename)
 		// must not leave a temp file behind.

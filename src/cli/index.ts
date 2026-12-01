@@ -5,6 +5,8 @@
 
 import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
+import { credentialInput } from "../lib/credential-input.ts";
+import { licenseCredentialInputs } from "../lib/credentials.ts";
 import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
@@ -157,25 +159,42 @@ function csvList(values: string[]): string[] {
  *  account than the one typed, so a half that no env var completes is refused. */
 export function licenseFromStartFlags(flags: Record<string, string | boolean | string[]>): LicenseOptions | undefined {
 	const level = flag(flags, "license-level");
-	let account = flag(flags, "license-account");
-	let password = flag(flags, "license-password");
-	if (level === undefined && account === undefined && password === undefined) return undefined;
-	if (account !== undefined || password !== undefined) {
-		account ??= process.env.MIKROTIK_WEB_ACCOUNT || undefined;
-		password ??= process.env.MIKROTIK_WEB_PASSWORD || undefined;
-		if (account === undefined || password === undefined) {
-			const [given, missing, env] = account === undefined
-				? ["--license-password", "--license-account", "MIKROTIK_WEB_ACCOUNT"]
-				: ["--license-account", "--license-password", "MIKROTIK_WEB_PASSWORD"];
-			throw new QuickCHRError(
-				"INVALID_ARGUMENT",
-				`${given} was given without ${missing}: pass ${missing} or set ${env} — or leave both out to use the stored credentials.`,
-			);
-		}
-	}
+	const input = licenseInputsFromFlags(flags, true);
+	if (level === undefined && !Object.values(input).some((v) => v !== undefined)) return undefined;
+	const { account, password } = Object.values(input).some((v) => v !== undefined) ? licenseCredentialInputs(input) : {};
 	// The level is passed as typed: `start()` normalizes it (`unlimited` → `p-unlimited`)
 	// and refuses an unknown one before any download.
 	return { account, password, level: level as LicenseLevelInput | undefined };
+}
+
+function credentialFileFlag(flags: Record<string, string | boolean | string[]>, key: string): string | undefined {
+	const value = flag(flags, key);
+	if (key in flags && !value) throw new QuickCHRError("INVALID_ARGUMENT", `--${key} requires a file path.`);
+	return value;
+}
+
+function licenseInputsFromFlags(flags: Record<string, string | boolean | string[]>, start = false) {
+	return {
+		account: flag(flags, start ? "license-account" : "account"),
+		password: flag(flags, start ? "license-password" : "password"),
+		accountFile: credentialFileFlag(flags, start ? "license-account-file" : "account-file"),
+		passwordFile: credentialFileFlag(flags, start ? "license-password-file" : "password-file"),
+	};
+}
+
+/** Custom-user file inputs share the inline provisioning and storage path. */
+export function userFromFlags(flags: Record<string, string | boolean | string[]>): StartOptions["user"] {
+	const user = flag(flags, "add-user");
+	const file = credentialFileFlag(flags, "add-user-password-file");
+	if (file !== undefined && (!user || user.includes(":"))) {
+		throw new QuickCHRError("INVALID_ARGUMENT", "--add-user-password-file requires --add-user <name> without an inline password.");
+	}
+	if (!user) return undefined;
+	const colon = user.indexOf(":");
+	return {
+		name: colon < 0 ? user : user.slice(0, colon),
+		password: credentialInput(colon < 0 ? undefined : user.slice(colon + 1), file, "--add-user password", true) ?? "",
+	};
 }
 
 /** The device-mode request the `--device-mode*` flags describe, or `undefined` when
@@ -804,11 +823,7 @@ export async function cmdAdd(argv: string[]) {
 
 	opts.deviceMode = deviceModeFromFlags(flags);
 
-	const userStr = flag(flags, "add-user");
-	if (userStr) {
-		const [uname = "", password] = userStr.split(":");
-		opts.user = { name: uname, password: password ?? "" };
-	}
+	opts.user = userFromFlags(flags);
 	opts.disableAdmin = flagOptionalBool(flags, "disable-admin");
 	// Level only: credentials are resolved at the first start, never stored (#261).
 	// `add()` normalizes the spelling and refuses an unknown level before any download.
@@ -1572,12 +1587,8 @@ export async function cmdStart(argv: string[]) {
 
 	opts.license = licenseFromStartFlags(flags);
 
-	// --add-user admin:pass
-	const userStr = flag(flags, "add-user");
-	if (userStr) {
-		const [name = "", password] = userStr.split(":");
-		opts.user = { name, password: password ?? "" };
-	}
+	// Custom users follow the same first-boot path for inline and file inputs.
+	opts.user = userFromFlags(flags);
 
 	opts.disableAdmin = flagOptionalBool(flags, "disable-admin");
 	// No name, or a name no machine has: this call creates the machine (#194).
@@ -1614,7 +1625,14 @@ export async function cmdStart(argv: string[]) {
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
 		if ((opts.receivePorts?.length ?? 0) > 0) await QuickCHR.start({ ...opts, dryRun: true });
-		console.log("Dry run — would start with options:", JSON.stringify(opts, null, 2));
+		const preview = {
+			...opts,
+			user: opts.user ? { ...opts.user, password: "[redacted]" } : undefined,
+			license: typeof opts.license === "object"
+				? { ...opts.license, password: opts.license.password === undefined ? undefined : "[redacted]" }
+				: opts.license,
+		};
+		console.log("Dry run — would start with options:", JSON.stringify(preview, null, 2));
 		return;
 	}
 
@@ -2229,8 +2247,9 @@ async function applyLicense(argv: string[]) {
 	const { assertProvisioningSupportedVersion } = await import("../lib/versions.ts");
 	assertProvisioningSupportedVersion(instance.state.version, "apply a license");
 
-	let account = flag(flags, "account") ?? process.env.MIKROTIK_WEB_ACCOUNT;
-	let password = flag(flags, "password") ?? process.env.MIKROTIK_WEB_PASSWORD;
+	const valueless = valuelessFlags(flags, SET_FLAGS);
+	if (valueless.length) throw new QuickCHRError("INVALID_ARGUMENT", valuelessFlagMessage(valueless, "license"));
+	let { account, password } = licenseCredentialInputs(licenseInputsFromFlags(flags), "");
 	const { normalizeLicenseLevel } = await import("../lib/license.ts");
 	const level = normalizeLicenseLevel(flag(flags, "level") ?? "p1");
 
@@ -2317,6 +2336,10 @@ async function cmdSet(argv: string[]) {
 	}
 
 	const wantsLicense = flagBool(flags, "license");
+	if (!wantsLicense && ("account-file" in flags || "password-file" in flags)) {
+		throw new QuickCHRError("INVALID_ARGUMENT", "--account-file and --password-file require set --license.");
+	}
+	if (wantsLicense) licenseCredentialInputs(licenseInputsFromFlags(flags), "");
 	const packages = csvList(flagList(flags, "package"));
 	const deviceMode = deviceModeFromFlags(flags);
 	const qemuArgs = flagList(flags, "qemu-arg");
@@ -3879,6 +3902,7 @@ Commands:
 Environment:
   MIKROTIK_WEB_ACCOUNT    MikroTik.com account email (for license)
   MIKROTIK_WEB_PASSWORD   MikroTik.com password (for license)
+  MIKROTIK_WEB_ACCOUNT_FILE / MIKROTIK_WEB_PASSWORD_FILE  Credential file paths
 
 Provisioning support:
   ${provisioningSupportSummary(MIN_PROVISION_VERSION)}
@@ -3934,6 +3958,7 @@ Options:
                           --receive myapp:9400/udp   (unknown name: port required)
   --install-all-packages  Install all packages on first boot
   --add-user <u:p>      Create user on first boot (name:password)
+  --add-user-password-file <path>  Password file; use --add-user <name> without :password
   --disable-admin       Disable the default admin account on first boot
   --secure-login        Create a managed login; use --disable-admin to disable admin
   --no-secure-login     Keep admin with no password (skip managed account)
@@ -4065,6 +4090,7 @@ Options:
                         name[:port][/proto]; tzsp 37008, netflow 2055, ipfix 4739,
                         syslog 5514 by name. Guest sends to 10.0.2.2:<port>.
   --add-user <u:p>      Create user with name:password
+  --add-user-password-file <path>  Password file; use --add-user <name> without :password
   --disable-admin       Disable the default admin account
   --secure-login        Create a managed login; use --disable-admin to disable admin
   --no-secure-login     Keep admin with no password (skip managed account)
@@ -4083,6 +4109,8 @@ Options:
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited
                         ('unlimited' is accepted as p-unlimited)
   --license-account <a> MikroTik account email
+  --license-account-file <path>  MikroTik account from a file
+  --license-password-file <path> MikroTik password from a file
   --license-password <p> MikroTik password. Without these two, credentials come
                         from MIKROTIK_WEB_ACCOUNT/MIKROTIK_WEB_PASSWORD, then the
                         OS secret store; start refuses before booting if none
@@ -4327,10 +4355,12 @@ License options (used with --license):
                       'unlimited' is accepted as p-unlimited)
   --account <email>   MikroTik.com account email
   --password <pass>   MikroTik.com password
+  --account-file <path>  MikroTik.com account from a file
+  --password-file <path> MikroTik.com password from a file
 
 Credential resolution order:
   1. --account / --password flags
-  2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD environment variables
+  2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD (or their _FILE forms)
   3. OS native secret store (macOS Keychain / Linux Keyring)
   4. ~/.config/quickchr/com.quickchr.mikrotik-web.json (fallback)`);
 			break;
@@ -4350,10 +4380,12 @@ Options:
                       'unlimited' is accepted as p-unlimited)
   --account <email>   MikroTik.com account email
   --password <pass>   MikroTik.com password
+  --account-file <path>  MikroTik.com account from a file
+  --password-file <path> MikroTik.com password from a file
 
 Credential resolution order (highest priority first):
   1. --account / --password flags
-  2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD environment variables
+  2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD (or their _FILE forms)
   3. OS native secret store (macOS Keychain, Linux GNOME Keyring, Windows Credential Manager)
   4. ~/.config/quickchr/com.quickchr.mikrotik-web.json (fallback)`);
 			break;

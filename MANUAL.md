@@ -235,11 +235,13 @@ directory, downloads the RouterOS image (cached), and writes
 | `--add-package <pkg>` | — | Provisioning, repeatable, ≥ 7.20.8 |
 | `--install-all-packages` | false | Provisioning, ≥ 7.20.8 |
 | `--add-user <user:pass>` | — | Provisioning, ≥ 7.20.8 |
+| `--add-user-password-file <path>` | — | Read the custom-user password from a file; pair with `--add-user <name>` (no colon). Read when `add`/`start` runs; see credential files below |
 | `--disable-admin` | false | Provisioning, ≥ 7.20.8 |
 | `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. The only way to get the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. Without it, or when combined with `--add-user`, no key is created. First boot only; an already-booted machine cannot add the key later, so pass it at `add`/`start` (#253) |
 | `--no-identity` | — | Leave `/system/identity` as it is. By default, when quickchr provisions (any option above or below marked Provisioning), it also sets the identity to the machine name (#265). `--identity <x>` is refused: the identity is the machine name |
 | `--license-level <l>` | — | `p1`, `p10`, `p-unlimited` (`unlimited` is accepted as `p-unlimited`), ≥ 7.20.8. On `add` only the level is recorded; credentials are resolved at the first `start` |
 | `--license-account <a>` | — | `start` only. MikroTik.com email. Without it: env `MIKROTIK_WEB_ACCOUNT`, then the secret store |
+| `--license-account-file <path>` / `--license-password-file <path>` | — | `start` only. File forms of the corresponding credential flags |
 | `--license-password <p>` | — | `start` only. Pairs with `--license-account`; if you give one of the two, the other comes from its env var (never from the secret store). Without either, `start` refuses before booting when no credential is found |
 | `--device-mode <m>` | — | `rose`, `advanced`, `basic`, `home`, `auto`, `skip`, ≥ 7.20.8 |
 | `--device-mode-enable <f,...>` | — | Repeatable, comma-separated |
@@ -617,8 +619,8 @@ macOS HVF and any TCG fallback don't initialize the virtio channel
 #### `license <name> [--level p1|p10|p-unlimited]`
 
 Apply or renew a CHR trial license on a running instance. Resolves
-MikroTik.com credentials from `--license-account`/`--license-password`,
-the env vars, or the secret store. Requires RouterOS ≥ 7.20.8.
+MikroTik.com credentials from `--account`/`--password` (or `--account-file`/`--password-file`),
+the env vars, or the secret store. The `start` forms have the `--license-` prefix. Requires RouterOS ≥ 7.20.8.
 `--level` takes RouterOS's spelling — `p1`, `p10`, `p-unlimited` — and
 `unlimited` is accepted as `p-unlimited`; RouterOS itself rejects `unlimited` (#261).
 
@@ -1846,7 +1848,7 @@ is unset.
   Keychain dialog hangs in non-TTY contexts like tests and CI).
 - **MikroTik.com web account** (for license operations): explicit flags /
   `LicenseOptions` first, then both `MIKROTIK_WEB_ACCOUNT` and
-  `MIKROTIK_WEB_PASSWORD`, then `Bun.secrets` (OS keychain) whenever the runtime
+  `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), then `Bun.secrets` (OS keychain) whenever the runtime
   provides it — interactive or not — and the config-file store
   (`~/.config/quickchr/com.quickchr.mikrotik-web.json`) only when `Bun.secrets` is
   absent or throws.
@@ -1861,6 +1863,59 @@ machine `add`ed with `--license-level`, and `set --license`. `add` never reads i
 both `MIKROTIK_WEB_*` env vars, or pass `--license-account`/`--license-password`, and
 the keychain is never consulted. One of the two env vars alone is not enough. A `start`
 that does fall back reads the keychain once, before the boot.
+
+### Credential files
+
+For first-boot custom users, pass the username separately from the password file:
+
+```sh
+quickchr add lab --add-user ops --add-user-password-file /run/secrets/router-password --disable-admin
+quickchr start lab
+```
+
+The file is read by `add`, and the pending password goes into the existing per-instance
+credential file immediately. The later `start` does not need the source file. Direct
+`start lab --add-user ops --add-user-password-file <path>` also works. Inline
+`--add-user ops:password` uses the same storage: `machine.json` contains a placeholder,
+including before first boot; older inline records are moved to the credential store on
+their next state save. A provisioning rollback retains the original pending credential
+for retry. If the pending credential is missing, start refuses before launching: supply
+`--add-user` again. `remove` deletes it; `clean` drops the custom-user intent as before.
+File input does not change the plaintext-at-rest policy of the per-instance store.
+
+These remain first-boot options. They do not change the existing `admin` password or
+rotate a running machine's login. A custom user, also when combined with `--secure-login`,
+does not receive the automatically managed SSH key. Dry-run output redacts passwords;
+normal credential-bearing `inspect`/`env` output retains its existing behavior.
+
+For licensing, use a complete pair of values/files:
+
+```sh
+export MIKROTIK_WEB_ACCOUNT=operator@example.com
+export MIKROTIK_WEB_PASSWORD_FILE=/run/secrets/mikrotik-password
+quickchr start lab --license-level p1
+# Or, on a running machine:
+quickchr set lab --license --account-file /run/secrets/mikrotik-account --password-file /run/secrets/mikrotik-password
+```
+
+`MIKROTIK_WEB_ACCOUNT_FILE` is also supported. `start` accepts
+`--license-account-file`/`--license-password-file`; `set --license` and the deprecated
+`license` command accept `--account-file`/`--password-file`. License files are read per
+operation, bypass the keychain when the pair is complete, and are not implicitly saved.
+`add --license-level` still records only the level and resolves credentials at first start.
+
+An explicit flag overrides its corresponding env source. A partially supplied explicit
+pair must be completed by env values/files, never a different account in the store.
+A file-selected env pair must also be complete. Existing value-only partial env pairs
+retain their whole-pair store fallback. Setting both `X` and `X_FILE`, or both inline and
+file flags for a value, is an error. A selected bad file fails instead of falling back;
+an explicit flag can replace an unavailable env file for that same value.
+
+Files must be readable UTF-8 regular files without NUL bytes. One trailing LF or CRLF is
+removed; other whitespace and colons are preserved. License values must be nonempty;
+a custom-user file may be empty, as an inline empty password may be. Files are never
+rewritten or deleted. Errors name the path without printing contents. `exec --password`
+has no file form; it normally uses the stored instance login.
 
 ---
 
@@ -2029,6 +2084,7 @@ the 7 managed keys are all structural preferences, not secrets.
 | `QUICKCHR_SECURE_LOGIN` | `settings.ts` — env tier for the `secure-login` setting |
 | `MIKROTIK_WEB_ACCOUNT` | license-renewal account (fallback) |
 | `MIKROTIK_WEB_PASSWORD` | license-renewal password (fallback) |
+| `MIKROTIK_WEB_ACCOUNT_FILE`, `MIKROTIK_WEB_PASSWORD_FILE` | license credential file paths; conflict with their corresponding value variables |
 | `NO_COLOR` | disable ANSI styling |
 | `LOCALAPPDATA`, `USERPROFILE`, `HOME` | data-dir base resolution |
 

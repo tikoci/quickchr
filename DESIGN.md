@@ -1472,3 +1472,23 @@ current host observations, alternatives, and the staged evidence needed before
 product surfacing; the first direct-QEMU experiment is preserved in
 [test/lab/macos-launchd/REPORT.md](test/lab/macos-launchd/REPORT.md). Linux TAP/TUN
 remains a later comparison, after a working macOS model establishes the boundary.
+
+
+## Credential file inputs and pending passwords (#323)
+
+License credentials and custom-user passwords may come from mounted secret files.
+The source adapter reads a UTF-8 regular file, strips one final line ending, and passes
+an ordinary value into the existing operation. It never copies or removes the source
+file. Explicit sources conflict with their file counterpart, and failed selected files
+do not fall through to stored credentials. A complete license pair from flags/env/files
+avoids the keychain. Partial explicit pairs never borrow a different stored account.
+
+Custom-user passwords need to survive `add` until first start. The maintainer chose the
+existing instance credential store for both inline and file inputs, rather than keeping
+plaintext in `machine.json` or persisting a source path. `saveMachine` stores the password
+and serializes a placeholder; a failed state commit restores the previous credential.
+The first boot resolves the placeholder before launch and refuses a missing credential.
+Its rollback snapshot keeps the original pending value in memory, so resetting the guest
+and discarding its credentials can restore the original `add` intent, also after a failed
+password override. `clean` still drops custom-user intent; `remove` deletes the credential.
+This does not redesign the instance store or add post-boot password rotation.

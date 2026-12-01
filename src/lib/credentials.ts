@@ -15,6 +15,8 @@
  */
 
 import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync } from "./secrets.ts";
+import { credentialInput } from "./credential-input.ts";
+import { QuickCHRError } from "./types.ts";
 
 export interface MikrotikCredentials {
 	account: string;
@@ -28,6 +30,17 @@ export interface InstanceCredentials {
 
 export const STORED_IN_SECRETS_PASSWORD = "(stored in secrets)";
 
+/** Resolve a pending user before boot. A missing secret must never provision the
+ * placeholder as a password or fall back to the factory admin login. */
+export function resolveUserIntent(name: string, user: { name: string; password: string } | undefined): typeof user {
+	if (!user || user.password !== STORED_IN_SECRETS_PASSWORD) return user;
+	const stored = getInstanceCredentials(name);
+	if (stored?.user !== user.name) {
+		throw new QuickCHRError("STATE_ERROR", `Missing stored password for pending user on "${name}". Supply --add-user again before first start.`);
+	}
+	return { name: user.name, password: stored.password };
+}
+
 const WEB_SERVICE = "com.quickchr.mikrotik-web";
 const INSTANCE_SERVICE = "com.quickchr.instance";
 
@@ -36,9 +49,7 @@ const INSTANCE_SERVICE = "com.quickchr.instance";
 /** Read MikroTik web account credentials from env vars or secret store.
  *  Returns null when no credentials are found anywhere. */
 export async function getStoredCredentials(): Promise<MikrotikCredentials | null> {
-	// Env vars — highest priority.  New names first, legacy fallback.
-	const envAccount = process.env.MIKROTIK_WEB_ACCOUNT;
-	const envPassword = process.env.MIKROTIK_WEB_PASSWORD;
+	const { account: envAccount, password: envPassword } = licenseCredentialInputs();
 	if (envAccount && envPassword) {
 		return { account: envAccount, password: envPassword };
 	}
@@ -49,6 +60,36 @@ export async function getStoredCredentials(): Promise<MikrotikCredentials | null
 		return { account, password };
 	}
 	return null;
+}
+
+/** Explicit license inputs outrank their corresponding env source. An explicit half
+ * may only be completed from env/files, never from another account in the store. */
+export function licenseCredentialInputs(input: {
+	account?: string | undefined;
+	accountFile?: string | undefined;
+	password?: string | undefined;
+	passwordFile?: string | undefined;
+} = {}, flagPrefix = "license-"): { account?: string | undefined; password?: string | undefined } {
+	const account = credentialInput(input.account, input.accountFile, "account");
+	const password = credentialInput(input.password, input.passwordFile, "password");
+	// Validate env source conflicts even when a flag overrides their values. Do not
+	// read an overridden file: a per-call flag can replace an unavailable env file.
+	for (const key of ["MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD"]) {
+		if (process.env[key] !== undefined && process.env[`${key}_FILE`] !== undefined) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `${key} and ${key}_FILE conflict: set only one.`);
+		}
+	}
+	const resolved = {
+		account: account ?? credentialInput(process.env.MIKROTIK_WEB_ACCOUNT || undefined, process.env.MIKROTIK_WEB_ACCOUNT_FILE, "MIKROTIK_WEB_ACCOUNT"),
+		password: password ?? credentialInput(process.env.MIKROTIK_WEB_PASSWORD || undefined, process.env.MIKROTIK_WEB_PASSWORD_FILE, "MIKROTIK_WEB_PASSWORD"),
+	};
+	const explicit = Object.values(input).some((v) => v !== undefined);
+	const fileSelected = process.env.MIKROTIK_WEB_ACCOUNT_FILE !== undefined || process.env.MIKROTIK_WEB_PASSWORD_FILE !== undefined;
+	if ((explicit || fileSelected) && (!resolved.account || !resolved.password)) {
+		const missing = resolved.account ? "password" : "account";
+		throw new QuickCHRError("INVALID_ARGUMENT", `Credential supplied without --${flagPrefix}${missing}: pass the matching credential or set MIKROTIK_WEB_${missing.toUpperCase()} (or its _FILE form); leave both out to use stored credentials.`);
+	}
+	return resolved;
 }
 
 /** Save MikroTik web account credentials to the secret store. */

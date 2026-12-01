@@ -81,7 +81,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -499,11 +499,11 @@ const MISSING_LICENSE_CREDENTIALS =
  *  credentials cannot be found. */
 async function resolveLicenseInput(input: LicenseInput): Promise<LicenseOptions | null> {
 	const opts: LicenseOptions = typeof input === "string" ? { level: input } : { ...input };
-	if (opts.account && opts.password) return opts;
+	if (opts.account !== undefined || opts.password !== undefined) return { ...opts, ...licenseCredentialInputs(opts) };
 	const stored = await getStoredCredentials();
 	if (stored) {
-		if (!opts.account) opts.account = stored.account;
-		if (!opts.password) opts.password = stored.password;
+		opts.account = stored.account;
+		opts.password = stored.password;
 		return opts;
 	}
 	return null;
@@ -3645,6 +3645,13 @@ export class QuickCHR {
 		// the same failed first boot as a provisioning error, and resets the same way
 		// instead of deleting what `add` recorded (#182).
 		const beforeLaunch = isProvisioningWindowOpen(state) ? structuredClone(state) : undefined;
+		// Keep the original pending value in memory before provisioning can replace it.
+		// If it was already missing, an explicit user request may repair it; rollback
+		// then restores that original missing-secret state rather than inventing one.
+		if (beforeLaunch?.user?.password === STORED_IN_SECRETS_PASSWORD) {
+			const stored = getInstanceCredentials(state.name);
+			if (stored?.user === beforeLaunch.user.name) beforeLaunch.user = { name: stored.user, password: stored.password };
+		}
 		const bootFailureCleanup: BootFailureCleanup = beforeLaunch
 			? { kind: "reset-first-boot", restore: beforeLaunch }
 			: { kind: "preserve-existing" };

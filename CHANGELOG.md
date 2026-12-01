@@ -13,6 +13,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Credential files (#323): `MIKROTIK_WEB_ACCOUNT_FILE` / `MIKROTIK_WEB_PASSWORD_FILE`,
+  `start --license-account-file` / `--license-password-file`, and
+  `set --license --account-file` / `--password-file` (also on the deprecated `license`
+  command). Custom users accept `--add-user <name> --add-user-password-file <path>` on
+  `add` and first `start`. Files preserve whitespace except one final line ending.
+  Pending inline and file-sourced user passwords now live in the existing instance
+  credential store from `add`, with only a placeholder in `machine.json`; the source
+  file is unnecessary on a later plain `start`. Failed provisioning preserves the
+  original pending credential for retry. Dry-run output redacts user/license passwords.
+
 - Named-socket lifecycle in the library (#336): `createNamedSocket(name, { mode, port,
   mcastGroup })`, `getNamedSocket`, `listNamedSockets` and `removeNamedSocket` are exported from
   the package root, with the `NamedSocketOptions`, `SocketEntry` and `SocketMode` types — the

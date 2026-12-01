@@ -10,7 +10,7 @@ import * as disks from "../../../src/lib/disk.ts";
 // Routing is under test, not the host's free space (#193).
 import "./ample-storage.ts";
 import { getCacheDir, getMachineDir, loadMachine, saveMachine } from "../../../src/lib/state.ts";
-import { getInstanceCredentials, saveInstanceCredentials } from "../../../src/lib/credentials.ts";
+import { getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../../src/lib/credentials.ts";
 import { currentHolder, machineLockPath } from "../../../src/lib/lock.ts";
 import { isProvisioningWindowOpen } from "../../../src/lib/provisioning-window.ts";
 import type { MachineState } from "../../../src/lib/types.ts";
@@ -89,7 +89,7 @@ if (kind === "new" && !preserved) {
 		expect(after?.bootDiskFormat).toBe("qcow2");
 		expect(after?.bootSize).toBe("128M");
 		expect(after?.extraDisks).toEqual(["16M"]);
-		expect(after?.user).toEqual({ name: "ops", password: "sentinel-password" });
+		expect(after?.user).toEqual({ name: "ops", password: STORED_IN_SECRETS_PASSWORD });
 		expect(readFileSync(join(machineDir, "boot.qcow2"), "utf8")).toBe("configured-overlay-sentinel");
 		expect(message).toContain("stopped and preserved");
 		expect(message).toContain(`quickchr start ${name}`);
