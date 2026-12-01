@@ -1168,23 +1168,31 @@ function streamListenerHint(link: string, port: number): string {
 		`quickchr networks sockets remove ${link}, then quickchr networks sockets create ${link} --mode listen-connect --port <free port>.`;
 }
 
+/** Why 127.0.0.1:`port` can't be bound by this process right now (an error code such as
+ *  `EADDRINUSE`), or undefined when it can. */
+export function loopbackPortBindProblem(port: number): string | undefined {
+	try {
+		const probe = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
+		probe.stop(true);
+		return undefined;
+	} catch (e) {
+		return (e as { code?: string }).code ?? (e as Error).message;
+	}
+}
+
 /** Refuse a launch whose stream listener's port can't be bound right now (#356).
  *
  *  The legacy `socket,listen=` made QEMU exit at startup on a port in use; a stream
- *  listener keeps running and never links. This is the pre-spawn half: it covers
- *  foreground launches too, where nothing can be checked after the spawn. A port taken
- *  between this check and QEMU's bind is caught by {@link streamListenerBindErrors}. */
+ *  listener starts, records the failure in `info network`, and later crashes QEMU (see
+ *  {@link streamListenerExitFailure}). This is the pre-spawn half: it covers foreground
+ *  launches too, where nothing can be checked after the spawn. A port taken between this
+ *  check and QEMU's bind is caught after the spawn, by `spawnCheckedQemu()`. */
 export function assertStreamListenPortsFree(networks: NetworkConfig[]): void {
 	for (const net of networks) {
 		const listen = net.resolved?.streamListen;
 		if (!listen) continue;
-		try {
-			const probe = Bun.listen({ hostname: "127.0.0.1", port: listen.port, socket: { data() {} } });
-			probe.stop(true);
-		} catch (e) {
-			const code = (e as { code?: string }).code;
-			throw streamListenerInUse(listen.link, listen.port, code ?? (e as Error).message);
-		}
+		const problem = loopbackPortBindProblem(listen.port);
+		if (problem) throw streamListenerInUse(listen.link, listen.port, problem);
 	}
 }
 
@@ -1237,6 +1245,39 @@ export function streamListenerFailure(listener: StreamListenerState): QuickCHREr
 		"NETWORK_UNAVAILABLE",
 		`Named socket "${link}": ${what}. The port is most likely in use.`,
 		streamListenerHint(link, port),
+	);
+}
+
+/** The launch error for a QEMU that exited before its stream listeners were confirmed
+ *  bound (#356). `exit` says how it ended ("killed by SIGSEGV"); `logTail` is what this
+ *  spawn wrote to `qemu.log`, if anything.
+ *
+ *  A stream listener whose bind failed is a crash waiting to happen, on every QEMU from
+ *  8.0 through 11.1 and master: `net_stream_server_listening()` records the error and
+ *  returns before marking the NIC's link down, so the first frame the guest (or its
+ *  firmware) transmits on that NIC reaches `qio_channel_writev()` with no channel, and
+ *  QEMU segfaults, writing nothing to `qemu.log`. When that happens before quickchr reads
+ *  `info network`, the port is probed again here: QEMU is gone, so a port in use now is
+ *  held by something else, which is why QEMU could not listen. */
+export function streamListenerExitFailure(networks: NetworkConfig[], exit: string, logTail?: string): QuickCHRError {
+	const log = logTail?.trim() ? ` qemu.log: ${logTail.trim()}` : "";
+	for (const net of networks) {
+		const listen = net.resolved?.streamListen;
+		if (!listen) continue;
+		const problem = loopbackPortBindProblem(listen.port);
+		if (!problem) continue;
+		return new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`Named socket "${listen.link}": QEMU could not listen on 127.0.0.1:${listen.port} ` +
+			`(the port is in use: ${problem}), and then QEMU ${exit} — QEMU crashes when a guest sends on a stream listener whose bind failed.${log}`,
+			streamListenerHint(listen.link, listen.port),
+		);
+	}
+	const listen = networks.find((n) => n.resolved?.streamListen)?.resolved?.streamListen;
+	return new QuickCHRError(
+		"SPAWN_FAILED",
+		`QEMU ${exit} before quickchr could confirm that named socket "${listen?.link}" is listening on 127.0.0.1:${listen?.port}.${log}`,
+		"Check qemu.log in the machine directory, then start the machine again.",
 	);
 }
 

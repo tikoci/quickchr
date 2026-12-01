@@ -392,6 +392,8 @@ export async function spawnQemu(
 		// takes everything in it when the parent goes — and the two are not merged
 		// because only this one can be verified here.
 		let spawnedPid: number;
+		// POSIX only: the handle tells a caller how a QEMU that exited ended (a signal).
+		let spawnedProcess: ReturnType<typeof Bun.spawn> | undefined;
 
 		if (process.platform === "win32") {
 			// On Windows, Bun.spawn().unref() does NOT escape the Windows Job Object.
@@ -429,6 +431,7 @@ export async function spawnQemu(
 			// QEMU alive when the parent is signalled rather than exiting.
 			proc.unref();
 			spawnedPid = proc.pid;
+			spawnedProcess = proc;
 		}
 
 		// Record the pid before the first await. The child is already detached, so a
@@ -451,7 +454,7 @@ export async function spawnQemu(
 			throw new QuickCHRError("SPAWN_FAILED", buildQemuErrorMessage(logTail));
 		}
 
-		return { pid: spawnedPid };
+		return spawnedProcess ? { pid: spawnedPid, process: spawnedProcess } : { pid: spawnedPid };
 	}
 
 	// Foreground — stdin/stdout connected to terminal. Blocks until QEMU exits.

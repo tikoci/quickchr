@@ -213,13 +213,28 @@ good (`connect=` never retries), so the restarting end must be that link's conne
 last), and the listener must be up before the connector starts. A retrying stream client with
 no peer writes nothing to stderr or `qemu.log` (checked on QEMU 11.1.2).
 
-**A stream listener binds asynchronously, and QEMU keeps running when the bind fails.** A port
-already in use exits a legacy `socket,listen=` at startup; a stream listener just records the
-failure in `info network`. So quickchr checks the port before every spawn
-(`assertStreamListenPortsFree`), and after every background spawn (first launch, the
-hardware-accel retry, the device-mode power cycle; `spawnCheckedQemu()`) polls `info network`
-for up to 10 s, stopping QEMU on a failure or if the listener never settles. The status text
-changed in QEMU 9.0 (`net/stream.c`):
+**A stream listener binds asynchronously; a failed bind leaves QEMU running until the guest
+transmits, then QEMU segfaults.** A port already in use exits a legacy `socket,listen=` at
+startup; a stream listener records the failure in `info network` and QEMU carries on. But
+`net_stream_server_listening()` returns on the error before it sets the NIC's `link_down`
+(only the success path does), and no channel exists, so the first frame the guest or its
+firmware sends on that NIC calls `qio_channel_writev(NULL)`: SIGSEGV in
+`qio_channel_writev_full` ← `net_stream_data_receive` (`net_stream_receive` on 8.x), with
+nothing written to `qemu.log`. Same code on 8.2.2, 10.2.1, 11.1.2 and master (read from
+source; crash reproduced on Linux 11.1.2, x86_64 KVM and aarch64 TCG with UEFI). When it
+crashes is guest timing: on CI's x86_64 KVM (10.2.1) around 6–7 s after the spawn, sometimes
+after the post-spawn check has read `error:`; on CI's linux arm64 (8.2.2, TCG, UEFI) before
+the check's first `info network` read, which then only ever saw a refused monitor.
+
+So quickchr checks the port before every spawn (`assertStreamListenPortsFree`), and after
+every background spawn (first launch, the hardware-accel retry, the device-mode power cycle;
+`spawnCheckedQemu()`) polls `info network` for up to 10 s, stopping QEMU on a failure or if
+the listener never settles. A QEMU that has exited by then is reported at once
+(`streamListenerExitFailure()`): QEMU being gone, the port is probed again, and a port still in
+use gives the same "QEMU could not listen on 127.0.0.1:<port>" error as an `error:` status,
+with the exit signal and anything this spawn wrote to `qemu.log`. A test that needs a QEMU to
+outlive a failed check can't use a real failed bind for it. The status text changed in QEMU
+9.0 (`net/stream.c`):
 
 | QEMU | binding | bound, no peer | failed | connected |
 | --- | --- | --- | --- | --- |
