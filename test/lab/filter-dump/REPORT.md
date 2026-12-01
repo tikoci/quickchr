@@ -209,34 +209,38 @@ so that run's baseline is left out.
 They're complementary. For a fault lab, `filter-dump` is the one that still works when the thing
 under test stops working.
 
-## Recommendation (for the implementation issue)
+## What this settled, and what's still open
 
-- **Per-NIC option at start:** `capture: true | { file?, maxlen?, direction?: "both" | "out" | "in" }`,
-  plus a CLI suffix (`socket::x,capture=…`) parsed alongside #335's options. quickchr emits
-  `-object filter-dump` for it, with `out`/`in` mapped to QEMU's `rx`/`tx`.
-- **Run-time switching through the boot-time filter:** `chr.capture("ether2", "on" | "off")`
-  via `qom-set … status`, not `object_add`, so a NIC keeps one time base. A NIC with no
-  boot-time filter would need `object_add`, and its offset from the boot filter then has to
-  be measured from shared frames.
-- **Spawn QEMU with `TZ=UTC`** (or correct the offset when reading). In the case tested (a
-  boot-time filter, the default RTC, a VM that was never paused) that put pcap times within
-  about a second of host time. A VM paused for a while drifts by the paused time, because the
-  virtual clock stops while host time doesn't, so a product should record pause and resume
-  times next to the capture rather than promise host time. Check first that nothing else in
-  quickchr's QEMU use depends on the host TZ; the guest RTC defaults to UTC and doesn't.
-- **Files:** by default under the machine dir, one per NIC per QEMU run. QEMU opens with
-  `O_TRUNC` when the filter is created, `status=off` or not, so quickchr must name a file per
-  start (for example `captures/ether2-<start>.pcap`), or the next boot erases the last one, and
-  remove them with the machine. A caller can name a directory instead; there the names need the
-  machine too (both ends of a link may share it), quickchr never deletes them, and it never
-  overwrites an existing file. (Settled with the maintainer on 2026-11-30; #338 holds the
-  implementation contract.)
-- **Aligning both ends** belongs in whatever reads the files: match a frame both captured.
-  Analysis code goes in `tikoci/tzsp-sniff`, the intended home for tikoci's pcap and sniffing
-  code, not in quickchr.
-- **`examples/mlag`:** capture both ends of every cable from boot, switched on around each
-  fault, and keep the files on `--keep`. That turns "these runs show the gap, not its cause"
-  into evidence (#346).
+The maintainer settled the product design on 2026-11-30, from this report. **#338 holds the
+implementation contract, and it supersedes the recommendations this section first made.**
+In short:
+
+- a per-NIC `capture: true | { start?: "on" | "off"; dir?: string }`, persisted with the
+  machine, with the filter always created at boot;
+- run-time `chr.capture(port, "on" | "off")` through `qom-set … status`, refused on a NIC
+  without `capture`;
+- files in `<machineDir>/captures/` by default, or a caller's `dir`, one per NIC per start,
+  never overwritten;
+- full frames in both directions, with no `maxlen` or direction option in v1;
+- `TZ=UTC` for every QEMU spawn;
+- analysis in `tikoci/tzsp-sniff`.
+
+**Outstanding before implementation (#338's R1 and R2).** This lab doesn't cover them:
+
+- **R1 — `TZ` on non-UTC macOS and Windows hosts.** `TZ=UTC` removed the offset only in the
+  one case tested here: Linux, a boot-time filter, the default RTC, a VM never paused. Every CI
+  runner is on UTC, so macOS and Windows were never run with an offset to remove. The `TZ=UTC`
+  decision rests on R1.
+- **R2 — frozen starts and snapshots.** The effect of `frozen: true` + `continue()` and of
+  `savevm`/`loadvm` on capture timestamps comes from QEMU's source here (the virtual clock
+  stops while paused), not from a measurement.
+
+Two points from these results that the contract also relies on:
+
+- **Aligning both ends** of a link belongs in whatever reads the files: match a frame both
+  captured.
+- **`examples/mlag`** should capture both ends of every cable from boot, switched on around
+  each fault, and keep the files on `--keep` (#346).
 
 ## CI
 

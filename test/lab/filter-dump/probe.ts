@@ -151,8 +151,16 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 }
 
 function createLink(name: string, mode: SocketMode): void {
+	// Like boot(): nothing new after a signal. A create is synchronous, so one that began
+	// before the signal is already owned when the handler takes its snapshot.
+	if (stopping) throw new Error("stopping");
 	ownedLinks.add(name);
 	createNamedSocket(name, { mode });
+}
+
+/** A path as a QEMU option value: a comma inside a value is written twice (`a,,b`). */
+function qemuPath(path: string): string {
+	return path.replaceAll(",", ",,");
 }
 
 type Nets = NonNullable<NonNullable<Parameters<typeof QuickCHR.start>[0]>["networks"]>;
@@ -161,7 +169,7 @@ const startCalledAt = new Map<string, number>();
 
 async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, file: string]>): Promise<ChrInstance> {
 	const name = `lab-fd-${uid}-${role}`;
-	const qemuArgs = dumps.flatMap(([netdev, file], i) => ["-object", `filter-dump,id=boot${i},netdev=${netdev},file=${file}`]);
+	const qemuArgs = dumps.flatMap(([netdev, file], i) => ["-object", `filter-dump,id=boot${i},netdev=${netdev},file=${qemuPath(file)}`]);
 	ownedMachines.add(name);
 	const started = Date.now();
 	startCalledAt.set(name, started);
@@ -298,7 +306,7 @@ async function transportCase(mode: string): Promise<Record<string, unknown>> {
 		const kvm = await kvmOf(chr);
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
 		const addAt = Date.now();
-		await hmp(chr, `object_add filter-dump,id=rt,netdev=net0,file=${file("rt")}`);
+		await hmp(chr, `object_add filter-dump,id=rt,netdev=net0,file=${qemuPath(file("rt"))}`);
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
 		await hmp(chr, "object_del rt");
 		for (let i = 0; i < 5; i++) await run(chr, ":put ok");
@@ -346,14 +354,14 @@ async function transportCase(mode: string): Promise<Record<string, unknown>> {
 		return { stats, t0, t1: Date.now(), first, last: first + count - 1 };
 	};
 	const main = await block(20);
-	await hmp(a, `object_add filter-dump,id=rt,netdev=net1,file=${file("a-rt")}`);
+	await hmp(a, `object_add filter-dump,id=rt,netdev=net1,file=${qemuPath(file("a-rt"))}`);
 	const addAt = Date.now();
 	const during = await block(10);
 	await hmp(a, "object_del rt");
 	const after = await block(10);
 	// QEMU names `queue=` from the netdev's side. Which one holds the guest's own frames?
-	await hmp(a, `object_add filter-dump,id=rx,netdev=net1,queue=rx,file=${file("a-queue-rx")}`);
-	await hmp(a, `object_add filter-dump,id=tx,netdev=net1,queue=tx,file=${file("a-queue-tx")}`);
+	await hmp(a, `object_add filter-dump,id=rx,netdev=net1,queue=rx,file=${qemuPath(file("a-queue-rx"))}`);
+	await hmp(a, `object_add filter-dump,id=tx,netdev=net1,queue=tx,file=${qemuPath(file("a-queue-tx"))}`);
 	const queued = await block(5);
 	await hmp(a, "object_del rx");
 	await hmp(a, "object_del tx");
@@ -640,7 +648,7 @@ async function costCase(): Promise<Record<string, unknown>> {
 		for (let r = 0; r < reps; r++) {
 			for (const [arm, [target, extra]] of Object.entries(arms)) {
 				const file = target === "file" ? join(work, `cost-${arm}-${r}.pcap`) : target;
-				if (file) await hmp(chr, `object_add filter-dump,id=c,netdev=net0,file=${file}${extra}`);
+				if (file) await hmp(chr, `object_add filter-dump,id=c,netdev=net0,file=${qemuPath(file)}${extra}`);
 				const t = performance.now();
 				await run(chr, `/tool/fetch url=${url} output=none`, 600_000);
 				const execSeconds = (performance.now() - t) / 1000;
