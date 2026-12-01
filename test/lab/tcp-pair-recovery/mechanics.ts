@@ -12,19 +12,55 @@
  * A connection here is not packet proof; guest.ts checks frames. Usage:
  *   bun run test/lab/tcp-pair-recovery/mechanics.ts [--cases all|stream,legacy,mixed] [--restarts 3]
  */
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { arch, platform } from "node:os";
 import { parseArgs } from "node:util";
 
 const { values: opt } = parseArgs({
-	options: { cases: { type: "string", default: "all" }, restarts: { type: "string", default: "3" }, base: { type: "string", default: "47300" } },
+	options: { cases: { type: "string", default: "all" }, restarts: { type: "string", default: "3" } },
 });
 const restarts = Number(opt.restarts);
-const BASE = Number(opt.base);
 const qemuBin = platform() === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
 
 type Q = { label: string; proc: ReturnType<typeof Bun.spawn>; mon: number };
 const live = new Set<Q>();
+const failures: string[] = [];
+
+/** A port the OS just reported free on loopback (fixed ports collided on a CI runner). */
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const srv = createServer();
+		srv.listen(0, "127.0.0.1", () => {
+			const a = srv.address();
+			const port = typeof a === "object" && a ? a.port : 0;
+			srv.close(() => resolve(port));
+		});
+		srv.on("error", reject);
+	});
+}
+
+/** Start a QEMU and wait until its monitor answers. A QEMU that exits or never answers is
+ *  an error naming its stderr, never a state: an unanswered monitor once read as "never
+ *  connects" (#337, ubuntu-latest). */
+async function spawnReady(label: string, netdev: string): Promise<Q> {
+	const q = spawn(label, await freePort(), netdev);
+	const t0 = performance.now();
+	while (performance.now() - t0 < 5000) {
+		if (q.proc.exitCode !== null) break;
+		try {
+			await hmp(q.mon, "info version", 1000);
+			return q;
+		} catch {
+			await Bun.sleep(100);
+		}
+	}
+	const exited = q.proc.exitCode;
+	if (exited === null) q.proc.kill();
+	await q.proc.exited;
+	live.delete(q);
+	const err = (await new Response(q.proc.stderr as ReadableStream).text()).trim().split("\n")[0] ?? "";
+	throw new Error(`${label} (${netdev}): QEMU ${exited === null ? "never answered its monitor" : `exited ${exited}`}${err ? `: ${err}` : ""}`);
+}
 
 function spawn(label: string, mon: number, netdev: string): Q {
 	const proc = Bun.spawn([qemuBin, "-machine", "none", "-nodefaults", "-display", "none", "-monitor", `tcp:127.0.0.1:${mon},server=on,wait=off`, "-netdev", netdev], {
@@ -83,7 +119,7 @@ async function state(q: Q): Promise<string> {
 			await Bun.sleep(100);
 		}
 	}
-	return "(no monitor)";
+	throw new Error(`${q.label}: monitor on ${q.mon} stopped answering`);
 }
 
 /** Poll until `pred(state)` holds or `ms` passes. Returns the elapsed ms, or null on timeout. */
@@ -120,13 +156,14 @@ const kinds = {
  *  socket: `socket: connect to …` / `socket: connection from …`, else empty. */
 const connected = (s: string) => /^tcp:\S+:\d+$/.test(s) || /^socket: (connect to|connection from) /.test(s);
 
-async function pairCase(name: string, listenKind: keyof typeof kinds, connectKind: keyof typeof kinds, port: number, monL: number, monC: number) {
+async function pairCase(name: string, listenKind: keyof typeof kinds, connectKind: keyof typeof kinds) {
+	const port = await freePort();
 	console.log(`\n== ${name}: ${listenKind} ↔ ${connectKind}`);
 	const rec: Record<string, unknown> = { listenKind, connectKind, port };
 	// 1. listener first
-	let L = spawn("L", monL, kinds[listenKind](port));
+	let L = await spawnReady("L", kinds[listenKind](port));
 	await Bun.sleep(300);
-	let C = spawn("C", monC, kinds[connectKind](port));
+	let C = await spawnReady("C", kinds[connectKind](port));
 	const first = await untilBoth(L, C, 3000);
 	rec.listenerFirst = first;
 	console.log("listener first:", JSON.stringify(rec.listenerFirst));
@@ -136,7 +173,7 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		const cPid = C.proc.pid;
 		await stop(L);
 		const down = await state(C);
-		L = spawn("L", monL, kinds[listenKind](port));
+		L = await spawnReady("L", kinds[listenKind](port));
 		const back = await untilBoth(L, C, 5000);
 		lr.push({ ms: back.ms, connectorPidUnchanged: C.proc.pid === cPid && C.proc.exitCode === null, cWhileDown: down, c: back.c, l: back.l });
 	}
@@ -148,7 +185,7 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		const lPid = L.proc.pid;
 		await stop(C);
 		const down = await state(L);
-		C = spawn("C", monC, kinds[connectKind](port));
+		C = await spawnReady("C", kinds[connectKind](port));
 		const back = await untilBoth(L, C, 5000);
 		cr.push({ ms: back.ms, listenerPidUnchanged: L.proc.pid === lPid && L.proc.exitCode === null, lWhileDown: down, c: back.c, l: back.l });
 	}
@@ -157,10 +194,10 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 	await stop(C);
 	await stop(L);
 	// 4. connector first, listener 3 s later
-	C = spawn("C", monC, kinds[connectKind](port));
+	C = await spawnReady("C", kinds[connectKind](port));
 	await Bun.sleep(3000);
 	const before = await state(C);
-	L = spawn("L", monL, kinds[listenKind](port));
+	L = await spawnReady("L", kinds[listenKind](port));
 	const late = await untilBoth(L, C, 5000);
 	rec.connectorFirst = { ms: late.ms, cBeforeListener: before, c: late.c, l: late.l };
 	console.log("connector first:", JSON.stringify(rec.connectorFirst));
@@ -171,11 +208,12 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 
 /** Which reconnect spelling this QEMU accepts on a stream client: start a bare QEMU for
  *  1.5 s and record whether it was still running, or what it printed when it exited. */
-async function optionSupport(port: number, mon: number): Promise<Record<string, string>> {
+async function optionSupport(): Promise<Record<string, string>> {
+	const port = await freePort();
 	const out: Record<string, string> = {};
 	const base = `stream,id=n,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${port}`;
 	for (const [label, extra] of [["reconnect-ms=200", ",reconnect-ms=200"], ["reconnect=1", ",reconnect=1"], ["none", ""]] as const) {
-		const q = spawn(label, mon, base + extra);
+		const q = spawn(label, await freePort(), base + extra);
 		const exited = await Promise.race([q.proc.exited.then(() => true), Bun.sleep(1500).then(() => false)]);
 		if (exited) {
 			const err = (await new Response(q.proc.stderr as ReadableStream).text()).trim().split("\n")[0] ?? "";
@@ -190,8 +228,9 @@ async function optionSupport(port: number, mon: number): Promise<Record<string, 
 }
 
 /** Where `listen=:port` binds: the listening socket's local address, from the OS. */
-async function legacyBindAddress(port: number, mon: number): Promise<string> {
-	const L = spawn("bind", mon, kinds.legacyListen(port));
+async function legacyBindAddress(): Promise<string> {
+	const port = await freePort();
+	const L = await spawnReady("bind", kinds.legacyListen(port));
 	await Bun.sleep(500);
 	let out = "";
 	if (platform() === "win32") out = await new Response(Bun.spawn(["netstat", "-an", "-p", "TCP"]).stdout).text();
@@ -213,25 +252,40 @@ async function main() {
 		}
 	}
 	try {
-		results.optionSupport = await optionSupport(BASE + 6, BASE + 20);
+		results.optionSupport = await optionSupport();
 		console.log("stream client reconnect options:", JSON.stringify(results.optionSupport));
 		const support = results.optionSupport as Record<string, string>;
 		clientReconnect = support["reconnect-ms=200"]?.startsWith("accepted") ? "reconnect-ms=200" : support["reconnect=1"]?.startsWith("accepted") ? "reconnect=1" : "";
 		results.clientReconnect = clientReconnect || "(none accepted)";
 		console.log(`stream client uses: ${results.clientReconnect}`);
-		if (want("stream")) results.streamStream = await pairCase("stream/stream", "streamServer", "streamClient", BASE + 1, BASE + 11, BASE + 12);
-		if (want("legacy")) results.legacyLegacy = await pairCase("legacy/legacy", "legacyListen", "legacyConnect", BASE + 2, BASE + 13, BASE + 14);
-		if (want("mixed")) {
-			results.legacyListenStreamConnect = await pairCase("legacy→stream", "legacyListen", "streamClient", BASE + 3, BASE + 15, BASE + 16);
-			results.streamListenLegacyConnect = await pairCase("stream→legacy", "streamServer", "legacyConnect", BASE + 4, BASE + 17, BASE + 18);
+		const cases: Array<[string, string, keyof typeof kinds, keyof typeof kinds, string]> = [
+			["streamStream", "stream/stream", "streamServer", "streamClient", "stream"],
+			["legacyLegacy", "legacy/legacy", "legacyListen", "legacyConnect", "legacy"],
+			["legacyListenStreamConnect", "legacy→stream", "legacyListen", "streamClient", "mixed"],
+			["streamListenLegacyConnect", "stream→legacy", "streamServer", "legacyConnect", "mixed"],
+		];
+		for (const [key, name, l, c, group] of cases) {
+			if (!want(group)) continue;
+			try {
+				results[key] = await pairCase(name, l, c);
+			} catch (e) {
+				results[key] = { error: (e as Error).message };
+				failures.push(`${name}: ${(e as Error).message}`);
+				for (const q of [...live]) await stop(q);
+			}
 		}
-		results.legacyListenBind = await legacyBindAddress(BASE + 5, BASE + 19);
+		results.legacyListenBind = await legacyBindAddress();
 		console.log("\nlegacy listen= binds:", results.legacyListenBind);
 	} finally {
 		for (const q of [...live]) await stop(q);
 	}
+	results.failures = failures;
 	await Bun.write("mechanics-results.json", JSON.stringify(results, null, 2));
 	console.log("\nwrote mechanics-results.json");
+	if (failures.length) {
+		console.log(`HARNESS FAILURES (${failures.length}):\n  ${failures.join("\n  ")}`);
+		process.exitCode = 1;
+	}
 }
 
 if (import.meta.main) await main();
