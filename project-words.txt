@@ -238,6 +238,7 @@ imagekey
 img
 imr
 inaddr
+indev
 initcall
 initialise
 insmod
@@ -249,6 +250,7 @@ iqr
 irm
 isa
 kbd
+kbit
 keepalive
 keepalives
 kexec
@@ -259,6 +261,7 @@ kmod
 kvm
 lacp
 lacpdu
+lacpdus
 lanbridge
 larsa
 lastexitcode
@@ -342,6 +345,8 @@ netboot
 netdev
 netdevs
 netem
+netfilter
+netfilters
 netfs
 netinstall
 netinstalled
@@ -378,6 +383,7 @@ oob
 openflow
 osinfo
 ospf
+outdev
 overfit
 ovmf
 pacman
@@ -444,6 +450,7 @@ rankdir
 readback
 readconfig
 recvfrom
+redirector
 redists
 repointed
 rescan
@@ -530,6 +537,7 @@ stdlib
 steamdeck
 steptimeout
 stext
+stime
 stp
 subcmd
 subdirs
@@ -570,6 +578,8 @@ Tsvg
 ttfb
 ttl
 tuntap
+txburst
+txtimer
 tzsp
 udevadm
 udp
@@ -594,6 +604,7 @@ userprofile
 userspace
 usr
 utf
+utime
 utm
 utmctl
 utmzip
@@ -622,6 +633,7 @@ vmm
 vmnet
 vms
 vnd
+vnet
 vrf
 vrrp
 vxlan
