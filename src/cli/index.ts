@@ -2382,12 +2382,20 @@ async function cmdSet(argv: string[]) {
 	// Every --link assignment is parsed before any applies (#334). Read per occurrence
 	// from argv: the merged flags lose a bare `--link` (or `--no-link`) once a later
 	// occurrence carries a value, and the batch would then apply without it.
+	// --capture (#338) the same way, and both are scanned and parsed before either acts:
+	// a malformed `--no-capture=off` next to a valid --link must refuse the call, not be
+	// skipped once the link change has run.
 	const linkScan = linkFlagValues(argv);
 	if (linkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", linkScan.error);
+	const captureScan = portAssignmentFlagValues(argv, "capture");
+	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
 	const linkValues = linkScan.values;
+	const { parseLinkAssignments } = await import("../lib/link.ts");
+	const { parseCaptureAssignments } = await import("../lib/capture.ts");
+	const parsedLinks = linkValues.length > 0 ? parseLinkAssignments(linkValues) : undefined;
+	const parsedCaptures = captureScan.values.length > 0 ? parseCaptureAssignments(captureScan.values) : undefined;
 	if (linkValues.length > 0) {
-		const { parseLinkAssignments } = await import("../lib/link.ts");
-		const links = parseLinkAssignments(linkValues);
+		const links = parsedLinks ?? {};
 		// A runtime carrier fault stays clear of reboots and stopped-only changes: a
 		// device-mode power cycle starts a new QEMU with every NIC up, a package install
 		// reboots the guest, and --qemu-arg needs a stopped machine. Presence, not effect: an
@@ -2400,13 +2408,10 @@ async function cmdSet(argv: string[]) {
 		return;
 	}
 
-	// --capture (#338): the same rules as --link — every value parsed first, runtime only,
-	// and on its own, since a power cycle or a stopped-only change would cross it.
-	const captureScan = portAssignmentFlagValues(argv, "capture");
-	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
-	if (captureScan.values.length > 0) {
-		const { parseCaptureAssignments } = await import("../lib/capture.ts");
-		const captures = parseCaptureAssignments(captureScan.values);
+	// --capture: runtime only and on its own, like --link, since a power cycle or a
+	// stopped-only change would cross it.
+	if (parsedCaptures) {
+		const captures = parsedCaptures;
 		const others = SET_FLAGS.filter((key) => key !== "capture" && key !== "name" && key in flags).map((key) => `--${key}`);
 		if (others.length > 0) {
 			throw new QuickCHRError("INVALID_ARGUMENT", `--capture cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);

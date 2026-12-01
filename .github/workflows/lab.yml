@@ -596,6 +596,27 @@ jobs:
             console.log(lines.join("\n"));
           ' | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The regression check itself: quickchr spawns QEMU with TZ=UTC, so on this non-UTC
+      # host both runs must show capture time within 3 s of host time (the measured lag is
+      # 0.03–1.02 s). A missing figure fails too: a probe that measured nothing proves nothing.
+      - name: Assert no timezone offset
+        shell: bash
+        run: |
+          # shellcheck disable=SC2016 # the single quotes hold JavaScript, not shell
+          bun -e '
+            const { readFileSync } = require("node:fs");
+            let bad = 0;
+            for (const run of ["tz-host", "tz-utc"]) {
+              let off;
+              try { off = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/${run}/results.json`, "utf8")).toggle?.offsetMs; } catch {}
+              if (typeof off !== "number" || !Number.isFinite(off) || Math.abs(off) > 3000) {
+                console.log(`::error::${run}: pcap − host = ${off ?? "missing"} ms, expected within ±3000 ms`);
+                bad++;
+              } else console.log(`${run}: pcap − host = ${off} ms`);
+            }
+            process.exit(bad ? 1 : 0);
+          '
+
       - name: Reap QEMU
         if: always()
         shell: bash

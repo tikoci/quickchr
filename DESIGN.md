@@ -1258,8 +1258,13 @@ refused with the way to get one, rather than silently given a filter with a diff
 **Files are reserved, not named.** QEMU opens the file with `O_TRUNC`. quickchr creates each one
 exclusively first (`<port>-<stamp>.pcap`, `<machine>-<port>-<stamp>.pcap` in a caller's `dir`,
 then `-2`, `-3`, …) and only then passes the path, so two machines writing into one directory,
-or two starts in one second, can't truncate each other. A spawn that fails before QEMU opened
-the file (still empty) deletes it. The machine directory's `captures/` goes with `remove`; a
+or two starts in one second, can't truncate each other. Every spawn reserves its own files
+(`buildAndSpawnQemu()`), the hardware-accel boot retry included. Reservation is all or nothing,
+files are mode 0600 (QEMU keeps the mode, and a management NIC's capture carries REST Basic
+credentials), and a caller `dir` inside the data directory is refused, because `remove` deletes
+machine directories whole. A spawn that fails before QEMU opened a file (still empty) deletes it;
+a QEMU that won't exit keeps its files. A foreground spawn publishes its paths to `machine.json`
+before it blocks, and a first-boot rollback carries the paths of captures QEMU wrote. The machine directory's `captures/` goes with `remove`; a
 caller's directory is never touched. The latest path is persisted per NIC (`captureFile`) so
 `list --json`, `get` and `captureFiles()` can name it after the machine stops.
 

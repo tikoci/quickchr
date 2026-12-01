@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type Server } from "node:net";
@@ -11,6 +11,7 @@ import {
 	captureFileBase,
 	captureFilesOf,
 	captureStamp,
+	carryCaptureFiles,
 	createUniqueFile,
 	normalizeCaptureChanges,
 	normalizeCaptureOption,
@@ -28,7 +29,7 @@ import {
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import { buildNetworkArgs, qemuEnv } from "../../src/lib/qemu.ts";
-import { buildAndSpawnQemu, QuickCHR } from "../../src/lib/quickchr.ts";
+import { buildAndSpawnQemu, publishCaptureFiles, QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { QuickCHRError, type CaptureState, type MachineState, type NetworkConfig, type NetworkInput } from "../../src/lib/types.ts";
 
@@ -43,6 +44,8 @@ import { QuickCHRError, type CaptureState, type MachineState, type NetworkConfig
 
 // Under tmpdir(): the monitor fixtures bind Unix sockets, which FUSE-mounted checkouts don't support.
 const TEST_DIR = join(tmpdir(), "quickchr-tmp-capture");
+// A caller's capture directory has to be outside the data dir (TEST_DIR), which is refused.
+const CALLER_DIR = join(tmpdir(), "quickchr-tmp-capture-caller");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 
@@ -120,12 +123,14 @@ async function runQuickchr(args: string[]) {
 
 beforeEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
+	rmSync(CALLER_DIR, { recursive: true, force: true });
 	mkdirSync(TEST_DIR, { recursive: true });
 	process.env.QUICKCHR_DATA_DIR = TEST_DIR;
 });
 
 afterEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
+	rmSync(CALLER_DIR, { recursive: true, force: true });
 	if (origDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
 	else process.env.QUICKCHR_DATA_DIR = origDataDir;
 });
@@ -278,7 +283,7 @@ describe("files", () => {
 		// same pre-spawn failure.
 		const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 		try {
-			const callerDir = join(TEST_DIR, "caller");
+			const callerDir = CALLER_DIR;
 			const state = machine("cap-before-spawn");
 			state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: callerDir } };
 			saveMachine(state);
@@ -296,6 +301,72 @@ describe("files", () => {
 		} finally {
 			holder.stop(true);
 		}
+	});
+
+	test("files are 0600 on POSIX: a management-NIC capture holds REST credentials", () => {
+		if (process.platform === "win32") return;
+		const dir = join(TEST_DIR, "mode");
+		mkdirSync(dir, { recursive: true });
+		expect(statSync(createUniqueFile(dir, "x")).mode & 0o777).toBe(0o600);
+	});
+
+	test("a caller dir inside the data dir is refused before any file exists", () => {
+		const state = machine("cap-in-data");
+		const inside = join(TEST_DIR, "machines", "other", "caps");
+		state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: inside } };
+		expect(invalid("INVALID_NETWORK", () =>
+			reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })), new Date(), TEST_DIR),
+		)).toContain("inside quickchr's data directory");
+		expect(existsSync(join(state.machineDir, "captures")) ? readdirSync(join(state.machineDir, "captures")) : []).toEqual([]);
+		expect(readdirSync(inside)).toEqual([]);
+		expect(state.networks.map((n) => n.captureFile)).toEqual([undefined, undefined, undefined]);
+	});
+
+	test("reservation is all or nothing", () => {
+		const state = machine("cap-partial");
+		mkdirSync(CALLER_DIR, { recursive: true });
+		const notADir = join(CALLER_DIR, "regular-file");
+		writeFileSync(notADir, "x");
+		state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: notADir } };
+		expect(() => reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })))).toThrow();
+		expect(existsSync(join(state.machineDir, "captures")) ? readdirSync(join(state.machineDir, "captures")) : []).toEqual([]);
+		expect(state.networks.map((n) => n.captureFile)).toEqual([undefined, undefined, undefined]);
+
+		// The second NIC's file fails after the first NIC's exists: that one is deleted.
+		if (process.platform === "win32" || process.getuid?.() === 0) return;
+		const readOnly = join(CALLER_DIR, "read-only");
+		mkdirSync(readOnly, { mode: 0o500 });
+		try {
+			state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: readOnly } };
+			expect(invalid("STATE_ERROR", () => reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })))))
+				.toContain("Cannot create capture file");
+			expect(readdirSync(join(state.machineDir, "captures"))).toEqual([]);
+			expect(state.networks.map((n) => n.captureFile)).toEqual([undefined, undefined, undefined]);
+		} finally {
+			chmodSync(readOnly, 0o700);
+		}
+	});
+
+	test("a first-boot rollback keeps the paths of captures QEMU wrote", () => {
+		const restored = structuredClone(NETS);
+		const current = machine("cap-carry").networks;
+		reserveCaptureFiles("cap-carry", join(TEST_DIR, "machines", "cap-carry"), current, current.map((n) => ({ ...n })));
+		writeFileSync(current[1]?.captureFile ?? "", "pcap header and frames");
+		const carried = carryCaptureFiles(restored, current);
+		expect(carried[1]?.captureFile).toBe(current[1]?.captureFile);
+		expect(carried[2]?.captureFile).toBeUndefined(); // still empty: QEMU never opened it
+		expect(carried[0]).toEqual(restored[0]);
+	});
+
+	test("publishCaptureFiles writes only the paths into the record", () => {
+		const state = machine("cap-publish");
+		saveMachine(state);
+		reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })));
+		state.mem = 4096; // an unsaved launch change must stay unsaved
+		publishCaptureFiles(state);
+		const record = loadMachine("cap-publish");
+		expect(record?.mem).toBe(256);
+		expect(captureFilesOf(record?.networks ?? [])).toEqual(captureFilesOf(state.networks));
 	});
 
 	test("captureFiles() on a handle whose machine was replaced throws and leaves the handle alone", () => {
@@ -444,6 +515,22 @@ describe("quickchr set --capture", () => {
 			expect(result.stdout).toContain("Capture on cli-cap: ether2=off, ether3=on");
 			expect(result.stdout).toContain(stateNets[2]?.captureFile ?? "missing");
 			expect(commands).toEqual(["qom-set /objects/cap1 status off", "qom-set /objects/cap2 status on"]);
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	test("a malformed --capture next to a valid --link refuses before the link changes", async () => {
+		if (process.platform === "win32") return;
+		const state = running("cli-cap-malformed");
+		const { server, commands } = await fakeMonitor(state.machineDir);
+		try {
+			for (const bad of [["--no-capture=off"], ["--capture", "ether2"], ["--capture"]]) {
+				const result = await runQuickchr(["set", "cli-cap-malformed", "--link", "ether1=down", ...bad]);
+				expect(result.exitCode).not.toBe(0);
+				expect(result.stderr).toMatch(/capture/);
+			}
+			expect(commands).toEqual([]);
 		} finally {
 			await closeServer(server);
 		}

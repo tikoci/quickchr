@@ -75,7 +75,7 @@ import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
-import { captureCommand, captureFilesOf, formatCaptureChanges, normalizeCaptureChanges, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
+import { captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
@@ -484,15 +484,36 @@ async function spawnCheckedQemu(
  *  copies, and the paths are recorded on `state.networks` for the caller's save. On any
  *  failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
 export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[] }> {
-	config.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, config.networks);
+	config.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, config.networks, new Date(), getDataDir());
+	// A foreground spawn blocks until QEMU exits, and the caller saves state only then.
+	// Publish the new paths first, so `captureFiles()` and `list` can find a live capture.
+	if (!config.background) publishCaptureFiles(state);
 	try {
 		const qemuArgs = await buildQemuArgs(config);
 		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background);
 		return { pid, qemuArgs };
 	} catch (e) {
-		discardUnusedCaptureFiles(state, config.networks);
+		// A QEMU that won't exit may still be writing; leave its files alone.
+		if (!(e instanceof SpawnedQemuStillRunning)) {
+			discardUnusedCaptureFiles(state, config.networks);
+			if (!config.background) publishCaptureFiles(state);
+		}
 		throw e;
 	}
+}
+
+/** Write only the NICs' `captureFile` paths into the machine's record, if it has one
+ *  yet. The rest of `state` may hold this launch's unsaved changes, which its caller
+ *  saves at the usual point. Exported for tests. */
+export function publishCaptureFiles(state: MachineState): void {
+	const record = loadMachine(state.name);
+	if (!record || record.createdAt !== state.createdAt) return;
+	record.networks = record.networks.map((net, i) => {
+		const file = state.networks[i]?.captureFile;
+		const { captureFile: _old, ...rest } = net;
+		return file ? { ...rest, captureFile: file } : rest;
+	});
+	try { saveMachine(record); } catch { /* best effort: the post-exit save records them */ }
 }
 
 /** After a failed spawn: delete the capture files this launch reserved that QEMU never
@@ -501,11 +522,7 @@ export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchC
 function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[]): void {
 	networks.forEach((net, i) => {
 		const file = net.captureFile;
-		if (!file) return;
-		try {
-			if (statSync(file).size !== 0) return;
-			rmSync(file, { force: true });
-		} catch { /* already gone, or unreadable: leave it */ }
+		if (!file || !removeIfEmpty(file)) return;
 		const stored = state.networks[i];
 		if (stored?.captureFile === file) delete stored.captureFile;
 	});
@@ -2147,7 +2164,8 @@ export async function cleanupAfterBootFailure(
 	if (restore) {
 		try {
 			await resetGuestToFactory(restore);
-			saveMachine({ ...restore, status: "stopped", pid: undefined });
+			// Keep the paths of captures this launch wrote (#338): the restored record predates them.
+			saveMachine({ ...restore, networks: carryCaptureFiles(restore.networks, instance.state.networks), status: "stopped", pid: undefined });
 			refreshMachineState(instance.state);
 			return ` Machine "${name}" was reset to its never-booted state, with the options \`add\` recorded — ` +
 				`retry with \`quickchr start ${quoted}\`. Set QUICKCHR_PRESERVE_ON_FAILURE=1 to keep a failed machine as it is for diagnosis.`;
@@ -2199,7 +2217,8 @@ export async function rollbackFailedProvisioning(
 			return ` Machine "${name}" has been removed — re-run the same command to retry.`;
 		}
 		await resetGuestToFactory(restore);
-		saveMachine({ ...restore, status: "stopped", pid: undefined });
+		// Keep the paths of captures this launch wrote (#338): the restored record predates them.
+		saveMachine({ ...restore, networks: carryCaptureFiles(restore.networks, instance.state.networks), status: "stopped", pid: undefined });
 		refreshMachineState(instance.state);
 		return ` Machine "${name}" was reset to its never-booted state, with the options \`add\` recorded — re-run the same start command to retry.`;
 	} catch (rollbackErr) {

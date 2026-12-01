@@ -11,8 +11,8 @@
  * The locked runtime switch lives in `quickchr.ts` (`applyCaptureChanges`).
  */
 
-import { closeSync, mkdirSync, openSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { closeSync, mkdirSync, openSync, realpathSync, rmSync, statSync } from "node:fs";
+import { join, relative, resolve, isAbsolute } from "node:path";
 import { normalizePort, portIndex } from "./link.ts";
 import type { CaptureState, NetworkConfig, NicCaptureOptions } from "./types.ts";
 import { QuickCHRError } from "./types.ts";
@@ -119,12 +119,14 @@ export function captureFileBase(machine: string, port: string, stamp: string, ca
 
 /** Create a file that doesn't exist yet: `<base>.pcap`, else `<base>-2.pcap`, `-3`, …
  *  Exclusive create, so a file already there (another machine's, or one from the same
- *  second) is never truncated by QEMU, which opens its file with O_TRUNC. */
+ *  second) is never truncated by QEMU, which opens its file with O_TRUNC. Mode 0600 on
+ *  POSIX: QEMU keeps the mode of a file it truncates, and a capture of the management NIC
+ *  carries quickchr's REST traffic, HTTP Basic credentials included. */
 export function createUniqueFile(dir: string, base: string): string {
 	for (let n = 1; n < 10_000; n++) {
 		const path = join(dir, n === 1 ? `${base}.pcap` : `${base}-${n}.pcap`);
 		try {
-			closeSync(openSync(path, "wx"));
+			closeSync(openSync(path, "wx", 0o600));
 			return path;
 		} catch (e) {
 			if ((e as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -135,29 +137,98 @@ export function createUniqueFile(dir: string, base: string): string {
 	throw new QuickCHRError("STATE_ERROR", `Cannot find a free capture file name for ${join(dir, `${base}.pcap`)}`);
 }
 
+/** Whether `path` is `root` or inside it, comparing real paths (case-insensitively on
+ *  Windows and macOS, whose default filesystems are). */
+function isWithin(path: string, root: string): boolean {
+	const real = (p: string) => {
+		try { return realpathSync(p); } catch { return resolve(p); }
+	};
+	const fold = process.platform === "win32" || process.platform === "darwin" ? (p: string) => p.toLowerCase() : (p: string) => p;
+	const rel = relative(fold(real(root)), fold(real(path)));
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
 /** Reserve this launch's capture files, one per capturing NIC, and record each on the
  *  NIC: on `networks` (what the launch builds args from) and on `stored` (the machine's
  *  persisted NICs, same order). Called once per QEMU spawn, just before the args are
- *  built, so every start, restart and power cycle gets its own file. */
+ *  built, so every start, restart and power cycle gets its own file.
+ *
+ *  All or nothing: a NIC that can't get a file deletes the files this call already
+ *  created and records none. A caller `dir` inside quickchr's data directory
+ *  (`dataDir`) is refused before any file exists: `remove` deletes machine directories
+ *  whole, so a caller's files there could be deleted with them. */
 export function reserveCaptureFiles(
 	machine: string,
 	machineDir: string,
 	stored: NetworkConfig[],
 	networks: NetworkConfig[],
 	at: Date = new Date(),
+	dataDir?: string,
 ): NetworkConfig[] {
 	const stamp = captureStamp(at);
-	return networks.map((net, i) => {
-		if (!net.capture) return net;
-		const dir = net.capture.dir ?? join(machineDir, "captures");
+	const dirs = networks.map((net) => (net.capture ? net.capture.dir ?? join(machineDir, "captures") : undefined));
+	networks.forEach((net, i) => {
+		const dir = dirs[i];
+		if (!dir) return;
 		try {
 			mkdirSync(dir, { recursive: true });
 		} catch (e) {
 			throw new QuickCHRError("STATE_ERROR", `Cannot create capture directory ${dir}: ${(e as Error).message}`);
 		}
-		const file = createUniqueFile(dir, captureFileBase(machine, `ether${i + 1}`, stamp, net.capture.dir !== undefined));
-		const persisted = stored[i];
-		if (persisted) persisted.captureFile = file;
+		if (net.capture?.dir !== undefined && dataDir && isWithin(dir, dataDir)) {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Capture directory ${dir} for ether${i + 1} is inside quickchr's data directory (${dataDir}), where removing a machine can delete it. ` +
+				"Choose a directory outside it, or omit capture-dir to keep captures in the machine directory.",
+			);
+		}
+	});
+	const created: string[] = [];
+	try {
+		const files = networks.map((net, i) => {
+			const dir = dirs[i];
+			if (!dir) return undefined;
+			const file = createUniqueFile(dir, captureFileBase(machine, `ether${i + 1}`, stamp, net.capture?.dir !== undefined));
+			created.push(file);
+			return file;
+		});
+		return networks.map((net, i) => {
+			const file = files[i];
+			if (!file) return net;
+			const persisted = stored[i];
+			if (persisted) persisted.captureFile = file;
+			return { ...net, captureFile: file };
+		});
+	} catch (e) {
+		for (const file of created) removeIfEmpty(file);
+		throw e;
+	}
+}
+
+/** Delete a capture file quickchr reserved if QEMU never opened it (still empty: QEMU
+ *  writes the pcap header on open). Returns whether it was removed. */
+export function removeIfEmpty(file: string): boolean {
+	try {
+		if (statSync(file).size !== 0) return false;
+		rmSync(file, { force: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The latest capture files of `current` that QEMU has written, carried onto `restored`'s
+ *  NICs. A first-boot rollback restores the record `add` wrote, which predates the
+ *  launch; without this the paths of captures that do exist would be lost. */
+export function carryCaptureFiles(restored: NetworkConfig[], current: readonly NetworkConfig[]): NetworkConfig[] {
+	return restored.map((net, i) => {
+		const file = current[i]?.captureFile;
+		if (!net.capture || !file) return net;
+		try {
+			if (statSync(file).size === 0) return net;
+		} catch {
+			return net;
+		}
 		return { ...net, captureFile: file };
 	});
 }

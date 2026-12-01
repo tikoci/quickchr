@@ -1632,7 +1632,10 @@ quickchr list sw1 --json | jq .captures    # { "ether2": "/…/caps/sw1-ether2-2
   `captures/<port>-<UTC stamp>.pcap`, and `remove` deletes it with the machine.
   In a `capture-dir` it is `<machine>-<port>-<UTC stamp>.pcap`, so both ends of a
   link can share one directory, and quickchr never deletes or overwrites anything
-  there: a name that exists gets a `-2`, `-3`, … suffix.
+  there: a name that exists gets a `-2`, `-3`, … suffix. A `capture-dir` inside
+  quickchr's data directory is refused, since `remove` deletes machine directories
+  whole. Files are created readable by you only (mode 0600 on Linux and macOS): a
+  management NIC's capture includes the REST login.
 - **`set <m> --capture etherN=on|off`** switches the filter on a running machine
   (repeatable, like `--link`; library `chr.capture("ether2", "on")` or
   `chr.capture({ ether2: "on", ether3: "off" })`). Nothing is recorded: the next
