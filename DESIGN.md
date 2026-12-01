@@ -1242,6 +1242,33 @@ Any non-empty HMP reply counts as a refusal, since success is an empty reply.
 new QEMU and would silently undo a link fault, a package install reboots the guest under it, and
 `--qemu-arg` needs a stopped machine. One call stays one kind of change.
 
+### Packet capture is a filter from boot, switched, never added (#338, decided 2026-11-30)
+
+`capture` is a NIC option fixed at creation and persisted with speed and duplex. Every QEMU
+spawn (start, restart, the device-mode power cycle) reserves a new file per capturing NIC and
+emits `-object filter-dump,id=cap<N>,netdev=net<N>,…` after that NIC's args, so the NIC args
+themselves don't change (#257). `capture()` / `set --capture` reuse `link()`'s shape: `etherN`
+addressing, validate-all-then-apply, machine lock (op `capture`), one `qom-set … status` per port,
+an empty reply is success, nothing persisted, refused next to other `set` flags.
+
+**Never added at run time.** A filter's `start_ts` is fixed when QEMU creates it, so one added
+by `object_add` is whole seconds off the boot filter on the same NIC. A NIC without `capture` is
+refused with the way to get one, rather than silently given a filter with a different time base.
+
+**Files are reserved, not named.** QEMU opens the file with `O_TRUNC`. quickchr creates each one
+exclusively first (`<port>-<stamp>.pcap`, `<machine>-<port>-<stamp>.pcap` in a caller's `dir`,
+then `-2`, `-3`, …) and only then passes the path, so two machines writing into one directory,
+or two starts in one second, can't truncate each other. A spawn that fails before QEMU opened
+the file (still empty) deletes it. The machine directory's `captures/` goes with `remove`; a
+caller's directory is never touched. The latest path is persisted per NIC (`captureFile`) so
+`list --json`, `get` and `captureFiles()` can name it after the machine stops.
+
+**`TZ=UTC` on every spawn.** `start_ts` is `mktime()` of the RTC's UTC date, so it is off by
+the host's offset unless QEMU's zone is UTC (R1 grounded this on all three platforms). Paused
+spans and `loadvm` still shift the virtual clock (R2); that is documented, not corrected,
+because the only fix is re-creating the filter, which truncates it. Analysis helpers stay out
+of quickchr (`tikoci/tzsp-sniff`).
+
 ### Background is not detachment, and `--bg` never claimed to be
 
 `spawnQemu()` backgrounds QEMU and calls `unref()`. That is enough for the parent to

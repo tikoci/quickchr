@@ -13,6 +13,7 @@ import {
 	type NetworkInput,
 	type NetworkMode,
 	type NetworkSpecifier,
+	type NicCaptureOptions,
 	type NicDuplex,
 	type NicProperties,
 	type PlatformInfo,
@@ -31,6 +32,7 @@ import {
 	type SocketEntry,
 } from "./socket-registry.ts";
 import { assertValidResourceName } from "./names.ts";
+import { describeCapture, normalizeCaptureOption, sameCapture } from "./capture.ts";
 import { managedSocketSpecifier, resolveInterfaceAlias } from "./platform.ts";
 
 /** Allocate a port block for a new instance, avoiding conflicts with existing machines. */
@@ -310,8 +312,11 @@ function assertNicDuplex(value: unknown, where: string): asserts value is NicDup
 	}
 }
 
+const NIC_OPTIONS_HELP = "speed=<Mbps>, duplex=full|half, capture=on|off, capture-dir=<path>";
+
 /** Parse one `--add-network` value: a base specifier, then optional comma options
- *  (`socket::bond-a,speed=10000,duplex=full`, `user,speed=1000`) (#335).
+ *  (`socket::bond-a,speed=10000,duplex=full`, `user,speed=1000`) (#335), including
+ *  capture (`capture=on|off`, `capture-dir=<path>`; a dir alone means `capture=on`) (#338).
  *
  *  The first comma ends the whole base specifier, colon-qualified parts included, and
  *  the base goes through {@link parseNetworkSpecifier} unchanged. Each later comma
@@ -327,6 +332,7 @@ export function parseNetworkInput(input: string): NetworkInput {
 	const base = trimmed.slice(0, comma);
 	const specifier = parseNetworkSpecifier(base);
 	const props: NicProperties = {};
+	const capture: NicCaptureOptions = {};
 	const seen = new Set<string>();
 	for (const segment of trimmed.slice(comma + 1).split(",")) {
 		if (!segment) {
@@ -339,7 +345,7 @@ export function parseNetworkInput(input: string): NetworkInput {
 		if (eq <= 0) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Network option "${segment}" in "${trimmed}" is not key=value (supported: speed=<Mbps>, duplex=full|half)`,
+				`Network option "${segment}" in "${trimmed}" is not key=value (supported: ${NIC_OPTIONS_HELP})`,
 			);
 		}
 		const key = segment.slice(0, eq);
@@ -356,13 +362,24 @@ export function parseNetworkInput(input: string): NetworkInput {
 		} else if (key === "duplex") {
 			assertNicDuplex(value, `"${trimmed}"`);
 			props.duplex = value;
+		} else if (key === "capture") {
+			if (value !== "on" && value !== "off") {
+				throw new QuickCHRError("INVALID_NETWORK", `"${trimmed}": capture must be on or off, got ${describeValue(value)}`);
+			}
+			capture.start = value;
+		} else if (key === "capture-dir") {
+			if (value.trim() === "") {
+				throw new QuickCHRError("INVALID_NETWORK", `"${trimmed}": capture-dir needs a path`);
+			}
+			capture.dir = value;
 		} else {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Unknown network option "${key}" in "${trimmed}" (supported: speed, duplex)`,
+				`Unknown network option "${key}" in "${trimmed}" (supported: ${NIC_OPTIONS_HELP})`,
 			);
 		}
 	}
+	if (seen.has("capture") || seen.has("capture-dir")) props.capture = capture;
 	const object = typeof specifier === "string" ? { type: specifier } : specifier;
 	return { ...object, ...props } as NetworkInput;
 }
@@ -422,7 +439,7 @@ function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
  *  every `specifier === "user"` check keeps working whichever form the caller used.
  *  Properties never ride inside the specifier: it is the transport, shared by the
  *  named-socket registry and every resolver, while speed and duplex are per NIC. */
-export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex"> {
+export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex" | "capture"> {
 	if (typeof input === "string") return { specifier: input };
 	if (typeof input !== "object" || input === null) {
 		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${describeValue(input)}`);
@@ -431,16 +448,18 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 	const shorthand = object.type === "user" || object.type === "shared" || object.type === "vmnet-shared";
 	// An object without either property is a pre-#335 specifier: store it untouched, so
 	// no existing input (a class instance with getters included) changes shape.
-	if (!shorthand && !("speed" in object) && !("duplex" in object)) return { specifier: object as NetworkSpecifier };
+	if (!shorthand && !("speed" in object) && !("duplex" in object) && !("capture" in object)) return { specifier: object as NetworkSpecifier };
 	const { speed, duplex } = object;
 	const where = `network ${describeValue(object.type)}`;
 	if (speed !== undefined) assertNicSpeed(speed, where);
 	if (duplex !== undefined) assertNicDuplex(duplex, where);
+	const capture = normalizeCaptureOption(object.capture, where);
 	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : transportFields(object);
 	return {
 		specifier,
 		...(speed !== undefined ? { speed } : {}),
 		...(duplex !== undefined ? { duplex } : {}),
+		...(capture !== undefined ? { capture } : {}),
 	};
 }
 
@@ -460,7 +479,7 @@ export function assertNicPropertiesUnchanged(
 ): void {
 	(requested ?? []).forEach((input, i) => {
 		const want = normalizeNetworkInput(input);
-		if (want.speed === undefined && want.duplex === undefined) return;
+		if (want.speed === undefined && want.duplex === undefined && want.capture === undefined) return;
 		const have = stored[i];
 		const ether = `ether${i + 1}`;
 		// Properties belong to the NIC at this position, so the transport there must be
@@ -469,20 +488,21 @@ export function assertNicPropertiesUnchanged(
 		if (have && !sameTransport(want.specifier, have.specifier)) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+				`Machine "${machine}" already exists, and NIC speed, duplex and capture are set when a machine is created. ` +
 				`${ether} is ${describeValue(have.specifier)}, not ${describeValue(want.specifier)}. ` +
 				"Give the NICs in their stored order, or remove the machine and start it again.",
 			);
 		}
 		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
-			(want.duplex !== undefined && have?.duplex !== want.duplex);
+			(want.duplex !== undefined && have?.duplex !== want.duplex) ||
+			(want.capture !== undefined && !sameCapture(have?.capture, want.capture));
 		if (!differs) return;
 		const current = have
-			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}`
+			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}, ${describeCapture(have.capture)}`
 			: "no such NIC";
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`Machine "${machine}" already exists, and NIC speed/duplex are set when a machine is created. ` +
+			`Machine "${machine}" already exists, and NIC speed, duplex and capture are set when a machine is created. ` +
 			`${ether} has ${current}. Remove the machine and start it again with the new values, or drop them from this start.`,
 		);
 	});

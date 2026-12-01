@@ -770,7 +770,9 @@ the three green `main` runs of 2026-11-30). Its cap fell from 693 s to 579 s and
 489 s, which passed with 3 s to spare. On the next run (`a88f7b4`, run 46474697180),
 ordinary run-to-run variance left it 465 s and the watchdog killed it; every file that
 ran had passed. The other files took about 3,120 s on that run, so the 75 min step leaves
-`start-stop` about 1,065 s.
+`start-stop` about 1,065 s. #338 then added `capture` (three boots; 115 s under x86 TCG
+on the local host, 67 s under KVM), so expect about 950 s left there; re-measure on the first
+`main` run after it lands.
 
 **`linux-x86`'s `standard` full suite is 60 min step / 70 min job** (it was 50/60 until
 #361). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving

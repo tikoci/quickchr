@@ -17,6 +17,7 @@ import type {
 	LicenseInput,
 	LicenseLevel,
 	LinkState,
+	CaptureState,
 	MachineState,
 	NetworkConfig,
 	NetworkTopologyEntry,
@@ -74,6 +75,7 @@ import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
+import { captureCommand, captureFilesOf, formatCaptureChanges, normalizeCaptureChanges, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
@@ -456,7 +458,13 @@ async function spawnCheckedQemu(
 	background: boolean,
 ): Promise<{ pid: number }> {
 	assertStreamListenPortsFree(networks);
-	const spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	let spawned: Awaited<ReturnType<typeof spawnQemu>>;
+	try {
+		spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	} catch (e) {
+		discardUnusedCaptureFiles(state, networks);
+		throw e;
+	}
 	if (!background) return spawned;
 	const failure = await streamListenersFailure(state, networks);
 	if (!failure) return spawned;
@@ -472,6 +480,22 @@ async function spawnCheckedQemu(
 	state.status = "running";
 	try { saveMachine(state); } catch { /* the error below still names the pid */ }
 	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
+}
+
+/** After a failed spawn: delete the capture files this launch reserved that QEMU never
+ *  opened (still empty; QEMU writes the pcap header when it opens one), and forget
+ *  them, so a failed start leaves no empty file behind in a caller's directory (#338). */
+function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[]): void {
+	networks.forEach((net, i) => {
+		const file = net.captureFile;
+		if (!file) return;
+		try {
+			if (statSync(file).size !== 0) return;
+			rmSync(file, { force: true });
+		} catch { /* already gone, or unreadable: leave it */ }
+		const stored = state.networks[i];
+		if (stored?.captureFile === file) delete stored.captureFile;
+	});
 }
 
 /** A spawn whose post-spawn check failed and whose QEMU didn't exit when stopped
@@ -849,6 +873,57 @@ async function launchedQemuArgsForReport(state: MachineState, wasFrozen: boolean
 }
 
 /** The body of `continue()`, for a caller that already holds the machine lock. */
+/** `capture()` (#338): validate against the locked, refreshed state, then send one
+ *  `qom-set … status` per port in order, to the filter the NIC was created with. Nothing
+ *  is persisted: every start applies the NIC's `capture.start` again. As with `link()`,
+ *  the first failure stops the batch and the error names the ports already switched. */
+export async function applyCaptureChanges(state: MachineState, changes: readonly CaptureChange[]): Promise<void> {
+	const actionArgs = changes.map((c) => `--capture ${c.port}=${c.state}`).join(" ");
+	preflightOwnQemu(state, "set", actionArgs);
+	await withMachineLock(state, "capture", async () => {
+		assertOwnQemu(state, "set", actionArgs);
+		const targets = resolveCaptureTargets(changes, state.networks, state.name);
+		if (!state.pid || !isMachineRunning(state)) {
+			throw new QuickCHRError(
+				"MACHINE_STOPPED",
+				`Machine "${state.name}" is not running — capture switching is a runtime change to a running QEMU, and each start applies the NIC's capture setting again.`,
+			);
+		}
+		const applied: CaptureTarget[] = [];
+		for (const target of targets) {
+			let response: string;
+			try {
+				response = (await monitorCommand(state.machineDir, captureCommand(target), undefined, state.portBase, { requirePrompt: true })).trim();
+			} catch (err) {
+				const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
+				const reason = err instanceof Error ? err.message : String(err);
+				throw new QuickCHRError(code, captureFailureMessage(state.name, target, reason, applied, targets, true));
+			}
+			// HMP answers a successful qom-set with nothing; any text is QEMU refusing it.
+			if (response !== "") {
+				throw new QuickCHRError("PROCESS_FAILED", captureFailureMessage(state.name, target, `QEMU answered "${response}"`, applied, targets, false));
+			}
+			applied.push(target);
+		}
+	});
+}
+
+function captureFailureMessage(
+	machine: string,
+	failed: CaptureTarget,
+	reason: string,
+	applied: readonly CaptureTarget[],
+	targets: readonly CaptureTarget[],
+	outcomeUnknown: boolean,
+): string {
+	const pending = targets.slice(applied.length + 1);
+	const parts = [`Capture switch on "${machine}" failed at ${failed.port}=${failed.state} (${failed.filterId}): ${reason}.`];
+	if (outcomeUnknown) parts.push(`Whether ${failed.port} switched is unknown.`);
+	parts.push(applied.length > 0 ? `Already applied: ${formatCaptureChanges(applied)}.` : "No earlier port was switched.");
+	if (pending.length > 0) parts.push(`Not attempted: ${formatCaptureChanges(pending)}.`);
+	return parts.join(" ");
+}
+
 /** `link()` (#334): validate against the locked, refreshed state, then send one
  *  `set_link` per port in order. Nothing is persisted. HMP applies each port on its
  *  own, so the first failure stops the batch and the error says which ports already
@@ -1335,6 +1410,15 @@ function createInstance(state: MachineState): ChrInstance {
 
 		async link(portOrChanges: string | Readonly<Record<string, LinkState>>, linkState?: LinkState): Promise<void> {
 			await applyLinkChanges(state, normalizeLinkChanges(portOrChanges, linkState));
+		},
+
+		async capture(portOrChanges: string | Readonly<Record<string, CaptureState>>, captureState?: CaptureState): Promise<void> {
+			await applyCaptureChanges(state, normalizeCaptureChanges(portOrChanges, captureState));
+		},
+
+		captureFiles(): Record<string, string> {
+			refreshMachineState(state);
+			return captureFilesOf(state.networks);
 		},
 
 		serial(): { readable: ReadableStream; writable: WritableStream } {
@@ -2171,6 +2255,7 @@ async function hardRebootMachine(
 	let pid: number;
 	try {
 		await assertSocketVmnetReachable(restartConfig.networks);
+		restartConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, restartConfig.networks);
 		const qemuArgs = await buildQemuArgs(restartConfig);
 		({ pid } = await spawnCheckedQemu(state, restartConfig.networks, qemuArgs, true));
 	} catch (err) {
@@ -3392,6 +3477,7 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
+		launchConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
 		let { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground);
@@ -3849,6 +3935,7 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
+		launchConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
 		const { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnBackground);
