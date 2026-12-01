@@ -23,6 +23,7 @@ adr
 aehd
 ahci
 ahostsv
+aio
 allmulti
 amm
 apfs
@@ -48,6 +49,7 @@ bigints
 bigsnap
 binfmt
 biome
+blackhole
 ble
 blksize
 blockquotes
@@ -177,6 +179,7 @@ execve
 failable
 failback
 fdroid
+fds
 fflate
 fguser
 figcaption
@@ -239,6 +242,7 @@ imagekey
 img
 imr
 inaddr
+indev
 initcall
 initialise
 inodes
@@ -251,6 +255,7 @@ iqr
 irm
 isa
 kbd
+kbit
 keepalive
 keepalives
 kexec
@@ -261,6 +266,7 @@ kmod
 kvm
 lacp
 lacpdu
+lacpdus
 lanbridge
 larsa
 lastexitcode
@@ -336,6 +342,7 @@ mtdblock
 mte
 mtftp
 mtree
+multiqueue
 mxcl
 narrowin
 nbp
@@ -346,6 +353,8 @@ netboot
 netdev
 netdevs
 netem
+netfilter
+netfilters
 netfs
 netinstall
 netinstalled
@@ -382,6 +391,7 @@ oob
 openflow
 osinfo
 ospf
+outdev
 overfit
 ovmf
 pacman
@@ -450,6 +460,7 @@ rankdir
 readback
 readconfig
 recvfrom
+redirector
 redists
 repointed
 rescan
@@ -521,6 +532,7 @@ snapafter
 snapbefore
 snaplen
 snapname
+sndbuf
 sni
 snmp
 socat
@@ -538,7 +550,9 @@ stdlib
 steamdeck
 steptimeout
 stext
+stime
 stp
+strerror
 subcmd
 subdirs
 subshell
@@ -580,6 +594,8 @@ Tsvg
 ttfb
 ttl
 tuntap
+txburst
+txtimer
 tzsp
 udevadm
 udp
@@ -604,6 +620,7 @@ userprofile
 userspace
 usr
 utf
+utime
 utm
 utmctl
 utmzip
@@ -632,6 +649,7 @@ vmm
 vmnet
 vms
 vnd
+vnet
 vrf
 vrrp
 vxlan

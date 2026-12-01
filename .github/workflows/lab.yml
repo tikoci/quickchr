@@ -38,6 +38,7 @@ on:
           - windows-pipe-chardev
           - filter-dump
           - tcp-pair-recovery
+          - link-impairment
           - filter-dump-tz
       download-origin-budget-mb:
         description: "download-origin only: MB of full artifacts to hash per runner (both hosts count)"
@@ -47,6 +48,10 @@ on:
         description: "download-origin only: paired 8 MiB range rounds per runner"
         type: string
         default: "12"
+      link_impairment_phases:
+        description: "link-impairment only: --phase value (all, or a comma list)"
+        type: string
+        default: all
       filter-dump-phases:
         description: "filter-dump only: probe phases (all, or a comma list of transports, lacp, toggle, clock, cost)"
         type: string
@@ -738,5 +743,96 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tcp-pair-recovery-${{ matrix.os }}
+          path: lab-out
+          if-no-files-found: warn
+
+  # test/lab/link-impairment — can QEMU's own network filters delay, drop or rate-limit
+  # frames on a quickchr link (issue #339)? filter-buffer, virtio-net tx=timer, and a
+  # filter-redirector loop through an external relay process, plus LACP on an impaired
+  # member. Dispatch only: each leg boots about ten CHRs. ubuntu-latest runs Ubuntu's
+  # own QEMU (10.2), older than the 11.0 filter changes the other two legs have.
+  link-impairment:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'link-impairment' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+
+      # The same installs as integration.yml's legs, so the QEMU under test is CI's.
+      - name: Install QEMU (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          set -eo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ipxe-qemu
+      - name: Install QEMU (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: brew install qemu
+      - name: Install QEMU (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          qemu_dir="/c/Program Files/qemu"
+          for attempt in 1 2 3; do
+            choco install qemu -y --no-progress || true
+            [ -x "$qemu_dir/qemu-system-x86_64.exe" ] && break
+            echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
+            [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
+          done
+          for bin in qemu-system-x86_64.exe qemu-img.exe; do
+            if [ ! -x "$qemu_dir/$bin" ]; then
+              echo "::error::QEMU install failed — $bin absent from C:\\Program Files\\qemu after 3 attempts. Infrastructure failure: no probe ran."
+              exit 1
+            fi
+          done
+          echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
+
+      # The probe picks the link transport (listen-connect on Windows, else dgram) and the
+      # relay's chardev (tcp on Windows, else unix) for the platform.
+      - name: Probe
+        shell: bash
+        timeout-minutes: 140
+        env:
+          PHASES: ${{ inputs.link_impairment_phases }}
+        run: |
+          set -eo pipefail
+          bun run test/lab/link-impairment/probe.ts --phase "${PHASES:-all}" --samples 40 --loss-samples 300 \
+            --work "$RUNNER_TEMP/li" 2>&1 | tee probe.log
+
+      - name: Reap QEMU
+        if: always()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::error::QEMU outlived the probe; killed it"; exit 1; fi
+          elif pkill -f qemu-system; then
+            echo "::error::QEMU outlived the probe; killed it"; exit 1
+          fi
+
+      - name: Gather outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p lab-out
+          cp probe.log lab-out/ 2>/dev/null || true
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/li/*.json "$RUNNER_TEMP"/li/*.pcap "$RUNNER_TEMP"/li/*-qemu.log; do cp "$f" lab-out/; done
+          ls -l lab-out
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-impairment-${{ matrix.os }}
           path: lab-out
           if-no-files-found: warn

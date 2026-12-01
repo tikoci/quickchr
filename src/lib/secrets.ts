@@ -54,8 +54,21 @@ export function secretStoreLockPath(service: string): string {
 	return `${configPath(service)}.lock`;
 }
 
+const pendingReleases = new Map<string, HeldLock>();
+
+function releaseConfigLock(path: string, lock: HeldLock): void {
+	try { lock.release(); }
+	catch (error) { pendingReleases.set(path, lock); throw error; }
+}
+
 function mutateConfigStore<T>(service: string, mutate: (store: Record<string, string>) => { changed: boolean; result: T }): T {
 	const path = configPath(service);
+	// A failed release still owns its record. Retry that handle before acquiring again.
+	const pending = pendingReleases.get(path);
+	if (pending) {
+		pending.release();
+		pendingReleases.delete(path);
+	}
 	mkdirSync(dirname(path), { recursive: true });
 	// Root (`sudo` with HOME kept) must not take the user's store away from them (#323).
 	// A replacement keeps the store's owner, which writing in place used to preserve, and
@@ -109,7 +122,7 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 			} finally { rmSync(tmp, { force: true }); }
 		}
 		return result;
-	} finally { lock.release(); }
+	} finally { releaseConfigLock(path, lock); }
 }
 
 // --- Public API ---

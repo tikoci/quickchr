@@ -32,6 +32,26 @@ function state(): MachineState {
 	};
 }
 describe("pending custom-user credentials (#323)", () => {
+	test("same names under one HOME keep independent pending passwords and cleanup", () => {
+		process.env.QUICKCHR_DATA_DIR = join(TMP, "tree-a");
+		const pendingUser = (name: string) => {
+			const stored = loadMachine(name);
+			if (!stored) throw new Error("Missing fixture machine");
+			return pendingProvisioningFor(stored, {}).user;
+		};
+		const a = state();
+		saveMachine(a);
+		process.env.QUICKCHR_DATA_DIR = join(TMP, "tree-b");
+		const b = { ...state(), user: { name: "ops", password: "tree-b-password" } };
+		saveMachine(b);
+		expect(pendingUser(b.name)).toEqual(b.user);
+		process.env.QUICKCHR_DATA_DIR = join(TMP, "tree-a");
+		expect(pendingUser(a.name)).toEqual(a.user);
+		deleteInstanceCredentials(a.name);
+		process.env.QUICKCHR_DATA_DIR = join(TMP, "tree-b");
+		expect(pendingUser(b.name)).toEqual(b.user);
+	});
+
 	test("every state save stores credentials separately, including a never-booted machine", () => {
 		const original = state();
 		saveMachine(original);
@@ -212,6 +232,11 @@ async function exited(child: ReturnType<typeof worker>): Promise<number> {
 	return code;
 }
 describe("shared instance credential store serialization", () => {
+	test("a failed release is retried before the next store acquisition", async () => {
+		const child = Bun.spawn([process.execPath, join(import.meta.dir, "helpers/credential-release-worker.ts")], { env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+		await exited(child);
+	});
+
 	// ulimit -f makes the store write come up short (EFBIG with SIGXFSZ ignored).
 	test.skipIf(process.platform === "win32")("a short write fails the save and keeps the published store", async () => {
 		saveInstanceCredentials("prior", "ops", "prior-password");
@@ -239,6 +264,7 @@ describe("shared instance credential store serialization", () => {
 			writeFileSync(release, "release");
 			await Promise.all([exited(holder), exited(writer)]);
 			expect(getInstanceCredentials("prior")).toEqual({ user: "ops", password: "prior-password" });
+			process.env.QUICKCHR_DATA_DIR = join(TMP, "later");
 			expect(getInstanceCredentials("later-0")).toEqual({ user: "ops", password: "password-0" });
 		} finally {
 			holder.kill(); writer?.kill();
@@ -265,6 +291,7 @@ describe("shared instance credential store serialization", () => {
 			})();
 			await Promise.all([writers, reader]);
 			for (let i = 0; i < 8; i++) for (let n = 0; n < 8; n++) {
+				process.env.QUICKCHR_DATA_DIR = join(TMP, `writer-${i}`);
 				expect(getInstanceCredentials(`writer-${i}-${n}`)).toEqual({ user: "ops", password: `password-${n}` });
 				expect(getInstanceCredentials(`writer-${i}-deleted-${n}`)).toBeNull();
 			}

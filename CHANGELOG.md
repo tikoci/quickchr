@@ -126,6 +126,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- Instance credentials are isolated by data directory and machine name (#368), including
+  pending passwords. Legacy name-only entries remain readable for booted guests in the
+  default tree; pending users and custom trees must supply them again (see MANUAL.md). A failed credential-store lock
+  release can be retried by the next write in the same process. `start --fg` refuses
+  provisioning changes on a running guest before attaching, instead of discarding them.
+
 - Named TCP links (`listen-connect`, the default named-link transport on Windows) and the
   low-level `socket-listen` specifier now listen on `127.0.0.1` only. They bound every interface,
   so while a link's peer wasn't connected, another host on the network could connect and exchange

@@ -61,6 +61,10 @@ describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("file credentials through the
 			const response = await chrGet(chr, "/rest/system/resource", basicAuth("ops", password), { after: "file-sourced user provisioning after rollback" });
 			expect(response.status).toBe(200);
 			expect(chr.state.managedSshKey).toBeUndefined();
+			const refused = await cli(["start", name, "--fg", "--add-user", "ops:changed-password"]);
+			expect(refused.code).not.toBe(0);
+			expect(refused.output).toContain("has already booted");
+
 		} finally {
 			try { await cleanup(name); } finally { rmSync(dir, { recursive: true, force: true }); }
 		}
