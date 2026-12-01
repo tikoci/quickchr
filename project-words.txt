@@ -285,6 +285,7 @@ loadavg
 loadvm
 localaddr
 localappdata
+localtime
 logappend
 logfile
 longterm
@@ -499,6 +500,7 @@ setcap
 setmode
 setsid
 settimeout
+settimezone
 setuid
 sfc
 shellcheck
@@ -551,6 +553,7 @@ syscalls
 sysfs
 sysinit
 sysreg
+systemsetup
 tapa
 taskkill
 tcg
@@ -562,6 +565,7 @@ tikbook
 tikoci
 tiktoml
 timedate
+timedatectl
 tlv
 tlvs
 tmpfs
@@ -653,6 +657,7 @@ xzf
 yiaddr
 zerotier
 zizmor
+zoneinfo
 EACCES
 EBUSY
 EHOSTUNREACH

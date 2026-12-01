@@ -184,11 +184,28 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
   offset (PST and PDT alike: 8 h). A filter added with `object_add` shares the boot filter's
   virtual clock but takes its own `start_ts`, so it is a further whole number of seconds off:
   the wall time between the two filters' creation, including any time paused (with the
-  default RTC, which follows the host clock). Running QEMU with `TZ=UTC` removed the UTC part in the
-  one case tested (Linux, unpaused VM, default RTC). Align captures on frames they share, not
-  on their timestamps.
+  default RTC, which follows the host clock). Align captures on frames they share, not on
+  their timestamps.
+- **`TZ=UTC` in QEMU's environment removes the UTC offset on Linux, macOS and Windows**
+  (#338 R1, lab run 46650718836: runners moved to US Pacific, pcap − host 8 h − 0.5…0.9 s
+  without it, −0.1…−0.9 s with it). `mktime()` reads only QEMU's own environment, so
+  quickchr sets it on every spawn (`qemuEnv()` in `qemu.ts`).
+- **Every paused span puts a boot filter behind host time by its length, and `loadvm`
+  rewinds it** (#338 R2, probe phase `clock`; local KVM, and TCG on ubuntu-latest,
+  windows-latest and macos-latest (arm64), all agreeing within 50 ms). A frozen start (`-S` until `cont`) is behind by the
+  time from QEMU's start to `cont`; a 20 s monitor `stop`/`cont` moved it −20.0 s; `savevm`
+  moved it by its own duration (−0.2 to −1.4 s); `loadvm` restores the virtual clock saved
+  with the snapshot, moving it by the time since the save (about −21 s for a 20.8 s gap),
+  and the file's times step backwards once there. `start_ts` is fixed at creation, so
+  nothing corrects this short of re-creating the filter (`object_add` at `cont` would
+  align a frozen start's, and truncate its file). quickchr documents it as a limit.
 - **The file is opened with `O_TRUNC` when the filter is created**, `status=off` or not, so a
-  filter re-created on the next boot (stored `qemuArgs`) erases the last capture.
+  filter re-created on the next boot (stored `qemuArgs`) erases the last capture. quickchr's
+  `capture` NIC option (#338) avoids it: each launch first creates a new file exclusively
+  (`<port>-<stamp>.pcap`, `-2`, … on a clash) and passes that path, with the comma doubled,
+  as `-object filter-dump,id=cap<N>,netdev=net<N>,file=…[,status=off]` next to the NIC.
+  `chr.capture()` switches it with `qom-set /objects/cap<N> status on|off` and never
+  `object_add`s one.
 - **Cost is per frame**: one `writev()` per frame on QEMU's main loop. For a bulk download
   through `user` networking, a full-frame capture cost about 10 % of throughput on
   ubuntu-latest and windows-latest and about 37 % on macos-latest (TCG, two small runs each),

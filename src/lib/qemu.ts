@@ -11,6 +11,7 @@ import type { Arch, BootDiskFormat, MachineState, NetworkMode, NetworkConfig, Po
 import { QuickCHRError } from "./types.ts";
 import { detectAccel, requireQemu, requireFirmware, requireQemuImg } from "./platform.ts";
 import { buildHostfwdString, deviceArgs } from "./network.ts";
+import { captureArgs } from "./capture.ts";
 import { ensureDir, getDataDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
 import { shellQuote } from "./names.ts";
@@ -178,54 +179,60 @@ export function buildNetworkArgs(
 		return;
 	}
 	for (const net of networks) {
-		// If resolution produced QEMU args, use those directly
-		if (net.resolved?.qemuNetdevArgs) {
-			args.push(...net.resolved.qemuNetdevArgs);
-			continue;
-		}
+		pushNicArgs(args, ports, net);
+		// The NIC's capture filter (#338), when this launch reserved a file for it.
+		args.push(...captureArgs(net));
+	}
+}
 
-		// Fallback: build args from specifier (legacy path and simple cases)
-		const spec = net.specifier;
-		const id = net.id;
+function pushNicArgs(args: string[], ports: Record<string, PortMapping>, net: NetworkConfig): void {
+	// If resolution produced QEMU args, use those directly
+	if (net.resolved?.qemuNetdevArgs) {
+		args.push(...net.resolved.qemuNetdevArgs);
+		return;
+	}
 
-		if (spec === "vmnet-shared") {
-			args.push(
-				"-netdev", `vmnet-shared,id=${id}`,
-				...deviceArgs(net),
-			);
-		} else if (typeof spec === "object" && spec.type === "vmnet-bridged") {
-			args.push(
-				"-netdev", `vmnet-bridged,id=${id},ifname=${spec.iface}`,
-				...deviceArgs(net),
-			);
-		} else if (typeof spec === "object" && spec.type === "socket-listen") {
-			args.push(
-				"-netdev", `socket,id=${id},listen=127.0.0.1:${spec.port}`,
-				...deviceArgs(net),
-			);
-		} else if (typeof spec === "object" && spec.type === "socket-connect") {
-			args.push(
-				"-netdev", `socket,id=${id},connect=127.0.0.1:${spec.port}`,
-				...deviceArgs(net),
-			);
-		} else if (typeof spec === "object" && spec.type === "socket-mcast") {
-			args.push(
-				"-netdev", `socket,id=${id},mcast=${spec.group}:${spec.port}`,
-				...deviceArgs(net),
-			);
-		} else if (typeof spec === "object" && spec.type === "tap") {
-			args.push(
-				"-netdev", `tap,id=${id},ifname=${spec.ifname},script=no,downscript=no`,
-				...deviceArgs(net),
-			);
-		} else {
-			// Default: user-mode networking with port forwarding (only on the first user NIC)
-			const hostfwd = buildHostfwdString(ports);
-			args.push(
-				"-netdev", `user,id=${id}${hostfwd ? "," + hostfwd : ""}`,
-				...deviceArgs(net),
-			);
-		}
+	// Fallback: build args from specifier (legacy path and simple cases)
+	const spec = net.specifier;
+	const id = net.id;
+
+	if (spec === "vmnet-shared") {
+		args.push(
+			"-netdev", `vmnet-shared,id=${id}`,
+			...deviceArgs(net),
+		);
+	} else if (typeof spec === "object" && spec.type === "vmnet-bridged") {
+		args.push(
+			"-netdev", `vmnet-bridged,id=${id},ifname=${spec.iface}`,
+			...deviceArgs(net),
+		);
+	} else if (typeof spec === "object" && spec.type === "socket-listen") {
+		args.push(
+			"-netdev", `socket,id=${id},listen=127.0.0.1:${spec.port}`,
+			...deviceArgs(net),
+		);
+	} else if (typeof spec === "object" && spec.type === "socket-connect") {
+		args.push(
+			"-netdev", `socket,id=${id},connect=127.0.0.1:${spec.port}`,
+			...deviceArgs(net),
+		);
+	} else if (typeof spec === "object" && spec.type === "socket-mcast") {
+		args.push(
+			"-netdev", `socket,id=${id},mcast=${spec.group}:${spec.port}`,
+			...deviceArgs(net),
+		);
+	} else if (typeof spec === "object" && spec.type === "tap") {
+		args.push(
+			"-netdev", `tap,id=${id},ifname=${spec.ifname},script=no,downscript=no`,
+			...deviceArgs(net),
+		);
+	} else {
+		// Default: user-mode networking with port forwarding (only on the first user NIC)
+		const hostfwd = buildHostfwdString(ports);
+		args.push(
+			"-netdev", `user,id=${id}${hostfwd ? "," + hostfwd : ""}`,
+			...deviceArgs(net),
+		);
 	}
 }
 
@@ -358,6 +365,18 @@ export function buildQemuErrorMessage(log: string): string {
 	return `QEMU exited immediately:\n${log}`;
 }
 
+/** QEMU's environment: the caller's, with `TZ=UTC` (#338). A `filter-dump` capture's
+ *  whole-second base is `mktime()` of the guest RTC's UTC date, which reads it as local
+ *  time, so without this a capture is ahead of host time by the host's standard-time
+ *  offset. Grounded on Linux, macOS and Windows (`test/lab/filter-dump/REPORT.md`, R1).
+ *  Nothing else quickchr gives QEMU depends on the host zone: the guest RTC is UTC. */
+export function qemuEnv(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const [k, v] of Object.entries(base)) if (v !== undefined) env[k] = v;
+	env.TZ = "UTC";
+	return env;
+}
+
 export interface QemuSpawn {
 	pid: number;
 	process?: ReturnType<typeof Bun.spawn> | undefined;
@@ -420,6 +439,7 @@ export async function spawnQemu(
 			if (!spawnBin) throw new QuickCHRError("SPAWN_FAILED", "Empty QEMU args");
 			const child = cpSpawn(spawnBin, spawnArgs, {
 				detached: true,
+				env: qemuEnv(),
 				stdio: ["ignore", logFd, logFd],
 				windowsHide: true,
 			});
@@ -437,6 +457,7 @@ export async function spawnQemu(
 		} else {
 			const proc = Bun.spawn(spawnCmd, {
 				detached: true,
+				env: qemuEnv(),
 				stdout: logFd,
 				stderr: logFd,
 				stdin: "ignore",
@@ -477,6 +498,7 @@ export async function spawnQemu(
 
 	// Foreground — stdin/stdout connected to terminal. Blocks until QEMU exits.
 	const proc = Bun.spawn(spawnCmd, {
+		env: qemuEnv(),
 		stdout: "inherit",
 		stderr: "inherit",
 		stdin: "inherit",

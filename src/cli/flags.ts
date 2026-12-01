@@ -45,7 +45,7 @@ const SET_ONLY_FLAGS = [
 	"device-mode", "device-mode-enable", "device-mode-disable",
 	"qemu-arg", "clear-qemu-args",
 	"receive", "no-receive",
-	"link",
+	"link", "capture",
 ] as const;
 
 export const ADD_FLAGS: readonly string[] = CREATE_FLAGS;
@@ -90,8 +90,8 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"qemu-arg",
 	// exec / qga / console
 	"via", "user", "password", "timeout", "path", "data", "script",
-	// set --license / --package / --receive / --link
-	"account", "account-file", "password-file", "level", "package", "no-receive", "link",
+	// set --license / --package / --receive / --link / --capture
+	"account", "account-file", "password-file", "level", "package", "no-receive", "link", "capture",
 	// networks sockets create
 	"mode", "port", "group",
 	// completions / logs
@@ -140,27 +140,32 @@ export function identityFlagError(argv: readonly string[]): string | undefined {
 	return undefined;
 }
 
-/** Every `--link` occurrence, in order, read from the raw arguments (#334).
+/** Every occurrence of a repeatable `<port>=<state>` flag, in order, read from the raw
+ *  arguments: `--link` (#334) and `--capture` (#338).
  *
- *  `parseFlags` merges repeats, and a bare occurrence (`true`) or `--no-link` (`false`)
+ *  `parseFlags` merges repeats, and a bare occurrence (`true`) or `--no-<flag>` (`false`)
  *  is overwritten by any later valued one — so `--link ether2 --link --link ether3=up`
  *  reached `set` as just `ether3=up`. Here every occurrence must carry a value, and
- *  `--no-link` is refused by name. Mirrors `parseFlags`'s arity: `--link v` takes the
+ *  `--no-<flag>` is refused by name. Mirrors `parseFlags`'s arity: `--link v` takes the
  *  next argument unless it starts with `--`. Stops at `--`. */
-export function linkFlagValues(argv: readonly string[]): { values: string[]; error?: string | undefined } {
+export function portAssignmentFlagValues(
+	argv: readonly string[],
+	name: "link" | "capture",
+): { values: string[]; error?: string | undefined } {
+	const example = name === "link" ? { form: "<port>=up|down", sample: "ether2=down", up: "ether2=up" } : { form: "<port>=on|off", sample: "ether2=on", up: "ether2=on" };
 	const values: string[] = [];
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === undefined || arg === "--") break;
-		if (arg === "--no-link" || arg.startsWith("--no-link=")) {
-			return { values, error: "--no-link is not a flag: give each port's state, e.g. --link ether2=up." };
+		if (arg === `--no-${name}` || arg.startsWith(`--no-${name}=`)) {
+			return { values, error: `--no-${name} is not a flag: give each port's state, e.g. --${name} ${example.up}.` };
 		}
-		if (arg.startsWith("--link=")) {
-			values.push(arg.slice("--link=".length));
-		} else if (arg === "--link") {
+		if (arg.startsWith(`--${name}=`)) {
+			values.push(arg.slice(`--${name}=`.length));
+		} else if (arg === `--${name}`) {
 			const next = argv[i + 1];
 			if (next === undefined || next.startsWith("--")) {
-				return { values, error: "--link is missing its value: --link <port>=up|down (e.g. --link ether2=down)." };
+				return { values, error: `--${name} is missing its value: --${name} ${example.form} (e.g. --${name} ${example.sample}).` };
 			}
 			values.push(next);
 			i++;
@@ -172,6 +177,11 @@ export function linkFlagValues(argv: readonly string[]): { values: string[]; err
 		}
 	}
 	return { values };
+}
+
+/** Every `--link` occurrence (#334); see {@link portAssignmentFlagValues}. */
+export function linkFlagValues(argv: readonly string[]): { values: string[]; error?: string | undefined } {
+	return portAssignmentFlagValues(argv, "link");
 }
 
 /** Flags given without the value they require.

@@ -119,11 +119,15 @@ export function formatReceive(slots: { name: string; port: number; proto: string
 }
 
 /** Format a network config array for display. */
-export function formatNetworks(networks: { specifier: unknown; id: string; speed?: number | undefined; duplex?: string | undefined }[]): string {
+export function formatNetworks(networks: { specifier: unknown; id: string; speed?: number | undefined; duplex?: string | undefined; capture?: { start: string; dir?: string } | undefined }[]): string {
 	if (!networks || networks.length === 0) return "none";
 	return networks.map((n) => {
-		// The same suffix `--add-network` takes (#335), so a NIC reads back as it was given.
-		const props = `${n.speed !== undefined ? `,speed=${n.speed}` : ""}${n.duplex !== undefined ? `,duplex=${n.duplex}` : ""}`;
+		// The same suffix `--add-network` takes (#335, #338), so a NIC reads back as it was given.
+		// A library-set dir may hold a comma, which the CLI suffix can't carry: quote it,
+		// so the text can't be misread as a different, valid suffix (JSON is lossless).
+		const dir = n.capture?.dir === undefined ? "" : `,capture-dir=${n.capture.dir.includes(",") ? JSON.stringify(n.capture.dir) : n.capture.dir}`;
+		const capture = n.capture ? `,capture=${n.capture.start}${dir}` : "";
+		const props = `${n.speed !== undefined ? `,speed=${n.speed}` : ""}${n.duplex !== undefined ? `,duplex=${n.duplex}` : ""}${capture}`;
 		return `${formatSpecifier(n.specifier)}${props}`;
 	}).join(", ");
 }

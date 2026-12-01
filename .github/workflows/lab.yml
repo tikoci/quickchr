@@ -38,6 +38,7 @@ on:
           - windows-pipe-chardev
           - filter-dump
           - tcp-pair-recovery
+          - filter-dump-tz
       download-origin-budget-mb:
         description: "download-origin only: MB of full artifacts to hash per runner (both hosts count)"
         type: string
@@ -46,6 +47,10 @@ on:
         description: "download-origin only: paired 8 MiB range rounds per runner"
         type: string
         default: "12"
+      filter-dump-phases:
+        description: "filter-dump only: probe phases (all, or a comma list of transports, lacp, toggle, clock, cost)"
+        type: string
+        default: "all"
       chardev_arm:
         description: "windows-pipe-chardev: which arm to run"
         type: choice
@@ -393,8 +398,9 @@ jobs:
 
   # test/lab/filter-dump — QEMU filter-dump pcaps on every transport quickchr creates
   # (issue #338): boot-time and run-time (object_add) capture, LACP and link-local
-  # frames, one-ended set_link and power-cut semantics, run-time switching, and the
-  # cost. Dispatch only: each leg boots about twelve CHRs. ubuntu-latest runs Ubuntu's
+  # frames, one-ended set_link and power-cut semantics, run-time switching, the capture
+  # clock across a frozen start, a pause and savevm/loadvm (R2), and the cost.
+  # `filter-dump-phases` picks phases. Dispatch only: each leg boots about twelve CHRs. ubuntu-latest runs Ubuntu's
   # own QEMU, an older build than the other two legs.
   filter-dump:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'filter-dump' }}
@@ -447,13 +453,15 @@ jobs:
       - name: Probe
         shell: bash
         timeout-minutes: 80
+        env:
+          PHASES: ${{ inputs.filter-dump-phases || 'all' }}
         run: |
           set -o pipefail
           case "$RUNNER_OS" in
             Windows) transports=listen-connect,mcast,user ;;
             *)       transports=dgram,listen-connect,mcast,user ;;
           esac
-          bun run test/lab/filter-dump/probe.ts --phase all --transports "$transports" \
+          bun run test/lab/filter-dump/probe.ts --phase "$PHASES" --transports "$transports" \
             --cost-mb 16 --cost-reps 2 --work "$RUNNER_TEMP/fd" 2>&1 | tee probe.log
 
       - name: Reap QEMU
@@ -486,6 +494,154 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: filter-dump-${{ matrix.os }}
+          path: lab-out
+          if-no-files-found: warn
+
+  # test/lab/filter-dump, #338's R1: does `TZ=UTC` in QEMU's environment remove the capture
+  # timestamps' offset on a host that isn't on UTC? Every runner is on UTC, so this job moves
+  # the runner's system timezone to US Pacific first, then runs the probe's `toggle` phase
+  # twice: once with TZ unset (expect pcap time ahead of host time by the standard-time
+  # offset, 8 h) and once with TZ=UTC (expect no offset). Dispatch only; two CHRs per run.
+  # Since #338 quickchr spawns QEMU with TZ=UTC itself, so both arms now expect no offset:
+  # the job has become a regression check that a non-UTC host can't shift captures.
+  filter-dump-tz:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'filter-dump-tz' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+
+      - name: Install QEMU (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          set -eo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ipxe-qemu
+      - name: Install QEMU (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: brew install qemu
+      - name: Install QEMU (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: |
+          qemu_dir="/c/Program Files/qemu"
+          for attempt in 1 2 3; do
+            choco install qemu -y --no-progress || true
+            [ -x "$qemu_dir/qemu-system-x86_64.exe" ] && break
+            echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
+            [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
+          done
+          for bin in qemu-system-x86_64.exe qemu-img.exe; do
+            if [ ! -x "$qemu_dir/$bin" ]; then
+              echo "::error::QEMU install failed — $bin absent from C:\\Program Files\\qemu after 3 attempts. Infrastructure failure: no probe ran."
+              exit 1
+            fi
+          done
+          echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
+
+      - name: Move the runner to US Pacific time
+        shell: bash
+        run: |
+          set -eo pipefail
+          case "$RUNNER_OS" in
+            Linux)   sudo timedatectl set-timezone America/Los_Angeles ;;
+            macOS)   sudo systemsetup -settimezone America/Los_Angeles >/dev/null 2>&1 \
+                       || sudo ln -sf /usr/share/zoneinfo/America/Los_Angeles /etc/localtime ;;
+            Windows) tzutil //s "Pacific Standard Time" ;;
+          esac
+          offset=$(env -u TZ bun -e 'console.log(new Date().getTimezoneOffset())')
+          echo "host timezone offset now: $offset min west of UTC"
+          if [ "$offset" = 0 ]; then
+            echo "::error::the runner is still on UTC; R1 needs a host with an offset"
+            exit 1
+          fi
+
+      - name: Probe, TZ unset and TZ=UTC
+        shell: bash
+        timeout-minutes: 50
+        run: |
+          set -o pipefail
+          rc=0
+          env -u TZ bun run test/lab/filter-dump/probe.ts --phase toggle \
+            --work "$RUNNER_TEMP/tz-host" 2>&1 | tee probe-host.log || rc=1
+          TZ=UTC bun run test/lab/filter-dump/probe.ts --phase toggle \
+            --work "$RUNNER_TEMP/tz-utc" 2>&1 | tee probe-utc.log || rc=1
+          exit $rc
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          # shellcheck disable=SC2016 # the single quotes hold JavaScript, not shell
+          bun -e '
+            const { readFileSync } = require("node:fs");
+            const lines = ["| run | TZ | host std offset (ms) | pcap − host, raw (ms) | probe offsetMs |", "| --- | --- | --- | --- | --- |"];
+            for (const run of ["tz-host", "tz-utc"]) {
+              try {
+                const r = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/${run}/results.json`, "utf8"));
+                const std = r.host?.stdOffsetMs, t = r.toggle ?? {};
+                const raw = typeof t.offsetMs === "number" ? t.offsetMs + std : "n/a";
+                lines.push(`| ${run} | ${t.tzEnv ?? "unset"} | ${std} | ${raw} | ${t.offsetMs ?? t.error ?? "n/a"} |`);
+              } catch (e) { lines.push(`| ${run} | — | — | — | no results.json: ${e.message} |`); }
+            }
+            console.log(lines.join("\n"));
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The regression check itself: quickchr spawns QEMU with TZ=UTC, so on this non-UTC
+      # host both runs must show capture time within 3 s of host time (the measured lag is
+      # 0.03–1.02 s). A missing figure fails too: a probe that measured nothing proves nothing.
+      - name: Assert no timezone offset
+        shell: bash
+        run: |
+          # shellcheck disable=SC2016 # the single quotes hold JavaScript, not shell
+          bun -e '
+            const { readFileSync } = require("node:fs");
+            let bad = 0;
+            for (const run of ["tz-host", "tz-utc"]) {
+              let off;
+              try { off = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/${run}/results.json`, "utf8")).toggle?.offsetMs; } catch {}
+              if (typeof off !== "number" || !Number.isFinite(off) || Math.abs(off) > 3000) {
+                console.log(`::error::${run}: pcap − host = ${off ?? "missing"} ms, expected within ±3000 ms`);
+                bad++;
+              } else console.log(`${run}: pcap − host = ${off} ms`);
+            }
+            process.exit(bad ? 1 : 0);
+          '
+
+      - name: Reap QEMU
+        if: always()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::warning::QEMU outlived the probe; killed it"; fi
+          elif pkill -f qemu-system; then
+            echo "::warning::QEMU outlived the probe; killed it"
+          fi
+
+      - name: Gather outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p lab-out/tz-host lab-out/tz-utc
+          cp probe-*.log lab-out/ 2>/dev/null || true
+          for run in tz-host tz-utc; do
+            cp "$RUNNER_TEMP/$run"/results.json "$RUNNER_TEMP/$run"/*.pcap "lab-out/$run/" 2>/dev/null || true
+          done
+          ls -lR lab-out
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: filter-dump-tz-${{ matrix.os }}
           path: lab-out
           if-no-files-found: warn
 

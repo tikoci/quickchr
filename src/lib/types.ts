@@ -93,6 +93,25 @@ export type NetworkSpecifier =
 /** Carrier state for `ChrInstance.link()` (#334). */
 export type LinkState = "up" | "down";
 
+/** Packet-capture state of a NIC's filter (#338): recording or paused. */
+export type CaptureState = "on" | "off";
+
+/** Packet capture on one NIC (#338): QEMU's `filter-dump` writes every frame that
+ *  crosses the NIC, both directions and full frames, to a libpcap file. Set when the
+ *  machine is created and persisted; every QEMU start creates the filter and a new file.
+ *  Switch it at run time with `ChrInstance.capture()`. */
+export interface NicCaptureOptions {
+	/** Whether the filter records from boot. Default `"on"`. `"off"` still creates the
+	 *  filter (and an empty file), ready for `capture(port, "on")`. */
+	start?: CaptureState | undefined;
+	/** Directory for this NIC's files instead of `<machineDir>/captures`. Created if
+	 *  missing; files there are named `<machine>-<port>-<stamp>.pcap`, and quickchr never
+	 *  deletes or overwrites them. A relative path is resolved when the machine is created.
+	 *  QEMU's option syntax can't carry a comma in a CLI value, so `capture-dir=` refuses
+	 *  one (this option does not). */
+	dir?: string | undefined;
+}
+
 /** Duplex a virtio NIC reports to the guest (QEMU `virtio-net-pci,duplex=`). */
 export type NicDuplex = "full" | "half";
 
@@ -109,6 +128,8 @@ export interface NicProperties {
 	speed?: number | undefined;
 	/** Reported duplex (QEMU `duplex=`). */
 	duplex?: NicDuplex | undefined;
+	/** Packet capture with QEMU `filter-dump` (#338). `true` is `{ start: "on" }`. */
+	capture?: true | NicCaptureOptions | undefined;
 }
 
 /** One NIC as `StartOptions.networks` takes it: a {@link NetworkSpecifier}, or an
@@ -166,6 +187,12 @@ export interface NetworkConfig {
 	speed?: number;
 	/** Reported duplex (#335). Same persistence and default as `speed`. */
 	duplex?: NicDuplex;
+	/** Packet capture (#338), normalized: set at creation and persisted. `dir` is
+	 *  absolute when present; absent means `<machineDir>/captures`. */
+	capture?: { start: CaptureState; dir?: string };
+	/** The capture file of this NIC's latest QEMU start (#338). Written at each launch
+	 *  and kept after the machine stops, so the last capture can be found. */
+	captureFile?: string;
 	/** Resolved QEMU args (populated at launch time, not persisted). */
 	resolved?: ResolvedNetwork;
 }
@@ -994,6 +1021,32 @@ export interface ChrInstance {
 	 */
 	link(port: string, state: LinkState): Promise<void>;
 	link(changes: Readonly<Record<string, LinkState>>): Promise<void>;
+	/** Switch a NIC's packet capture on or off (#338) — QEMU `qom-set` on the NIC's
+	 *  `filter-dump`, which exists only on a NIC created with `capture`. On any other
+	 *  NIC this throws `INVALID_ARGUMENT` naming how to enable capture; a filter is never
+	 *  added at run time, because its timestamps would have a different base.
+	 *
+	 *  Runtime only: nothing is recorded, and every start applies the NIC's
+	 *  `capture.start` again. While off, frames are not written; the file stays open.
+	 *  A NIC whose link is down captures nothing either way (QEMU drops the frame
+	 *  first), so a silent member shows in its far end's capture.
+	 *
+	 *  The batch form validates every port first, then applies them in order under the
+	 *  machine lock; a failure stops the batch and names the ports already switched.
+	 *  Throws `MACHINE_STOPPED` when QEMU is not running, `PROCESS_FAILED` when QEMU
+	 *  refuses.
+	 *  @example
+	 *  await chr.capture("ether2", "on");
+	 *  await chr.capture({ ether2: "on", ether3: "off" });
+	 */
+	capture(port: string, state: CaptureState): Promise<void>;
+	capture(changes: Readonly<Record<string, CaptureState>>): Promise<void>;
+	/** The capture file of each capturing NIC's latest QEMU start, by port
+	 *  (`{ ether2: "/…/captures/ether2-20261201T160641Z.pcap" }`). Read from the
+	 *  machine's record, so it follows a restart made elsewhere. Empty when no NIC
+	 *  captures or the machine has never started. Throws `MACHINE_NOT_FOUND` when the
+	 *  machine was removed, or removed and created again, since this handle was made. */
+	captureFiles(): Record<string, string>;
 	serial(): { readable: ReadableStream; writable: WritableStream };
 	/**
 	 * Execute any raw QGA command.  Prefer the typed helpers (`qgaGetOsInfo`,

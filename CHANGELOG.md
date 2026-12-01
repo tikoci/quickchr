@@ -13,6 +13,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Per-NIC packet capture (#338) with QEMU's `filter-dump`: a NIC option
+  `capture: true | { start?: "on" | "off"; dir?: string }` (CLI `--add-network
+  <spec>,capture=on|off,capture-dir=<path>`), set at creation and persisted. Every QEMU
+  start writes a new pcap per capturing NIC, to `<machineDir>/captures/<port>-<stamp>.pcap`
+  or `<machine>-<port>-<stamp>.pcap` in the chosen directory, never overwriting a file.
+  `chr.capture(port, "on" | "off")` (and a batch form) / `quickchr set <m> --capture
+  etherN=on|off` switch it at run time; `chr.captureFiles()`, `list --json` and `list <m> --json`
+  (`captures`), and `get` show the current files.
+
 - Credential files (#323): `MIKROTIK_WEB_ACCOUNT_FILE` / `MIKROTIK_WEB_PASSWORD_FILE`,
   `start --license-account-file` / `--license-password-file`, and
   `set --license --account-file` / `--password-file` (also on the deprecated `license`
@@ -76,6 +85,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   gives a bond member LACP key 0.
 
 ### Changed
+
+- QEMU now runs with `TZ=UTC` in its environment on every platform (#338), so capture
+  timestamps are host UTC instead of ahead by the host's UTC offset. Nothing else quickchr
+  gives QEMU depends on the host time zone.
 
 - A named `listen-connect` link (the Windows default) now survives either end restarting
   (#356). With QEMU 8.0 or newer quickchr builds it as a `-netdev stream` pair whose

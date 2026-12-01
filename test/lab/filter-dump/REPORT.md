@@ -39,7 +39,7 @@ macos-latest (all TCG, small samples), and much more writing to btrfs on the loc
 | QEMU | 11.1.2 (distribution package) |
 | Bun | 1.4.5 |
 | Guest | CHR 7.25.2 x86, 256 MiB, 1 vCPU; each VM's own `info kvm` says `enabled` locally |
-| Harness | `probe.ts` in this directory (phases `transports`, `lacp`, `toggle`, `cost`), `pcap.ts` (its own reader, so the Windows runner needs no tshark) |
+| Harness | `probe.ts` in this directory (phases `transports`, `lacp`, `toggle`, `clock`, `cost`), `pcap.ts` (its own reader, so the Windows runner needs no tshark) |
 | CI | `lab.yml` job `filter-dump` on ubuntu-latest, macos-latest and windows-latest, all TCG — see "CI" |
 | Date | 2026-11-30 |
 
@@ -160,8 +160,68 @@ REST call's latency to the first ping is included):
   RTC.
 - **Two machines' files disagree by a different fraction of a second each**, so aligning both
   ends of a link needs a frame both captured (A's out is B's in), not the timestamps alone.
-- While a VM is paused its virtual clock stops, so the times of a paused span collapse (from
-  the source; not exercised).
+- While a VM is paused its virtual clock stops, so the times of a paused span collapse. R2
+  below measured it.
+
+### R1: `TZ=UTC` on non-UTC hosts (`lab.yml` job `filter-dump-tz`)
+
+Run [46650718836](https://github.com/tikoci/quickchr/actions/runs/46650718836), on
+`feat/338-capture`. Each runner's system timezone was moved to US Pacific (480 min west of
+UTC, checked before the probe), then the `toggle` phase ran twice: with `TZ` unset and with
+`TZ=UTC`. "pcap − host" is the first captured ping's pcap time minus the host time it was
+sent, in ms; 8 h is the standard-time offset.
+
+| Runner | QEMU | `TZ` unset: pcap − host | `TZ=UTC`: pcap − host |
+| --- | --- | --- | --- |
+| ubuntu-latest | 10.2.1 (Debian) | 8 h − 896 | −116 |
+| macos-latest | 11.1.3 | 8 h − 553 | −482 |
+| windows-latest | 11.1.0 | 8 h − 517 | −889 |
+
+- Without `TZ=UTC` the offset is there on all three, as on Linux before.
+- With it, it's gone on all three; what's left is the sub-second lag already measured.
+- These arms ran on `feat/338-capture` before quickchr itself set `TZ=UTC` on QEMU's spawn.
+  Since then every quickchr-started QEMU is on UTC whatever the probe's environment, so
+  re-running the job shows no offset in either arm, and the probe no longer subtracts one.
+- Here `TZ=UTC` was set for the whole probe, Bun included. quickchr sets it only on QEMU's
+  spawn, and `mktime()` reads only QEMU's own environment, so that is the same test from
+  QEMU's side. `test/integration/capture.test.ts` checks the product path on a US Pacific
+  host: a capture within ±3 s of host UTC.
+
+### R2: frozen starts, pauses and snapshots (`clock`)
+
+One CHR on `user` networking with a qcow2 boot disk, started frozen (`frozen: true`, QEMU
+`-S`), with a boot-time filter on `net0`. The guest pings slirp's gateway, and each block's
+first echo request is timed against the host clock just before the exec that sent it
+(standard-time offset removed; the exec's ~0.4 s REST latency is in every figure, so the
+**shifts** between steps are the result). Blocks are told apart by record position, not
+ICMP sequence: `loadvm` rewinds the guest, and its ping counter with it. Each step held the
+VM 20 s (`--clock-hold 20`).
+
+| Step | Local KVM (QEMU 11.1.2) | ubuntu-latest TCG (10.2.1) | windows-latest TCG (11.1.0) | macos-latest TCG, arm64 (11.1.3) |
+| --- | --- | --- | --- | --- |
+| after the frozen start: pcap − host | −22 127 ms | −21 908 ms | −22 271 ms | −21 975 ms |
+| monitor `stop`, 20.0 s, `cont`: shift | −20 043 ms | −20 011 ms | −20 005 ms | −20 009 ms |
+| `savevm` (took 1395 / 634 / 1068 / 221 ms): shift | −1 366 ms | −626 ms | −1 036 ms | −199 ms |
+| 20 s running: shift | +1 ms | −1 ms | +18 ms | +27 ms |
+| `loadvm` 20.8–21.0 s after the save (took 261 / 122 / 268 / 141 ms): shift | −21 107 ms | −20 983 ms | −21 210 ms | −21 131 ms |
+| records whose time is earlier than the one before | 1 (−20.8 s) | 1 (−20.9 s) | 1 (−20.9 s) | 1 (−21.0 s) |
+
+CI: lab.yml run [46687635023](https://github.com/tikoci/quickchr/actions/runs/46687635023)
+(`filter-dump-phases=clock`; the macOS leg is attempt 2, after attempt 1 never got a runner).
+Every leg exited 0 with nothing left over.
+
+- **A frozen start is behind by the time from QEMU's start to `cont`.** The filter's
+  `start_ts` is set when QEMU creates it, and the virtual clock starts at `cont`. Here that
+  is the 20 s hold plus the ~2 s between QEMU's start and `start()` returning.
+- **A pause is behind by exactly its length**, to within the 50 ms the measurement can see.
+- **`savevm` pauses the VM while it writes**, so it adds its own duration.
+- **`loadvm` restores the virtual clock saved with the snapshot.** Records after it are
+  behind by the time since the save plus the load, and the file's times go backwards once,
+  at the load.
+- Nothing in QEMU re-bases a filter after creation. Re-creating it (`object_add` at `cont`)
+  would align a frozen start, but would also truncate its file and change D2 (a filter from
+  boot), so quickchr documents this as a limit instead. A reader aligning two ends uses a
+  frame both captured, which these shifts don't affect.
 
 ### Cost (`cost`)
 
@@ -225,15 +285,9 @@ In short:
 - `TZ=UTC` for every QEMU spawn;
 - analysis in `tikoci/tzsp-sniff`.
 
-**Outstanding before implementation (#338's R1 and R2).** This lab doesn't cover them:
-
-- **R1 — `TZ` on non-UTC macOS and Windows hosts.** `TZ=UTC` removed the offset only in the
-  one case tested here: Linux, a boot-time filter, the default RTC, a VM never paused. Every CI
-  runner is on UTC, so macOS and Windows were never run with an offset to remove. The `TZ=UTC`
-  decision rests on R1.
-- **R2 — frozen starts and snapshots.** The effect of `frozen: true` + `continue()` and of
-  `savevm`/`loadvm` on capture timestamps comes from QEMU's source here (the virtual clock
-  stops while paused), not from a measurement.
+**R1 and R2 are done** (sections above): `TZ=UTC` works on all three platforms, and paused
+spans and snapshot loads shift a capture's times as QEMU's source says, which quickchr
+documents rather than corrects.
 
 Two points from these results that the contract also relies on:
 
@@ -283,7 +337,7 @@ Windows), and quickchr chose TCG on all three: this job doesn't set up `/dev/kvm
 - Versions: `filter-dump` and `queue=` first appear in QEMU v2.5.0, and the filter `status`
   property in v2.6.0 (read from QEMU's tagged `net/dump.c` and `net/filter.c`; no binary that old
   was run). The oldest QEMU actually run is ubuntu-latest's 10.2.1.
-- KVM on CI, paused-VM timestamps, and lab-rate cost.
+- KVM on CI, and lab-rate cost.
 
 ## Reproduce
 
@@ -295,6 +349,8 @@ bun run test/lab/filter-dump/probe.ts --phase all --version 7.25.2 --expect-fail
 # one phase
 bun run test/lab/filter-dump/probe.ts --phase lacp
 TZ=UTC bun run test/lab/filter-dump/probe.ts --phase toggle
+bun run test/lab/filter-dump/probe.ts --phase clock --clock-hold 20   # R2
+gh workflow run lab.yml -f lab=filter-dump -f filter-dump-phases=clock
 QUICKCHR_ACCEL=tcg bun run test/lab/filter-dump/probe.ts --phase cost --cost-mb 32 --cost-reps 2
 ```
 

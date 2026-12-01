@@ -27,19 +27,26 @@ export interface LinkTarget extends LinkChange {
 
 const PORT_RE = /^ether([1-9]\d{0,3})$/;
 
-function normalizePort(port: unknown): string {
+/** Validate a port name into lower-case `etherN`. `what` names the call in errors
+ *  (`Link`, `Capture`). Shared with `capture.ts` (#338). */
+export function normalizePort(port: unknown, what = "Link"): string {
 	if (typeof port !== "string") {
-		throw new QuickCHRError("INVALID_ARGUMENT", `Link port must be a string like "ether2", not ${typeof port}.`);
+		throw new QuickCHRError("INVALID_ARGUMENT", `${what} port must be a string like "ether2", not ${typeof port}.`);
 	}
 	const lower = port.trim().toLowerCase();
 	if (!PORT_RE.test(lower)) {
 		throw new QuickCHRError(
 			"INVALID_ARGUMENT",
-			`Unknown link port "${port}": name a quickchr NIC by its default RouterOS name, etherN (ether1 is the first NIC). ` +
+			`Unknown ${what.toLowerCase()} port "${port}": name a quickchr NIC by its default RouterOS name, etherN (ether1 is the first NIC). ` +
 			"Bridge, bond and renamed guest names are not looked up.",
 		);
 	}
 	return lower;
+}
+
+/** `networks` index of a normalized `etherN`. */
+export function portIndex(port: string): number {
+	return Number(PORT_RE.exec(port)?.[1]) - 1;
 }
 
 function normalizeState(port: string, state: unknown): LinkState {
@@ -106,7 +113,7 @@ export function resolveLinkTargets(
 	machine: string,
 ): LinkTarget[] {
 	return changes.map((change) => {
-		const index = Number(PORT_RE.exec(change.port)?.[1]) - 1;
+		const index = portIndex(change.port);
 		const nic = networks[index];
 		if (!nic) {
 			const have = networks.length === 0
