@@ -81,7 +81,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -951,7 +951,7 @@ function createInstance(state: MachineState): ChrInstance {
 		// literal sentinel string as the "password". Don't report available:true (or leak
 		// the sentinel as a usable password) off that unresolvable case either, regardless
 		// of disableAdmin.
-		const sentinelUnresolvable = state.user?.password === STORED_IN_SECRETS_PASSWORD && !storedCreds;
+		const sentinelUnresolvable = isStoredUser(state.user) && !storedCreds;
 		const credentialsAvailable = !disableAdminLockout && !sentinelUnresolvable;
 		// Port forwards ride on QEMU user-mode hostfwd. A machine with no user-mode NIC
 		// (`networks: []`, or only shared/bridged/socket NICs) still has `state.ports`
@@ -1758,7 +1758,7 @@ function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: st
 	} catch { /* no stored credentials — fall through to the other candidates */ }
 	if (stored) candidates.push(stored);
 	candidates.push({ user: "admin", password: "" });
-	if (state.user && state.user.name !== "admin" && state.user.password !== STORED_IN_SECRETS_PASSWORD) {
+	if (state.user && state.user.name !== "admin" && !isStoredUser(state.user)) {
 		candidates.push({ user: state.user.name, password: state.user.password });
 	}
 
@@ -3538,7 +3538,7 @@ export class QuickCHR {
 				// descriptor reads to advertise SSH private-key batch auth (only when verified).
 				const current = loadMachine(machineState.name);
 				if (current) {
-					if (result.user) current.user = { name: result.user.name, password: STORED_IN_SECRETS_PASSWORD };
+					if (result.user) current.user = { name: result.user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
 					if (result.managedSshKey) current.managedSshKey = result.managedSshKey;
 					saveMachine(current);
 				}
@@ -3648,7 +3648,7 @@ export class QuickCHR {
 		// Keep the original pending value in memory before provisioning can replace it.
 		// If it was already missing, an explicit user request may repair it; rollback
 		// then restores that original missing-secret state rather than inventing one.
-		if (beforeLaunch?.user?.password === STORED_IN_SECRETS_PASSWORD) {
+		if (beforeLaunch?.user && isStoredUser(beforeLaunch.user)) {
 			const stored = getInstanceCredentials(state.name);
 			if (stored?.user === beforeLaunch.user.name) beforeLaunch.user = { name: stored.user, password: stored.password };
 		}
@@ -3893,10 +3893,11 @@ export class QuickCHR {
 			// leaves the machine directory in place, so a retry of remove finishes the job.
 			// Links it already finished with stay released, and an auto-created link it
 			// emptied may already be gone.
-			releaseSocketMemberships(sameMachineDir(name));
-			// A crash between saving pending credentials and machine.json can leave
-			// a credential even though no readable state remains.
-			deleteInstanceCredentials(name);
+			const matchesDirectory = sameMachineDir(name);
+			releaseSocketMemberships(matchesDirectory);
+			// Match credential keys before removing the directory: case aliases and
+			// symlinks may name this same orphan, while distinct directories stay apart.
+			deleteMatchingInstanceCredentials(matchesDirectory);
 			removeState(name);
 			return true;
 		} finally {

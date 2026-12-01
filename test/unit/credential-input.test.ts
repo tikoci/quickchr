@@ -113,6 +113,7 @@ describe("file credential inputs (#323)", () => {
 		expect(dry.code).toBe(0);
 		expect(dry.output).toContain("[redacted]");
 		expect(dry.output).not.toContain("never-print-this");
+		expect(dry.output).not.toContain("alice@example.test");
 		for (const cmd of ["add", "start"]) {
 			const bad = await run([cmd, "bad-file", "--version", "7.25.2", "--add-user", "ops", "--add-user-password-file", join(TMP, "missing")]);
 			expect(bad.code).not.toBe(0);

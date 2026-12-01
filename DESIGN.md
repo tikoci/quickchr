@@ -1486,9 +1486,18 @@ avoids the keychain. Partial explicit pairs never borrow a different stored acco
 Custom-user passwords need to survive `add` until first start. The maintainer chose the
 existing instance credential store for both inline and file inputs, rather than keeping
 plaintext in `machine.json` or persisting a source path. `saveMachine` stores the password
-and serializes a placeholder; a failed state commit restores the previous credential.
+and serializes a placeholder with `user.passwordStored: true`, independent of the
+chosen password value (even when it equals that placeholder); a failed state commit restores the previous credential.
 The first boot resolves the placeholder before launch and refuses a missing credential.
 Its rollback snapshot keeps the original pending value in memory, so resetting the guest
 and discarding its credentials can restore the original `add` intent, also after a failed
 password override. `clean` still drops custom-user intent; `remove` deletes the credential.
 This does not redesign the instance store or add post-boot password rotation.
+
+
+Instance-store read/modify/write updates use one bounded cross-process lock beside the
+config file, shared by all machine names and data directories. A 0600 temporary file
+is atomically renamed into place, so lock-free readers see a complete old or new map.
+All config-store writers and deletions use that path; invalid existing JSON refuses an
+update instead of losing entries. Orphan removal deletes matching credential keys while
+the directory still exists, using the same directory-identity predicate as socket cleanup.

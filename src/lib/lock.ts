@@ -73,6 +73,7 @@ export type LockOperation =
 	| "remove-orphan"
 	| "allocate"
 	| "storage"
+	| "credentials"
 	| "link";
 
 /** Resources a machine creation has claimed but not yet persisted in `machine.json`.

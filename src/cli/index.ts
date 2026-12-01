@@ -1631,9 +1631,11 @@ export async function cmdStart(argv: string[]) {
 		const preview = {
 			...options,
 			user: user ? { name: user.name, password: "[redacted]" } : undefined,
-			license: typeof license === "object"
-				? { account: license.account, level: license.level, password: license.password === undefined ? undefined : "[redacted]" }
-				: license,
+			license: license === undefined ? undefined : {
+				level: typeof license === "object" ? license.level : undefined,
+				account: typeof license === "object" && license.account !== undefined ? "[redacted]" : undefined,
+				password: typeof license === "object" && license.password !== undefined ? "[redacted]" : undefined,
+			},
 		};
 		console.log("Dry run — would start with options:", JSON.stringify(preview, null, 2));
 		return;
@@ -2262,7 +2264,7 @@ async function applyLicense(argv: string[]) {
 		if (stored) {
 			account = stored.account;
 			password = stored.password;
-			console.log(`Using stored credentials for ${stored.account} (${credentialStorageLabel()})`);
+			console.log(`Using stored credentials (${credentialStorageLabel()})`);
 		}
 	}
 

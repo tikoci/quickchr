@@ -10,8 +10,12 @@
  * runtime detection and fallback.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { randomUUID } from "node:crypto";
+import { acquireLockNow, type HeldLock } from "./lock.ts";
+import { renameWithRetry } from "./rename.ts";
+import { QuickCHRError } from "./types.ts";
 import { quickchrConfigDir } from "./paths.ts";
 
 /** True when the Bun.secrets API is available at runtime. */
@@ -31,24 +35,52 @@ function configPath(service: string): string {
 	return join(quickchrConfigDir(), `${safeName}.json`);
 }
 
-function readConfigStore(service: string): Record<string, string> {
+function readConfigStore(service: string, strict = false): Record<string, string> {
 	const path = configPath(service);
-	if (!existsSync(path)) return {};
 	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		return {};
+		const store: unknown = JSON.parse(readFileSync(path, "utf8"));
+		if (!store || typeof store !== "object" || Array.isArray(store) || !Object.values(store).every((v) => typeof v === "string")) {
+			throw new Error("invalid credential store");
+		}
+		return store as Record<string, string>;
+	} catch (error) {
+		if ((error as { code?: string }).code === "ENOENT" || !strict) return {};
+		throw new QuickCHRError("STATE_ERROR", `Cannot update credential store "${path}": it is unreadable or invalid. Restore the file before retrying.`);
 	}
 }
 
-function writeConfigStore(service: string, store: Record<string, string>): void {
+/** All writers of one config-tier store share this lock, across data directories. */
+export function secretStoreLockPath(service: string): string {
+	return `${configPath(service)}.lock`;
+}
+
+function mutateConfigStore<T>(service: string, mutate: (store: Record<string, string>) => { changed: boolean; result: T }): T {
 	const path = configPath(service);
-	const dir = dirname(path);
-	if (!existsSync(dir)) {
-		mkdirSync(dir, { recursive: true });
+	mkdirSync(dirname(path), { recursive: true });
+	const deadline = Date.now() + 5_000;
+	let lock: HeldLock;
+	for (;;) {
+		try {
+			lock = acquireLockNow(secretStoreLockPath(service), "credentials", { subject: "Credential store" });
+			break;
+		} catch (error) {
+			if (!(error instanceof QuickCHRError) || error.code !== "MACHINE_LOCKED" || Date.now() >= deadline) throw error;
+			Bun.sleepSync(10);
+		}
 	}
-	writeFileSync(path, JSON.stringify(store, null, 2), "utf8");
-	chmodSync(path, 0o600);
+	try {
+		const store = readConfigStore(service, true);
+		const { changed, result } = mutate(store);
+		if (changed) {
+			const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+			try {
+				writeFileSync(tmp, JSON.stringify(store, null, 2), { flag: "wx", mode: 0o600 });
+				chmodSync(tmp, 0o600);
+				renameWithRetry(tmp, path);
+			} finally { rmSync(tmp, { force: true }); }
+		}
+		return result;
+	} finally { lock.release(); }
 }
 
 // --- Public API ---
@@ -61,18 +93,27 @@ export function secretGetSync(service: string, name: string): string | null {
 
 /** Store a secret in the config file only (no OS keychain). */
 export function secretSetSync(service: string, name: string, value: string): void {
-	const store = readConfigStore(service);
-	store[name] = value;
-	writeConfigStore(service, store);
+	mutateConfigStore(service, (store) => {
+		Object.defineProperty(store, name, { value, writable: true, enumerable: true, configurable: true });
+		return { changed: true, result: undefined };
+	});
 }
 
-/** Delete a secret from the config file only (no OS keychain).  Returns true if deleted. */
+/** Delete matching entries in one serialized update. */
+export function secretDeleteMatchingSync(service: string, matches: (name: string) => boolean): number {
+	if (!existsSync(configPath(service))) return 0;
+	return mutateConfigStore(service, (store) => {
+		let count = 0;
+		for (const name of Object.keys(store)) {
+			if (matches(name)) { delete store[name]; count++; }
+		}
+		return { changed: count > 0, result: count };
+	});
+}
+
+/** Delete a secret from the config file only (no OS keychain). */
 export function secretDeleteSync(service: string, name: string): boolean {
-	const store = readConfigStore(service);
-	if (!(name in store)) return false;
-	delete store[name];
-	writeConfigStore(service, store);
-	return true;
+	return secretDeleteMatchingSync(service, (key) => key === name) > 0;
 }
 
 /** Retrieve a secret.  Returns null when not found. */
@@ -97,9 +138,7 @@ export async function secretSet(service: string, name: string, value: string): P
 			// fall through to config file
 		}
 	}
-	const store = readConfigStore(service);
-	store[name] = value;
-	writeConfigStore(service, store);
+	secretSetSync(service, name, value);
 }
 
 /** Delete a secret.  Returns true if something was deleted. */
@@ -113,12 +152,7 @@ export async function secretDelete(service: string, name: string): Promise<boole
 		}
 	}
 	// Always clean up config file entry too
-	const store = readConfigStore(service);
-	if (name in store) {
-		delete store[name];
-		writeConfigStore(service, store);
-		deleted = true;
-	}
+	if (secretDeleteSync(service, name)) deleted = true;
 	return deleted;
 }
 

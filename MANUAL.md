@@ -1876,17 +1876,22 @@ quickchr start lab
 The file is read by `add`, and the pending password goes into the existing per-instance
 credential file immediately. The later `start` does not need the source file. Direct
 `start lab --add-user ops --add-user-password-file <path>` also works. Inline
-`--add-user ops:password` uses the same storage: `machine.json` contains a placeholder,
+`--add-user ops:password` uses the same storage: `machine.json` contains a placeholder and `user.passwordStored: true`,
 including before first boot; older inline records are moved to the credential store on
 their next state save. A provisioning rollback retains the original pending credential
 for retry. If the pending credential is missing, start refuses before launching: supply
 `--add-user` again. `remove` deletes it; `clean` drops the custom-user intent as before.
 File input does not change the plaintext-at-rest policy of the per-instance store.
+The stored-password marker is metadata, so a chosen password equal to the display
+placeholder is still supported. Credential-file updates share a config-directory lock
+across machine names and data directories and publish by atomic replacement. Orphan
+removal matches credential keys by directory identity, including case aliases.
 
 These remain first-boot options. They do not change the existing `admin` password or
 rotate a running machine's login. A custom user, also when combined with `--secure-login`,
 does not receive the automatically managed SSH key. Dry-run output redacts passwords;
-normal credential-bearing `inspect`/`env` output retains its existing behavior.
+the license account is also redacted in dry runs. Normal credential-bearing
+`inspect`/`env` output retains its existing behavior.
 
 For licensing, use a complete pair of values/files:
 

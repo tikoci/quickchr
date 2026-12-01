@@ -89,7 +89,7 @@ if (kind === "new" && !preserved) {
 		expect(after?.bootDiskFormat).toBe("qcow2");
 		expect(after?.bootSize).toBe("128M");
 		expect(after?.extraDisks).toEqual(["16M"]);
-		expect(after?.user).toEqual({ name: "ops", password: STORED_IN_SECRETS_PASSWORD });
+		expect(after?.user).toEqual({ name: "ops", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true });
 		expect(readFileSync(join(machineDir, "boot.qcow2"), "utf8")).toBe("configured-overlay-sentinel");
 		expect(message).toContain("stopped and preserved");
 		expect(message).toContain(`quickchr start ${name}`);

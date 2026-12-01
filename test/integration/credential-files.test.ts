@@ -21,7 +21,9 @@ function imageArgs(): string[] {
 function assertStored(name: string, password: string) {
 	const state = loadMachine(name);
 	if (!state) throw new Error(`Missing test machine ${name}`);
-	expect(readFileSync(join(state.machineDir, "machine.json"), "utf8")).not.toContain(password);
+	const json = readFileSync(join(state.machineDir, "machine.json"), "utf8");
+	if (password !== STORED_IN_SECRETS_PASSWORD) expect(json).not.toContain(password);
+	expect(state.user?.passwordStored).toBe(true);
 	expect(state.user?.password).toBe(STORED_IN_SECRETS_PASSWORD);
 	expect(getInstanceCredentials(name)).toEqual({ user: "ops", password });
 	return state;
@@ -64,10 +66,10 @@ describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("file credentials through the
 		}
 	}, bootTestTimeout({ boots: 2 }));
 
-	test("direct start provisions file credentials, authenticates and leaves the source intact", async () => {
+	test("direct start accepts the literal display-placeholder password and leaves its file intact", async () => {
 		const dir = mkdtempSync(join(import.meta.dir, ".tmp-file-start-"));
 		const name = `integration-file-start-${Date.now()}`;
-		const password = " direct:password ";
+		const password = STORED_IN_SECRETS_PASSWORD;
 		const path = join(dir, "password");
 		try {
 			writeFileSync(path, `${password}\n`);

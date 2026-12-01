@@ -12,7 +12,7 @@ import { networkModeToConfigs } from "./network.ts";
 import { assertPathSafeName, isPathSafeName } from "./names.ts";
 import { pidLiveness } from "./pid.ts";
 import { renameWithRetry } from "./rename.ts";
-import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, isStoredUser, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { acquireLockNow, type HeldLock, legacyMachineLockPath, machineLockPath } from "./lock.ts";
 
 /** Get the quickchr data directory root. Override with QUICKCHR_DATA_DIR env var.
@@ -129,9 +129,9 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	ensureDir(state.machineDir);
 	const target = machineJsonPath(state.name);
 	const user = state.user;
-	const hasPassword = user !== undefined && user.password !== STORED_IN_SECRETS_PASSWORD;
+	const hasPassword = user !== undefined && !isStoredUser(user);
 	const previous = hasPassword ? getInstanceCredentials(state.name) : null;
-	const body = JSON.stringify({ ...state, user: user ? { ...user, password: STORED_IN_SECRETS_PASSWORD } : undefined }, null, "\t") + "\n";
+	const body = JSON.stringify({ ...state, user: user ? { name: user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true } : undefined }, null, "\t") + "\n";
 	// A replacement keeps the file's mode and, when
 	// root saves a user's machine, its owner — what writing in place used to preserve.
 	let existing: { mode: number; uid: number; gid: number } | undefined;
@@ -296,6 +296,11 @@ export function loadMachine(name: string): MachineState | undefined {
 			`Machine "${name}" has an unreadable machine.json (${shapeProblem})`,
 			`Inspect ${path}, or clear the machine with 'quickchr remove ${name}'`,
 		);
+	}
+	// Older records used the display string as an implicit marker. Only decoding
+	// old records interprets it; new input may use that exact string as its password.
+	if (state.user?.password === STORED_IN_SECRETS_PASSWORD && state.user.passwordStored === undefined) {
+		state.user.passwordStored = true;
 	}
 	// Migrate legacy `network` field → `networks` array
 	if (!state.networks && (state as unknown as Record<string, unknown>).network) {

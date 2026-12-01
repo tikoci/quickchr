@@ -54,7 +54,7 @@ function seedProvisionedMachine(): MachineState {
 		networks: [{ specifier: "user", id: "net0" }],
 		ports: {},
 		packages: [],
-		user: { name: "quickchr", password: STORED_IN_SECRETS_PASSWORD },
+		user: { name: "quickchr", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true },
 		disableAdmin: true,
 		secureLogin: true,
 		managedSshKey: {

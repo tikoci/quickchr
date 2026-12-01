@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { deleteInstanceCredentials, getInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
 import { pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import { getMachineDir, loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -40,6 +40,18 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(stored.user?.password).toBe(STORED_IN_SECRETS_PASSWORD);
 		expect(pendingProvisioningFor(stored, {}).user).toEqual(original.user);
 	});
+	test("the display placeholder is a valid chosen password, even over a stale credential", () => {
+		const original = state();
+		const user = { name: "ops", password: STORED_IN_SECRETS_PASSWORD };
+		saveInstanceCredentials(original.name, "stale", "wrong-password");
+		saveMachine({ ...original, user });
+		const stored = loadMachine(original.name);
+		if (!stored) throw new Error("Missing test machine");
+		expect(stored.user?.passwordStored).toBe(true);
+		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: STORED_IN_SECRETS_PASSWORD });
+		expect(pendingProvisioningFor(stored, {}).user).toEqual(user);
+	});
+
 	test("a failed state replacement restores the earlier credential pair", () => {
 		const original = state();
 		saveMachine(original);
@@ -58,6 +70,22 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(getInstanceCredentials(original.name)).toBeNull();
 	});
 
+	test("orphan cleanup removes all directory aliases and keeps unrelated credentials", () => {
+		const original = "LAB-B";
+		const alias = "lab-b";
+		const path = getMachineDir(original);
+		mkdirSync(path, { recursive: true });
+		// Native case aliases on macOS/Windows; a directory alias on case-sensitive hosts.
+		if (!existsSync(getMachineDir(alias))) symlinkSync(path, getMachineDir(alias), process.platform === "win32" ? "junction" : "dir");
+		saveInstanceCredentials(original, "ops", "original");
+		saveInstanceCredentials(alias, "ops", "alias");
+		saveInstanceCredentials("unrelated", "ops", "keep");
+		expect(QuickCHR.removeOrphan(alias)).toBe(true);
+		expect(getInstanceCredentials(original)).toBeNull();
+		expect(getInstanceCredentials(alias)).toBeNull();
+		expect(getInstanceCredentials("unrelated")).toEqual({ user: "ops", password: "keep" });
+	});
+
 	test("missing pending credentials fail before a launch, and an explicit replacement can recover", async () => {
 		const original = state();
 		saveMachine(original);
@@ -68,4 +96,72 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(stored.lastStartedAt).toBeUndefined();
 		expect(pendingProvisioningFor(stored, { user: { name: "ops", password: "replacement" } }).user?.password).toBe("replacement");
 	});
+});
+
+
+async function untilExists(path: string): Promise<void> {
+	const deadline = Date.now() + 5_000;
+	while (!existsSync(path)) {
+		if (Date.now() >= deadline) throw new Error("Test barrier timed out");
+		await Bun.sleep(5);
+	}
+}
+function worker(...args: string[]) {
+	return Bun.spawn([process.execPath, join(import.meta.dir, "helpers/credential-store-worker.ts"), ...args], { env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+}
+async function exited(child: ReturnType<typeof worker>): Promise<number> {
+	const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+	expect(code, stderr).toBe(0);
+	return code;
+}
+describe("shared instance credential store serialization", () => {
+	test("a writer waits for another process holding the store lock", async () => {
+		const ready = join(TMP, "holder-ready");
+		const release = join(TMP, "release");
+		const writerReady = join(TMP, "writer-ready");
+		saveInstanceCredentials("prior", "ops", "prior-password");
+		const holder = worker("hold", "holder", ready, release);
+		let writer: ReturnType<typeof worker> | undefined;
+		try {
+			await untilExists(ready);
+			writer = worker("set", "later", writerReady);
+			await untilExists(writerReady);
+			expect(await Promise.race([writer.exited.then(() => true), Bun.sleep(100).then(() => false)])).toBe(false);
+			writeFileSync(release, "release");
+			await Promise.all([exited(holder), exited(writer)]);
+			expect(getInstanceCredentials("prior")).toEqual({ user: "ops", password: "prior-password" });
+			expect(getInstanceCredentials("later-0")).toEqual({ user: "ops", password: "password-0" });
+		} finally {
+			holder.kill(); writer?.kill();
+			await Promise.all([holder.exited, writer?.exited]);
+		}
+	});
+	test("concurrent processes retain every entry while adding and deleting other keys", async () => {
+		const release = join(TMP, "writers-release");
+		const children = Array.from({ length: 8 }, (_, i) => worker("mixed", `writer-${i}`, join(TMP, `ready-${i}`), release, "8"));
+		try {
+			await Promise.all(children.map((_, i) => untilExists(join(TMP, `ready-${i}`))));
+			writeFileSync(release, "release");
+			let writing = true;
+			const writers = Promise.all(children.map(exited)).finally(() => { writing = false; });
+			const reader = (async () => {
+				const path = join(TMP, "home", ".config", "quickchr", "com.quickchr.instance.json");
+				while (writing) {
+					if (existsSync(path)) {
+						const map = JSON.parse(readFileSync(path, "utf8"));
+						expect(Object.values(map).every((value) => typeof value === "string")).toBe(true);
+					}
+					await Bun.sleep(1);
+				}
+			})();
+			await Promise.all([writers, reader]);
+			for (let i = 0; i < 8; i++) for (let n = 0; n < 8; n++) {
+				expect(getInstanceCredentials(`writer-${i}-${n}`)).toEqual({ user: "ops", password: `password-${n}` });
+				expect(getInstanceCredentials(`writer-${i}-deleted-${n}`)).toBeNull();
+			}
+		} finally {
+			for (const child of children) child.kill();
+			await Promise.all(children.map((child) => child.exited));
+		}
+	}, 15_000);
 });

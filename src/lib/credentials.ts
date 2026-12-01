@@ -14,9 +14,9 @@
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync } from "./secrets.ts";
+import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
 import { credentialInput } from "./credential-input.ts";
-import { QuickCHRError } from "./types.ts";
+import { QuickCHRError, type MachineState } from "./types.ts";
 
 export interface MikrotikCredentials {
 	account: string;
@@ -30,10 +30,14 @@ export interface InstanceCredentials {
 
 export const STORED_IN_SECRETS_PASSWORD = "(stored in secrets)";
 
-/** Resolve a pending user before boot. A missing secret must never provision the
- * placeholder as a password or fall back to the factory admin login. */
-export function resolveUserIntent(name: string, user: { name: string; password: string } | undefined): typeof user {
-	if (!user || user.password !== STORED_IN_SECRETS_PASSWORD) return user;
+/** A marker, not a comparison with a potentially valid password value. */
+export function isStoredUser(user: MachineState["user"]): boolean {
+	return user?.passwordStored === true;
+}
+
+/** Resolve a pending user before boot; a missing secret must never become a password. */
+export function resolveUserIntent(name: string, user: MachineState["user"]): { name: string; password: string } | undefined {
+	if (!user || !isStoredUser(user)) return user;
 	const stored = getInstanceCredentials(name);
 	if (stored?.user !== user.name) {
 		throw new QuickCHRError("STATE_ERROR", `Missing stored password for pending user on "${name}". Supply --add-user again before first start.`);
@@ -139,4 +143,9 @@ export function saveInstanceCredentials(
 /** Delete stored credentials for a CHR instance (config file, not keychain). */
 export function deleteInstanceCredentials(machineName: string): void {
 	secretDeleteSync(INSTANCE_SERVICE, machineName);
+}
+
+/** Remove every credential key that names the same orphan directory. */
+export function deleteMatchingInstanceCredentials(matches: (name: string) => boolean): void {
+	secretDeleteMatchingSync(INSTANCE_SERVICE, matches);
 }

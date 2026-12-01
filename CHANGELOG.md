@@ -21,7 +21,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   Pending inline and file-sourced user passwords now live in the existing instance
   credential store from `add`, with only a placeholder in `machine.json`; the source
   file is unnecessary on a later plain `start`. Failed provisioning preserves the
-  original pending credential for retry. Dry-run output redacts user/license passwords.
+  original pending credential for retry. A separate marker distinguishes stored passwords
+  from user data, including a password equal to the display placeholder. Shared credential
+  updates are serialized and published atomically, and orphan cleanup handles case aliases.
+  Dry-run output redacts user/license passwords and the license account.
 
 - Named-socket lifecycle in the library (#336): `createNamedSocket(name, { mode, port,
   mcastGroup })`, `getNamedSocket`, `listNamedSockets` and `removeNamedSocket` are exported from
