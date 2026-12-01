@@ -64,6 +64,7 @@ bpdu
 bpf
 brname
 btest
+btrfs
 bubbletea
 buildx
 bunfig
@@ -254,6 +255,7 @@ kmgt
 kmod
 kvm
 lacp
+lacpdu
 lanbridge
 larsa
 lastexitcode
@@ -262,12 +264,14 @@ libc
 libexec
 libfdt
 libglib
+libpcap
 libpixman
 libsecret
 libslirp
 libuv
 lic
 limactl
+linktype
 listallhardwareports
 lldp
 llm
@@ -290,6 +294,8 @@ makefiles
 markdownlint
 matrica
 maxconnect
+maxlen
+mbit
 mbps
 mbr
 mcast
@@ -305,6 +311,7 @@ mikrotik
 mipsbe
 misattributed
 mktemp
+mktime
 mlag
 mmcfg
 mmfr
@@ -354,6 +361,7 @@ nsec
 nsh
 ntstatus
 nul
+nullglob
 nvme
 nvram
 oack
@@ -458,6 +466,7 @@ rsc
 rst
 rstp
 rta
+rtc
 rtt
 runneradmin
 runspace
@@ -482,6 +491,7 @@ settimeout
 setuid
 sfc
 shellcheck
+shopt
 siaddr
 sidegrade
 sigill
@@ -495,6 +505,7 @@ smips
 smp
 snapafter
 snapbefore
+snaplen
 snapname
 sni
 snmp
@@ -538,12 +549,15 @@ tib
 tikbook
 tikoci
 tiktoml
+timedate
 tlv
 tlvs
+tmpfs
 toctou
 tonistiigi
 totalmem
 tpm
+trunc
 tsc
 tshark
 Tsvg
@@ -554,6 +568,7 @@ tzsp
 udevadm
 udp
 uefi
+ufw
 uid
 unc
 uncharacterized
@@ -618,6 +633,7 @@ wireshark
 worktree
 wrappable
 writability
+writev
 wsl
 xdg
 xzf

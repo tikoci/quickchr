@@ -108,6 +108,13 @@ docs do not say any of it.
   blocked. Interfaces up, addresses assigned, 100% loss, nothing logged anywhere — and
   quickchr cannot detect it, because the failure lives in the host kernel and, for a
   sandboxed guest, is per-process.
+- **`mcast` does not start on Windows.** QEMU binds the socket to the group address,
+  which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000: can't bind ip=230.0.0.1 to
+  socket: Unknown error`, and QEMU exits (windows-latest, QEMU 11.1.0, #338's lab).
+- **An `mcast` member hears its own frames.** QEMU sets `IP_MULTICAST_LOOP=1` so that
+  several QEMUs on one host can share a group, and the sender gets each frame back too: a
+  capture of the guest's inbound frames holds its own requests (ubuntu-latest, QEMU 10.2.1,
+  #338's lab). What RouterOS makes of its own MAC arriving on a port wasn't tested.
 
 That asymmetry is the whole basis of the default: `dgram`/`listen-connect` failures are
 member count and endpoint occupancy, both already in the registry, so they can be
@@ -148,6 +155,43 @@ port still `disabled=no`. A new QEMU process starts every NIC up, and repeating 
 accepted. A successful `set_link` answers with nothing; an unknown id answers
 `Error: Device '<id>' not found` (QEMU 11.1.2, 7.25.2, `test/integration/link-state.test.ts`).
 quickchr exposes it by port name as `link()` / `set --link` (#334).
+
+### `filter-dump`: a pcap of one NIC, from QEMU
+
+`-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`
+writes every frame crossing that netdev to a libpcap file (Ethernet linktype). Grounded on
+QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
+(windows-latest) on `dgram`, `listen-connect`, `mcast` and `user` netdevs (not `stream` or
+`tap`); on Windows only `listen-connect` and `user`, since `dgram` doesn't exist there and
+`mcast` doesn't start (below). `test/lab/filter-dump/REPORT.md` has the runs.
+
+- **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
+  filter created at boot and toggled with `qom-set /objects/<id> status on|off`.
+- **`queue=` is named from the netdev's side**: `rx` holds the guest's *outgoing* frames
+  and `tx` the frames delivered *to* the guest. The default `all` has both.
+- **A NIC that is down (`set_link off`) captures nothing, in either direction.** QEMU drops
+  the frame before its filters see it. Capture a silent member from its far end.
+- **A capture shows what the NIC handed to the backend, not what arrived.** On a failing
+  `mcast` segment each end captured only its own frames. On a working one each member also
+  captures its own frames coming back (IP_MULTICAST_LOOP, below), so a source MAC isn't a
+  direction there; the `queue=` is.
+- **Timestamps have µs resolution and the wrong base.** From `net/dump.c`: a record's time is
+  `QEMU_CLOCK_VIRTUAL` (µs since VM start, frozen while paused) plus `start_ts`, whole
+  seconds, set when the filter is created from `mktime()` of the guest RTC's UTC date with
+  daylight saving off. So a filter is ahead of host time by the host's *standard-time* UTC
+  offset (PST and PDT alike: 8 h). A filter added with `object_add` shares the boot filter's
+  virtual clock but takes its own `start_ts`, so it is a further whole number of seconds off:
+  the wall time between the two filters' creation, including any time paused (with the
+  default RTC, which follows the host clock). Running QEMU with `TZ=UTC` removed the UTC part in the
+  one case tested (Linux, unpaused VM, default RTC). Align captures on frames they share, not
+  on their timestamps.
+- **The file is opened with `O_TRUNC` when the filter is created**, `status=off` or not, so a
+  filter re-created on the next boot (stored `qemuArgs`) erases the last capture.
+- **Cost is per frame**: one `writev()` per frame on QEMU's main loop. For a bulk download
+  through `user` networking, a full-frame capture cost about 10 % of throughput on
+  ubuntu-latest and windows-latest and about 37 % on macos-latest (TCG, two small runs each),
+  and far more writing to btrfs on a local host (see the report). Lab traffic rates weren't
+  measured.
 
 ### A restarted `listen-connect` listener strands its connector
 
