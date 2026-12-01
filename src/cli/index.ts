@@ -3,14 +3,14 @@
  * quickchr CLI entry point — command router.
  */
 
-import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
+import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, CaptureState, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
 import { licenseCredentialInputs } from "../lib/credentials.ts";
 import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
-import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
+import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
 import { QuickCHRError } from "../lib/types.ts";
 import { CENTRS_EXEC_TIP, CENTRS_SEE_ALSO, tip, tipsForError } from "./tips.ts";
 import {
@@ -1828,6 +1828,7 @@ async function cmdList(argv: string[] = []) {
 
 	if (name) {
 		const { statusIcon, bold, dim, link, formatPorts, formatReceive, formatNetworks, machineNotFoundMessage, resolveDisplayCredentials, formatRestUrl, formatSshCommand } = await import("./format.ts");
+		const { captureFilesOf } = await import("../lib/capture.ts");
 
 		const instance = QuickCHR.get(name);
 		if (!instance) {
@@ -1848,6 +1849,7 @@ async function cmdList(argv: string[] = []) {
 				cpu: s.cpu,
 				mem: s.mem,
 				networks: s.networks,
+				captures: captureFilesOf(s.networks),
 				ports: s.ports,
 				receivePorts: s.receivePorts ?? [],
 				pid: s.pid ?? null,
@@ -1869,6 +1871,7 @@ async function cmdList(argv: string[] = []) {
 		console.log(`  Network:    ${formatNetworks(s.networks)}`);
 		console.log(`  Ports:      ${formatPorts(s.ports)}`);
 		if (s.receivePorts?.length) console.log(`  Receive:    ${formatReceive(s.receivePorts)}`);
+		for (const [port, file] of Object.entries(captureFilesOf(s.networks))) console.log(`  Capture:    ${port} → ${file}`);
 		console.log(`  Status:     ${s.status}${s.pid ? ` (PID ${s.pid}${foreign ? ", owned by another user" : ""})` : ""}`);
 		if (s.frozen) {
 			console.log(`  Frozen:     yes — awaiting quickchr continue`);
@@ -1919,8 +1922,9 @@ async function cmdList(argv: string[] = []) {
 	}
 
 	if (asJson) {
+		const { captureFilesOf } = await import("../lib/capture.ts");
 		console.log(JSON.stringify([
-			...machines.map((m) => ({ ...m, foreign: isMachineForeign(m) })),
+			...machines.map((m) => ({ ...m, foreign: isMachineForeign(m), captures: captureFilesOf(m.networks ?? []) })),
 			...unreadable.map((u) => ({ name: u.name, status: "unreadable", error: u.error })),
 		], null, 2));
 		return;
@@ -2034,6 +2038,11 @@ async function cmdGet(argv: string[]) {
 	}
 
 	const s = instance.state;
+	// Each capturing NIC's latest file (#338): local state, so offline too, and only
+	// in the full report (a group names a live RouterOS read).
+	const { captureFilesOf } = await import("../lib/capture.ts");
+	const captures = group ? {} : captureFilesOf(s.networks);
+	const hasCaptures = Object.keys(captures).length > 0;
 
 	if (s.status !== "running") {
 		// Offline — show what we know from persisted state
@@ -2042,6 +2051,7 @@ async function cmdGet(argv: string[]) {
 			status: s.status,
 			version: s.version,
 			arch: s.arch,
+			...(hasCaptures ? { captures } : {}),
 			note: "machine is not running — live properties unavailable",
 		};
 		if (asJson) {
@@ -2049,6 +2059,7 @@ async function cmdGet(argv: string[]) {
 		} else {
 			console.log(`\n${bold(s.name)} (${s.status})`);
 			console.log(`  Version: ${s.version} (${s.arch})`);
+			for (const [port, file] of Object.entries(captures)) console.log(`  Capture: ${port} → ${file}`);
 			console.log(`  ${dim("Start the machine to query live properties.")}`);
 			console.log();
 		}
@@ -2089,6 +2100,7 @@ async function cmdGet(argv: string[]) {
 		const users = await fetchGroup("/user") as Array<Record<string, unknown>> | null;
 		if (users) results.admin = users.filter((u) => u.group === "full");
 	}
+	if (hasCaptures) results.captures = captures;
 
 	if (asJson) {
 		console.log(JSON.stringify(results, null, 2));
@@ -2096,6 +2108,11 @@ async function cmdGet(argv: string[]) {
 	}
 
 	console.log(`\n${bold(s.name)} — live config`);
+
+	if (hasCaptures) {
+		console.log(`\n  ${bold("Captures")}`);
+		for (const [port, file] of Object.entries(captures)) console.log(`    ${port}: ${file}`);
+	}
 
 	if (results.license) {
 		const lic = results.license as Record<string, unknown>;
@@ -2324,7 +2341,7 @@ async function cmdSet(argv: string[]) {
 	// --license` printed a usage error while `quickchr license --name lab` worked.
 	const name = positional[0] ?? flag(flags, "name");
 
-	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...]";
+	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...]";
 	if (!name) {
 		console.error(usage);
 		process.exit(1);
@@ -2367,12 +2384,20 @@ async function cmdSet(argv: string[]) {
 	// Every --link assignment is parsed before any applies (#334). Read per occurrence
 	// from argv: the merged flags lose a bare `--link` (or `--no-link`) once a later
 	// occurrence carries a value, and the batch would then apply without it.
+	// --capture (#338) the same way, and both are scanned and parsed before either acts:
+	// a malformed `--no-capture=off` next to a valid --link must refuse the call, not be
+	// skipped once the link change has run.
 	const linkScan = linkFlagValues(argv);
 	if (linkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", linkScan.error);
+	const captureScan = portAssignmentFlagValues(argv, "capture");
+	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
 	const linkValues = linkScan.values;
+	const { parseLinkAssignments } = await import("../lib/link.ts");
+	const { parseCaptureAssignments } = await import("../lib/capture.ts");
+	const parsedLinks = linkValues.length > 0 ? parseLinkAssignments(linkValues) : undefined;
+	const parsedCaptures = captureScan.values.length > 0 ? parseCaptureAssignments(captureScan.values) : undefined;
 	if (linkValues.length > 0) {
-		const { parseLinkAssignments } = await import("../lib/link.ts");
-		const links = parseLinkAssignments(linkValues);
+		const links = parsedLinks ?? {};
 		// A runtime carrier fault stays clear of reboots and stopped-only changes: a
 		// device-mode power cycle starts a new QEMU with every NIC up, a package install
 		// reboots the guest, and --qemu-arg needs a stopped machine. Presence, not effect: an
@@ -2385,8 +2410,20 @@ async function cmdSet(argv: string[]) {
 		return;
 	}
 
+	// --capture: runtime only and on its own, like --link, since a power cycle or a
+	// stopped-only change would cross it.
+	if (parsedCaptures) {
+		const captures = parsedCaptures;
+		const others = SET_FLAGS.filter((key) => key !== "capture" && key !== "name" && key in flags).map((key) => `--${key}`);
+		if (others.length > 0) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `--capture cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);
+		}
+		await applyCaptureChange(name, captures);
+		return;
+	}
+
 	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive) {
-		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link");
+		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link, --capture");
 		process.exit(1);
 	}
 
@@ -2426,6 +2463,25 @@ async function applyLinkChange(name: string, links: Record<string, LinkState>) {
 	}
 	await instance.link(links);
 	console.log(`Link on ${bold(name)}: ${formatLinkChanges(normalizeLinkChanges(links))}`);
+}
+
+/** `set <name> --capture etherN=on|off…` (#338): switch the capture filter a NIC was
+ *  created with, through `ChrInstance.capture()`. Runtime only. */
+async function applyCaptureChange(name: string, captures: Record<string, CaptureState>) {
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { bold, machineNotFoundMessage } = await import("./format.ts");
+	const { formatCaptureChanges, normalizeCaptureChanges } = await import("../lib/capture.ts");
+
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	const changes = normalizeCaptureChanges(captures);
+	await instance.capture(captures);
+	const files = instance.captureFiles();
+	console.log(`Capture on ${bold(name)}: ${formatCaptureChanges(changes)}`);
+	for (const c of changes) if (files[c.port]) console.log(`  ${c.port}: ${files[c.port]}`);
 }
 
 /** `set <name> --qemu-arg…` — the recovery route for recorded passthrough.
@@ -3998,6 +4054,9 @@ Options:
                         socket::<name>, tap:<if>. Default: single user NIC.
                         Append NIC options after a comma: <spec>,speed=<Mbps>,duplex=full|half
                         (e.g. socket::bond-a,speed=10000,duplex=full for an LACP member).
+                        Packet capture: ,capture=on|off writes a pcap per start to
+                        <machine dir>/captures; ,capture-dir=<path> writes it there instead
+                        (implies capture=on). Switch it while running: quickchr set --help.
   --no-network          Start with no NICs (headless)
   --qemu-arg <arg>      Extra QEMU argv element, appended verbatim after quickchr's
                         own args (repeatable, one element per flag; use
@@ -4121,6 +4180,9 @@ Options:
                         socket::<name>, tap:<if>. Default: single user NIC.
                         Append NIC options after a comma: <spec>,speed=<Mbps>,duplex=full|half
                         (e.g. socket::bond-a,speed=10000,duplex=full for an LACP member).
+                        Packet capture: ,capture=on|off writes a pcap per start to
+                        <machine dir>/captures; ,capture-dir=<path> writes it there instead
+                        (implies capture=on). Switch it while running: quickchr set --help.
   --no-network          Start with no NICs (headless)
   --install-all-packages  Install all packages from all_packages.zip
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited
@@ -4333,6 +4395,18 @@ Flags:
                       Drop or restore carrier on this machine's NIC (repeatable;
                       the last value for a port wins). Running only; cannot be
                       combined with the other flags.
+
+  --capture <port>=on|off
+                      Switch packet capture on a NIC created with capture
+                      (repeatable). Running only; cannot be combined with the
+                      other flags.
+
+Capture notes:
+  Only a NIC created with ,capture=on|off (or capture-dir=) has a capture filter;
+  it exists from boot, and --capture switches it. Each start writes a new file:
+  <machine dir>/captures/<port>-<UTC stamp>.pcap, or <machine>-<port>-<UTC stamp>.pcap
+  in the capture-dir. quickchr list <name> --json shows each NIC's captureFile.
+  Example: quickchr set lab --capture ether2=on --capture ether3=on
 
 Link notes:
   <port> is the NIC's default RouterOS name, etherN (ether1 is the first

@@ -1608,6 +1608,70 @@ and likewise `shared` and `vmnet-shared`. The plain string `"user"` stays valid.
 The type is `NetworkInput` (`StartOptions.networks`). `examples/mlag/` uses
 both forms.
 
+### Packet capture (`,capture=…`, `set --capture`)
+
+A NIC can write a pcap of every frame that crosses it, in both directions, using
+QEMU's own `filter-dump`. It needs no root, bridge, host tool or guest
+configuration, and it keeps working while the guest is broken or its peer is
+powered off. Turn it on with a NIC option when the machine is created:
+
+```sh
+quickchr start sw1 --add-network user \
+  --add-network socket::cable1,speed=10000,duplex=full,capture=off,capture-dir=./caps
+quickchr set sw1 --capture ether2=on       # around the fault
+quickchr set sw1 --capture ether2=off
+quickchr list sw1 --json | jq .captures    # { "ether2": "/…/caps/sw1-ether2-20261201T160641Z.pcap" }
+```
+
+- **`capture=on|off`** creates the NIC's filter at every boot, recording (`on`) or
+  paused (`off`). **`capture-dir=<path>`** writes the files there instead of the
+  machine directory, and on its own means `capture=on`. The path can't contain a
+  comma (it ends the option); the library option can.
+- **One file per NIC per QEMU start**, so a restart or a device-mode power cycle
+  starts a new file and keeps the old one. In the machine directory the file is
+  `captures/<port>-<UTC stamp>.pcap`, and `remove` deletes it with the machine.
+  In a `capture-dir` it is `<machine>-<port>-<UTC stamp>.pcap`, so both ends of a
+  link can share one directory, and quickchr never deletes or overwrites anything
+  there: a name that exists gets a `-2`, `-3`, … suffix. A `capture-dir` inside
+  quickchr's data directory is refused, since `remove` deletes machine directories
+  whole. Files are created readable by you only (mode 0600 on Linux and macOS): a
+  management NIC's capture includes the REST login.
+- **`set <m> --capture etherN=on|off`** switches the filter on a running machine
+  (repeatable, like `--link`; library `chr.capture("ether2", "on")` or
+  `chr.capture({ ether2: "on", ether3: "off" })`). Nothing is recorded: the next
+  start applies `capture=` again. A NIC created without `capture` has no filter to
+  switch, and the call is refused; quickchr never adds one at run time, because a
+  filter added later has a different time base.
+- **The current file per NIC** is in `list <m> --json` (`captures`, and
+  `captureFile` on each of `networks`), in `get <m>`, and on the instance as
+  `chr.captureFiles()`. It stays recorded after the machine stops.
+- **Fixed at creation**, like speed and duplex: a later `start` that names a
+  different `capture` for a NIC is refused.
+
+What a capture shows, and doesn't:
+
+- **A NIC whose link is down captures nothing**, in either direction: QEMU drops
+  the frame before the filter. A silent member (`set --link etherN=down`) shows
+  in its far end's capture, where its peer's frames keep going out.
+- **On `mcast` a guest also captures its own frames** coming back from the group.
+- **A `user` NIC's capture includes quickchr's own REST traffic** when it is the
+  management NIC.
+- **Windows**: only `listen-connect` and `user` NICs, since `dgram` doesn't exist
+  there and `mcast` doesn't start.
+- **Timestamps** are host UTC to within about a second (quickchr runs QEMU with
+  `TZ=UTC`), and each machine's files are off by a different fraction, so align
+  two ends on a frame both captured. They come from the VM's virtual clock, which
+  stops whenever the VM is paused: a `--frozen` start, a monitor `stop`, and the
+  pause during `snapshot save` each put every later record behind host time by
+  that long, and `snapshot load` rewinds it to the snapshot's time, so the file's
+  times step backwards there.
+- **Cost is per frame**: a full-frame capture of a bulk download cost about 10 % of
+  throughput on Linux and Windows CI runners and about 37 % on macOS ones, more on a
+  slow filesystem. Capture `off` costs nothing per frame.
+
+Parsing and aligning captures is not quickchr's job: `tikoci/tzsp-sniff`, Wireshark
+and `tcpdump -r` read the files.
+
 ### Receive slots (`--receive`)
 
 A **receive slot** names a port for traffic the *guest sends* to the host (TZSP
