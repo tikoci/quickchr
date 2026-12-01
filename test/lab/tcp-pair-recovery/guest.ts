@@ -86,11 +86,30 @@ function freePort(): Promise<number> {
 }
 
 const NETDEV = "lab";
+/** The reconnect option this QEMU accepts on a stream client: `reconnect-ms` from 9.2,
+ *  `reconnect=<s>` from 8.0 until 10.1 removed it (see REPORT.md). Chosen by starting a bare
+ *  QEMU with each, as mechanics.ts does. */
+let clientReconnect = "reconnect-ms=200";
+async function chooseClientReconnect(): Promise<string> {
+	const bin = platform() === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
+	const port = await freePort();
+	for (const option of ["reconnect-ms=200", "reconnect=1"]) {
+		const proc = Bun.spawn([bin, "-machine", "none", "-nodefaults", "-display", "none", "-netdev", `stream,id=n,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${port},${option}`], { stdout: "ignore", stderr: "ignore" });
+		const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(1500).then(() => false)]);
+		if (!exited) {
+			proc.kill();
+			await proc.exited;
+			return option;
+		}
+	}
+	throw new Error(`${bin} accepts neither reconnect-ms nor reconnect on a stream netdev (QEMU 7.2?)`);
+}
+
 function netdevArg(backend: string, role: "L" | "C", port: number): string {
 	if (backend === "stream") {
 		return role === "L"
 			? `stream,id=${NETDEV},server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=${port}`
-			: `stream,id=${NETDEV},server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${port},reconnect-ms=200`;
+			: `stream,id=${NETDEV},server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${port},${clientReconnect}`;
 	}
 	return role === "L" ? `socket,id=${NETDEV},listen=127.0.0.1:${port}` : `socket,id=${NETDEV},connect=127.0.0.1:${port}`;
 }
@@ -232,8 +251,7 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 		await hmp(C, `set_link ${NETDEV} off`);
 		await Bun.sleep(1000);
 		const cRunningFaulted = await running(C);
-		const r = await restart(L);
-		L = r.chr;
+		await restart(L);
 		await Bun.sleep(8000);
 		const cRunningAfterReconnect = await running(C);
 		const pingWhileFaulted = received(await run(C, "/ping 10.96.0.1 count=3 interval=200ms"));
@@ -256,6 +274,11 @@ function judge(r: Record<string, unknown>): void {
 		check(lr.pingRecoveredMsAfterReady !== null && lr.proof?.pings === 5 && (lr.proof?.discoveryFromPeer ?? 0) > 0, `${b}: no frames after the listener restarted ${JSON.stringify(lr)}`);
 		const cr = r.connectorRestart as { pingRecoveredMsAfterReady: number | null; listenerPidUnchanged: boolean; proof: { pings: number; discoveryFromPeer: number } | null };
 		check(cr.listenerPidUnchanged && cr.pingRecoveredMsAfterReady !== null && cr.proof?.pings === 5 && (cr.proof?.discoveryFromPeer ?? 0) > 0, `${b}: no frames after the connector restarted ${JSON.stringify(cr)}`);
+		// A manual fault on the survivor holds across the peer reconnecting, and lifts on demand.
+		const mf = r.manualFault as { cRunningFaulted: boolean | null; cRunningAfterReconnect: boolean | null; pingWhileFaulted: number; pingRecoveredMsAfterSetLinkOn: number | null };
+		check(mf.cRunningFaulted === false && mf.cRunningAfterReconnect === false, `${b}: the survivor's carrier came back while faulted ${JSON.stringify(mf)}`);
+		check(mf.pingWhileFaulted === 0, `${b}: pings crossed a faulted link ${JSON.stringify(mf)}`);
+		check(mf.pingRecoveredMsAfterSetLinkOn !== null, `${b}: traffic didn't return after set_link on ${JSON.stringify(mf)}`);
 	} else {
 		// The negative control: a legacy connector never reconnects to a restarted listener.
 		check(lr.pingRecoveredMsAfterReady === null, `legacy: the connector recovered after a listener restart (expected not to): ${JSON.stringify(lr)}`);
@@ -263,8 +286,9 @@ function judge(r: Record<string, unknown>): void {
 }
 
 async function main() {
-	console.log(`TCP pair guest proof: ${platform()}/${arch()}, work=${work}`);
-	const results: Record<string, unknown> = { host: { platform: platform(), arch: arch(), bun: Bun.version } };
+	clientReconnect = await chooseClientReconnect();
+	console.log(`TCP pair guest proof: ${platform()}/${arch()}, stream client ${clientReconnect}, work=${work}`);
+	const results: Record<string, unknown> = { host: { platform: platform(), arch: arch(), bun: Bun.version, clientReconnect } };
 	try {
 		for (const b of backends) {
 			try {
