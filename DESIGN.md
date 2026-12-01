@@ -896,7 +896,7 @@ the `listen-connect` column, measured later on `windows-x86`/TCG, CHR 7.24.4 (se
 
 | | `mcast` | `listen-connect` | `dgram` over unix |
 |---|---|---|---|
-| start order | any | listener first | **either end first** |
+| start order | any | listener first (the legacy `socket` pair measured here; on QEMU 8.0+ either end, #356) | **either end first** |
 | frames verified | broken on macOS | ICMP both ways | ICMP both ways, plus MNDP and IPv6 ND |
 | host ports | a multicast group | a TCP port | none |
 | send call | unconnected `sendto()`, `AF_INET` | TCP `send()` | `send()`, `AF_UNIX` |

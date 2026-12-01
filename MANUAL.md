@@ -1716,16 +1716,22 @@ Use it when you genuinely need more than two machines on one segment, give it a 
 its own, and check the link before you trust it. For two machines, `dgram` is both
 confined to the filesystem and able to refuse a bad configuration up front.
 
-The two-machine modes hold their ends in named slots, so a machine that stops and
-starts again comes back on the same end. That is what makes a restart safe. The roles are
-fixed when the two machines first join. With QEMU 8.0 or newer quickchr builds a
-`listen-connect` link as a `-netdev stream` pair whose connecting end retries every
-200 ms, so either end may start first, and either may stop and start again while the
-other keeps running. With QEMU 7.2 (or a QEMU whose version quickchr can't read) it
-builds the older `socket` pair, where `connect=` fails silently and never retries: the
-listening end has to be running before the connecting one starts, and if the listening
-machine restarts under a running peer, the link stays down until the peer restarts too.
-`dgram` has no such constraint — either end may start first, every time. A third machine is refused, with a pointer
+The two-machine modes hold their ends in numbered slots. A running machine holds its
+slot; a stopped one gives it up, and a start takes the first free slot. So a machine that
+stops and starts again while its peer is running gets its own end back, which is what makes
+a restart safe. If both machines stop, the ends are handed out again in the order they next
+start: for `listen-connect`, the first to start listens.
+
+With QEMU 8.0 or newer quickchr builds a `listen-connect` link as a `-netdev stream` pair
+whose connecting end retries (every 200 ms on QEMU 9.2+, every second on 8.0–9.1), so
+either end may start first, and either may stop and start again while the other keeps
+running. With QEMU 7.2, or a QEMU whose version quickchr can't read, it builds the older
+`socket` pair, where `connect=` fails silently and never retries: the listening end has to
+be running before the connecting one starts, and if the listening machine restarts under a
+running peer, the link stays down until the peer restarts too. On QEMU 8.0+ a listening
+port that something else holds is refused at start (`NETWORK_UNAVAILABLE`); the older pair
+fails the same way when QEMU starts. `dgram` has no ordering constraint — either end may
+start first, every time. A third machine is refused, with a pointer
 to `--mode mcast`:
 
 ```console

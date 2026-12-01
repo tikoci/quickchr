@@ -131,6 +131,12 @@ export interface ResolvedNetwork {
 	 *  stream client does not fail at startup when the socket is dead, so launch probes
 	 *  this path before spawning (`assertSocketVmnetReachable`). */
 	socketVmnetPath?: string;
+	/** The named `listen-connect` link and loopback port this NIC listens on with
+	 *  `-netdev stream,server=on` (#356). QEMU binds that listener asynchronously: a port
+	 *  already in use leaves QEMU running with the error only in `info network`, where
+	 *  the legacy `socket,listen=` exited at startup. So launch checks the port before
+	 *  spawning and the listener's state after. */
+	streamListen?: { link: string; port: number };
 	/** If the specifier was downgraded (e.g. shared → user), details are here. */
 	downgraded?: { from: string; reason: string };
 	/** MAC address override for deterministic addressing (socket_vmnet DHCP). */

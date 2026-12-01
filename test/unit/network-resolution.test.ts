@@ -17,6 +17,8 @@ import {
 	SOCKET_VMNET_RECONNECT_MS,
 	listenConnectBackend,
 	listenConnectNetdev,
+	assertStreamListenPortsFree,
+	streamListenerBindErrors,
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import type { NetworkConfig, SocketVmnetInfo } from "../../src/lib/types.ts";
@@ -352,6 +354,18 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				expect(listenConnectBackend("")).toBe("legacy");
 			});
 
+			test("only a stream listener records its port for the launch checks", () => {
+				const resolve = (machine: string, qemuVersion?: string) => resolved(resolveNetworkConfig(
+					cfg({ type: "socket", name: "mylink" }),
+					{ ...linuxCtx(), machine, qemuVersion },
+				));
+				expect(resolve("chr1", "11.1.2").streamListen).toEqual({ link: "mylink", port: 4000 });
+				expect(resolve("chr1", "8.2.2").streamListen).toEqual({ link: "mylink", port: 4000 });
+				expect(resolve("chr2", "11.1.2").streamListen).toBeUndefined();
+				expect(resolve("chr1", "7.2.0").streamListen).toBeUndefined();
+				expect(resolve("chr1").streamListen).toBeUndefined();
+			});
+
 			test("every form stays on loopback (#355)", () => {
 				for (const v of ["11.1.2", "8.2.2", "7.2.0", undefined]) {
 					for (const slot of [0, 1]) {
@@ -436,6 +450,58 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 					linuxCtx(),
 				),
 			).toThrow(QuickCHRError);
+		});
+	});
+
+	// ── Stream listener port checks (#356) ────────────────────────────
+	// QEMU binds a stream listener asynchronously: on a port in use it keeps running and
+	// reports the failure only in `info network`, where the legacy listener exited.
+
+	describe("stream listener port checks (#356)", () => {
+		const listening = (id: string, port: number): NetworkConfig => ({
+			specifier: { type: "socket", name: "busy-link" },
+			id,
+			resolved: { qemuNetdevArgs: [], streamListen: { link: "busy-link", port } },
+		});
+
+		test("a port in use is refused before spawn, naming the link and port", () => {
+			const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			try {
+				expect(() => assertStreamListenPortsFree([listening("net1", holder.port)]))
+					.toThrow(new RegExp(`"busy-link" listens on 127\\.0\\.0\\.1:${holder.port}, and that port is in use`));
+			} finally {
+				holder.stop(true);
+			}
+		});
+
+		test("a free port passes, and NICs that don't listen are not probed", () => {
+			const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			const port = probe.port;
+			probe.stop(true);
+			expect(() => assertStreamListenPortsFree([listening("net1", port), cfg("user")])).not.toThrow();
+		});
+
+		test("a failed bind in info network is reported for that listener only", () => {
+			// Captured from QEMU 11.1.2 with a NIC attached to each netdev.
+			const info = [
+				"virtio-net-pci.0: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:01\r",
+				" \\ net0: index=0,type=user,net=10.0.2.0,restrict=off\r",
+				"virtio-net-pci.1: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:02\r",
+				" \\ net1: index=0,type=stream,error: Failed to find an available port: Address already in use\r",
+				"virtio-net-pci.2: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:03\r",
+				" \\ net2: index=0,type=stream,listening\r",
+			].join("\n");
+			const errors = streamListenerBindErrors(info, [cfg("user", "net0"), listening("net1", 4100), listening("net2", 4101)]);
+			expect(errors).toHaveLength(1);
+			expect(errors[0]?.code).toBe("NETWORK_UNAVAILABLE");
+			expect(errors[0]?.message).toContain("127.0.0.1:4100");
+			expect(errors[0]?.message).toContain("Address already in use");
+			expect(errors[0]?.message.endsWith("\r")).toBe(false);
+		});
+
+		test("a listening stream and a similar netdev id are not failures", () => {
+			const info = " \\ net1: index=0,type=stream,listening\r\n \\ net10: index=0,type=stream,error: x\r";
+			expect(streamListenerBindErrors(info, [listening("net1", 4100)])).toEqual([]);
 		});
 	});
 

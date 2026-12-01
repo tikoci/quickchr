@@ -71,6 +71,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   left the link down until the other machine restarted too. QEMU 7.2, or a QEMU whose version
   quickchr can't read, keeps the old `socket` pair and its start order. The persisted mode,
   slots and port are unchanged, and a peer started by an older quickchr still links.
+  A listening port something else holds is refused at start (`NETWORK_UNAVAILABLE`): QEMU's
+  stream listener keeps running on a failed bind, so quickchr checks the port before the
+  spawn and QEMU's own report after it. quickchr now reads QEMU's version only from its
+  `QEMU emulator version` line, so a wrapper's banner can't pick the wrong backend.
   `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
 
 - `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the

@@ -1143,12 +1143,61 @@ function resolveSocketNamed(
 			`Recreate it with 'quickchr networks sockets remove ${name}' and 'quickchr networks sockets create ${name} --mode listen-connect'.`,
 		);
 	}
+	const streamListener = slot === 0 && listenConnectBackend(ctx.qemuVersion) !== "legacy";
 	return {
 		qemuNetdevArgs: [
 			"-netdev", listenConnectNetdev(config.id, entry.port, slot, ctx.qemuVersion),
 			...deviceArgs(config),
 		],
+		...(streamListener ? { streamListen: { link: name, port: entry.port } } : {}),
 	};
+}
+
+function streamListenerInUse(link: string, port: number, detail: string): QuickCHRError {
+	return new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Named socket "${link}" listens on 127.0.0.1:${port}, and that port is in use (${detail}).`,
+		`Stop whatever holds port ${port}, or recreate the link on a free port: ` +
+		`quickchr networks sockets remove ${link}, then quickchr networks sockets create ${link} --mode listen-connect --port <free port>.`,
+	);
+}
+
+/** Refuse a launch whose stream listener's port can't be bound right now (#356).
+ *
+ *  The legacy `socket,listen=` made QEMU exit at startup on a port in use; a stream
+ *  listener keeps running and never links. This is the pre-spawn half: it covers
+ *  foreground launches too, where nothing can be checked after the spawn. A port taken
+ *  between this check and QEMU's bind is caught by {@link streamListenerBindErrors}. */
+export function assertStreamListenPortsFree(networks: NetworkConfig[]): void {
+	for (const net of networks) {
+		const listen = net.resolved?.streamListen;
+		if (!listen) continue;
+		try {
+			const probe = Bun.listen({ hostname: "127.0.0.1", port: listen.port, socket: { data() {} } });
+			probe.stop(true);
+		} catch (e) {
+			const code = (e as { code?: string }).code;
+			throw streamListenerInUse(listen.link, listen.port, code ?? (e as Error).message);
+		}
+	}
+}
+
+/** Stream listeners that QEMU reports as failed in `info network` output (#356): a
+ *  netdev line such as `net1: index=0,type=stream,error: Failed to find an available
+ *  port: Address already in use`. Returns the error for each failed listener. */
+export function streamListenerBindErrors(
+	infoNetwork: string,
+	networks: NetworkConfig[],
+): QuickCHRError[] {
+	const errors: QuickCHRError[] = [];
+	for (const net of networks) {
+		const listen = net.resolved?.streamListen;
+		if (!listen) continue;
+		const id = net.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const match = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream,error: (.+)$`, "m"));
+		if (match) errors.push(streamListenerInUse(listen.link, listen.port, (match[1] ?? "").trim()));
+	}
+	return errors;
 }
 
 /** How long a `listen-connect` connector waits between attempts to reach its listener. */

@@ -44,7 +44,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerBindErrors, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -382,6 +382,27 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefined {
 	const bin = arch === "arm64" ? platform.qemuBinArm64 : platform.qemuBinX86;
 	return bin ? getQemuVersion(bin) : undefined;
+}
+
+/** After a background spawn: fail the launch if a `listen-connect` stream listener
+ *  couldn't bind its port (#356). QEMU binds a stream listener asynchronously and keeps
+ *  running when the bind fails, so the error shows only in `info network`; the legacy
+ *  listener exited at startup instead. Stops the QEMU it just spawned before throwing,
+ *  so the caller's rollback can release the slot and any new machine directory.
+ *  spawnQemu() has already waited for an early exit, which is long enough for the bind.
+ *  A monitor that can't be read doesn't fail the launch here; the boot wait judges it. */
+async function assertStreamListenersBound(state: MachineState, networks: NetworkConfig[], pid: number): Promise<void> {
+	if (!networks.some((n) => n.resolved?.streamListen)) return;
+	let info: string;
+	try {
+		info = await monitorCommand(state.machineDir, "info network", undefined, state.portBase);
+	} catch {
+		return;
+	}
+	const [failure] = streamListenerBindErrors(info, networks);
+	if (!failure) return;
+	try { await stopQemu(pid); } catch { /* the launch error below is the one to report */ }
+	throw failure;
 }
 
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`
@@ -3254,9 +3275,11 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
+		assertStreamListenPortsFree(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
 		let { pid } = await spawnQemu(qemuArgs, machineDir, spawnInBackground);
+		if (spawnInBackground) await assertStreamListenersBound(state, launchConfig.networks, pid);
 
 		// Foreground (no provisioning): spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -3700,9 +3723,11 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
+		assertStreamListenPortsFree(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
 		const { pid } = await spawnQemu(qemuArgs, state.machineDir, spawnBackground);
+		if (spawnBackground) await assertStreamListenersBound(state, launchConfig.networks, pid);
 
 		// Foreground without provisioning: spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {

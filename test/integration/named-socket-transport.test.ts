@@ -24,13 +24,14 @@ import { bootTestTimeout } from "./timeouts.ts";
  *      question that gated the decision, since the earlier probe confirmed only that
  *      both processes *started*;
  *   2. start order genuinely does not matter, which is the whole reason it beat the
- *      TCP pair (a `connect=` netdev with no listener runs happily and silently never
- *      links, and never retries);
+ *      legacy TCP pair (a `connect=` netdev with no listener runs happily and silently
+ *      never links, and never retries; on QEMU 8.0+ quickchr's TCP pair retries, #356);
  *   3. a machine can stop and start again without the link going dead — the failure
  *      the old member-count role derivation caused.
  *
- * The connector-first case is the one that matters: it is exactly the case
- * `listen-connect` cannot serve.
+ * The connector-first case is the one that matters: it is exactly the case the legacy
+ * `listen-connect` pair (QEMU 7.2) cannot serve. listen-connect-reconnect.test.ts covers
+ * it for the stream pair quickchr builds on QEMU 8.0+.
  *
  * The Windows arm proves the thing that was unproven there: that the
  * default a Windows user gets from `networks sockets create <name>` carries frames at

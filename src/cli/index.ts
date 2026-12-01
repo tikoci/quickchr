@@ -3321,9 +3321,10 @@ Transports:
   listen-connect   A TCP pair on loopback. Two machines; the first to join takes
                    the listening end and keeps it. With QEMU 8.0 or newer the
                    connecting end retries, so either machine may start first
-                   and either may restart. With QEMU 7.2 the listening machine
-                   must be started first, and must not restart under a running
-                   peer. The Windows default.
+                   and either may restart. With QEMU 7.2, or a QEMU whose
+                   version quickchr can't read, the listening machine must be
+                   started first, and must not restart under a running peer.
+                   The Windows default.
   mcast            UDP multicast — the only N-way segment, but broken on macOS
                    and in UDP-blocked sandboxes, and silent when it fails.
 
