@@ -193,6 +193,60 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
   and far more writing to btrfs on a local host (see the report). Lab traffic rates weren't
   measured.
 
+### Impairing a link with QEMU netfilters: what exists and what it does
+
+QEMU has no netem. No netdev (`user`, `socket`, `dgram`, `stream`, `tap`) has a delay,
+loss or rate option, and no netfilter draws a random number. What the filters can do,
+from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPORT.md`
+(11.1.2, KVM, CHR 7.25.2, `dgram` link):
+
+- **Every netfilter shares `netdev`, `queue`, `status`, `position`, `insert`.** `queue` and
+  `status` are read per frame, so `qom-set /objects/<id> queue rx|tx|all` and
+  `… status on|off` take effect at once (measured). `position`/`insert` only matter when
+  the filter is created. Filters refuse a vhost or multiqueue netdev.
+- **`filter-buffer interval=<µs>` is a free-running timer, not a delay.** Every tick flushes
+  everything held, so a frame waits until the next tick: anywhere in (0, interval], decided
+  by phase, not at random. Request/response traffic locks to the timer: with `queue=rx` and
+  100 ms, ping RTT p50 was 99.9 ms. With `queue=all` on one NIC, a reply that comes back
+  inside the same tick waits for the next one, so RTT lands between one and two intervals
+  (20 ms: 30–41 ms; 100 ms: 110–201 ms, p50 200). `qom-set … interval` is immediate from
+  QEMU 11.0 (before: from the next tick); `status off` and `object_del` flush. Its only
+  drop is incidental (a 10 000-frame queue, and a purge when the next hop can't take a
+  flush).
+- **`filter-redirector` with only `outdev=<null chardev>` is a one-direction blackhole.**
+  `chardev-add null,id=sink` then `object_add filter-redirector,id=bh,netdev=netN,queue=rx,outdev=sink`
+  drops every frame the guest sends on that NIC (`queue=tx`: every frame delivered to it).
+  The guest and its peer keep carrier (`running=yes` on both ends), unlike `set_link off`,
+  and QEMU logs nothing. `status` and `queue` switch it at run time. It is 100 % or nothing.
+- **A `filter-redirector` loop is QEMU's only per-frame hook.** `outdev` writes each frame to
+  a socket chardev (4-byte big-endian length + frame, the `stream` netdev framing) and
+  consumes it; `indev` reads frames back and sends them on from the filter's position. Use
+  one redirector per direction: with `queue=all`, `indev` injects each frame into *both*
+  directions. The process on the other end decides drop, delay and rate. Its hazards are
+  QEMU's, not the process's:
+  - **The write is synchronous on QEMU's main loop.** A process that stops reading blocks
+    QEMU once the socket buffer is full: the monitor stops answering (no prompt) and the
+    guest's sends fail with `No buffer space available`.
+  - **A process that exits cuts the link.** The write fails, the frame is dropped, and QEMU
+    logs `filter redirector send failed(Operation not permitted)` per frame (the errno is
+    wrong: `strerror(-(-1))`). Chardevs added with `reconnect-ms` reconnect to a process
+    restarted on the same path, and the loop works again **from QEMU 11.0**
+    (commit `5193528b9f`). Before that, the redirector drops its `indev` read handler when
+    the chardev closes and never re-arms it, so frames go out and never come back (Ubuntu's
+    10.2.1). Without `reconnect-ms`, the chardevs stay `disconnected` until removed.
+  - The stall froze the monitor on Linux (unix chardev) and Windows (TCP chardev; Windows'
+    loopback buffers are small). Linux loopback TCP had not filled after 8 s.
+- **`filter-mirror` copies and can't change the original**; `filter-rewriter` (COLO TCP
+  sequence fix-ups) and `filter-replay` (`-icount` record/replay) pass frames unchanged
+  outside their modes; `colo-compare` releases a held packet only on a match or a COLO
+  checkpoint, so outside COLO it never releases.
+- **virtio-net `tx=timer` is a boot-time egress batcher.** With `-global virtio-net-pci.tx=timer`
+  and `x-txtimer=<ns>`, the first frame after idle waits exactly `x-txtimer` (20 ms →
+  RTT 20.8 ms) and frames queued meanwhile leave with it; `x-txburst=N` caps the NIC at N
+  frames per `x-txtimer` (1 per 40 ms → 283 kbit/s UDP). Egress only, `x-` (unstable), and
+  `qom-set` is refused after realize. `-global` reaches every virtio-net-pci that doesn't set
+  the property, including ether1.
+
 ### A restarted `listen-connect` listener strands its connector
 
 A restarted connector reconnects to a live listener and the link works again (MLAG lab: the

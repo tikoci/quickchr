@@ -23,6 +23,7 @@ adr
 aehd
 ahci
 ahostsv
+aio
 allmulti
 amm
 apfs
@@ -177,6 +178,7 @@ execve
 failable
 failback
 fdroid
+fds
 fflate
 fguser
 figcaption
@@ -336,6 +338,7 @@ mtdblock
 mte
 mtftp
 mtree
+multiqueue
 mxcl
 narrowin
 nbp
@@ -438,6 +441,7 @@ pvid
 pxe
 pyc
 pycache
+qapi
 qchr
 qchrgw
 qcow
@@ -521,6 +525,7 @@ snapafter
 snapbefore
 snaplen
 snapname
+sndbuf
 sni
 snmp
 socat
@@ -540,6 +545,7 @@ steptimeout
 stext
 stime
 stp
+strerror
 subcmd
 subdirs
 subshell
