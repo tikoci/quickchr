@@ -772,6 +772,13 @@ ordinary run-to-run variance left it 465 s and the watchdog killed it; every fil
 ran had passed. The other files took about 3,120 s on that run, so the 75 min step leaves
 `start-stop` about 1,065 s.
 
+**`linux-x86`'s `standard` full suite is 60 min step / 70 min job** (it was 50/60 until
+#361). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving
+about 6 min of a 50 min step. Run 46550903399 (`71b19a6`) ran every file 5–10% slower
+than the green run before it (`nic-properties` 79 s against 47 s, `device-mode` 340 s
+against 313 s), so `start-stop`, which needs about 340 s there, got a 322 s cap and the
+watchdog killed it; every file that ran had passed. A filtered dispatch keeps 50/60.
+
 **`macos-arm64` moved to `long` for the same reason.** #227 added `set-package.test.ts`
 (~84 s under TCG). Together with run-to-run variance (including MikroTik download
 times), that pushed the full suite past the 50 min standard step: `start-stop`, last
@@ -1021,7 +1028,8 @@ before the test loop; a download for either one inside a hosted full-suite test
 is a manifest/cache-contract failure. Local and read-only filtered runs may
 still acquire a missing fixture on demand.
 
-**Integration test timeout**: 50 minutes in standard CI. This covers:
+**Integration test timeout**: 60 minutes (70 min job) for the full suite in standard CI,
+50 minutes (60 min job) for a filtered run. This covers:
 - Up to 4 parallel CHR boots with KVM (~60s each)
 - TCG fallback if KVM unavailable (significantly slower)
 
