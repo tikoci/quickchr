@@ -70,6 +70,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- `quickchr remove` of a half-created machine (a directory with no `machine.json`, left by a
+  `start()` killed before its first save) now also releases that machine's place on every named
+  socket it had joined. Before, the link kept listing the removed machine as a member, and
+  `quickchr networks sockets remove` refused it with "in use by …" forever (#350). If a
+  named-socket registry file can't be read or isn't valid, the removal now stops with
+  `STATE_ERROR` naming the file and keeps the machine directory, instead of leaving a link
+  stuck. On a case-insensitive filesystem, a claim made under another spelling of the same
+  machine is released too. A link
+  already stuck this way by an earlier release still needs its `networks/<link>.json` deleted
+  by hand until #352.
 - A named socket created with an omitted port after one at port 65535 was given port 65536.
   Allocation now takes the lowest free port from 4000 once it passes 65535 (#336).
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer

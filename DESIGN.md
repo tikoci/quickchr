@@ -1084,6 +1084,38 @@ syscall, and loopback multicast fails independently of egress. The lesson is the
 section already argues elsewhere — the answer came from running the commands on the actual
 host, not from reasoning about what a sandbox is likely to permit.
 
+### The registry is the only record of a half-started machine's links (#350)
+
+`start()` joins its named sockets (`registerSocketMembers()`) before its first
+`saveMachine()`, because the resolver needs the slot. A start killed in that window
+leaves a machine directory with no `machine.json` whose name is still in each link's
+`members` and `endpoints`, and nothing else records which links those are. So
+`removeOrphan()` scans the registry and drops the name from every entry that lists it
+(`releaseSocketMemberships()`, each entry under its own lock, as the normal remove path
+does). It runs after the #294 live-QEMU refusals, so a refused removal changes nothing,
+and before `removeState()`, while the machine lock is still held: once the directory is
+gone the name is free, and a new machine of the same name could join a link first and
+lose its claim.
+
+The scan is strict, because a link it can't read is a link it can't clear: deciding "this
+entry doesn't list the machine" from an unreadable or invalid record, then deleting the
+directory, recreates #350. So links are enumerated by filename (a record's own `name` field
+is not its identity), each is read under its lock straight from disk, and a registry
+directory or entry that can't be read, isn't JSON, isn't a named-socket record, has no valid
+link name, or names a different link throws `STATE_ERROR` before the machine directory is
+deleted. Links released before the bad entry was reached stay released. A missing registry or
+a vanished entry is still benign.
+
+Claims are matched by the directory they name, not by spelling: a registry member counts as
+this machine when its machine directory is the same device and inode. On a case-insensitive
+filesystem `LAB-B` and `lab-b` open one directory, and a start can claim a link under either
+spelling, so both are released. On a case-sensitive one they are two directories, and the
+other machine's claim is kept.
+
+**Links already stuck** by a removal before this fix still list a machine that has no
+directory at all. #352 settles that separately: such members are pruned when a link is
+removed or joined, and `doctor` reports them.
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in

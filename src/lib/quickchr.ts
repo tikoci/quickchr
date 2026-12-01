@@ -87,7 +87,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, getSocketSlot } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -117,7 +117,7 @@ import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
 import { admitStorage, estimateMachineCreation, formatQuickchrUsage, getQuickchrStorageReport } from "./storage.ts";
 import { pinCacheEntries } from "./storage-lease.ts";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, statSync } from "node:fs";
 import { acquireLock, acquireLockNow, allocationLockPath, legacyMachineLockPath, listReservations, machineLockPath, type HeldLock, type LockOperation } from "./lock.ts";
 import { dirname, join } from "node:path";
 
@@ -410,6 +410,44 @@ function reportSocketTransports(state: MachineState, logger: ProgressLogger): vo
 		if (!entry) continue;
 		logger.status(`  Network socket::${name}: ${describeSocketTransport(entry, getSocketSlot(entry, state.name))}`);
 	}
+}
+
+/** What identifies a directory on disk: its device and inode where the filesystem reports
+ *  one, and its canonical path (`realpath`, which resolves symlinks and, on Windows, returns
+ *  the stored case). `undefined` when the path doesn't exist. */
+export type DirIdentity = { inode?: string | undefined; real?: string | undefined };
+export function dirIdentity(path: string): DirIdentity | undefined {
+	let inode: string | undefined;
+	try {
+		const st = statSync(path, { bigint: true });
+		if (st.ino !== 0n) inode = `${st.dev}:${st.ino}`;
+	} catch {
+		return undefined;
+	}
+	let real: string | undefined;
+	try {
+		real = realpathSync.native(path);
+	} catch {
+		/* keep the inode alone */
+	}
+	return { inode, real };
+}
+
+/** A predicate for registry member names that refer to the same machine directory as
+ *  `name`: the same device and inode, or, where the filesystem reports no inode (some
+ *  Windows filesystems report 0), the same canonical path. Case aliases on a
+ *  case-insensitive filesystem match; distinct directories on a case-sensitive one don't.
+ *  A name whose directory doesn't exist matches only itself. */
+export function sameMachineDir(name: string, identityOf: (path: string) => DirIdentity | undefined = dirIdentity): (member: string) => boolean {
+	const target = identityOf(getMachineDir(name));
+	return (member) => {
+		if (member === name) return true;
+		if (!target) return false;
+		const other = identityOf(getMachineDir(member));
+		if (!other) return false;
+		if (target.inode && other.inode) return target.inode === other.inode;
+		return target.real !== undefined && target.real === other.real;
+	};
 }
 
 /** Claim each named socket's endpoint, then resolve — releasing the claims if
@@ -3830,6 +3868,25 @@ export class QuickCHR {
 					`If PID ${live.pid} is this machine's QEMU, stop it; if it is not, delete ${shellQuote(pidfile)}. Then run 'quickchr remove ${shellQuote(name)}' again.`,
 				);
 			}
+			// start() joins its named sockets before its first saveMachine(), so a start
+			// killed in between left this name in those links' members and endpoints, and
+			// with no machine.json nothing else knows which links. Left there, the link can
+			// never be removed (#350). Released here, after the liveness refusals and
+			// while the machine lock is still held: once removeState() frees the name, a
+			// new machine with the same name could join a link before this ran, and would
+			// lose its own claim.
+			//
+			// Match claims by the directory they name, not by spelling. On a case-insensitive
+			// filesystem `LAB-B` and `lab-b` open one directory, and a start can claim a link
+			// under either (it reuses an existing directory under the caller's spelling), so
+			// every name that resolves to this directory is this machine. On a case-sensitive
+			// one they are two directories, and stay apart.
+			//
+			// A release that throws (an unreadable or invalid registry entry is STATE_ERROR)
+			// leaves the machine directory in place, so a retry of remove finishes the job.
+			// Links it already finished with stay released, and an auto-created link it
+			// emptied may already be gone.
+			releaseSocketMemberships(sameMachineDir(name));
 			removeState(name);
 			return true;
 		} finally {

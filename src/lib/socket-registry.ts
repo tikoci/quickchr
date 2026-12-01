@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
-import { assertValidResourceName, assertPathSafeName } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
 
 /** Transport a named socket uses to carry guest frames.
  *
@@ -735,4 +735,127 @@ export function removeSocketMember(name: string, machineName: string): void {
 			saveEntry(entry);
 		}
 	});
+}
+
+/** Read one registry entry for cleanup, strictly. `undefined` only when the file is gone.
+ *  A file that can't be read, isn't JSON, isn't a named-socket record, or names a link
+ *  other than its own filename throws `STATE_ERROR`: cleanup must not decide "this link
+ *  doesn't hold the machine" from a record it couldn't read (#351 review). */
+function readEntryStrict(name: string): SocketEntry | undefined {
+	const path = socketPath(name);
+	const bad = (why: string) =>
+		new QuickCHRError(
+			"STATE_ERROR",
+			`Named socket registry file ${path} ${why}, so quickchr can't tell whether it lists the machine being removed. ${KEPT}`,
+			`Fix or delete ${path}, then run the command again.`,
+		);
+	let text: string;
+	try {
+		text = readFileSync(path, "utf-8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw bad(`can't be read (${(e as Error).message})`);
+	}
+	let raw: unknown;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		throw bad("isn't valid JSON");
+	}
+	const r = raw as Record<string, unknown> | null;
+	const validMembers = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((m) => typeof m === "string"));
+	const validEndpoints = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((m) => m === null || typeof m === "string"));
+	if (
+		!r || typeof r !== "object" || typeof r.name !== "string" ||
+		!(SOCKET_MODES as readonly unknown[]).includes(r.mode) || !validMembers(r.members) || !validEndpoints(r.endpoints)
+	) {
+		throw bad("isn't a named-socket record");
+	}
+	if (r.name !== name) throw bad(`names the link "${r.name}", not "${name}"`);
+	const entry = normalizeEntry(r as Parameters<typeof normalizeEntry>[0]);
+	_cache.set(name, entry);
+	return entry;
+}
+
+/** Every link name in the registry, from filenames (a record's own `name` field is not
+ *  trusted as its identity). A missing registry directory is an empty registry; any other
+ *  failure to read it throws `STATE_ERROR`. On Windows a scan can miss a file this process
+ *  wrote moments ago, so those are added from this process's record of its writes. */
+function registryNamesStrict(): string[] {
+	// The path only: getSocketRegistryDir() creates the directory, which throws a raw
+	// EEXIST when something that isn't a directory sits at that path.
+	const dir = join(getDataDir(), "networks");
+	let files: string[] = [];
+	try {
+		files = readdirSync(dir);
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`The named socket registry ${dir} can't be read (${(e as Error).message}), so quickchr can't tell which links list the machine being removed. ${KEPT}`,
+				`Make ${dir} a readable directory again (or move it aside if it isn't one), then run the command again.`,
+			);
+		}
+	}
+	const names = new Set<string>();
+	for (const file of files) {
+		if (!file.endsWith(".json")) continue;
+		const name = file.slice(0, -".json".length);
+		if (!isPathSafeName(name)) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Named socket registry file ${join(dir, file)} has no valid link name, so quickchr can't tell whether it lists the machine being removed. ${KEPT}`,
+				`Delete or rename ${join(dir, file)}, then run the command again.`,
+			);
+		}
+		names.add(name);
+	}
+	for (const name of _writtenAt.keys()) if (recentOwnWrite(name)) names.add(name);
+	return [...names];
+}
+
+/** What a failed strict cleanup leaves: the machine is kept; links already released stay so. */
+const KEPT = "The machine directory was kept; any link already released before this one stays released.";
+
+/** Drop every member `match` accepts from one link, if that link, re-read under its own
+ *  lock, holds any. Returns whether it did. A link that holds none is left exactly as it
+ *  is — including an empty auto-created one, which only its own members' removal deletes. */
+function releaseFromEntry(name: string, match: (member: string) => boolean): boolean {
+	return withEntryLock(name, () => {
+		const entry = readEntryStrict(name);
+		if (!entry || (!entry.members.some(match) && !entry.endpoints?.some((m) => m !== null && match(m)))) return false;
+		entry.members = entry.members.filter((m) => !match(m));
+		if (entry.endpoints) {
+			entry.endpoints = entry.endpoints.map((m) => (m !== null && match(m) ? null : m));
+		}
+		if (entry.members.length === 0 && entry.autoCreated) removeEntry(name);
+		else saveEntry(entry);
+		return true;
+	});
+}
+
+/** Drop a machine from every named socket that lists it, as a member or as an endpoint
+ *  holder. `machine` is its name, or a predicate for callers that must match every name
+ *  that refers to one machine directory (case aliases, #351 review). Returns the names of
+ *  the links it was dropped from.
+ *
+ *  For a machine with no readable `machine.json` (#350): `start()` joins its links
+ *  before it first saves state, so a start killed in between leaves a directory that
+ *  cannot say which links it joined — the registry is the only record. Links are
+ *  enumerated by filename, and whether one holds the name is decided under that link's
+ *  lock from a strict fresh read, never from a cached copy: on Windows a cached copy of a
+ *  link this process wrote within the last second can miss a member another process
+ *  added since (see {@link OWN_WRITE_GRACE_MS}).
+ *
+ *  Throws `STATE_ERROR` when the registry or any entry can't be read or isn't a valid
+ *  record. Callers that delete the machine afterwards must let that propagate, so the
+ *  machine directory stays and the cleanup can be retried once the registry is fixed;
+ *  links released before the bad entry was reached stay released. */
+export function releaseSocketMemberships(machine: string | ((member: string) => boolean)): string[] {
+	const match = typeof machine === "string" ? (m: string) => m === machine : machine;
+	const released: string[] = [];
+	for (const name of registryNamesStrict()) {
+		if (releaseFromEntry(name, match)) released.push(name);
+	}
+	return released;
 }
