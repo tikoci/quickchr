@@ -19,8 +19,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   start writes a new pcap per capturing NIC, to `<machineDir>/captures/<port>-<stamp>.pcap`
   or `<machine>-<port>-<stamp>.pcap` in the chosen directory, never overwriting a file.
   `chr.capture(port, "on" | "off")` (and a batch form) / `quickchr set <m> --capture
-  etherN=on|off` switch it at run time; `chr.captureFiles()`, `list --json` (`captures`) and
-  `get` show the current files.
+  etherN=on|off` switch it at run time; `chr.captureFiles()`, `list --json` and `list <m> --json`
+  (`captures`), and `get` show the current files.
 
 - Credential files (#323): `MIKROTIK_WEB_ACCOUNT_FILE` / `MIKROTIK_WEB_PASSWORD_FILE`,
   `start --license-account-file` / `--license-password-file`, and

@@ -1044,7 +1044,8 @@ export interface ChrInstance {
 	/** The capture file of each capturing NIC's latest QEMU start, by port
 	 *  (`{ ether2: "/…/captures/ether2-20261201T160641Z.pcap" }`). Read from the
 	 *  machine's record, so it follows a restart made elsewhere. Empty when no NIC
-	 *  captures or the machine has never started. */
+	 *  captures or the machine has never started. Throws `MACHINE_NOT_FOUND` when the
+	 *  machine was removed, or removed and created again, since this handle was made. */
 	captureFiles(): Record<string, string>;
 	serial(): { readable: ReadableStream; writable: WritableStream };
 	/**

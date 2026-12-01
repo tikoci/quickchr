@@ -1920,8 +1920,9 @@ async function cmdList(argv: string[] = []) {
 	}
 
 	if (asJson) {
+		const { captureFilesOf } = await import("../lib/capture.ts");
 		console.log(JSON.stringify([
-			...machines.map((m) => ({ ...m, foreign: isMachineForeign(m) })),
+			...machines.map((m) => ({ ...m, foreign: isMachineForeign(m), captures: captureFilesOf(m.networks ?? []) })),
 			...unreadable.map((u) => ({ name: u.name, status: "unreadable", error: u.error })),
 		], null, 2));
 		return;

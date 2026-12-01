@@ -248,13 +248,13 @@ function check(cond: unknown, what: string): void {
 
 // ── Clock helpers ───────────────────────────────────────────────────────────────────────
 
-/** QEMU's `start_ts` is `mktime()` of a UTC date with daylight saving off, so the pcap is ahead of
- *  host time by the host's *standard-time* offset west of UTC (PST and PDT alike: +8 h). */
-function standardOffsetMs(): number {
-	const y = new Date().getFullYear();
-	return Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset()) * 60_000;
-}
-const stdOffsetMs = standardOffsetMs();
+/** How far a capture's clock is ahead of host time for timezone reasons. QEMU's `start_ts` is
+ *  `mktime()` of a UTC date with daylight saving off, which put a pcap ahead by the host's
+ *  standard-time offset west of UTC (PST and PDT alike: +8 h) — until #338, after which quickchr
+ *  starts every QEMU with `TZ=UTC`, so there is none to remove. The R1 arms in REPORT.md
+ *  (`TZ` unset vs `TZ=UTC`) ran before that; re-running them through quickchr would show no
+ *  offset in either. Kept as a field so results.json and lab.yml's summary keep their shape. */
+const stdOffsetMs = 0;
 
 /** Shift frame times by `offsetMs` (pcap time − host time), so they can be windowed on the host clock. */
 function onHostClock(frames: PcapFrame[], offsetMs: number): PcapFrame[] {

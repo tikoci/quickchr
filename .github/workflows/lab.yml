@@ -502,6 +502,8 @@ jobs:
   # the runner's system timezone to US Pacific first, then runs the probe's `toggle` phase
   # twice: once with TZ unset (expect pcap time ahead of host time by the standard-time
   # offset, 8 h) and once with TZ=UTC (expect no offset). Dispatch only; two CHRs per run.
+  # Since #338 quickchr spawns QEMU with TZ=UTC itself, so both arms now expect no offset:
+  # the job has become a regression check that a non-UTC host can't shift captures.
   filter-dump-tz:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'filter-dump-tz' }}
     strategy:

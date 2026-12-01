@@ -179,6 +179,9 @@ sent, in ms; 8 h is the standard-time offset.
 
 - Without `TZ=UTC` the offset is there on all three, as on Linux before.
 - With it, it's gone on all three; what's left is the sub-second lag already measured.
+- These arms ran on `feat/338-capture` before quickchr itself set `TZ=UTC` on QEMU's spawn.
+  Since then every quickchr-started QEMU is on UTC whatever the probe's environment, so
+  re-running the job shows no offset in either arm, and the probe no longer subtracts one.
 - Here `TZ=UTC` was set for the whole probe, Bun included. quickchr sets it only on QEMU's
   spawn, and `mktime()` reads only QEMU's own environment, so that is the same test from
   QEMU's side. `test/integration/capture.test.ts` checks the product path on a US Pacific

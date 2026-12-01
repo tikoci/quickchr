@@ -458,13 +458,7 @@ async function spawnCheckedQemu(
 	background: boolean,
 ): Promise<{ pid: number }> {
 	assertStreamListenPortsFree(networks);
-	let spawned: Awaited<ReturnType<typeof spawnQemu>>;
-	try {
-		spawned = await spawnQemu(qemuArgs, state.machineDir, background);
-	} catch (e) {
-		discardUnusedCaptureFiles(state, networks);
-		throw e;
-	}
+	const spawned = await spawnQemu(qemuArgs, state.machineDir, background);
 	if (!background) return spawned;
 	const failure = await streamListenersFailure(state, networks);
 	if (!failure) return spawned;
@@ -480,6 +474,25 @@ async function spawnCheckedQemu(
 	state.status = "running";
 	try { saveMachine(state); } catch { /* the error below still names the pid */ }
 	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
+}
+
+/** One QEMU spawn of a machine, from its launch config: reserve this spawn's capture
+ *  files (#338), build the argv, then {@link spawnCheckedQemu}. Every spawn takes new
+ *  files — the first launch, the hardware-accel boot retry and the device-mode power
+ *  cycle — because QEMU opens a capture with `O_TRUNC`, and reusing a path would erase
+ *  the previous attempt's capture. `config.networks` is replaced with the reserved
+ *  copies, and the paths are recorded on `state.networks` for the caller's save. On any
+ *  failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
+export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[] }> {
+	config.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, config.networks);
+	try {
+		const qemuArgs = await buildQemuArgs(config);
+		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background);
+		return { pid, qemuArgs };
+	} catch (e) {
+		discardUnusedCaptureFiles(state, config.networks);
+		throw e;
+	}
 }
 
 /** After a failed spawn: delete the capture files this launch reserved that QEMU never
@@ -1417,8 +1430,17 @@ function createInstance(state: MachineState): ChrInstance {
 		},
 
 		captureFiles(): Record<string, string> {
-			refreshMachineState(state);
-			return captureFilesOf(state.networks);
+			// Read the record without refreshing this handle: copying a replacement
+			// machine's fields (createdAt, pid) into it would let a stale handle pass
+			// assertSameMachine() later and act on the replacement.
+			const fresh = loadMachine(state.name);
+			if (!fresh || fresh.createdAt !== state.createdAt) {
+				throw new QuickCHRError(
+					"MACHINE_NOT_FOUND",
+					`Machine "${state.name}" was removed${fresh ? " and created again" : ""} since this handle was created.`,
+				);
+			}
+			return captureFilesOf(fresh.networks);
 		},
 
 		serial(): { readable: ReadableStream; writable: WritableStream } {
@@ -2255,9 +2277,7 @@ async function hardRebootMachine(
 	let pid: number;
 	try {
 		await assertSocketVmnetReachable(restartConfig.networks);
-		restartConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, restartConfig.networks);
-		const qemuArgs = await buildQemuArgs(restartConfig);
-		({ pid } = await spawnCheckedQemu(state, restartConfig.networks, qemuArgs, true));
+		({ pid } = await buildAndSpawnQemu(state, restartConfig));
 	} catch (err) {
 		// The old QEMU has exited; a failed replacement must not retain its PID, unless that
 		// replacement is itself still running (then spawnCheckedQemu recorded it).
@@ -3477,10 +3497,8 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
-		launchConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, launchConfig.networks);
-		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		let { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground);
+		let { pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig);
 
 		// Foreground (no provisioning): spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -3535,7 +3553,8 @@ export class QuickCHR {
 			cleanupQemuSockets(machineDir);
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
-				({ pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground));
+				// New capture files: reusing the first attempt's paths would truncate them.
+				({ pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig));
 			} catch (err) {
 				// A retry QEMU that won't exit stays recorded as running; rolling back would
 				// try to stop and remove what still holds the disk.
@@ -3935,10 +3954,8 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
-		launchConfig.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, launchConfig.networks);
-		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		const { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnBackground);
+		const { pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig);
 
 		// Foreground without provisioning: spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {

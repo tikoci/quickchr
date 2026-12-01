@@ -28,7 +28,7 @@ import {
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import { buildNetworkArgs, qemuEnv } from "../../src/lib/qemu.ts";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { buildAndSpawnQemu, QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { QuickCHRError, type CaptureState, type MachineState, type NetworkConfig, type NetworkInput } from "../../src/lib/types.ts";
 
@@ -270,6 +270,45 @@ describe("files", () => {
 		expect(reloaded?.networks.map((n) => n.capture)).toEqual([undefined, { start: "on" }, { start: "off" }]);
 		expect(reloaded?.networks[1]?.captureFile).toBe(state.networks[1]?.captureFile);
 		expect(QuickCHR.get("cap-persist")?.captureFiles()).toEqual(captureFilesOf(state.networks));
+	});
+
+	test("a launch that fails before QEMU opens its files deletes and forgets them", async () => {
+		// A listen-connect listener port that is taken fails the pre-spawn check, so no
+		// QEMU runs; buildQemuArgs may refuse first on a host without QEMU, which is the
+		// same pre-spawn failure.
+		const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+		try {
+			const callerDir = join(TEST_DIR, "caller");
+			const state = machine("cap-before-spawn");
+			state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: callerDir } };
+			saveMachine(state);
+			const networks: NetworkConfig[] = state.networks.map((n, i) => (i === 1
+				? { ...n, resolved: { qemuNetdevArgs: [], streamListen: { link: "a", port: holder.port, reportsListening: true } } }
+				: { ...n }));
+			const err = await buildAndSpawnQemu(state, {
+				arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+				ports: {}, networks, background: true, portBase: state.portBase, accel: "tcg",
+			}).then(() => undefined, (e: unknown) => e);
+			expect(err).toBeInstanceOf(QuickCHRError);
+			expect(readdirSync(join(state.machineDir, "captures"))).toEqual([]);
+			expect(readdirSync(callerDir)).toEqual([]);
+			expect(state.networks.map((n) => n.captureFile)).toEqual([undefined, undefined, undefined]);
+		} finally {
+			holder.stop(true);
+		}
+	});
+
+	test("captureFiles() on a handle whose machine was replaced throws and leaves the handle alone", () => {
+		saveMachine(machine("cap-replaced"));
+		const stale = QuickCHR.get("cap-replaced");
+		if (!stale) throw new Error("seeded machine did not load");
+		const replacement = machine("cap-replaced", { createdAt: "2026-06-01T00:00:00.000Z", pid: 4242 });
+		reserveCaptureFiles(replacement.name, replacement.machineDir, replacement.networks, replacement.networks.map((n) => ({ ...n })));
+		saveMachine(replacement);
+		expect(() => stale.captureFiles()).toThrow(/removed and created again/);
+		expect(stale.state.createdAt).toBe("2026-01-01T00:00:00.000Z");
+		expect(stale.state.pid).toBeUndefined();
+		expect(QuickCHR.get("cap-replaced")?.captureFiles()).toEqual(captureFilesOf(replacement.networks));
 	});
 
 	test("remove deletes the machine's captures and never a caller's directory", async () => {

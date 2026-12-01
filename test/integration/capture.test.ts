@@ -1,6 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { _resetSocketCache, removeNamedSocket } from "../../src/lib/socket-registry.ts";
 import type { ChrInstance } from "../../src/lib/types.ts";
@@ -30,8 +29,9 @@ const SKIP = !process.env.QUICKCHR_INTEGRATION;
 const A = "integration-capture-a";
 const B = "integration-capture-b";
 const LINK = `${A}-l1`;
-// A caller directory outside the data dir: RUNNER_TEMP on CI, ~/.cache locally.
-const SHARED = SKIP ? "" : mkdtempSync(join(process.env.RUNNER_TEMP ?? join(homedir(), ".cache"), "quickchr-capture-"));
+// A caller directory outside the data dir, next to this file like the other integration
+// scratch dirs; afterAll removes it.
+const SHARED = SKIP ? "" : mkdtempSync(join(import.meta.dir, ".tmp-capture-"));
 
 async function cleanup(): Promise<void> {
 	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
