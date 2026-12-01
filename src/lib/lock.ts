@@ -47,7 +47,7 @@
  * helpers in quickchr.ts rather than the public methods.
  */
 
-import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachinesDir } from "./state.ts";
@@ -269,9 +269,15 @@ function ensureLockDir(lockDir: string): void {
 function linkNew(path: string, content: string): boolean {
 	const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
 	try {
-		writeFileSync(tmp, content, { mode: 0o644 });
-		// `mode` on create is masked by the umask; this temp file is ours to widen.
-		chmodSync(tmp, 0o644);
+		// Through the descriptor this call created exclusively, never the path: under
+		// `sudo quickchr` the directory belongs to another account, which could swap the
+		// name between a close and a path-based chmod. The create mode is masked by the
+		// umask, so the descriptor sets it outright.
+		const fd = openSync(tmp, "wx", 0o644);
+		try {
+			if (process.platform !== "win32") fchmodSync(fd, 0o644);
+			writeSync(fd, content);
+		} finally { closeSync(fd); }
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code === "ENOENT") throw missing(dirname(path));
 		throw e;

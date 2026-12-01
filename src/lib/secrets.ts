@@ -10,7 +10,7 @@
  * runtime detection and fallback.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, chownSync, lchownSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, fchownSync, lchownSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { acquireLockNow, type HeldLock } from "./lock.ts";
@@ -96,9 +96,14 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 		if (changed) {
 			const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
 			try {
-				writeFileSync(tmp, JSON.stringify(store, null, 2), { flag: "wx", mode: 0o600 });
-				chmodSync(tmp, 0o600);
-				if (owner) chownSync(tmp, owner.uid, owner.gid);
+				// Mode and owner through the exclusively created descriptor, not the path:
+				// the directory may belong to another account than this process (root).
+				const fd = openSync(tmp, "wx", 0o600);
+				try {
+					if (process.platform !== "win32") fchmodSync(fd, 0o600);
+					if (owner) fchownSync(fd, owner.uid, owner.gid);
+					writeSync(fd, JSON.stringify(store, null, 2));
+				} finally { closeSync(fd); }
 				renameWithRetry(tmp, path);
 			} finally { rmSync(tmp, { force: true }); }
 		}

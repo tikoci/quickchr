@@ -570,8 +570,9 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 		// the cache, so the copy goes too (#199).
 		const format = bootDiskFormatOf(state);
 		cleanDiskFiles(state.machineDir);
-		// A qcow2 boot disk is deleted above; a raw disk.img only when it is replaced.
-		if (format === "qcow2") guestErased = true;
+		// A qcow2 boot disk is deleted above (if the unlink worked: cleanDiskFiles()
+		// ignores failures); a raw disk.img only when it is replaced.
+		if (format === "qcow2" && !existsSync(join(state.machineDir, "boot.qcow2"))) guestErased = true;
 		await writeBootDisk(state.machineDir, imgPath, format, state.bootSize);
 		guestErased = true;
 		if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });

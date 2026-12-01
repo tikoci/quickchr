@@ -173,6 +173,21 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
 	});
 
+	test("clean keeps the login when a qcow2 boot disk survives a failed reset", async () => {
+		const original = state();
+		saveMachine({ ...original, bootDiskFormat: "qcow2", lastStartedAt: new Date().toISOString() });
+		mkdirSync(getCacheDir(), { recursive: true });
+		writeFileSync(join(getCacheDir(), "chr-7.25.2.img"), "factory image");
+		// cleanDiskFiles() ignores a failed unlink: a non-empty directory in the boot
+		// disk's place survives it, and the rebuild then fails.
+		mkdirSync(join(original.machineDir, "boot.qcow2", "keep"), { recursive: true });
+		const instance = QuickCHR.get(original.name);
+		if (!instance) throw new Error("Missing test machine");
+		await expect(instance.clean()).rejects.toThrow();
+		expect(existsSync(join(original.machineDir, "boot.qcow2", "keep"))).toBe(true);
+		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
+	});
+
 	test("display credentials use the marker, not the placeholder text", async () => {
 		const user = { name: "ops", password: STORED_IN_SECRETS_PASSWORD };
 		expect(await resolveDisplayCredentials({ name: "never-stored", user })).toEqual({ user: "ops", password: STORED_IN_SECRETS_PASSWORD });
