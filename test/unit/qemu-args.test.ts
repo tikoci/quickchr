@@ -526,7 +526,7 @@ describe("buildQemuArgs — network modes", () => {
 			expect(userNetdev).toBeDefined();
 			expect(args).toContain("virtio-net-pci,netdev=net0");
 			// Second NIC: socket listen
-			const socketNetdev = args.find((a) => a.includes("socket,id=net1,listen=:4001"));
+			const socketNetdev = args.find((a) => a.includes("socket,id=net1,listen=127.0.0.1:4001"));
 			expect(socketNetdev).toBeDefined();
 			expect(args).toContain("virtio-net-pci,netdev=net1");
 		} catch (e: unknown) {
@@ -544,7 +544,7 @@ describe("buildQemuArgs — network modes", () => {
 				arch: "x86",
 				networks: [{ specifier: { type: "socket-listen", port: 5001 }, id: "net0" }],
 			}));
-			const netdevArg = args.find((a) => a.includes("socket,id=net0,listen=:5001"));
+			const netdevArg = args.find((a) => a.includes("socket,id=net0,listen=127.0.0.1:5001"));
 			expect(netdevArg).toBeDefined();
 			expect(args).toContain("virtio-net-pci,netdev=net0");
 		} catch (e: unknown) {

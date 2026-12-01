@@ -70,7 +70,8 @@ export type NetworkSpecifier =
 	| "user"
 	/** L2 socket pair between two VMs sharing a registered `name` (`quickchr networks sockets`). */
 	| { type: "socket"; name: string }
-	/** Low-level QEMU `socket` netdev that binds and listens (`0.0.0.0:port`). */
+	/** Low-level QEMU `socket` netdev that binds and listens on loopback (`127.0.0.1:port`), for a
+	 *  peer on this host: a VM, or a host process that connects to it (#355). */
 	| { type: "socket-listen"; port: number }
 	/** Low-level QEMU `socket` netdev that connects to `127.0.0.1:port`. The
 	 *  rootless, cross-platform way for a host process to receive guest L2 frames. */

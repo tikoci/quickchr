@@ -292,7 +292,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				cfg({ type: "socket", name: "mylink" }),
 				{ ...linuxCtx(), machine: "chr1" },
 			);
-			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,listen=:4000");
+			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,listen=127.0.0.1:4000");
 		});
 
 		test("resolves listen-connect: the machine holding slot 1 connects", () => {
@@ -391,7 +391,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				linuxCtx(),
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
-			expect(netdev).toBe("socket,id=net0,listen=:4001");
+			expect(netdev).toBe("socket,id=net0,listen=127.0.0.1:4001");
 		});
 	});
 

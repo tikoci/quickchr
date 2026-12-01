@@ -1137,7 +1137,7 @@ function resolveSocketNamed(
 	}
 
 	const netdevArg = slot === 0
-		? `socket,id=${config.id},listen=:${entry.port}`
+		? `socket,id=${config.id},listen=127.0.0.1:${entry.port}`
 		: `socket,id=${config.id},connect=127.0.0.1:${entry.port}`;
 	return {
 		qemuNetdevArgs: [
@@ -1153,7 +1153,7 @@ function resolveSocketListen(
 ): ResolvedNetwork {
 	return {
 		qemuNetdevArgs: [
-			"-netdev", `socket,id=${config.id},listen=:${port}`,
+			"-netdev", `socket,id=${config.id},listen=127.0.0.1:${port}`,
 			...deviceArgs(config),
 		],
 	};
