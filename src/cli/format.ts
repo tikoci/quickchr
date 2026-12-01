@@ -158,12 +158,13 @@ export function link(url: string, label?: string): string {
 
 /** Resolve display credentials for a machine (from secret store or state). */
 export async function resolveDisplayCredentials(
-	state: { name: string; user?: { name: string; password: string } | undefined },
+	state: { name: string; user?: { name: string; password: string; passwordStored?: true | undefined } | undefined },
 ): Promise<{ user: string; password: string }> {
-	const { getInstanceCredentials } = await import("../lib/credentials.ts");
+	const { getInstanceCredentials, isStoredUser } = await import("../lib/credentials.ts");
 	const stored = getInstanceCredentials(state.name);
 	if (stored) return { user: stored.user, password: stored.password };
-	if (state.user && state.user.password !== "(stored in secrets)") {
+	// The marker, not the password value: a chosen password may equal the placeholder (#323).
+	if (state.user && !isStoredUser(state.user)) {
 		return { user: state.user.name, password: state.user.password };
 	}
 	return { user: state.user?.name ?? "admin", password: "" };

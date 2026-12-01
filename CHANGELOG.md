@@ -76,6 +76,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
+- License credentials passed to the library as half a pair (#323): `start({ license: { level,
+  account } })` without a password, or the reverse, used to take the missing half from the OS
+  secret store, which can hold a different account. The missing half now comes only from
+  `MIKROTIK_WEB_ACCOUNT` / `MIKROTIK_WEB_PASSWORD` or their `_FILE` forms; otherwise `start()`
+  throws `INVALID_ARGUMENT`. Pass both, or neither to use the stored pair.
+
 - `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the
   NIC options. A TAP name with a QEMU-escaped comma (`tap:nic,,review`) can no longer be given on
   the CLI; the library's `{ type: "tap", ifname: "nic,,review" }` still works. The socket forms

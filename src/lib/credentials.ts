@@ -78,8 +78,10 @@ export function licenseCredentialInputs(input: {
 	const password = credentialInput(input.password, input.passwordFile, "password");
 	// Validate env source conflicts even when a flag overrides their values. Do not
 	// read an overridden file: a per-call flag can replace an unavailable env file.
+	// An empty value counts as unset, as it does when the value is read below: CI often
+	// exports `MIKROTIK_WEB_PASSWORD=` from an unset secret beside a mounted _FILE.
 	for (const key of ["MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD"]) {
-		if (process.env[key] !== undefined && process.env[`${key}_FILE`] !== undefined) {
+		if (process.env[key] && process.env[`${key}_FILE`] !== undefined) {
 			throw new QuickCHRError("INVALID_ARGUMENT", `${key} and ${key}_FILE conflict: set only one.`);
 		}
 	}

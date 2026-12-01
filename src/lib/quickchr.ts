@@ -1736,17 +1736,18 @@ export function credentialShareMs(timeoutMs: number, candidateCount: number, hav
  *  fresh and answers only to `admin` with an empty password, while a relaunch of
  *  an already-provisioned machine needs its stored credentials. Rather than
  *  guess, candidates are tried in order and the first that reaches a prompt is
- *  reused for the rest of the snapshot. */
-function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: string[] } | null {
+ *  reused for the rest of the snapshot. Exported for tests. */
+export function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: string[] } | null {
 	if (!channelFileExists(channelPath(state.machineDir, "serial"))) return null;
 
 	// Order matters only for speed — a wrong candidate costs a ~15 s login timeout
-	// before the next is tried. Stored credentials are the strongest evidence the
-	// machine is provisioned (provisioning stores them on success), so they lead;
-	// factory admin comes next because a cleaned machine has neither (`clean()`
-	// clears both the stored credentials and `state.user`), leaving `state.user`
-	// as the weakest case: a user configured on the machine but never provisioned
-	// onto the guest.
+	// before the next is tried. Stored credentials usually mean the machine is
+	// provisioned (provisioning stores them on success), so they lead. The exception
+	// is a pending `--add-user` password: `saveMachine()` stores it from `add` on
+	// (#323), before any provisioning has landed on this disk, so the account does
+	// not exist on the guest yet and factory admin must go first. A cleaned machine
+	// has neither (`clean()` clears both the stored credentials and `state.user`).
+	// An inline `state.user` that was never stored is the weakest case.
 	const candidates: { user: string; password: string }[] = [];
 	// Guarded even though secrets.ts already swallows unreadable/corrupt stores:
 	// this runs on the BOOT_TIMEOUT path *before* captureBootFailure(), so
@@ -1756,8 +1757,10 @@ function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: st
 	try {
 		stored = getInstanceCredentials(state.name);
 	} catch { /* no stored credentials — fall through to the other candidates */ }
-	if (stored) candidates.push(stored);
+	const pending = stored !== null && !state.provisioning && isStoredUser(state.user) && stored.user === state.user?.name;
+	if (stored && !pending) candidates.push(stored);
 	candidates.push({ user: "admin", password: "" });
+	if (stored && pending) candidates.push(stored);
 	if (state.user && state.user.name !== "admin" && !isStoredUser(state.user)) {
 		candidates.push({ user: state.user.name, password: state.user.password });
 	}

@@ -75,6 +75,13 @@ describe("file credential inputs (#323)", () => {
 		// An explicit override replaces its own env file, without reading that file.
 		expect(licenseCredentialInputs({ password: "override" })).toEqual({ account: "alice@example.test", password: "override" });
 	});
+	test("an empty env value beside its _FILE form is unset, not a conflict", () => {
+		process.env.MIKROTIK_WEB_ACCOUNT = "";
+		process.env.MIKROTIK_WEB_ACCOUNT_FILE = file("alice@example.test\n", "account");
+		process.env.MIKROTIK_WEB_PASSWORD = "";
+		process.env.MIKROTIK_WEB_PASSWORD_FILE = file("from-file\n");
+		expect(licenseCredentialInputs()).toEqual({ account: "alice@example.test", password: "from-file" });
+	});
 	test("custom-user inputs preserve the password and reject ambiguous forms", () => {
 		const path = file(" a:b secret \r\n");
 		const parse = (...args: string[]) => userFromFlags(parseFlags(args).flags);

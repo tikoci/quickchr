@@ -5,7 +5,9 @@ import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredenti
 import { quickchrConfigDir } from "../../src/lib/paths.ts";
 import { pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import { getMachineDir, loadMachine, saveMachine } from "../../src/lib/state.ts";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { bootFailureGuestExec, QuickCHR } from "../../src/lib/quickchr.ts";
+import { channelPath } from "../../src/lib/channels.ts";
+import { resolveDisplayCredentials } from "../../src/cli/format.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 
 const TMP = join(import.meta.dir, ".tmp-pending-credentials");
@@ -115,6 +117,24 @@ describe("pending custom-user credentials (#323)", () => {
 		if (!stored) throw new Error("Missing test machine");
 		expect(stored.lastStartedAt).toBeUndefined();
 		expect(pendingProvisioningFor(stored, { user: { name: "ops", password: "replacement" } }).user?.password).toBe("replacement");
+	});
+
+	test("boot forensics try factory admin before a pending user that is not on the guest yet", () => {
+		const original = state();
+		saveMachine(original);
+		const pending = loadMachine(original.name);
+		if (!pending) throw new Error("Missing test machine");
+		writeFileSync(channelPath(pending.machineDir, "serial"), "");
+		expect(bootFailureGuestExec(pending)?.users).toEqual(["admin", "ops"]);
+		// Once provisioning has landed, the stored login is the evidence and leads.
+		const provisioned = { ...pending, provisioning: { at: new Date().toISOString(), steps: ["user" as const] } };
+		expect(bootFailureGuestExec(provisioned)?.users).toEqual(["ops", "admin"]);
+	});
+
+	test("display credentials use the marker, not the placeholder text", async () => {
+		const user = { name: "ops", password: STORED_IN_SECRETS_PASSWORD };
+		expect(await resolveDisplayCredentials({ name: "never-stored", user })).toEqual({ user: "ops", password: STORED_IN_SECRETS_PASSWORD });
+		expect(await resolveDisplayCredentials({ name: "never-stored", user: { ...user, passwordStored: true } })).toEqual({ user: "ops", password: "" });
 	});
 });
 
