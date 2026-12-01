@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+	buildNetworkArgs,
 	buildQemuArgs,
 	buildQemuErrorMessage,
 	spawnQemu,
@@ -526,7 +527,7 @@ describe("buildQemuArgs — network modes", () => {
 			expect(userNetdev).toBeDefined();
 			expect(args).toContain("virtio-net-pci,netdev=net0");
 			// Second NIC: socket listen
-			const socketNetdev = args.find((a) => a.includes("socket,id=net1,listen=:4001"));
+			const socketNetdev = args.find((a) => a.includes("socket,id=net1,listen=127.0.0.1:4001"));
 			expect(socketNetdev).toBeDefined();
 			expect(args).toContain("virtio-net-pci,netdev=net1");
 		} catch (e: unknown) {
@@ -538,22 +539,14 @@ describe("buildQemuArgs — network modes", () => {
 		}
 	});
 
-	test("socket-listen fallback generates listen arg", async () => {
-		try {
-			const args = await buildQemuArgs(makeConfig({
-				arch: "x86",
-				networks: [{ specifier: { type: "socket-listen", port: 5001 }, id: "net0" }],
-			}));
-			const netdevArg = args.find((a) => a.includes("socket,id=net0,listen=:5001"));
-			expect(netdevArg).toBeDefined();
-			expect(args).toContain("virtio-net-pci,netdev=net0");
-		} catch (e: unknown) {
-			if (e && typeof e === "object" && "code" in e && (e as { code: string }).code === "MISSING_QEMU") {
-				console.log("Skipping: QEMU not installed");
-				return;
-			}
-			throw e;
-		}
+	test("socket-listen fallback listens on loopback only", () => {
+		// Direct call, so it runs on hosts without QEMU: an unresolved socket-listen
+		// config must never bind every interface (#355).
+		const args: string[] = [];
+		buildNetworkArgs(args, {}, [{ specifier: { type: "socket-listen", port: 5001 }, id: "net0" }]);
+		expect(args).toContain("socket,id=net0,listen=127.0.0.1:5001");
+		expect(args.some((a) => /listen=(0\.0\.0\.0)?:5001/.test(a))).toBe(false);
+		expect(args).toContain("virtio-net-pci,netdev=net0");
 	});
 
 	test("socket-connect fallback generates connect arg", async () => {

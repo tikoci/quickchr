@@ -44,7 +44,7 @@ QEMU can connect two (or more) VM instances at L2 via TCP or UDP sockets on the 
 
 ```sh
 # VM A (listen side — must start first)
--netdev socket,id=net1,listen=:4001
+-netdev socket,id=net1,listen=127.0.0.1:4001
 -device virtio-net-pci,netdev=net1
 
 # VM B (connect side)

@@ -70,6 +70,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- Named TCP links (`listen-connect`, the default named-link transport on Windows) and the
+  low-level `socket-listen` specifier now listen on `127.0.0.1` only. They bound every interface,
+  so while a link's peer wasn't connected, another host on the network could connect and exchange
+  frames with the guest. This is a deliberate behaviour change: quickchr's own connectors always
+  dialled `127.0.0.1` and keep working, but a peer on another host can no longer reach a
+  `socket-listen` port, which was documented as binding `0.0.0.0`. For a cross-host L2 segment use
+  `tap`/bridged networking or your own tunnel (#355).
 - `quickchr remove` of a half-created machine (a directory with no `machine.json`, left by a
   `start()` killed before its first save) now also releases that machine's place on every named
   socket it had joined. Before, the link kept listing the removed machine as a member, and
