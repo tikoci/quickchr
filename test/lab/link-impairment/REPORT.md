@@ -8,10 +8,10 @@ quickchr, and host `tc netem` (candidate 3) is deferred.
 
 ## Verdict
 
-QEMU can't do anything `tc`-like by itself. **No netfilter, netdev or NIC property draws a
-random number, so QEMU has no per-frame random loss, no fixed per-frame delay and no
-jitter.** Three things do work without root, and are pure QEMU code with no host-specific
-parts:
+The surveyed QEMU netfilters, netdevs and virtio-net properties provide **no configurable
+per-frame random loss, fixed per-frame delay or jitter**. The filters have no random-loss
+control, and the native timers batch traffic rather than delay each frame independently.
+Three things do work without root, in core QEMU code:
 
 1. **A one-direction blackhole: `filter-redirector` with only an `outdev` on a `null`
    chardev.** It drops every frame in one direction (`queue=rx`, the guest's sends, or
@@ -472,6 +472,25 @@ bun run test/lab/link-impairment/probe.ts [--phase buffer,txtimer,relay,blackhol
   four-standard-deviation band; it is a regression guard, not a distribution test.
 - CI: `gh workflow run lab.yml -f lab=link-impairment` (dispatch only; ubuntu, macOS and
   Windows).
+
+## Review verification (2026-12-01)
+
+The review fixes were checked with `bun run check`, the full unit suite (2,095 pass,
+25 existing skips), and both live credential CLI integration tests. The inherited
+credential findings are fixed alongside the research changes.
+
+A blocked-peer relay exercise offered 16,000 frames with a pending limit of 10. The
+combined delay/write queues stayed at 10; after the peer resumed, all 2,888 forwarded
+frames parsed intact and pending reached zero. A separate live QEMU check accepted
+independent sinks on two NICs (including `queue=all`), rejected reuse of one sink, and
+removed both filters and sinks successfully.
+
+An injected after-boot phase failure exited 1, copied both QEMU logs before removal,
+and left no machines or links. Direct HMP checks accepted Unix socket and capture paths
+containing spaces, commas, quotes and backslashes. The command grammars differ:
+`chardev-add` takes one parsed string (`s`), so quote the whole options argument;
+`object_add` takes the raw remainder (`S`), so outer quotes become part of `qom-type`.
+Both still need doubled commas inside QEMU option values.
 
 Notes for whoever extends it:
 

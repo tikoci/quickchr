@@ -763,7 +763,8 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	let dumpSeq = 0;
 	const lacpArrivals = async <T>(fn: () => Promise<T>): Promise<T & { lacpdusAtB: number; maxGapS: number | null; gapsOver3s: number }> => {
 		const file = join(work, `lacp-b-e3-${dumpSeq++}.pcap`);
-		await hmp(b, `object_add ${hmpArg(`filter-dump,id=ld,netdev=net2,queue=tx,file=${qemuPath(file)}`)}`);
+		// object_add uses HMP's raw-rest (S) parser; outer quotes become part of qom-type.
+		await hmp(b, `object_add filter-dump,id=ld,netdev=net2,queue=tx,file=${qemuPath(file)}`);
 		const r = await fn();
 		await hmp(b, "object_del ld");
 		const ts = (await readPcap(file)).frames.filter(f => f.kind === "lacp" && f.src === aE3).map(f => f.tsMs);
