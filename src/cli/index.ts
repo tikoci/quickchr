@@ -1647,6 +1647,8 @@ export async function cmdStart(argv: string[]) {
 	if (!opts.background && opts.wait !== false && !opts.frozen && opts.name) {
 		const runningMachine = QuickCHR.list().find((m) => m.name === opts.name && m.status === "running");
 		if (runningMachine) {
+			const { assertProvisioningWindow, withRecordedLicenseLevel } = await import("../lib/provisioning-window.ts");
+			assertProvisioningWindow(runningMachine, { ...opts, license: withRecordedLicenseLevel(opts.license, runningMachine.license) });
 			// Attaching skips start(), so record --receive here rather than drop it.
 			if ((opts.receivePorts?.length ?? 0) > 0) {
 				await QuickCHR.get(runningMachine.name)?.changeReceivePorts({ add: opts.receivePorts });

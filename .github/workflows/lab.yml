@@ -47,6 +47,10 @@ on:
         description: "download-origin only: paired 8 MiB range rounds per runner"
         type: string
         default: "12"
+      link_impairment_phases:
+        description: "link-impairment only: --phase value (all, or a comma list)"
+        type: string
+        default: all
       chardev_arm:
         description: "windows-pipe-chardev: which arm to run"
         type: choice
@@ -69,24 +73,6 @@ permissions:
 concurrency:
   group: lab-${{ github.ref }}-${{ github.event.inputs.lab || 'push' }}
   cancel-in-progress: true
-
-      link_impairment_phases:
-        description: "link-impairment only: --phase value (all, or a comma list)"
-        type: string
-        default: all
-      chardev_arm:
-        description: "windows-pipe-chardev: which arm to run"
-        type: choice
-        default: all
-        options:
-          - all
-          - pipe
-          - tcp
-          - unix
-  push:
-    paths:
-      - ".github/workflows/lab.yml"
-      - "test/lab/**"
 
 jobs:
   # test/lab/ssh-keys — host-OS SSH/OpenSSL baseline (issue #74).
@@ -619,6 +605,8 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
         with:
           bun-version-file: .bun-version
@@ -662,7 +650,7 @@ jobs:
         env:
           PHASES: ${{ inputs.link_impairment_phases }}
         run: |
-          set -o pipefail
+          set -eo pipefail
           bun run test/lab/link-impairment/probe.ts --phase "${PHASES:-all}" --samples 40 --loss-samples 300 \
             --work "$RUNNER_TEMP/li" 2>&1 | tee probe.log
 
@@ -671,9 +659,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::warning::QEMU outlived the probe; killed it"; fi
+            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::error::QEMU outlived the probe; killed it"; exit 1; fi
           elif pkill -f qemu-system; then
-            echo "::warning::QEMU outlived the probe; killed it"
+            echo "::error::QEMU outlived the probe; killed it"; exit 1
           fi
 
       - name: Gather outputs
@@ -683,7 +671,7 @@ jobs:
           mkdir -p lab-out
           cp probe.log lab-out/ 2>/dev/null || true
           shopt -s nullglob
-          for f in "$RUNNER_TEMP"/li/*.json "$RUNNER_TEMP"/li/*.pcap; do cp "$f" lab-out/; done
+          for f in "$RUNNER_TEMP"/li/*.json "$RUNNER_TEMP"/li/*.pcap "$RUNNER_TEMP"/li/*-qemu.log; do cp "$f" lab-out/; done
           ls -l lab-out
       - name: Upload outputs
         if: always()

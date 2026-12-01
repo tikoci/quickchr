@@ -23,8 +23,8 @@
  * failure (exit 1, after results.json is written). Results go to --work (default
  * ~/.cache/quickchr-lab/link-impairment/<stamp>), not /tmp.
  */
-import { mkdirSync } from "node:fs";
-import { arch, homedir, platform } from "node:os";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { arch, homedir, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Subprocess } from "bun";
@@ -37,6 +37,7 @@ import {
 	removeNamedSocket,
 	type SocketMode,
 } from "../../../src/index.ts";
+import { getMachineDir } from "../../../src/lib/state.ts";
 import { readPcap } from "../filter-dump/pcap.ts";
 
 const { values: opt } = parseArgs({
@@ -98,12 +99,26 @@ const results: Record<string, unknown> = {
 const ownedMachines = new Set<string>();
 const ownedLinks = new Set<string>();
 const ownedRelays = new Set<Relay>();
+let socketDir: string | undefined;
+let currentPhase = "setup";
+// Keep failed starts available until this probe has copied their QEMU log.
+process.env.QUICKCHR_PRESERVE_ON_FAILURE = "1";
+
+function preserveLogs(phase: string): void {
+	for (const name of ownedMachines) {
+		try {
+			copyFileSync(join(getMachineDir(name), "qemu.log"), join(work, `${phase}-${name}-qemu.log`));
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error(`Could not preserve ${name} QEMU log: ${e}`);
+		}
+	}
+}
 
 async function teardown(): Promise<string[]> {
 	const problems: string[] = [];
+	preserveLogs(currentPhase);
 	for (const r of [...ownedRelays]) {
-		r.kill();
-		ownedRelays.delete(r);
+		await r.kill();
 	}
 	for (const name of [...ownedMachines].reverse()) {
 		try {
@@ -122,6 +137,10 @@ async function teardown(): Promise<string[]> {
 		} catch (e) {
 			problems.push(`${link}: ${(e as Error).message}`);
 		}
+	}
+	if (socketDir) {
+		rmSync(socketDir, { recursive: true, force: true });
+		socketDir = undefined;
 	}
 	return problems;
 }
@@ -164,7 +183,12 @@ function createLink(name: string): void {
 	createNamedSocket(name, { mode: MODE });
 }
 
-/** A path as a QEMU option value: a comma inside a value is written twice. */
+/** Quote one complete HMP string argument. */
+function hmpArg(value: string): string {
+	return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+}
+
+/** A comma inside a QEMU option value is written twice. */
 function qemuPath(path: string): string {
 	return path.replaceAll(",", ",,");
 }
@@ -369,12 +393,13 @@ class Relay {
 	async stats(): Promise<Record<string, number>> {
 		return (await this.send({ stats: true })).stats as Record<string, number>;
 	}
-	kill(): void {
+	async kill(): Promise<void> {
 		try {
 			this.proc.kill("SIGKILL");
 		} catch {
 			/* gone */
 		}
+		await this.proc.exited;
 		ownedRelays.delete(this);
 	}
 }
@@ -383,12 +408,14 @@ let relaySeq = 0;
 /** Start a relay and wire it into `netdev`'s `queue` on `chr` with a redirector. */
 async function attachRelay(chr: ChrInstance, netdev: string, queue: "rx" | "tx", opts: { reconnectMs?: number } = {}): Promise<{ relay: Relay; id: string }> {
 	const id = `imp${relaySeq++}`;
-	const relay = CHARDEV === "tcp" ? new Relay(id, "tcp:0", "tcp:0") : new Relay(id, join(work, `${id}-o.sock`), join(work, `${id}-i.sock`));
+	if (CHARDEV === "unix") socketDir ??= mkdtempSync(join(tmpdir(), "quickchr-tmp-li-"));
+	const sockets = socketDir ?? "";
+	const relay = CHARDEV === "tcp" ? new Relay(id, "tcp:0", "tcp:0") : new Relay(id, join(sockets, `${id}-o.sock`), join(sockets, `${id}-i.sock`));
 	await relay.ready();
 	const rc = opts.reconnectMs ? `,reconnect-ms=${opts.reconnectMs}` : "";
 	const addr = (spec: string) => (spec.startsWith("tcp:") ? `host=127.0.0.1,port=${spec.slice(4)}` : `path=${qemuPath(spec)}`);
-	await hmp(chr, `chardev-add socket,id=${id}o,${addr(relay.outSpec)},server=off${rc}`);
-	await hmp(chr, `chardev-add socket,id=${id}i,${addr(relay.inSpec)},server=off${rc}`);
+	await hmp(chr, `chardev-add ${hmpArg(`socket,id=${id}o,${addr(relay.outSpec)},server=off${rc}`)}`);
+	await hmp(chr, `chardev-add ${hmpArg(`socket,id=${id}i,${addr(relay.inSpec)},server=off${rc}`)}`);
 	await hmp(chr, `object_add filter-redirector,id=${id},netdev=${netdev},queue=${queue},outdev=${id}o,indev=${id}i`);
 	return { relay, id };
 }
@@ -397,7 +424,7 @@ async function detachRelay(chr: ChrInstance, r: { relay: Relay; id: string }): P
 	await hmp(chr, `object_del ${r.id}`);
 	await hmp(chr, `chardev-remove ${r.id}o`);
 	await hmp(chr, `chardev-remove ${r.id}i`);
-	r.relay.kill();
+	await r.relay.kill();
 }
 
 async function pair(tag: string, aArgs: string[] = [], bArgs: string[] = []): Promise<{ a: ChrInstance; b: ChrInstance; link: string }> {
@@ -456,7 +483,7 @@ async function txtimerCase(): Promise<Record<string, unknown>> {
 		["txtimer-40ms-burst1", ["-global", "virtio-net-pci.tx=timer", "-global", "virtio-net-pci.x-txtimer=40000000", "-global", "virtio-net-pci.x-txburst=1"]],
 	];
 	// The timed machine is B, which restarts between variants: on listen-connect B is the
-	// connector, and a restarted listener would strand its peer (qemu.instructions.md).
+	// connector. This also works on QEMU < 8.0, whose legacy socket backend cannot reconnect.
 	let first = true;
 	let a: ChrInstance | undefined;
 	let b: ChrInstance | undefined;
@@ -533,7 +560,9 @@ async function relayCase(): Promise<Record<string, unknown>> {
 	const d50 = out.delay50 as RttStats;
 	check(d50.p50 >= 50 && d50.p50 <= 55 + base.p50 * 2, `relay delay50: p50 ${d50.p50} ms (baseline p50 ${base.p50})`);
 	const l10 = out["loss10-egress"] as RttStats;
-	check(l10.lossPct >= 5 && l10.lossPct <= 15, `relay loss10: ${l10.lossPct}% ping loss`);
+	// A fixed 5–15 % band is inappropriate for the accepted small sample counts.
+	const lossBand = 4 * Math.sqrt(0.1 * 0.9 / l10.sent) * 100;
+	check(l10.sent > 0 && Math.abs(l10.lossPct - 10) <= lossBand, `relay loss10: ${l10.lossPct}% ping loss (${l10.sent} samples, expected 10 ± ${lossBand.toFixed(1)}%)`);
 
 	// Both directions: a second relay on the frames delivered to A (queue=tx).
 	await egress.relay.set({ loss: 0.1 });
@@ -609,6 +638,7 @@ async function blackholeCase(): Promise<Record<string, unknown>> {
 	const e = out.egressDropped as RttStats & { aRunning: boolean; bRunning: boolean };
 	check(e.received === 0 && e.aRunning && e.bRunning, `blackhole: egress ${e.received}/20 replies, running a=${e.aRunning} b=${e.bRunning}`);
 	check((out.statusOff as RttStats).received === 20, "blackhole: status off didn't restore the link");
+	check((out.statusOnAgain as RttStats).received === 0, "blackhole: status on didn't reapply the drop");
 	check((out.ingressDropped as RttStats).received === 0, "blackhole: queue=tx let replies through");
 	// Recovered: the last five pings all answered (the first few may go to ARP re-resolution).
 	const del = out.deleted as RttStats;
@@ -648,7 +678,7 @@ async function failureCase(): Promise<Record<string, unknown>> {
 
 	// 2. Relay exits (no reconnect-ms): does the link pass frames or drop them?
 	const before = (await logLines()).length;
-	r1.relay.kill();
+	await r1.relay.kill();
 	await Bun.sleep(500);
 	out.exitNoReconnect = await ping(a, "10.99.0.2", 10, 197);
 	const after = await logLines();
@@ -663,7 +693,7 @@ async function failureCase(): Promise<Record<string, unknown>> {
 	const r2 = await attachRelay(a, "net1", "rx", { reconnectMs: 500 });
 	await r2.relay.set({ delayMs: 30 });
 	out.reconnectBefore = await ping(a, "10.99.0.2", 10, 197);
-	r2.relay.kill();
+	await r2.relay.kill();
 	await Bun.sleep(300);
 	out.reconnectWhileDown = await ping(a, "10.99.0.2", 10, 197);
 	const r3 = new Relay(`${r2.id}-again`, r2.relay.outSpec, r2.relay.inSpec);
@@ -733,7 +763,7 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	let dumpSeq = 0;
 	const lacpArrivals = async <T>(fn: () => Promise<T>): Promise<T & { lacpdusAtB: number; maxGapS: number | null; gapsOver3s: number }> => {
 		const file = join(work, `lacp-b-e3-${dumpSeq++}.pcap`);
-		await hmp(b, `object_add filter-dump,id=ld,netdev=net2,queue=tx,file=${qemuPath(file)}`);
+		await hmp(b, `object_add ${hmpArg(`filter-dump,id=ld,netdev=net2,queue=tx,file=${qemuPath(file)}`)}`);
 		const r = await fn();
 		await hmp(b, "object_del ld");
 		const ts = (await readPcap(file)).frames.filter(f => f.kind === "lacp" && f.src === aE3).map(f => f.tsMs);
@@ -782,6 +812,7 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	const l0 = out.loss0 as { ether3ActiveBothFraction: number };
 	const l100 = out.loss100 as { ether3ActiveBothFraction: number };
 	check(l0.ether3ActiveBothFraction >= 0.9, `lacp: relay at 0 % loss kept ether3 active only ${l0.ether3ActiveBothFraction}`);
+	check(bh.ether3ActiveBothFraction <= 0.2, `lacp: native blackhole left ether3 active ${bh.ether3ActiveBothFraction}`);
 	check(l100.ether3ActiveBothFraction <= 0.2, `lacp: 100 % one-way loss left ether3 active ${l100.ether3ActiveBothFraction}`);
 	await phaseTeardown("lacp");
 	return out;
@@ -805,6 +836,7 @@ async function main(): Promise<void> {
 			if (!phases.includes(name)) continue;
 			const fn = phaseRunners[name];
 			if (!fn) continue;
+			currentPhase = name;
 			console.log(`\n── ${name}`);
 			try {
 				results[name] = await fn();

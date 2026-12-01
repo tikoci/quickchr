@@ -30,7 +30,7 @@ parts:
 
 **Per-frame loss, delay, jitter and rate need a process outside QEMU.** The hook is a
 `filter-redirector` loop: `outdev` hands each frame to a socket, and `indev` takes frames
-back. The lab's 200-line `relay.ts` on that loop hit every target (below). But that
+back. The lab's `relay.ts` on that loop hit every target (below). But that
 process is the impairment engine, so this is candidate 2 relocated, and it adds two hazards
 of QEMU's own. If the process stops reading, it freezes QEMU's main loop (the monitor
 stops answering), on every host tested. If it exits, every frame is dropped and logged.
@@ -184,7 +184,7 @@ Local runs on `orca`: Linux x86_64, KVM, QEMU 11.1.2, Bun 1.4.5, CHR 7.25.2, a `
 named link with 10G full-duplex NICs, unix-socket chardevs. Machine A pings B over ether2,
 and every filter sits on A.
 
-- **Run 1**: all phases except `blackhole`, which was added afterwards
+- **Run 1**: all phases except `blackhole`, which was added afterward
   (`~/.cache/quickchr-lab/link-impairment/run-linux-kvm-1/`).
 - **Run 2**: `blackhole` and `lacp` (`run-linux-kvm-2/`).
 - **Dev runs**: earlier runs of single phases. Where a number here differs from a dev run, both
@@ -264,8 +264,9 @@ rows. "Both" rows add a second relay on `queue=tx`. Loss rows use 400 pings at 2
 
 - **The loop adds about 1.4 ms** per traversal: a unix-socket round trip and a Bun timer.
 - **Ping loss equals the relay's own drop count exactly** (45 of 406 frames, and 95 of 400),
-  so QEMU loses nothing in the loop. The gap from the 30 % target is that run's draws; a dev
-  run gave 33.25 %.
+  so these samples showed no additional loss in the loop. The 23.75 % result is about 2.7 standard deviations below 30 % at
+  n=400. It is consistent with a finite random sample, but does not validate the loss
+  distribution; a dev run gave 33.25 %.
 - **Rate**: at 256 kbit/s with a 100-frame queue, the UDP test measured **247 kbit/s**. The
   relay tail-dropped 56 of 1 924 frames.
 - **CPU** (`/proc`, a 10 s UDP test):
@@ -281,7 +282,7 @@ rows. "Both" rows add a second relay on `queue=tx`. Loss rows use 400 pings at 2
 | relay stops reading (unix chardev), 100 pps of 1400-byte pings | after 8 s the monitor **never answered** (`info status` timed out at 5 s: no prompt), and the guest's pings failed with `105 (No buffer space available)`; it recovered when the relay read again |
 | same, TCP chardev on loopback | monitor still answered after 8 s: a bigger socket buffer only delays the block |
 | relay exits, chardev without `reconnect-ms` | 0/10 replies; 12 `filter redirector send failed(Operation not permitted)` lines in `qemu.log`; chardev `disconnected` |
-| `object_del` + `chardev-remove` afterwards | link back (4/10 right after removal in run 1, 10/10 in both dev runs; not investigated) |
+| `object_del` + `chardev-remove` afterward | link back (4/10 right after removal in run 1, 10/10 in both dev runs; not investigated) |
 | relay exits, chardevs with `reconnect-ms=500` | 0/10 while down; restarted on the same paths, the 30 ms delay was back (31.3 ms) within 2 s, with no HMP call |
 
 ### Blackhole: `filter-redirector` → `null` chardev (run 2)
@@ -395,7 +396,8 @@ arm64 CHR.
   and toggling it from the host gives timed outages, not per-frame loss.
 - **A fixed per-frame delay.** `filter-buffer` waits for the next tick, and `x-txtimer`
   delays only the first frame after idle.
-- **Jitter, reordering, duplication or corruption.** Nothing in QEMU does these.
+- **Configurable per-frame jitter, reordering, duplication or corruption.** The surveyed
+  netfilters and virtio-net properties provide no impairment controls for these.
 - **A bit-rate limit.** `x-txburst` caps frames per tick, not bits, and only on egress, set
   at boot.
 - **Run-time change of NIC properties.** `qom-set` is refused once the device is realized.
@@ -416,11 +418,12 @@ await chr.fault("ether3", null);                 // clear
 quickchr set lab-a --fault ether3=egress   # cleared with --fault ether3=none
 ```
 
-- **How:** one `chardev-add null,id=qc-sink` per machine, then one
-  `filter-redirector,outdev=qc-sink` per port and direction (`queue=rx` for egress, `tx`
-  for ingress), with deterministic ids (`qc-drop-net<N>-rx`). Clear with `object_del`.
-  `both` is two filters; one `queue=all` filter is equivalent, but two keep the state
-  readable.
+- **How:** one null chardev **per filter**, with matching unique ids: e.g.
+  `chardev-add null,id=qc-sink-net1-rx`, then
+  `object_add filter-redirector,id=qc-drop-net1-rx,netdev=net1,queue=rx,outdev=qc-sink-net1-rx`.
+  A chardev can have only one frontend. Use `queue=tx` and a separate sink for ingress;
+  `both` can use one `queue=all` filter and one sink per port. Clear each filter with
+  `object_del`, then remove its sink with `chardev-remove`; undo partial setup on error.
 - **State:** a new QEMU process starts clean, like `set_link` (#334). Don't persist it unless
   asked.
 - **Reads back:** `qom-list /objects` names the filters, so `link status` can show "up,
@@ -460,10 +463,13 @@ bun run test/lab/link-impairment/probe.ts [--phase buffer,txtimer,relay,blackhol
 ```
 
 - Results go to `~/.cache/quickchr-lab/link-impairment/<stamp>/`: one `<phase>.json` per
-  phase and `results.json`.
+  phase and `results.json`. QEMU logs are copied per phase and machine before teardown,
+  including failed starts, and CI uploads them. Unix relay sockets use a separate short
+  directory under the OS temp directory, removed after the relay processes exit.
 - Machines, links and relay processes are owned and removed at the end of each phase, on
   failure and on SIGINT/SIGTERM.
-- A failed check exits 1.
+- A failed check exits 1. The 10 % random-loss check uses a sample-size-dependent
+  four-standard-deviation band; it is a regression guard, not a distribution test.
 - CI: `gh workflow run lab.yml -f lab=link-impairment` (dispatch only; ubuntu, macOS and
   Windows).
 

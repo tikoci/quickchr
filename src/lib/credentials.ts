@@ -8,13 +8,15 @@
  *    Env vars: MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD.
  *
  * 2. **Instance credentials** — per-CHR username/password for REST API, exec, SSH.
- *    Stored per machine name.  Created automatically during provisioning (the
+ *    Stored per data directory and machine name.  Created automatically during provisioning (the
  *    `quickchr` managed account) or explicitly via --user/--password.
  *
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
 import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
+import { resolve } from "node:path";
+import { getDataDir } from "./state.ts";
 import { credentialInput } from "./credential-input.ts";
 import { QuickCHRError, type MachineState } from "./types.ts";
 
@@ -38,7 +40,7 @@ export function isStoredUser(user: MachineState["user"]): boolean {
 /** Resolve a pending user before boot; a missing secret must never become a password. */
 export function resolveUserIntent(name: string, user: MachineState["user"]): { name: string; password: string } | undefined {
 	if (!user || !isStoredUser(user)) return user;
-	const stored = getInstanceCredentials(name);
+	const stored = readInstanceCredentials(name, false);
 	if (stored?.user !== user.name) {
 		throw new QuickCHRError("STATE_ERROR", `Missing stored password for pending user on "${name}". Supply --add-user again before first start.`);
 	}
@@ -117,12 +119,32 @@ export function credentialStorageLabel(): string {
 
 // --- Per-Instance Credentials (CHR login) ---
 
+function instanceKey(machineName: string): string {
+	return JSON.stringify([resolve(getDataDir()), machineName]);
+}
+
+/** Decode only our scoped keys; legacy keys are plain machine names. */
+function scopedInstance(key: string): [string, string] | null {
+	try {
+		const parts: unknown = JSON.parse(key);
+		if (Array.isArray(parts) && parts.length === 2 && parts.every(p => typeof p === "string")) return parts as [string, string];
+	} catch { /* legacy name */ }
+	return null;
+}
+
 /** Read stored credentials for a CHR instance.  Returns null if none saved.
  *  Uses config file storage (not OS keychain) — instance credentials are ephemeral
  *  and don't require keychain-level security.  Avoids blocking macOS auth dialogs
  *  in non-interactive contexts (tests, background processes). */
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
-	const raw = secretGetSync(INSTANCE_SERVICE, machineName);
+	return readInstanceCredentials(machineName, true);
+}
+
+function readInstanceCredentials(machineName: string, allowLegacy: boolean): InstanceCredentials | null {
+	// Old entries have no directory identity. Only the default tree may use them;
+	// an override must supply its credentials again rather than borrow another tree's.
+	const raw = secretGetSync(INSTANCE_SERVICE, instanceKey(machineName))
+		?? (allowLegacy && !process.env.QUICKCHR_DATA_DIR ? secretGetSync(INSTANCE_SERVICE, machineName) : null);
 	if (!raw) return null;
 	try {
 		const parsed = JSON.parse(raw) as { user?: string; password?: string };
@@ -139,15 +161,20 @@ export function saveInstanceCredentials(
 	user: string,
 	password: string,
 ): void {
-	secretSetSync(INSTANCE_SERVICE, machineName, JSON.stringify({ user, password }));
+	secretSetSync(INSTANCE_SERVICE, instanceKey(machineName), JSON.stringify({ user, password }));
 }
 
 /** Delete stored credentials for a CHR instance (config file, not keychain). */
 export function deleteInstanceCredentials(machineName: string): void {
-	secretDeleteSync(INSTANCE_SERVICE, machineName);
+	const key = instanceKey(machineName);
+	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
 }
 
 /** Remove every credential key that names the same orphan directory. */
 export function deleteMatchingInstanceCredentials(matches: (name: string) => boolean): void {
-	secretDeleteMatchingSync(INSTANCE_SERVICE, matches);
+	const dir = resolve(getDataDir());
+	secretDeleteMatchingSync(INSTANCE_SERVICE, key => {
+		const scoped = scopedInstance(key);
+		return scoped ? scoped[0] === dir && matches(scoped[1]) : !process.env.QUICKCHR_DATA_DIR && matches(key);
+	});
 }

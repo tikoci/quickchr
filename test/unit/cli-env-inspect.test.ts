@@ -7,6 +7,7 @@ import type { MachineState } from "../../src/lib/types.ts";
 const TEST_DIR = join(import.meta.dir, ".tmp-cli-env-inspect-test");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const originalHome = process.env.HOME;
+const originalDataDir = process.env.QUICKCHR_DATA_DIR;
 
 function machineState(name: string, status: MachineState["status"]): MachineState {
 	const machineDir = join(TEST_DIR, "machines", name);
@@ -68,9 +69,12 @@ beforeEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
 	mkdirSync(TEST_DIR, { recursive: true });
 	process.env.HOME = TEST_DIR;
+	process.env.QUICKCHR_DATA_DIR = TEST_DIR;
 });
 
 afterEach(() => {
+	if (originalDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
+	else process.env.QUICKCHR_DATA_DIR = originalDataDir;
 	if (originalHome === undefined) {
 		delete process.env.HOME;
 	} else {

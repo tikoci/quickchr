@@ -44,7 +44,7 @@ let timer: Timer | null = null;
 let inSock: Socket<undefined> | null = null;
 let outSock: Socket<undefined> | null = null;
 let paused = false;
-/** Bytes `--in` hasn't accepted yet (Bun's write() can be partial). */
+/** One entry per framed packet; the first may be a partially written packet. */
 let inBacklog: Uint8Array[] = [];
 
 function writeIn(buf: Uint8Array): void {
@@ -57,7 +57,8 @@ function writeIn(buf: Uint8Array): void {
 		return;
 	}
 	const n = inSock.write(buf);
-	if (n < buf.length) inBacklog.push(buf.subarray(n));
+	if (n < buf.length) inBacklog.push(buf.subarray(Math.max(0, n)));
+	else stats.framesOut++;
 }
 
 function release(): void {
@@ -66,11 +67,10 @@ function release(): void {
 	while (queue.length && (queue[0]?.due ?? Infinity) <= now) {
 		const p = queue.shift();
 		if (!p) break;
-		const hdr = new Uint8Array(4);
-		new DataView(hdr.buffer).setUint32(0, p.frame.length);
-		writeIn(hdr);
-		writeIn(p.frame);
-		stats.framesOut++;
+		const packet = new Uint8Array(4 + p.frame.length);
+		new DataView(packet.buffer).setUint32(0, p.frame.length);
+		packet.set(p.frame, 4);
+		writeIn(packet);
 	}
 	arm();
 }
@@ -87,7 +87,7 @@ function admit(frame: Uint8Array): void {
 		stats.lost++;
 		return;
 	}
-	if (queue.length >= params.limit) {
+	if (queue.length + inBacklog.length >= params.limit) {
 		stats.tailDropped++;
 		return;
 	}
@@ -106,7 +106,7 @@ function admit(frame: Uint8Array): void {
 		while (i > 0 && (queue[i - 1]?.due ?? 0) > due) i--;
 		queue.splice(i, 0, { due, frame });
 	} else queue.push({ due, frame });
-	stats.maxQueued = Math.max(stats.maxQueued, queue.length);
+	stats.maxQueued = Math.max(stats.maxQueued, queue.length + inBacklog.length);
 	if (timer && queue[0]?.due === due) {
 		clearTimeout(timer);
 		timer = null;
@@ -165,13 +165,16 @@ const inServer = listen(opt.in, {
 			if (!b) break;
 			const n = s.write(b);
 			if (n < b.length) {
-				inBacklog[0] = b.subarray(n);
+				inBacklog[0] = b.subarray(Math.max(0, n));
 				return;
 			}
 			inBacklog.shift();
+			stats.framesOut++;
 		}
 	},
 	close() {
+		stats.noIn += inBacklog.length;
+		inBacklog = [];
 		inSock = null;
 	},
 });
@@ -200,7 +203,7 @@ for await (const chunk of Bun.stdin.stream()) {
 				reply({ params });
 			} else if (msg.stats) {
 				const cpu = process.cpuUsage();
-				reply({ stats: { ...stats, queued: queue.length, cpuUserUs: cpu.user, cpuSystemUs: cpu.system }, params });
+				reply({ stats: { ...stats, queued: queue.length + inBacklog.length, cpuUserUs: cpu.user, cpuSystemUs: cpu.system }, params });
 			} else if (msg.pause !== undefined) {
 				paused = msg.pause;
 				const s = outSock as Socket<undefined> | null;

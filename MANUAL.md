@@ -1888,6 +1888,12 @@ is unset.
 - **Per-instance CHR credentials**: file in the user config dir
   (`~/.config/quickchr/com.quickchr.instance.json`; not the OS keychain — a
   Keychain dialog hangs in non-TTY contexts like tests and CI).
+  Entries are keyed by the absolute data directory and machine name, so the same name
+  in two data trees has independent credentials. Legacy name-only entries remain readable
+  for booted guests in the default tree. Re-supply any legacy pending user with
+  `start --add-user`; for a booted guest under `QUICKCHR_DATA_DIR`, use
+  `saveInstanceCredentials()` with its existing login. Pending provisioning and custom
+  data trees never borrow a legacy entry of unknown origin.
 - **MikroTik.com web account** (for license operations): explicit flags /
   `LicenseOptions` first, then both `MIKROTIK_WEB_ACCOUNT` and
   `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), then `Bun.secrets` (OS keychain) whenever the runtime
