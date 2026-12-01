@@ -339,7 +339,8 @@ export interface MachineConfig {
 	/** Install all packages from all_packages.zip on first boot. */
 	installAllPackages?: boolean | undefined;
 	deviceMode?: DeviceModeOptions | undefined;
-	user?: { name: string; password: string } | undefined;
+	/** passwordStored marks an externalized password; its display placeholder is never user data. */
+	user?: { name: string; password: string; passwordStored?: true | undefined } | undefined;
 	disableAdmin?: boolean | undefined;
 	/** Managed-login intent, recorded at `add()`/`start()`. Same rule as
 	 *  {@link StartOptions.secureLogin}: only an explicit `true` creates the account. */

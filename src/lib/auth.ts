@@ -8,7 +8,7 @@
  */
 
 import type { MachineState } from "./types.ts";
-import { getInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { getInstanceCredentials, isStoredUser } from "./credentials.ts";
 
 export interface ResolvedAuth {
 	/** HTTP Basic Authorization header value. */
@@ -49,7 +49,7 @@ export function resolveAuth(
 	}
 
 	if (state.user) {
-		if (state.user.password === STORED_IN_SECRETS_PASSWORD) {
+		if (isStoredUser(state.user)) {
 			const stored = getInstanceCredentials(state.name);
 			if (stored) {
 				return {
@@ -90,7 +90,7 @@ export function resolveCreds(
 ): ResolvedCreds {
 	if (user !== undefined) return { user, password: password ?? "" };
 	if (state.user) {
-		if (state.user.password === STORED_IN_SECRETS_PASSWORD) {
+		if (isStoredUser(state.user)) {
 			const stored = getInstanceCredentials(state.name);
 			if (stored) return { user: stored.user, password: stored.password };
 		}

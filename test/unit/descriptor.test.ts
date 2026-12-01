@@ -9,6 +9,7 @@ import { QUICKCHR_DESCRIPTOR_VERSION } from "../../src/lib/types.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-descriptor-test");
 const originalDataDir = process.env.QUICKCHR_DATA_DIR;
+const originalHome = process.env.HOME;
 
 function baseState(name: string, overrides: Partial<MachineState> = {}): MachineState {
 	const machineDir = join(TEST_DIR, "machines", name);
@@ -51,9 +52,12 @@ beforeEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
 	mkdirSync(TEST_DIR, { recursive: true });
 	process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+	process.env.HOME = join(TEST_DIR, "home");
 });
 
 afterEach(() => {
+	if (originalHome === undefined) delete process.env.HOME;
+	else process.env.HOME = originalHome;
 	if (originalDataDir === undefined) {
 		delete process.env.QUICKCHR_DATA_DIR;
 	} else {

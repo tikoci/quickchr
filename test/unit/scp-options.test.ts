@@ -69,7 +69,7 @@ describe("scpOptions (#229)", () => {
 	});
 
 	test("stored credentials for another user do not get the managed key", async () => {
-		const state = seedState({ user: { name: "quickchr", password: STORED_IN_SECRETS_PASSWORD } });
+		const state = seedState({ user: { name: "quickchr", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true } });
 		saveInstanceCredentials(NAME, "ops", "OpsPass1");
 		const opts = await scpOptions(state, 9102);
 		expect(opts.user).toBe("ops");

@@ -18,6 +18,7 @@ import type { MachineState } from "../../src/lib/types.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-refresh-machine-state");
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
+const origHome = process.env.HOME;
 
 function machine(overrides: Partial<MachineState> = {}): MachineState {
 	return {
@@ -43,9 +44,12 @@ beforeEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
 	mkdirSync(TEST_DIR, { recursive: true });
 	process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+	process.env.HOME = join(TEST_DIR, "home");
 });
 
 afterEach(() => {
+	if (origHome === undefined) delete process.env.HOME;
+	else process.env.HOME = origHome;
 	rmSync(TEST_DIR, { recursive: true, force: true });
 	if (origDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
 	else process.env.QUICKCHR_DATA_DIR = origDataDir;

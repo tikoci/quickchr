@@ -19,7 +19,7 @@ const CREATE_FLAGS = [
 	"add-network", "network",
 	"boot-disk-format", "boot-size", "add-disk",
 	"device-mode", "device-mode-enable", "device-mode-disable",
-	"add-user", "disable-admin", "secure-login", "identity",
+	"add-user", "add-user-password-file", "disable-admin", "secure-login", "identity",
 	"license-level",
 	"qemu-arg",
 ] as const;
@@ -28,7 +28,7 @@ const CREATE_FLAGS = [
 const START_ONLY_FLAGS = [
 	"all", "dry-run", "wait", "background", "bg", "fg", "foreground",
 	"timeout-extra", "frozen",
-	"license-account", "license-password",
+	"license-account", "license-password", "license-account-file", "license-password-file",
 ] as const;
 
 /** `set` applies a change to a machine that has already booted, so it takes the
@@ -40,7 +40,7 @@ const START_ONLY_FLAGS = [
  *  boolean and would otherwise reach "Nothing to set", which blames the user for the
  *  wrong thing. */
 const SET_ONLY_FLAGS = [
-	"name", "license", "level", "account", "password",
+	"name", "license", "level", "account", "password", "account-file", "password-file",
 	"package",
 	"device-mode", "device-mode-enable", "device-mode-disable",
 	"qemu-arg", "clear-qemu-args",
@@ -82,16 +82,16 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"add-network",
 	"boot-disk-format", "boot-size", "add-disk",
 	"device-mode", "device-mode-enable", "device-mode-disable",
-	"add-user", "timeout-extra",
+	"add-user", "add-user-password-file", "timeout-extra",
 	// `--no-identity` only; declared value-taking so `--identity lab1` cannot fall
 	// through to the positional machine name (#164/#265), and rejected by name.
 	"identity",
-	"license-level", "license-account", "license-password",
+	"license-level", "license-account", "license-password", "license-account-file", "license-password-file",
 	"qemu-arg",
 	// exec / qga / console
 	"via", "user", "password", "timeout", "path", "data", "script",
 	// set --license / --package / --receive / --link
-	"account", "level", "package", "no-receive", "link",
+	"account", "account-file", "password-file", "level", "package", "no-receive", "link",
 	// networks sockets create
 	"mode", "port", "group",
 	// completions / logs

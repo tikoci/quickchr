@@ -81,7 +81,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -515,11 +515,11 @@ const MISSING_LICENSE_CREDENTIALS =
  *  credentials cannot be found. */
 async function resolveLicenseInput(input: LicenseInput): Promise<LicenseOptions | null> {
 	const opts: LicenseOptions = typeof input === "string" ? { level: input } : { ...input };
-	if (opts.account && opts.password) return opts;
+	if (opts.account !== undefined || opts.password !== undefined) return { ...opts, ...licenseCredentialInputs(opts) };
 	const stored = await getStoredCredentials();
 	if (stored) {
-		if (!opts.account) opts.account = stored.account;
-		if (!opts.password) opts.password = stored.password;
+		opts.account = stored.account;
+		opts.password = stored.password;
 		return opts;
 	}
 	return null;
@@ -571,17 +571,35 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	if (!existsSync(imgPath)) {
 		throw new QuickCHRError("MACHINE_NOT_FOUND", `Cached image not found: ${imgPath}`);
 	}
-	// Drop boot.qcow2 and the extra disks, then rebuild the boot disk from the cache.
-	// A raw disk.img is replaced atomically. On a qcow2 machine, disk.img is the unused
-	// raw copy machines created before 0.5.1 kept: the new boot.qcow2 is converted from
-	// the cache, so the copy goes too (#199).
-	const format = bootDiskFormatOf(state);
-	cleanDiskFiles(state.machineDir);
-	await writeBootDisk(state.machineDir, imgPath, format, state.bootSize);
-	if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
-	await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
-
+	// Before any disk is touched: a credential store that cannot be updated (unreadable
+	// or invalid JSON is STATE_ERROR) must fail the reset while the guest and its record
+	// still agree, not after the disk is already factory-fresh (#323). A disk step that
+	// fails before the guest's boot disk is gone puts the login back, since that guest
+	// survives; once the disk is erased, the login is stale and stays deleted.
+	const credentials = getInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
+	let guestErased = false;
+	try {
+		// Drop boot.qcow2 and the extra disks, then rebuild the boot disk from the cache.
+		// A raw disk.img is replaced atomically. On a qcow2 machine, disk.img is the unused
+		// raw copy machines created before 0.5.1 kept: the new boot.qcow2 is converted from
+		// the cache, so the copy goes too (#199).
+		const format = bootDiskFormatOf(state);
+		cleanDiskFiles(state.machineDir);
+		// A qcow2 boot disk is deleted above (if the unlink worked: cleanDiskFiles()
+		// ignores failures); a raw disk.img only when it is replaced.
+		if (format === "qcow2" && !existsSync(join(state.machineDir, "boot.qcow2"))) guestErased = true;
+		await writeBootDisk(state.machineDir, imgPath, format, state.bootSize);
+		guestErased = true;
+		if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
+		await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
+	} catch (err) {
+		if (credentials && !guestErased) {
+			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the reset error says what failed */ }
+		}
+		throw err;
+	}
+
 	// The managed keypair authenticated to the account factory reset erased,
 	// so it is dead credential material sitting in the machine dir. Removing
 	// it also keeps a future re-provision viable: `ssh-keygen -f <path>` on an
@@ -847,9 +865,20 @@ async function removeUnderLock(state: MachineState): Promise<void> {
 		await stopQemu(state.pid);
 	}
 	unregisterSocketMembers(state);
-	// Clean up stored instance credentials
+	// Credentials go while the machine lock still guards the name: once removeState()
+	// frees it, a same-named `add` may store its own. A removal that fails leaves the
+	// machine, so its login comes back with it — for a never-booted machine the store
+	// holds the only copy of the pending `--add-user` password (#323).
+	const credentials = getInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
-	removeState(state.name);
+	try {
+		removeState(state.name);
+	} catch (err) {
+		if (credentials) {
+			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the removal error says what failed */ }
+		}
+		throw err;
+	}
 }
 
 /** The body of `clean()`, for a caller that already holds the machine lock. */
@@ -967,7 +996,7 @@ function createInstance(state: MachineState): ChrInstance {
 		// literal sentinel string as the "password". Don't report available:true (or leak
 		// the sentinel as a usable password) off that unresolvable case either, regardless
 		// of disableAdmin.
-		const sentinelUnresolvable = state.user?.password === STORED_IN_SECRETS_PASSWORD && !storedCreds;
+		const sentinelUnresolvable = isStoredUser(state.user) && !storedCreds;
 		const credentialsAvailable = !disableAdminLockout && !sentinelUnresolvable;
 		// Port forwards ride on QEMU user-mode hostfwd. A machine with no user-mode NIC
 		// (`networks: []`, or only shared/bridged/socket NICs) still has `state.ports`
@@ -1752,17 +1781,18 @@ export function credentialShareMs(timeoutMs: number, candidateCount: number, hav
  *  fresh and answers only to `admin` with an empty password, while a relaunch of
  *  an already-provisioned machine needs its stored credentials. Rather than
  *  guess, candidates are tried in order and the first that reaches a prompt is
- *  reused for the rest of the snapshot. */
-function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: string[] } | null {
+ *  reused for the rest of the snapshot. Exported for tests. */
+export function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: string[] } | null {
 	if (!channelFileExists(channelPath(state.machineDir, "serial"))) return null;
 
 	// Order matters only for speed — a wrong candidate costs a ~15 s login timeout
-	// before the next is tried. Stored credentials are the strongest evidence the
-	// machine is provisioned (provisioning stores them on success), so they lead;
-	// factory admin comes next because a cleaned machine has neither (`clean()`
-	// clears both the stored credentials and `state.user`), leaving `state.user`
-	// as the weakest case: a user configured on the machine but never provisioned
-	// onto the guest.
+	// before the next is tried. Stored credentials usually mean the machine is
+	// provisioned (provisioning stores them on success), so they lead. The exception
+	// is a pending `--add-user` password: `saveMachine()` stores it from `add` on
+	// (#323), before any provisioning has landed on this disk, so the account does
+	// not exist on the guest yet and factory admin must go first. A cleaned machine
+	// has neither (`clean()` clears both the stored credentials and `state.user`).
+	// An inline `state.user` that was never stored is the weakest case.
 	const candidates: { user: string; password: string }[] = [];
 	// Guarded even though secrets.ts already swallows unreadable/corrupt stores:
 	// this runs on the BOOT_TIMEOUT path *before* captureBootFailure(), so
@@ -1772,9 +1802,11 @@ function bootFailureGuestExec(state: MachineState): { exec: GuestExec; users: st
 	try {
 		stored = getInstanceCredentials(state.name);
 	} catch { /* no stored credentials — fall through to the other candidates */ }
-	if (stored) candidates.push(stored);
+	const pending = stored !== null && !state.provisioning && isStoredUser(state.user) && stored.user === state.user?.name;
+	if (stored && !pending) candidates.push(stored);
 	candidates.push({ user: "admin", password: "" });
-	if (state.user && state.user.name !== "admin" && state.user.password !== STORED_IN_SECRETS_PASSWORD) {
+	if (stored && pending) candidates.push(stored);
+	if (state.user && state.user.name !== "admin" && !isStoredUser(state.user)) {
 		candidates.push({ user: state.user.name, password: state.user.password });
 	}
 
@@ -3555,7 +3587,7 @@ export class QuickCHR {
 				// descriptor reads to advertise SSH private-key batch auth (only when verified).
 				const current = loadMachine(machineState.name);
 				if (current) {
-					if (result.user) current.user = { name: result.user.name, password: STORED_IN_SECRETS_PASSWORD };
+					if (result.user) current.user = { name: result.user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
 					if (result.managedSshKey) current.managedSshKey = result.managedSshKey;
 					saveMachine(current);
 				}
@@ -3662,6 +3694,13 @@ export class QuickCHR {
 		// the same failed first boot as a provisioning error, and resets the same way
 		// instead of deleting what `add` recorded (#182).
 		const beforeLaunch = isProvisioningWindowOpen(state) ? structuredClone(state) : undefined;
+		// Keep the original pending value in memory before provisioning can replace it.
+		// If it was already missing, an explicit user request may repair it; rollback
+		// then restores that original missing-secret state rather than inventing one.
+		if (beforeLaunch?.user && isStoredUser(beforeLaunch.user)) {
+			const stored = getInstanceCredentials(state.name);
+			if (stored?.user === beforeLaunch.user.name) beforeLaunch.user = { name: stored.user, password: stored.password };
+		}
 		const bootFailureCleanup: BootFailureCleanup = beforeLaunch
 			? { kind: "reset-first-boot", restore: beforeLaunch }
 			: { kind: "preserve-existing" };
@@ -3904,7 +3943,11 @@ export class QuickCHR {
 			// leaves the machine directory in place, so a retry of remove finishes the job.
 			// Links it already finished with stay released, and an auto-created link it
 			// emptied may already be gone.
-			releaseSocketMemberships(sameMachineDir(name));
+			const matchesDirectory = sameMachineDir(name);
+			releaseSocketMemberships(matchesDirectory);
+			// Match credential keys before removing the directory: case aliases and
+			// symlinks may name this same orphan, while distinct directories stay apart.
+			deleteMatchingInstanceCredentials(matchesDirectory);
 			removeState(name);
 			return true;
 		} finally {

@@ -52,6 +52,7 @@ async function runQuickchr(args: string[]) {
 			...process.env,
 			PATH: `${STUB_BIN}${delimiter}${process.env.PATH ?? ""}`,
 			QUICKCHR_DATA_DIR: TEST_DIR,
+			HOME: join(TEST_DIR, "home"),
 			NO_COLOR: "1",
 			QUICKCHR_NO_PROMPT: "1",
 		},

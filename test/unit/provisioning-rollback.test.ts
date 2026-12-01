@@ -65,7 +65,7 @@ function seedHalfProvisioned(): { instance: ChrInstance; restore: MachineState }
 	writeFileSync(join(dir, "ssh", "id_ed25519"), "KEY FOR A HALF-CREATED ACCOUNT");
 	saveMachine({
 		...restore,
-		user: { name: "ops", password: STORED_IN_SECRETS_PASSWORD },
+		user: { name: "ops", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true },
 		lastStartedAt: "2026-10-21T00:01:00.000Z",
 		lastBootMs: 31_000,
 		status: "stopped",
@@ -119,14 +119,14 @@ describe("rollbackFailedProvisioning — add()-created machine", () => {
 		expect(isProvisioningWindowOpen(after)).toBe(true);
 		// The intent is the point: a plain `start` has to find it again.
 		expect(after.installAllPackages).toBe(true);
-		expect(after.user).toEqual({ name: "ops", password: "OpsPass1" });
+		expect(after.user).toEqual({ name: "ops", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true });
 		expect(after.disableAdmin).toBe(true);
 	});
 
-	test("drops credential material for the erased guest account", async () => {
+	test("keeps pending credentials for retry and drops the erased guest SSH key", async () => {
 		const { instance, restore } = seedHalfProvisioned();
 		await rollbackFailedProvisioning(instance, restore);
-		expect(getInstanceCredentials(NAME)).toBeNull();
+		expect(getInstanceCredentials(NAME)).toEqual({ user: "ops", password: "OpsPass1" });
 		expect(existsSync(join(machineDir(), "ssh"))).toBe(false);
 	});
 

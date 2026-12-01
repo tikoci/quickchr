@@ -47,7 +47,7 @@
  * helpers in quickchr.ts rather than the public methods.
  */
 
-import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachinesDir } from "./state.ts";
@@ -73,6 +73,7 @@ export type LockOperation =
 	| "remove-orphan"
 	| "allocate"
 	| "storage"
+	| "credentials"
 	| "link";
 
 /** Resources a machine creation has claimed but not yet persisted in `machine.json`.
@@ -259,11 +260,26 @@ function ensureLockDir(lockDir: string): void {
 }
 
 /** Publish `content` at `path` only if nothing is there. Written to a temp file and
- *  `link()`ed into place, so the file never exists half-written. */
+ *  `link()`ed into place, so the file never exists half-written.
+ *
+ *  Records are readable by everyone, whatever the umask. They hold a pid, an operation
+ *  and a token, nothing secret, and every process that shares a lock must be able to
+ *  judge its holder: under `umask 077`, a record `sudo quickchr` wrote was readable
+ *  only by root, and the owner's next write found the lock held forever (#323). */
 function linkNew(path: string, content: string): boolean {
 	const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
 	try {
-		writeFileSync(tmp, content);
+		// Through the descriptor this call created exclusively, never the path: under
+		// `sudo quickchr` the directory belongs to another account, which could swap the
+		// name between a close and a path-based chmod. The create mode is masked by the
+		// umask, so the descriptor sets it outright.
+		const fd = openSync(tmp, "wx", 0o644);
+		try {
+			if (process.platform !== "win32") fchmodSync(fd, 0o644);
+			// writeFileSync loops until every byte is written or throws; a bare writeSync
+			// may write part of it and would publish a truncated record.
+			writeFileSync(fd, content, "utf8");
+		} finally { closeSync(fd); }
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code === "ENOENT") throw missing(dirname(path));
 		throw e;
