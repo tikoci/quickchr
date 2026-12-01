@@ -5,7 +5,7 @@
  * that membership too, or the link can never be removed.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -18,8 +18,9 @@ import {
 	joinNamedSocket,
 	releaseSocketMemberships,
 	removeNamedSocket,
+	removeSocketMember,
 } from "../../src/lib/socket-registry.ts";
-import { getMachineDir } from "../../src/lib/state.ts";
+import { getMachineDir, storedSpelling } from "../../src/lib/state.ts";
 
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 const isWindows = process.platform === "win32";
@@ -108,7 +109,7 @@ describe("removeOrphan releases named-socket membership (#350)", () => {
 		// succeeds instead of naming the removed machine forever.
 		_resetSocketCache();
 		expect(() => removeNamedSocket("lab")).toThrow(/in use by lab-a —/);
-		releaseSocketMemberships("lab-a");
+		removeSocketMember("lab", "lab-a"); // the normal stop/remove path
 		expect(removeNamedSocket("lab")).toBe(true);
 		expect(getNamedSocket("lab")).toBeUndefined();
 	});
@@ -209,5 +210,76 @@ describe("releaseSocketMemberships", () => {
 		expect(releaseSocketMemberships("orphan")).toEqual([]);
 		expect(existsSync(file)).toBe(true);
 		expect(readFileSync(file, "utf8")).toBe(before);
+	});
+});
+
+describe("removeOrphan refuses, deleting nothing, when the registry can't be read (#351 review)", () => {
+	const linkFile = (name: string) => join(getSocketRegistryDir(), `${name}.json`);
+
+	test("an entry that isn't valid JSON is STATE_ERROR, and a retry works once it's fixed", () => {
+		createNamedSocket("good", { mode: "dgram" });
+		const dir = halfStarted("orphan", ["good"]);
+		writeFileSync(linkFile("broken"), "{ not json");
+
+		const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("broken.json");
+		expect(existsSync(dir)).toBe(true);
+
+		rmSync(linkFile("broken"));
+		expect(QuickCHR.removeOrphan("orphan")).toBe(true);
+		expect(existsSync(dir)).toBe(false);
+		_resetSocketCache();
+		expect(getNamedSocket("good")?.members).toEqual([]);
+	});
+
+	test("a file that isn't a named-socket record is STATE_ERROR, not a TypeError", () => {
+		const dir = halfStarted("orphan", []);
+		mkdirSync(getSocketRegistryDir(), { recursive: true });
+		writeFileSync(linkFile("stray"), "{}");
+
+		const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("stray.json");
+		expect(existsSync(dir)).toBe(true);
+	});
+
+	test("a record whose name isn't its filename is STATE_ERROR, and its membership is untouched", () => {
+		const dir = halfStarted("orphan", ["shared"]);
+		const stored = JSON.parse(readFileSync(linkFile("shared"), "utf8")) as { name: string };
+		stored.name = "typo";
+		writeFileSync(linkFile("shared"), JSON.stringify(stored, null, "\t"));
+
+		const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain('names the link "typo"');
+		expect(existsSync(dir)).toBe(true);
+		expect((JSON.parse(readFileSync(linkFile("shared"), "utf8")) as { members: string[] }).members).toEqual(["orphan"]);
+	});
+
+	// Permissions can't make a directory unreadable on Windows, or for root.
+	test.skipIf(isWindows || process.getuid?.() === 0)("an unreadable registry directory is STATE_ERROR", () => {
+		const dir = halfStarted("orphan", ["shared"]);
+		chmodSync(getSocketRegistryDir(), 0o000);
+		try {
+			const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+			expect(err.code).toBe("STATE_ERROR");
+			expect(existsSync(dir)).toBe(true);
+		} finally {
+			chmodSync(getSocketRegistryDir(), 0o755);
+		}
+	});
+});
+
+describe("storedSpelling", () => {
+	test("an exact match wins, even beside a case variant", () => {
+		expect(storedSpelling("lab-b", ["LAB-B", "lab-b"])).toBe("lab-b");
+	});
+	test("with no exact match, a single case-insensitive match is the stored spelling", () => {
+		expect(storedSpelling("LAB-B", ["lab-a", "lab-b"])).toBe("lab-b");
+	});
+	test("no match, or more than one, leaves the name as given", () => {
+		expect(storedSpelling("lab-c", ["lab-a", "lab-b"])).toBe("lab-c");
+		expect(storedSpelling("Lab", ["lab", "LAB"])).toBe("Lab");
 	});
 });

@@ -1097,14 +1097,19 @@ and before `removeState()`, while the machine lock is still held: once the direc
 gone the name is free, and a new machine of the same name could join a link first and
 lose its claim.
 
-**Not done: treating a member that names no machine as stale.** A link already stuck by a
-removal before this fix still lists a machine that has no directory at all, and
-`networks sockets remove` still refuses it. Dropping such members inside
-`removeNamedSocket()` would be safe for quickchr's own starts — `start()` holds the
-machine directory and its lock before it joins a link — but `removeNamedSocket()` is
-public library API (#336) whose contract is "refuses while any member is listed", and
-the registry does not otherwise know what a member name refers to. That is left as a
-separate decision rather than folded into this fix.
+The scan is strict, because a link it can't read is a link it can't clear: deciding "this
+entry doesn't list the machine" from an unreadable or invalid record, then deleting the
+directory, recreates #350. So links are enumerated by filename (a record's own `name` field
+is not its identity), each is read under its lock straight from disk, and a registry
+directory or entry that can't be read, isn't JSON, isn't a named-socket record, or names a
+different link throws `STATE_ERROR` before anything is deleted. A missing registry or a
+vanished entry is still benign. On a case-insensitive filesystem the caller's `LAB-B` opens
+the `lab-b` directory, so the release uses the directory's stored spelling, which is the
+one `start()` registered.
+
+**Links already stuck** by a removal before this fix still list a machine that has no
+directory at all. #352 settles that separately: such members are pruned when a link is
+removed or joined, and `doctor` reports them.
 
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 

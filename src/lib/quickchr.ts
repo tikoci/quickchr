@@ -54,6 +54,7 @@ import {
 	listUnreadableMachines,
 	removeMachine as removeState,
 	getMachineDir,
+	storedMachineName,
 	getMachinesDir,
 	listMachineNames,
 	isOrphanMachineDir,
@@ -3836,9 +3837,17 @@ export class QuickCHR {
 			// never be removed (#350). Released here, after the liveness refusals and
 			// while the machine lock is still held: once removeState() frees the name, a
 			// new machine with the same name could join a link before this ran, and would
-			// lose its own claim. A release that throws deletes nothing, so a retry of
-			// remove finishes the job.
-			releaseSocketMemberships(name);
+			// lose its own claim.
+			//
+			// The registry holds the spelling start() used, which is the directory's. On a
+			// case-insensitive filesystem the caller's `LAB-B` opens the `lab-b` directory,
+			// so release under the stored spelling.
+			//
+			// A release that throws (an unreadable or invalid registry entry is STATE_ERROR)
+			// leaves the machine directory in place, so a retry of remove finishes the job.
+			// Links it already finished with stay released, and an auto-created link it
+			// emptied may already be gone.
+			releaseSocketMemberships(storedMachineName(name));
 			removeState(name);
 			return true;
 		} finally {
