@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
-import { assertValidResourceName, assertPathSafeName } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
 
 /** Transport a named socket uses to carry guest frames.
  *
@@ -746,7 +746,7 @@ function readEntryStrict(name: string): SocketEntry | undefined {
 	const bad = (why: string) =>
 		new QuickCHRError(
 			"STATE_ERROR",
-			`Named socket registry file ${path} ${why}, so quickchr can't tell whether it lists the machine being removed. Nothing was deleted.`,
+			`Named socket registry file ${path} ${why}, so quickchr can't tell whether it lists the machine being removed. ${KEPT}`,
 			`Fix or delete ${path}, then run the command again.`,
 		);
 	let text: string;
@@ -782,7 +782,9 @@ function readEntryStrict(name: string): SocketEntry | undefined {
  *  failure to read it throws `STATE_ERROR`. On Windows a scan can miss a file this process
  *  wrote moments ago, so those are added from this process's record of its writes. */
 function registryNamesStrict(): string[] {
-	const dir = getSocketRegistryDir();
+	// The path only: getSocketRegistryDir() creates the directory, which throws a raw
+	// EEXIST when something that isn't a directory sits at that path.
+	const dir = join(getDataDir(), "networks");
 	let files: string[] = [];
 	try {
 		files = readdirSync(dir);
@@ -790,25 +792,41 @@ function registryNamesStrict(): string[] {
 		if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
 			throw new QuickCHRError(
 				"STATE_ERROR",
-				`The named socket registry ${dir} can't be read (${(e as Error).message}), so quickchr can't tell which links list the machine being removed. Nothing was deleted.`,
+				`The named socket registry ${dir} can't be read (${(e as Error).message}), so quickchr can't tell which links list the machine being removed. ${KEPT}`,
+				`Make ${dir} a readable directory again (or move it aside if it isn't one), then run the command again.`,
 			);
 		}
 	}
-	const names = new Set(files.filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length)));
+	const names = new Set<string>();
+	for (const file of files) {
+		if (!file.endsWith(".json")) continue;
+		const name = file.slice(0, -".json".length);
+		if (!isPathSafeName(name)) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Named socket registry file ${join(dir, file)} has no valid link name, so quickchr can't tell whether it lists the machine being removed. ${KEPT}`,
+				`Delete or rename ${join(dir, file)}, then run the command again.`,
+			);
+		}
+		names.add(name);
+	}
 	for (const name of _writtenAt.keys()) if (recentOwnWrite(name)) names.add(name);
 	return [...names];
 }
 
-/** Drop `machineName` from one link if that link, re-read under its own lock, holds it.
- *  Returns whether it did. A link that doesn't hold the name is left exactly as it is —
- *  including an empty auto-created one, which only its own members' removal deletes. */
-function releaseFromEntry(name: string, machineName: string): boolean {
+/** What a failed strict cleanup leaves: the machine is kept; links already released stay so. */
+const KEPT = "The machine directory was kept; any link already released before this one stays released.";
+
+/** Drop every member `match` accepts from one link, if that link, re-read under its own
+ *  lock, holds any. Returns whether it did. A link that holds none is left exactly as it
+ *  is — including an empty auto-created one, which only its own members' removal deletes. */
+function releaseFromEntry(name: string, match: (member: string) => boolean): boolean {
 	return withEntryLock(name, () => {
 		const entry = readEntryStrict(name);
-		if (!entry || (!entry.members.includes(machineName) && !entry.endpoints?.includes(machineName))) return false;
-		entry.members = entry.members.filter((m) => m !== machineName);
+		if (!entry || (!entry.members.some(match) && !entry.endpoints?.some((m) => m !== null && match(m)))) return false;
+		entry.members = entry.members.filter((m) => !match(m));
 		if (entry.endpoints) {
-			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));
+			entry.endpoints = entry.endpoints.map((m) => (m !== null && match(m) ? null : m));
 		}
 		if (entry.members.length === 0 && entry.autoCreated) removeEntry(name);
 		else saveEntry(entry);
@@ -816,8 +834,10 @@ function releaseFromEntry(name: string, machineName: string): boolean {
 	});
 }
 
-/** Drop `machineName` from every named socket that lists it, as a member or as an
- *  endpoint holder. Returns the names of the links it was dropped from.
+/** Drop a machine from every named socket that lists it, as a member or as an endpoint
+ *  holder. `machine` is its name, or a predicate for callers that must match every name
+ *  that refers to one machine directory (case aliases, #351 review). Returns the names of
+ *  the links it was dropped from.
  *
  *  For a machine with no readable `machine.json` (#350): `start()` joins its links
  *  before it first saves state, so a start killed in between leaves a directory that
@@ -829,11 +849,13 @@ function releaseFromEntry(name: string, machineName: string): boolean {
  *
  *  Throws `STATE_ERROR` when the registry or any entry can't be read or isn't a valid
  *  record. Callers that delete the machine afterwards must let that propagate, so the
- *  machine stays and the cleanup can be retried once the registry is fixed. */
-export function releaseSocketMemberships(machineName: string): string[] {
+ *  machine directory stays and the cleanup can be retried once the registry is fixed;
+ *  links released before the bad entry was reached stay released. */
+export function releaseSocketMemberships(machine: string | ((member: string) => boolean)): string[] {
+	const match = typeof machine === "string" ? (m: string) => m === machine : machine;
 	const released: string[] = [];
 	for (const name of registryNamesStrict()) {
-		if (releaseFromEntry(name, machineName)) released.push(name);
+		if (releaseFromEntry(name, match)) released.push(name);
 	}
 	return released;
 }

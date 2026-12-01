@@ -1101,11 +1101,16 @@ The scan is strict, because a link it can't read is a link it can't clear: decid
 entry doesn't list the machine" from an unreadable or invalid record, then deleting the
 directory, recreates #350. So links are enumerated by filename (a record's own `name` field
 is not its identity), each is read under its lock straight from disk, and a registry
-directory or entry that can't be read, isn't JSON, isn't a named-socket record, or names a
-different link throws `STATE_ERROR` before anything is deleted. A missing registry or a
-vanished entry is still benign. On a case-insensitive filesystem the caller's `LAB-B` opens
-the `lab-b` directory, so the release uses the directory's stored spelling, which is the
-one `start()` registered.
+directory or entry that can't be read, isn't JSON, isn't a named-socket record, has no valid
+link name, or names a different link throws `STATE_ERROR` before the machine directory is
+deleted. Links released before the bad entry was reached stay released. A missing registry or
+a vanished entry is still benign.
+
+Claims are matched by the directory they name, not by spelling: a registry member counts as
+this machine when its machine directory is the same device and inode. On a case-insensitive
+filesystem `LAB-B` and `lab-b` open one directory, and a start can claim a link under either
+spelling, so both are released. On a case-sensitive one they are two directories, and the
+other machine's claim is kept.
 
 **Links already stuck** by a removal before this fix still list a machine that has no
 directory at all. #352 settles that separately: such members are pruned when a link is

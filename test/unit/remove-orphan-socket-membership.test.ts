@@ -5,7 +5,7 @@
  * that membership too, or the link can never be removed.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -20,7 +20,7 @@ import {
 	removeNamedSocket,
 	removeSocketMember,
 } from "../../src/lib/socket-registry.ts";
-import { getMachineDir, storedSpelling } from "../../src/lib/state.ts";
+import { getMachineDir } from "../../src/lib/state.ts";
 
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 const isWindows = process.platform === "win32";
@@ -271,15 +271,60 @@ describe("removeOrphan refuses, deleting nothing, when the registry can't be rea
 	});
 });
 
-describe("storedSpelling", () => {
-	test("an exact match wins, even beside a case variant", () => {
-		expect(storedSpelling("lab-b", ["LAB-B", "lab-b"])).toBe("lab-b");
+describe("removeOrphan matches claims by directory, not spelling (#351 review)", () => {
+	// A case-insensitive filesystem opens `lab-b` for `LAB-B`, and a start can claim a link
+	// under either spelling. A symlink makes the same alias on a case-sensitive test host.
+	test.skipIf(isWindows)("releases a claim made under another name for the same directory", () => {
+		createNamedSocket("two", { mode: "dgram" });
+		const dir = halfStarted("lab-b", ["one"]);
+		symlinkSync(dir, getMachineDir("LAB-B"));
+		addSocketMember("two", "LAB-B");
+		try {
+			expect(QuickCHR.removeOrphan("lab-b")).toBe(true);
+			_resetSocketCache();
+			expect(getNamedSocket("two")?.members).toEqual([]);
+			expect(getNamedSocket("two")?.endpoints).toEqual([null, null]);
+			// The auto-created link held only lab-b, so it went with it.
+			expect(getNamedSocket("one")).toBeUndefined();
+		} finally {
+			rmSync(getMachineDir("LAB-B"), { force: true });
+		}
 	});
-	test("with no exact match, a single case-insensitive match is the stored spelling", () => {
-		expect(storedSpelling("LAB-B", ["lab-a", "lab-b"])).toBe("lab-b");
+
+	test("keeps a claim by a different directory whose name differs only in case", () => {
+		halfStarted("lab-b", ["one"]);
+		const other = getMachineDir("LAB-B");
+		if (existsSync(other)) return; // a case-insensitive filesystem: one directory, covered above
+		mkdirSync(other, { recursive: true });
+		addSocketMember("one", "LAB-B");
+
+		expect(QuickCHR.removeOrphan("lab-b")).toBe(true);
+		_resetSocketCache();
+		expect(getNamedSocket("one")?.members).toEqual(["LAB-B"]);
 	});
-	test("no match, or more than one, leaves the name as given", () => {
-		expect(storedSpelling("lab-c", ["lab-a", "lab-b"])).toBe("lab-c");
-		expect(storedSpelling("Lab", ["lab", "LAB"])).toBe("Lab");
+});
+
+describe("removeOrphan reports a malformed registry as STATE_ERROR (#351 review)", () => {
+	test("a file where the registry directory should be", () => {
+		const dir = halfStarted("orphan", []);
+		const registry = join(process.env.QUICKCHR_DATA_DIR ?? "", "networks");
+		rmSync(registry, { recursive: true, force: true });
+		writeFileSync(registry, "not a directory");
+
+		const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("machine directory was kept");
+		expect(existsSync(dir)).toBe(true);
+		rmSync(registry);
+	});
+
+	test("a registry file with no valid link name", () => {
+		const dir = halfStarted("orphan", ["good"]);
+		writeFileSync(join(getSocketRegistryDir(), ".json"), "{}");
+
+		const err = errorOf(() => QuickCHR.removeOrphan("orphan"));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain(".json");
+		expect(existsSync(dir)).toBe(true);
 	});
 });

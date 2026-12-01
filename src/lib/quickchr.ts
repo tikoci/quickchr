@@ -54,7 +54,6 @@ import {
 	listUnreadableMachines,
 	removeMachine as removeState,
 	getMachineDir,
-	storedMachineName,
 	getMachinesDir,
 	listMachineNames,
 	isOrphanMachineDir,
@@ -118,7 +117,7 @@ import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
 import { admitStorage, estimateMachineCreation, formatQuickchrUsage, getQuickchrStorageReport } from "./storage.ts";
 import { pinCacheEntries } from "./storage-lease.ts";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { acquireLock, acquireLockNow, allocationLockPath, legacyMachineLockPath, listReservations, machineLockPath, type HeldLock, type LockOperation } from "./lock.ts";
 import { dirname, join } from "node:path";
 
@@ -411,6 +410,24 @@ function reportSocketTransports(state: MachineState, logger: ProgressLogger): vo
 		if (!entry) continue;
 		logger.status(`  Network socket::${name}: ${describeSocketTransport(entry, getSocketSlot(entry, state.name))}`);
 	}
+}
+
+/** A predicate for registry member names that refer to the same machine directory as
+ *  `name`: the same device and inode, so case aliases on a case-insensitive filesystem
+ *  match and distinct directories on a case-sensitive one don't. A name whose directory
+ *  doesn't exist matches only itself. Where the filesystem reports no inode (0), only the
+ *  exact name matches. */
+function sameMachineDir(name: string): (member: string) => boolean {
+	const idOf = (n: string) => {
+		try {
+			const st = statSync(getMachineDir(n), { bigint: true });
+			return st.ino === 0n ? undefined : `${st.dev}:${st.ino}`;
+		} catch {
+			return undefined;
+		}
+	};
+	const target = idOf(name);
+	return (member) => member === name || (target !== undefined && idOf(member) === target);
 }
 
 /** Claim each named socket's endpoint, then resolve — releasing the claims if
@@ -3839,15 +3856,17 @@ export class QuickCHR {
 			// new machine with the same name could join a link before this ran, and would
 			// lose its own claim.
 			//
-			// The registry holds the spelling start() used, which is the directory's. On a
-			// case-insensitive filesystem the caller's `LAB-B` opens the `lab-b` directory,
-			// so release under the stored spelling.
+			// Match claims by the directory they name, not by spelling. On a case-insensitive
+			// filesystem `LAB-B` and `lab-b` open one directory, and a start can claim a link
+			// under either (it reuses an existing directory under the caller's spelling), so
+			// every name that resolves to this directory is this machine. On a case-sensitive
+			// one they are two directories, and stay apart.
 			//
 			// A release that throws (an unreadable or invalid registry entry is STATE_ERROR)
 			// leaves the machine directory in place, so a retry of remove finishes the job.
 			// Links it already finished with stay released, and an auto-created link it
 			// emptied may already be gone.
-			releaseSocketMemberships(storedMachineName(name));
+			releaseSocketMemberships(sameMachineDir(name));
 			removeState(name);
 			return true;
 		} finally {

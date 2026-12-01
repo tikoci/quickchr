@@ -94,26 +94,6 @@ export function getMachineDir(name: string): string {
 	return join(getMachinesDir(), name);
 }
 
-/** The spelling a machine directory is stored under, given the name a caller typed and
- *  the machines directory's entries. Exact match first. On a case-insensitive filesystem
- *  (macOS, Windows by default) `LAB-B` opens the `lab-b` directory, so with no exact match
- *  a single case-insensitive match is the stored spelling. Otherwise the name as given. */
-export function storedSpelling(name: string, entries: readonly string[]): string {
-	if (entries.includes(name)) return name;
-	const lower = name.toLowerCase();
-	const matches = entries.filter((e) => e.toLowerCase() === lower);
-	return matches.length === 1 ? (matches[0] ?? name) : name;
-}
-
-/** {@link storedSpelling} against the machines directory as it is now. */
-export function storedMachineName(name: string): string {
-	try {
-		return storedSpelling(name, readdirSync(getMachinesDir()));
-	} catch {
-		return name;
-	}
-}
-
 /** Get the path to a machine's state file. */
 function machineJsonPath(name: string): string {
 	return join(getMachineDir(name), "machine.json");
