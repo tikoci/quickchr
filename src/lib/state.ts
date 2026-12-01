@@ -168,10 +168,20 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 			);
 		}
 	} catch (error) {
-		// A failed state commit must not change the credentials of the old record.
+		// A failed state commit must not change the credentials of the old record. If
+		// restoring them fails too, the commit error is still the one thrown — it says what
+		// went wrong — with the failed restore added to it.
 		if (credentialsWritten) {
-			if (previous) saveInstanceCredentials(state.name, previous.user, previous.password);
-			else deleteInstanceCredentials(state.name);
+			try {
+				if (previous) saveInstanceCredentials(state.name, previous.user, previous.password);
+				else deleteInstanceCredentials(state.name);
+			} catch (restoreErr) {
+				const reason = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+				const note = ` Restoring the earlier stored login for machine "${state.name}" also failed (${reason}), ` +
+					`so the credential store may hold the login this save tried to record; retry the command once the store is fixed.`;
+				if (error instanceof Error) error.message += note;
+				else throw new QuickCHRError("STATE_ERROR", `${String(error)}.${note}`);
+			}
 		}
 		throw error;
 	} finally {

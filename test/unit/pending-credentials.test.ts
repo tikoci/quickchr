@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
+import { quickchrConfigDir } from "../../src/lib/paths.ts";
 import { pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import { getMachineDir, loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -61,6 +62,25 @@ describe("pending custom-user credentials (#323)", () => {
 		})).toThrow(/Could not replace/);
 		expect(readFileSync(join(original.machineDir, "machine.json"), "utf8")).toBe(priorJson);
 		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
+	});
+	test("a failed restore keeps the commit error and says the restore failed", () => {
+		const original = state();
+		saveMachine(original);
+		const err = (() => {
+			try {
+				saveMachine({ ...original, user: { name: "override", password: "replacement" } }, {
+					rename: () => {
+						// The new pair is stored by now; corrupt the store so the restore fails.
+						writeFileSync(join(quickchrConfigDir(), "com.quickchr.instance.json"), "not json");
+						throw Object.assign(new Error("fixture refusal"), { code: "EPERM" });
+					},
+					platform: "win32", sleep: () => {},
+				});
+			} catch (e) { return e as Error; }
+			throw new Error("saveMachine did not throw");
+		})();
+		expect(err.message).toMatch(/^Could not replace /);
+		expect(err.message).toContain(`Restoring the earlier stored login for machine "${original.name}" also failed (Cannot update credential store`);
 	});
 	test("orphan removal clears credentials stranded before a state commit", () => {
 		const original = state();
