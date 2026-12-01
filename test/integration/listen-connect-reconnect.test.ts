@@ -61,12 +61,12 @@ function pidOf(name: string): number | undefined {
 }
 
 describe.skipIf(SKIP || NO_RECONNECT)(`listen-connect reconnect (${BACKEND})`, () => {
-	const LISTENER = "integration-lcr-listener";
-	const CONNECTOR = "integration-lcr-connector";
-	const LINK = "integration-lcr-link";
-	const MIXED_LISTENER = "integration-lcr-legacy-listener";
-	const MIXED_CONNECTOR = "integration-lcr-stream-connector";
-	const MIXED_LINK = "integration-lcr-mixed-link";
+	const LISTENER = "integration-lc-reconnect-listener";
+	const CONNECTOR = "integration-lc-reconnect-connector";
+	const LINK = "integration-lc-reconnect-link";
+	const MIXED_LISTENER = "integration-lc-reconnect-legacy-listener";
+	const MIXED_CONNECTOR = "integration-lc-reconnect-stream-connector";
+	const MIXED_LINK = "integration-lc-reconnect-mixed-link";
 	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR];
 
 	async function cleanupAll(): Promise<void> {
