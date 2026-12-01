@@ -1727,7 +1727,9 @@ start: for `listen-connect`, the first to start listens.
 With QEMU 8.0 or newer quickchr builds a `listen-connect` link as a `-netdev stream` pair
 whose connecting end retries (every 200 ms on QEMU 9.2+, every second on 8.0–9.1), so
 either end may start first, and either may stop and start again while the other keeps
-running. With QEMU 7.2, or a QEMU whose version quickchr can't read, it builds the older
+running. A machine keeps the netdev it was started with: a connecting end that an older
+quickchr started doesn't retry until it is stopped and started with this one. With QEMU 7.2,
+or a QEMU whose version quickchr can't read, it builds the older
 `socket` pair, where `connect=` fails silently and never retries: the listening end has to
 be running before the connecting one starts, and if the listening machine restarts under a
 running peer, the link stays down until the peer restarts too. On QEMU 8.0+ a listening

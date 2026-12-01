@@ -241,7 +241,9 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 					name: BUSY,
 					networks: ["user", { type: "socket", name: BUSY_LINK }],
 				});
-				await expect(start).rejects.toThrow(new RegExp(`127\\.0\\.0\\.1:${holder.port}, and that port is in use`));
+				await expect(start).rejects.toThrow(bypassPreflight
+					? new RegExp(`QEMU could not listen on 127\\.0\\.0\\.1:${holder.port}`)
+					: new RegExp(`127\\.0\\.0\\.1:${holder.port}, and that port is in use`));
 				if (bypassPreflight) expect(preflight).toHaveBeenCalled();
 				expect(QuickCHR.get(BUSY)).toBeNull();
 				expect(getNamedSocket(BUSY_LINK)?.members).toEqual([]);

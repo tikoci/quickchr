@@ -18,7 +18,8 @@ import {
 	listenConnectBackend,
 	listenConnectNetdev,
 	assertStreamListenPortsFree,
-	streamListenerBindErrors,
+	streamListenerStates,
+	streamListenerFailure,
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import type { NetworkConfig, SocketVmnetInfo } from "../../src/lib/types.ts";
@@ -481,7 +482,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 			expect(() => assertStreamListenPortsFree([listening("net1", port), cfg("user")])).not.toThrow();
 		});
 
-		test("a failed bind in info network is reported for that listener only", () => {
+		test("info network: a failed bind (QEMU 9.0+ text) is reported for that listener only", () => {
 			// Captured from QEMU 11.1.2 with a NIC attached to each netdev.
 			const info = [
 				"virtio-net-pci.0: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:01\r",
@@ -491,17 +492,34 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				"virtio-net-pci.2: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:03\r",
 				" \\ net2: index=0,type=stream,listening\r",
 			].join("\n");
-			const errors = streamListenerBindErrors(info, [cfg("user", "net0"), listening("net1", 4100), listening("net2", 4101)]);
-			expect(errors).toHaveLength(1);
-			expect(errors[0]?.code).toBe("NETWORK_UNAVAILABLE");
-			expect(errors[0]?.message).toContain("127.0.0.1:4100");
-			expect(errors[0]?.message).toContain("Address already in use");
-			expect(errors[0]?.message.endsWith("\r")).toBe(false);
+			const states = streamListenerStates(info, [cfg("user", "net0"), listening("net1", 4100), listening("net2", 4101)]);
+			expect(states.map((s) => [s.net.id, s.state, s.detail])).toEqual([
+				["net1", "failed", "Failed to find an available port: Address already in use"],
+				["net2", "listening", "listening"],
+			]);
+			const failed = states[0];
+			if (!failed) throw new Error("no state");
+			const error = streamListenerFailure(failed);
+			expect(error.code).toBe("NETWORK_UNAVAILABLE");
+			expect(error.message).toContain('"busy-link": QEMU could not listen on 127.0.0.1:4100 (Failed to find an available port');
 		});
 
-		test("a listening stream and a similar netdev id are not failures", () => {
-			const info = " \\ net1: index=0,type=stream,listening\r\n \\ net10: index=0,type=stream,error: x\r";
-			expect(streamListenerBindErrors(info, [listening("net1", 4100)])).toEqual([]);
+		test("info network: QEMU 8.0–8.2's bare 'connection error' is a failed bind", () => {
+			const states = streamListenerStates(" \\ net1: index=0,type=stream,connection error\r", [listening("net1", 4100)]);
+			expect(states.map((s) => [s.state, s.detail])).toEqual([["failed", "connection error"]]);
+		});
+
+		test("info network: initializing, or no line yet, is pending", () => {
+			expect(streamListenerStates(" \\ net1: index=0,type=stream,initializing\r", [listening("net1", 4100)])[0]?.state).toBe("pending");
+			expect(streamListenerStates("", [listening("net1", 4100)])[0]?.state).toBe("pending");
+			const pending = streamListenerStates("", [listening("net1", 4100)])[0];
+			if (!pending) throw new Error("no state");
+			expect(streamListenerFailure(pending).message).toContain("did not confirm it is listening on 127.0.0.1:4100");
+		});
+
+		test("info network: a connected listener is settled, and a similar netdev id is not matched", () => {
+			const info = " \\ net1: index=0,type=stream,tcp:127.0.0.1:4100\r\n \\ net10: index=0,type=stream,error: x\r";
+			expect(streamListenerStates(info, [listening("net1", 4100)]).map((s) => s.state)).toEqual(["listening"]);
 		});
 	});
 

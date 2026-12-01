@@ -44,7 +44,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerBindErrors, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -384,25 +384,57 @@ function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefi
 	return bin ? getQemuVersion(bin) : undefined;
 }
 
-/** After a background spawn: fail the launch if a `listen-connect` stream listener
- *  couldn't bind its port (#356). QEMU binds a stream listener asynchronously and keeps
- *  running when the bind fails, so the error shows only in `info network`; the legacy
- *  listener exited at startup instead. Stops the QEMU it just spawned before throwing,
- *  so the caller's rollback can release the slot and any new machine directory.
- *  spawnQemu() has already waited for an early exit, which is long enough for the bind.
- *  A monitor that can't be read doesn't fail the launch here; the boot wait judges it. */
+/** How long a background launch waits for QEMU to report every `listen-connect` stream
+ *  listener as bound (#356). The bind is asynchronous, but it normally finishes before
+ *  spawnQemu()'s early-exit wait ends; this covers a slow host. */
+const STREAM_LISTEN_CONFIRM_MS = 10_000;
+
+/** After a background spawn: fail the launch unless every `listen-connect` stream
+ *  listener is bound (#356). QEMU binds a stream listener asynchronously and keeps
+ *  running when the bind fails, so the result shows only in `info network`; the legacy
+ *  listener exited at startup instead. A failed bind fails at once. A status that stays
+ *  pending (`initializing`, or a monitor that can't be read) fails at the deadline,
+ *  because otherwise the launch would report a link that may have no listener. Stops the
+ *  QEMU it just spawned before throwing, so the caller's rollback can release the slot
+ *  and any new machine directory. */
 async function assertStreamListenersBound(state: MachineState, networks: NetworkConfig[], pid: number): Promise<void> {
 	if (!networks.some((n) => n.resolved?.streamListen)) return;
-	let info: string;
-	try {
-		info = await monitorCommand(state.machineDir, "info network", undefined, state.portBase);
-	} catch {
-		return;
+	const deadline = Date.now() + STREAM_LISTEN_CONFIRM_MS;
+	let unresolved: StreamListenerState | undefined;
+	let monitorError: string | undefined;
+	for (;;) {
+		try {
+			const info = await monitorCommand(state.machineDir, "info network", undefined, state.portBase);
+			monitorError = undefined;
+			const states = streamListenerStates(info, networks);
+			const failed = states.find((s) => s.state === "failed");
+			if (failed) {
+				await stopSpawned(pid);
+				throw streamListenerFailure(failed);
+			}
+			unresolved = states.find((s) => s.state === "pending");
+			if (!unresolved) return;
+		} catch (e) {
+			if (e instanceof QuickCHRError && e.code === "NETWORK_UNAVAILABLE") throw e;
+			monitorError = (e as Error).message;
+		}
+		if (Date.now() >= deadline) break;
+		await Bun.sleep(250);
 	}
-	const [failure] = streamListenerBindErrors(info, networks);
-	if (!failure) return;
-	try { await stopQemu(pid); } catch { /* the launch error below is the one to report */ }
-	throw failure;
+	await stopSpawned(pid);
+	if (unresolved && !monitorError) throw streamListenerFailure(unresolved);
+	const first = networks.find((n) => n.resolved?.streamListen);
+	const listen = first?.resolved?.streamListen;
+	throw new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Could not confirm that named socket "${listen?.link}" is listening on 127.0.0.1:${listen?.port}: ` +
+		`the QEMU monitor did not answer within ${STREAM_LISTEN_CONFIRM_MS / 1000} s (${monitorError}).`,
+		"QEMU was stopped. Check qemu.log in the machine directory, then start the machine again.",
+	);
+}
+
+async function stopSpawned(pid: number): Promise<void> {
+	try { await stopQemu(pid); } catch { /* the launch error the caller throws is the one to report */ }
 }
 
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`

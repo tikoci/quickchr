@@ -1157,9 +1157,13 @@ function streamListenerInUse(link: string, port: number, detail: string): QuickC
 	return new QuickCHRError(
 		"NETWORK_UNAVAILABLE",
 		`Named socket "${link}" listens on 127.0.0.1:${port}, and that port is in use (${detail}).`,
-		`Stop whatever holds port ${port}, or recreate the link on a free port: ` +
-		`quickchr networks sockets remove ${link}, then quickchr networks sockets create ${link} --mode listen-connect --port <free port>.`,
+		streamListenerHint(link, port),
 	);
+}
+
+function streamListenerHint(link: string, port: number): string {
+	return `Stop whatever holds port ${port}, or recreate the link on a free port: ` +
+		`quickchr networks sockets remove ${link}, then quickchr networks sockets create ${link} --mode listen-connect --port <free port>.`;
 }
 
 /** Refuse a launch whose stream listener's port can't be bound right now (#356).
@@ -1182,22 +1186,51 @@ export function assertStreamListenPortsFree(networks: NetworkConfig[]): void {
 	}
 }
 
-/** Stream listeners that QEMU reports as failed in `info network` output (#356): a
- *  netdev line such as `net1: index=0,type=stream,error: Failed to find an available
- *  port: Address already in use`. Returns the error for each failed listener. */
-export function streamListenerBindErrors(
-	infoNetwork: string,
-	networks: NetworkConfig[],
-): QuickCHRError[] {
-	const errors: QuickCHRError[] = [];
+/** What `info network` says about one stream listener (#356).
+ *
+ *  - `listening` (or any other settled status, such as a connected peer): bound.
+ *  - `failed`: QEMU 9.0+ reports `type=stream,error: <detail>`; QEMU 8.0–8.2 report the
+ *    bare `type=stream,connection error`.
+ *  - `pending`: `initializing` (the asynchronous bind hasn't finished) or no line for
+ *    the netdev yet. */
+export interface StreamListenerState {
+	net: NetworkConfig;
+	state: "listening" | "failed" | "pending";
+	detail: string;
+}
+
+export function streamListenerStates(infoNetwork: string, networks: NetworkConfig[]): StreamListenerState[] {
+	const states: StreamListenerState[] = [];
 	for (const net of networks) {
-		const listen = net.resolved?.streamListen;
-		if (!listen) continue;
+		if (!net.resolved?.streamListen) continue;
 		const id = net.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		const match = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream,error: (.+)$`, "m"));
-		if (match) errors.push(streamListenerInUse(listen.link, listen.port, (match[1] ?? "").trim()));
+		const status = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream,(.*)$`, "m"))?.[1]?.trim();
+		if (status === undefined || status === "" || status === "initializing") {
+			states.push({ net, state: "pending", detail: status || "no status yet" });
+		} else if (status.startsWith("error:")) {
+			states.push({ net, state: "failed", detail: status.slice("error:".length).trim() });
+		} else if (status === "connection error") {
+			states.push({ net, state: "failed", detail: status });
+		} else {
+			states.push({ net, state: "listening", detail: status });
+		}
 	}
-	return errors;
+	return states;
+}
+
+/** The launch error for a stream listener that failed, or never settled, after spawn. */
+export function streamListenerFailure(listener: StreamListenerState): QuickCHRError {
+	const listen = listener.net.resolved?.streamListen;
+	const link = listen?.link ?? listener.net.id;
+	const port = listen?.port ?? 0;
+	const what = listener.state === "failed"
+		? `QEMU could not listen on 127.0.0.1:${port} (${listener.detail})`
+		: `QEMU did not confirm it is listening on 127.0.0.1:${port} (last status: ${listener.detail})`;
+	return new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Named socket "${link}": ${what}. The port is most likely in use.`,
+		streamListenerHint(link, port),
+	);
 }
 
 /** How long a `listen-connect` connector waits between attempts to reach its listener. */

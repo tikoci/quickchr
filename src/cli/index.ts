@@ -3352,7 +3352,9 @@ Transports:
   listen-connect   A TCP pair on loopback. Two machines; the first to join takes
                    the listening end and keeps it. With QEMU 8.0 or newer the
                    connecting end retries, so either machine may start first
-                   and either may restart. With QEMU 7.2, or a QEMU whose
+                   and either may restart. (A connecting machine that an older
+                   quickchr started doesn't retry until it starts again.)
+                   With QEMU 7.2, or a QEMU whose
                    version quickchr can't read, the listening machine must be
                    started first, and must not restart under a running peer.
                    The Windows default.
