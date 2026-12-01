@@ -3,7 +3,7 @@
  * link-impairment lab (#339): can QEMU's own network filters delay, jitter, drop or
  * rate-limit frames on a quickchr NIC, without root, on every host platform?
  *
- *   bun run test/lab/link-impairment/probe.ts [--phase buffer,txtimer,relay,failure,lacp|all]
+ *   bun run test/lab/link-impairment/probe.ts [--phase buffer,txtimer,relay,blackhole,failure,lacp|all]
  *       [--version 7.25.2] [--work <dir>] [--samples 60] [--loss-samples 400] [--mode dgram|listen-connect]
  *       [--chardev unix|tcp]
  *
@@ -12,6 +12,8 @@
  * - txtimer: virtio-net `tx=timer` with `x-txtimer`/`x-txburst` (boot-time `-global`).
  * - relay:   `filter-redirector` with `outdev`/`indev` socket chardevs looped through an
  *            external process (`relay.ts`) that drops, delays and rate-limits per frame.
+ * - blackhole: `filter-redirector` with only `outdev` on a `null` chardev: one direction
+ *            dropped in QEMU, carrier up, no external process, switched with `status`.
  * - failure: what the redirector loop does when that process stops reading or exits.
  * - lacp:    an 802.3ad bond with one member impaired one-way (loss and buffering).
  *
@@ -52,7 +54,7 @@ const { values: opt } = parseArgs({
 const uid = `${process.pid.toString(36)}${crypto.randomUUID().slice(0, 4)}`;
 const work = opt.work ?? join(homedir(), ".cache", "quickchr-lab", "link-impairment", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(work, { recursive: true });
-const ALL_PHASES = ["buffer", "txtimer", "relay", "failure", "lacp"];
+const ALL_PHASES = ["buffer", "txtimer", "relay", "blackhole", "failure", "lacp"];
 const phases = (opt.phase ?? "all") === "all" ? ALL_PHASES : (opt.phase ?? "").split(",");
 const unknownPhases = phases.filter(p => !ALL_PHASES.includes(p));
 if (phases.length === 0 || unknownPhases.length > 0) {
@@ -565,6 +567,40 @@ async function relayCase(): Promise<Record<string, unknown>> {
 	return out;
 }
 
+// ── Phase: a one-direction blackhole inside QEMU ────────────────────────────────────────
+
+async function blackholeCase(): Promise<Record<string, unknown>> {
+	const { a, b } = await pair("bh");
+	const out: Record<string, unknown> = {};
+	const log = join(a.state.machineDir, "qemu.log");
+	const logLen = async () => (await Bun.file(log).text().catch(() => "")).split("\n").filter(Boolean).length;
+	const running = async (chr: ChrInstance) => /running=yes|running: yes|\btrue\b/.test(await run(chr, ":put [/interface/get ether2 running]"));
+	const l0 = await logLen();
+	await hmp(a, "chardev-add null,id=sink");
+	// Only `outdev`: the frame is written to the sink and consumed; nothing comes back.
+	await hmp(a, "object_add filter-redirector,id=bh,netdev=net1,queue=rx,outdev=sink");
+	out.egressDropped = { ...brief(await ping(a, "10.99.0.2", 20, 97)), aRunning: await running(a), bRunning: await running(b) };
+	await hmp(a, "qom-set /objects/bh status off");
+	out.statusOff = brief(await ping(a, "10.99.0.2", 20, 97));
+	await hmp(a, "qom-set /objects/bh status on");
+	out.statusOnAgain = brief(await ping(a, "10.99.0.2", 20, 97));
+	// The other direction: B's requests reach A, A's replies are delivered to... nothing on B's side.
+	await hmp(a, "qom-set /objects/bh queue tx");
+	out.ingressDropped = brief(await ping(b, "10.99.0.1", 20, 97));
+	await hmp(a, "object_del bh");
+	await hmp(a, "chardev-remove sink");
+	out.deleted = brief(await ping(a, "10.99.0.2", 20, 97));
+	out.qemuLogNewLines = (await logLen()) - l0;
+	const e = out.egressDropped as RttStats & { aRunning: boolean; bRunning: boolean };
+	check(e.received === 0 && e.aRunning && e.bRunning, `blackhole: egress ${e.received}/20 replies, running a=${e.aRunning} b=${e.bRunning}`);
+	check((out.statusOff as RttStats).received === 20, "blackhole: status off didn't restore the link");
+	check((out.ingressDropped as RttStats).received === 0, "blackhole: queue=tx let replies through");
+	check((out.deleted as RttStats).received === 20, "blackhole: object_del didn't restore the link");
+	check(out.qemuLogNewLines === 0, `blackhole: QEMU logged ${out.qemuLogNewLines} lines`);
+	await phaseTeardown("blackhole");
+	return out;
+}
+
 // ── Phase: the redirector loop when the relay stalls or exits ──────────────────────────
 
 async function failureCase(): Promise<Record<string, unknown>> {
@@ -702,6 +738,17 @@ async function lacpCase(): Promise<Record<string, unknown>> {
 	out.recovered = await watch(20);
 	await detachRelay(a, r);
 
+	// The same one-way cut with no relay: a redirector into a null chardev.
+	await hmp(a, "chardev-add null,id=sink");
+	await hmp(a, "object_add filter-redirector,id=bh,netdev=net2,queue=rx,outdev=sink");
+	const bh = await lacpArrivals(() => watch(40));
+	out.blackhole = bh;
+	console.log(`    blackhole: ether3 active on both ends ${(bh.ether3ActiveBothFraction * 100).toFixed(0)} % of samples; ${bh.lacpdusAtB} LACPDUs at B`);
+	await hmp(a, "qom-set /objects/bh status off");
+	out.blackholeOff = await watch(20);
+	await hmp(a, "object_del bh");
+	await hmp(a, "chardev-remove sink");
+
 	// filter-buffer on the same member: a batch release slower than LACP's 3 s timeout.
 	for (const s of [2, 4, 8]) {
 		await hmp(a, `object_add filter-buffer,id=lb,netdev=net2,queue=rx,interval=${s * 1_000_000}`);
@@ -732,6 +779,7 @@ async function main(): Promise<void> {
 		buffer: bufferCase,
 		txtimer: txtimerCase,
 		relay: relayCase,
+		blackhole: blackholeCase,
 		failure: failureCase,
 		lacp: lacpCase,
 	};
