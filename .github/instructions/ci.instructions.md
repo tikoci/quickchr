@@ -34,6 +34,22 @@ arrive as a reviewable diff whose compatibility results are visible in the same 
 goes red, that PR owns the incompatibility. Do not pin backwards to dodge a failure — an
 old runtime is a debt that compounds silently, which is how #148 happened.
 
+### Bun installs: no cache where the workspace drive varies
+
+`setup-bun` caches the Bun install (`~/.bun`) through `actions/cache`, which stores the
+path relative to the workspace. Restored on a runner whose workspace is on a different drive,
+it unpacks beside that drive's workspace, and `setup-bun` then fails with `Unable to locate
+executable file: C:\Users\runneradmin\.bun\bin\bun.exe` before any step of ours runs.
+
+From 2026-11-30 the `windows-11-arm` pool has handed out runners with the workspace on `C:`
+and on `D:`, same image version (20261123.225.2). The cached Bun had been written on a `C:`
+runner, so the lab job `windows-arm64-qemu` failed on every `D:` runner (6 of 9 runs that day)
+and passed on every `C:` one. That job sets `no-cache: true`; Bun is downloaded each run.
+
+`windows-latest` jobs, including the required `Unit Tests (windows-latest)`, have had their
+workspace on `D:` every time, matching their cache, so they keep it. If that pool starts
+mixing drives too, the symptom is the same error, and the fix is the same `no-cache: true`.
+
 ## Action refs are pinned to SHAs (except the toolchain)
 
 Every third-party `uses:` ref is pinned to an immutable commit SHA with the release version
