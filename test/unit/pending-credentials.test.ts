@@ -124,7 +124,9 @@ describe("pending custom-user credentials (#323)", () => {
 		saveMachine(original);
 		const pending = loadMachine(original.name);
 		if (!pending) throw new Error("Missing test machine");
-		writeFileSync(channelPath(pending.machineDir, "serial"), "");
+		// POSIX needs a serial socket file to exist; on Windows the channel is a named
+		// pipe, which channelFileExists() always treats as present.
+		if (process.platform !== "win32") writeFileSync(channelPath(pending.machineDir, "serial"), "");
 		expect(bootFailureGuestExec(pending)?.users).toEqual(["admin", "ops"]);
 		// Once provisioning has landed, the stored login is the evidence and leads.
 		const provisioned = { ...pending, provisioning: { at: new Date().toISOString(), steps: ["user" as const] } };
