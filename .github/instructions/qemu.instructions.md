@@ -213,7 +213,7 @@ guest frames on Linux 11.1.2 and Windows 11.1.0 only):
   reconnect option reattaches to a restarted listener with its own QEMU unchanged. QEMU reports
   the connection whether the listener is `stream,server=on` or legacy `socket,listen=`; frames
   were proven only for a stream pair, where the survivor's first ping after the restarted
-  listener's `start()` returned was answered within 5 ms (Linux) and 44 ms (Windows). A legacy
+  listener's `start()` returned was answered within 5 ms (Linux) and 35 ms (Windows). A legacy
   `connect=` connector never reattaches, to either kind of listener.
 - **The reconnect spelling depends on the QEMU version** (schema, `qapi/net.json`):
   `reconnect=<s>` from 8.0, `reconnect-ms=<ms>` from 9.2, and `reconnect=` removed in 10.2.

@@ -13,11 +13,11 @@ measured:
 - **Connection, bare QEMU** (`mechanics.ts`): QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS
   arm64, 11.1.0 on Windows, 11.1.2 locally. With `reconnect-ms=200` (10.2.1 and 11.x) both ends
   reported the connection 0.1–0.3 s after the restarted listener's monitor first answered. With
-  `reconnect=1` (8.2.2) it took 0.8–1.5 s, since that option retries in whole seconds.
+  `reconnect=1` (8.2.2) it took 0.8–1.4 s, since that option retries in whole seconds.
 - **Frames, two CHRs** (`guest.ts`): Linux (KVM, QEMU 11.1.2) and Windows (TCG, 11.1.0) only.
-  After the restarted listener's `start()` returned (its REST answering, 19 s after the start
-  on Linux and 34 s on Windows), the survivor's first ping was answered 5 ms later on Linux and
-  44 ms later on Windows.
+  After the restarted listener's `start()` returned (its REST answering, 14 s after the start
+  on Linux and 24 s on Windows), the survivor's first ping was answered 5 ms later on Linux and
+  35 ms later on Windows.
 - **Version bands** (8.0–9.1 take `reconnect=`, 9.2+ take `reconnect-ms`, 10.2 removed
   `reconnect=`) come from QEMU's schema; only the builds above were run.
 
@@ -77,17 +77,17 @@ Both ends count because one alone can mislead: on Windows a legacy connector sho
 to …` while its connect is still pending, before any listener exists. Times run from when the
 started or restarted QEMU's monitor first answers until both ends report the connection, polled
 about every 0.1 s, 3 restarts each. They measure QEMU reconnecting, not guest traffic. Final CI run
-[46553437944](https://github.com/tikoci/quickchr/actions/runs/46553437944):
+[46579731054](https://github.com/tikoci/quickchr/actions/runs/46579731054) (the fail-closed probe at `4305c06`):
 
 | Pair (listener ↔ connector) | ubuntu-24.04, QEMU 8.2.2 (`reconnect=1`) | ubuntu-latest, 10.2.1 | macos-latest, 11.1.3 | windows-latest, 11.1.0 |
 | --- | --- | --- | --- | --- |
-| **stream ↔ stream**, listener restarts | 1548, 816, 814 ms | 265, 265, 265 ms | 208, 209, 210 ms | 106, 107, 106 ms |
-| stream ↔ stream, connector restarts | 82 ms each | 82 ms each | 1 ms each | 2–3 ms |
-| stream ↔ stream, connector starts 3 s first | 815 ms | 82 ms | 115 ms | 106 ms |
+| **stream ↔ stream**, listener restarts | 995, 814, 811 ms | 265, 264, 264 ms | 218, 109, 212 ms | 104, 105, 103 ms |
+| stream ↔ stream, connector restarts | 82 ms each | 82–83 ms | 1–5 ms | 1–2 ms |
+| stream ↔ stream, connector starts 3 s first | 811 ms | 82 ms | 109 ms | 103 ms |
 | **legacy ↔ legacy**, listener restarts | **never** | **never** | **never** | **never** |
-| legacy ↔ legacy, connector restarts | 82–83 ms | 82 ms | 1–3 ms | 2 ms |
+| legacy ↔ legacy, connector restarts | 82 ms each | 82 ms each | 1–2 ms | 1 ms each |
 | legacy ↔ legacy, connector starts first | **never** | **never** | **never** | **never** |
-| legacy listener ↔ stream connector, listener restarts | 1362, 814, 814 ms | 264 ms each | 108–214 ms | 105–106 ms |
+| legacy listener ↔ stream connector, listener restarts | 1356, 811, 810 ms | 264 ms each | 213–215 ms | 103–104 ms |
 | stream listener ↔ legacy connector, listener restarts | **never** | **never** | **never** | **never** |
 
 In every "listener restarts" row the connector's QEMU process was the same before and after. The
@@ -99,14 +99,16 @@ reconnects, whatever the listener runs. A legacy connector never does. The 8.2 t
 Two CHRs, `10.96.0.1` ↔ `10.96.0.2` on `ether2`. "Proof" is 5 pings from the survivor plus 32 s
 of the survivor's NIC captured with `filter-dump` (a run-time filter). It must hold the peer's ICMP
 replies and its neighbor-discovery frames, which RouterOS sends about every 30 s. Local run
-`local-2` (KVM): exit 0, no unexpected results, nothing left over. The windows-latest legs (TCG)
-of all three CI runs agreed. The final one is in "CI".
+`local-4` (KVM, the fail-closed probe at `4305c06`): exit 0, no unexpected results, nothing left
+over. An earlier run of the first probe (`local-2`) gave the same results. The legacy "never" is
+49 pings that ran and got no reply, and a connector restart then restored the link. The
+windows-latest legs (TCG) agreed; see "CI".
 
 | | stream | legacy |
 | --- | --- | --- |
 | baseline | 5/5 pings; 5 ICMP replies and 7 discovery frames from the peer | 5/5; 5 and 7 |
 | listener restarts | connector's QEMU PID unchanged; first ping **5 ms** after the listener's REST was ready; proof 5/5 pings, 5 replies, 7 discovery frames | **no ping in 60 s** after the listener was ready; connector's QEMU PID unchanged |
-| connector restarts | listener's QEMU PID unchanged; first ping 22 ms after ready; proof 5/5, 5 replies, 8 discovery frames | (restarting the connector is what restores a dead legacy link: first ping 18 ms after ready) |
+| connector restarts | listener's QEMU PID unchanged; first ping 16 ms after ready; proof 5/5, 5 replies, 8 discovery frames | (restarting the connector is what restores a dead legacy link: first ping 16 ms after ready) |
 | survivor's `ether2` while its peer is stopped | `running` | `running` |
 
 ### Carrier and manual faults (stream)
@@ -202,7 +204,7 @@ Read from `src/lib/quickchr.ts` and `src/lib/socket-registry.ts` at `e1ceff8`:
 
 ## CI
 
-Three dispatches of the `lab.yml` job `tcp-pair-recovery`. All legs passed, and every guest proof
+Four dispatches of the `lab.yml` job `tcp-pair-recovery`. All legs passed, and every guest proof
 ended with nothing left over.
 
 - **[46549626357](https://github.com/tikoci/quickchr/actions/runs/46549626357)** found two probe
@@ -214,17 +216,22 @@ ended with nothing left over.
   also fixed. On ubuntu-latest one QEMU never answered its fixed monitor port, and the probe
   recorded that as "never connects". Ports now come from the OS, and a QEMU that doesn't answer
   its monitor fails the run.
-- **[46553437944](https://github.com/tikoci/quickchr/actions/runs/46553437944)** (final, probe at
-  `06a8e90`): no harness failures on any leg. Its mechanics are the table above.
+- **[46553437944](https://github.com/tikoci/quickchr/actions/runs/46553437944)** (probe at
+  `06a8e90`): no harness failures on any leg, and the same pattern as the final run.
+- **[46579731054](https://github.com/tikoci/quickchr/actions/runs/46579731054)** (final, the
+  fail-closed probe at `4305c06`, after review): no failures on any leg, and nothing left over.
+  Its mechanics are the table above. Here a baseline that never connects, a listener that
+  failed to bind, or any unexpected outcome would have failed the leg, and a QEMU still running
+  after the probe would have failed the job.
 
-The Windows guest proof (TCG, QEMU 11.1.0, CHR 7.25.2) gave the same result in all three runs. In
+The Windows guest proof (TCG, QEMU 11.1.0, CHR 7.25.2) gave the same result in all four runs. In
 the final one:
 
 | | stream | legacy |
 | --- | --- | --- |
-| baseline | 5/5 pings; 5 ICMP replies, 8 discovery frames from the peer | same |
-| listener restarts | connector's QEMU PID unchanged; first ping 44 ms after the listener's REST was ready; proof 5/5, 5 replies, 8 discovery frames | no ping in 60 s |
-| connector restarts | first ping 176 ms after ready; proof 5/5, 5 replies, 8 discovery frames | (restores the dead link: first ping 221 ms after ready) |
+| baseline | 5/5 pings; 5 ICMP replies, 7 discovery frames from the peer | same |
+| listener restarts | connector's QEMU PID unchanged; first ping 35 ms after the listener's REST was ready (24 s after the start); proof 5/5, 5 replies, 7 discovery frames | no reply in 60 s: 49 pings ran, none answered; connector's QEMU PID unchanged |
+| connector restarts | listener's QEMU PID unchanged; first ping 199 ms after ready; proof 5/5, 5 replies, 8 discovery frames | (restores the dead link: first ping 106 ms after ready) |
 | survivor's `ether2` while its peer is stopped | `running` | `running` |
 | manual `set_link off` across a reconnect | kept (0/3 pings); `set_link on` restored traffic in 1.55 s | — |
 
