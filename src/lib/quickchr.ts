@@ -433,6 +433,22 @@ async function assertStreamListenersBound(state: MachineState, networks: Network
 	);
 }
 
+/** Every QEMU spawn of a machine goes through here: the first launch, the hardware-accel
+ *  boot retry, and the device-mode power cycle. A `listen-connect` stream listener's port
+ *  is checked before the spawn and, for a background spawn, confirmed bound after it
+ *  (#356); a replacement QEMU can find its port taken as easily as a first one. */
+async function spawnCheckedQemu(
+	state: MachineState,
+	networks: NetworkConfig[],
+	qemuArgs: string[],
+	background: boolean,
+): Promise<{ pid: number }> {
+	assertStreamListenPortsFree(networks);
+	const spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	if (background) await assertStreamListenersBound(state, networks, spawned.pid);
+	return spawned;
+}
+
 async function stopSpawned(pid: number): Promise<void> {
 	try { await stopQemu(pid); } catch { /* the launch error the caller throws is the one to report */ }
 }
@@ -2120,7 +2136,7 @@ async function hardRebootMachine(
 	try {
 		await assertSocketVmnetReachable(restartConfig.networks);
 		const qemuArgs = await buildQemuArgs(restartConfig);
-		({ pid } = await spawnQemu(qemuArgs, state.machineDir, true));
+		({ pid } = await spawnCheckedQemu(state, restartConfig.networks, qemuArgs, true));
 	} catch (err) {
 		// The old QEMU has exited; a failed replacement must not retain its PID.
 		finalizeStoppedState(state);
@@ -3339,11 +3355,9 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
-		assertStreamListenPortsFree(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		let { pid } = await spawnQemu(qemuArgs, machineDir, spawnInBackground);
-		if (spawnInBackground) await assertStreamListenersBound(state, launchConfig.networks, pid);
+		let { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground);
 
 		// Foreground (no provisioning): spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -3398,7 +3412,7 @@ export class QuickCHR {
 			cleanupQemuSockets(machineDir);
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
-				({ pid } = await spawnQemu(qemuArgs, machineDir, spawnInBackground));
+				({ pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground));
 			} catch (err) {
 				finalizeStoppedState(state);
 				throw await failProvisioning(err, instance, undefined);
@@ -3794,11 +3808,9 @@ export class QuickCHR {
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
-		assertStreamListenPortsFree(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		const { pid } = await spawnQemu(qemuArgs, state.machineDir, spawnBackground);
-		if (spawnBackground) await assertStreamListenersBound(state, launchConfig.networks, pid);
+		const { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnBackground);
 
 		// Foreground without provisioning: spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {

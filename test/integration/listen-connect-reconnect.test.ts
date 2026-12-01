@@ -40,9 +40,11 @@ function probeQemu(): { bin?: string; version?: [number, number]; banner: string
 	const bin = findQemuBinary(hostChrArch());
 	if (!bin) return { banner: "no QEMU binary found" };
 	const out = Bun.spawnSync([bin, "--version"], { stdout: "pipe", stderr: "pipe" });
-	const banner = new TextDecoder().decode(out.stdout).split("\n")[0]?.trim() ?? "";
-	const match = banner.match(/^QEMU emulator version (\d+)\.(\d+)/);
-	return match ? { bin, version: [Number(match[1]), Number(match[2])], banner } : { bin, banner };
+	// The whole output, not its first line: a wrapper may print its own banner first.
+	const output = new TextDecoder().decode(out.stdout);
+	const match = output.match(/^QEMU emulator version (\d+)\.(\d+)[^\r\n]*/m);
+	if (!match) return { bin, banner: output.split("\n")[0]?.trim() || "no --version output" };
+	return { bin, version: [Number(match[1]), Number(match[2])], banner: match[0].trim() };
 }
 
 const QEMU = INTEGRATION ? probeQemu() : undefined;
@@ -94,7 +96,9 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 	const MIXED_LINK = "integration-lc-reconnect-mixed-link";
 	const BUSY = "integration-lc-reconnect-busy";
 	const BUSY_LINK = "integration-lc-reconnect-busy-link";
-	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY];
+	const ALONE = "integration-lc-reconnect-alone";
+	const ALONE_LINK = "integration-lc-reconnect-alone-link";
+	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY, ALONE];
 
 	/** Machines first, then the links. A slot claimed by hand is released only once its
 	 *  machine is gone, and a link is removed only when nothing holds it, so a machine
@@ -107,7 +111,7 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 			if (problem) problems.push(problem);
 		}
 		_resetSocketCache();
-		for (const link of [LINK, MIXED_LINK, BUSY_LINK]) {
+		for (const link of [LINK, MIXED_LINK, BUSY_LINK, ALONE_LINK]) {
 			for (const member of getNamedSocket(link)?.members ?? []) {
 				if (all.includes(member) && !QuickCHR.get(member)) removeSocketMember(link, member);
 			}
@@ -224,6 +228,29 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 		const out = Bun.spawnSync(["pgrep", "-f", `qemu-system.*${name}`], { stdout: "pipe" });
 		return out.exitCode === 0;
 	}
+
+	// The post-spawn check must accept a listener with no peer yet. QEMU 8.x prints no
+	// status for one (9.0+ prints `listening`), so reading that as "not bound" would fail
+	// every listener-first start on 8.x after the confirm deadline.
+	test("a listener with no peer yet starts", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		createNamedSocket(ALONE_LINK, { mode: "listen-connect", port: freeTcpPort() });
+		try {
+			// Resolving is the assertion: on a misread status the start would throw at the
+			// confirm deadline.
+			const alone = await QuickCHR.start({
+				...imageTarget(),
+				background: true,
+				wait: false,
+				name: ALONE,
+				networks: ["user", { type: "socket", name: ALONE_LINK }],
+			});
+			expect(await alone.monitor("info network")).toMatch(/type=stream(,listening|,?\r?$)/m);
+		} finally {
+			await cleanupMachine(ALONE);
+			removeNamedSocket(ALONE_LINK);
+		}
+	}, bootTestTimeout({ boots: 1 }));
 
 	for (const bypassPreflight of [false, true]) {
 		const when = bypassPreflight ? "after the spawn (pre-spawn check bypassed)" : "before the spawn";

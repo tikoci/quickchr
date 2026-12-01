@@ -360,8 +360,9 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 					cfg({ type: "socket", name: "mylink" }),
 					{ ...linuxCtx(), machine, qemuVersion },
 				));
-				expect(resolve("chr1", "11.1.2").streamListen).toEqual({ link: "mylink", port: 4000 });
-				expect(resolve("chr1", "8.2.2").streamListen).toEqual({ link: "mylink", port: 4000 });
+				expect(resolve("chr1", "11.1.2").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: true });
+				expect(resolve("chr1", "9.0.0").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: true });
+				expect(resolve("chr1", "8.2.2").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: false });
 				expect(resolve("chr2", "11.1.2").streamListen).toBeUndefined();
 				expect(resolve("chr1", "7.2.0").streamListen).toBeUndefined();
 				expect(resolve("chr1").streamListen).toBeUndefined();
@@ -459,10 +460,10 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 	// reports the failure only in `info network`, where the legacy listener exited.
 
 	describe("stream listener port checks (#356)", () => {
-		const listening = (id: string, port: number): NetworkConfig => ({
+		const listening = (id: string, port: number, reportsListening = true): NetworkConfig => ({
 			specifier: { type: "socket", name: "busy-link" },
 			id,
-			resolved: { qemuNetdevArgs: [], streamListen: { link: "busy-link", port } },
+			resolved: { qemuNetdevArgs: [], streamListen: { link: "busy-link", port, reportsListening } },
 		});
 
 		test("a port in use is refused before spawn, naming the link and port", () => {
@@ -504,9 +505,21 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 			expect(error.message).toContain('"busy-link": QEMU could not listen on 127.0.0.1:4100 (Failed to find an available port');
 		});
 
-		test("info network: QEMU 8.0–8.2's bare 'connection error' is a failed bind", () => {
-			const states = streamListenerStates(" \\ net1: index=0,type=stream,connection error\r", [listening("net1", 4100)]);
+		test("info network: QEMU 8.x's bare 'connection error' is a failed bind", () => {
+			const states = streamListenerStates(" \\ net1: index=0,type=stream,connection error\r", [listening("net1", 4100, false)]);
 			expect(states.map((s) => [s.state, s.detail])).toEqual([["failed", "connection error"]]);
+		});
+
+		test("info network: QEMU 8.x's empty status is a bound listener, on 9.0+ it is pending", () => {
+			// QEMU 8.x (net/stream.c before 9.0) sets no status for a bound listener with no
+			// peer; 9.0 added `initializing` and `listening`. test/lab/tcp-pair-recovery saw
+			// the empty status on 8.2.2.
+			for (const info of [" \\ net1: index=0,type=stream,\r", " \\ net1: index=0,type=stream\r"]) {
+				expect(streamListenerStates(info, [listening("net1", 4100, false)])[0]?.state).toBe("listening");
+				expect(streamListenerStates(info, [listening("net1", 4100, true)])[0]?.state).toBe("pending");
+			}
+			// A missing line is pending on either.
+			expect(streamListenerStates("", [listening("net1", 4100, false)])[0]?.state).toBe("pending");
 		});
 
 		test("info network: initializing, or no line yet, is pending", () => {

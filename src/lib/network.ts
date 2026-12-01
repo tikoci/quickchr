@@ -1149,7 +1149,9 @@ function resolveSocketNamed(
 			"-netdev", listenConnectNetdev(config.id, entry.port, slot, ctx.qemuVersion),
 			...deviceArgs(config),
 		],
-		...(streamListener ? { streamListen: { link: name, port: entry.port } } : {}),
+		...(streamListener
+			? { streamListen: { link: name, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
+			: {}),
 	};
 }
 
@@ -1186,13 +1188,16 @@ export function assertStreamListenPortsFree(networks: NetworkConfig[]): void {
 	}
 }
 
-/** What `info network` says about one stream listener (#356).
+/** What `info network` says about one stream listener (#356), from QEMU's
+ *  `net/stream.c`, which changed its status text in 9.0:
  *
- *  - `listening` (or any other settled status, such as a connected peer): bound.
- *  - `failed`: QEMU 9.0+ reports `type=stream,error: <detail>`; QEMU 8.0–8.2 report the
- *    bare `type=stream,connection error`.
- *  - `pending`: `initializing` (the asynchronous bind hasn't finished) or no line for
- *    the netdev yet. */
+ *  - `failed`: `error: <detail>` (9.0+) or `connection error` (8.x).
+ *  - `pending`: on 9.0+, `initializing` (the asynchronous bind hasn't finished) or no line
+ *    for the netdev yet. On 8.x only a missing line: 8.x prints an empty status both
+ *    while binding and once bound with no peer, so an empty status counts as bound.
+ *    spawnQemu()'s early-exit wait comes first, which in practice outlasts the bind.
+ *  - `listening`: `listening`, or any other settled status, such as a connected peer's
+ *    address. */
 export interface StreamListenerState {
 	net: NetworkConfig;
 	state: "listening" | "failed" | "pending";
@@ -1204,15 +1209,17 @@ export function streamListenerStates(infoNetwork: string, networks: NetworkConfi
 	for (const net of networks) {
 		if (!net.resolved?.streamListen) continue;
 		const id = net.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		const status = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream,(.*)$`, "m"))?.[1]?.trim();
-		if (status === undefined || status === "" || status === "initializing") {
+		const line = infoNetwork.match(new RegExp(`(?:^|[\\s\\\\])${id}: index=\\d+,type=stream(?:,(.*))?$`, "m"));
+		const status = line ? (line[1] ?? "").trim() : undefined;
+		const modern = net.resolved.streamListen.reportsListening;
+		if (status === undefined || (modern && (status === "" || status === "initializing"))) {
 			states.push({ net, state: "pending", detail: status || "no status yet" });
 		} else if (status.startsWith("error:")) {
 			states.push({ net, state: "failed", detail: status.slice("error:".length).trim() });
 		} else if (status === "connection error") {
 			states.push({ net, state: "failed", detail: status });
 		} else {
-			states.push({ net, state: "listening", detail: status });
+			states.push({ net, state: "listening", detail: status || "no status (QEMU 8.x: bound, no peer yet)" });
 		}
 	}
 	return states;

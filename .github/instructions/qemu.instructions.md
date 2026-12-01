@@ -213,6 +213,22 @@ good (`connect=` never retries), so the restarting end must be that link's conne
 last), and the listener must be up before the connector starts. A retrying stream client with
 no peer writes nothing to stderr or `qemu.log` (checked on QEMU 11.1.2).
 
+**A stream listener binds asynchronously, and QEMU keeps running when the bind fails.** A port
+already in use exits a legacy `socket,listen=` at startup; a stream listener just records the
+failure in `info network`. So quickchr checks the port before every spawn
+(`assertStreamListenPortsFree`), and after every background spawn (first launch, the
+hardware-accel retry, the device-mode power cycle; `spawnCheckedQemu()`) polls `info network`
+for up to 10 s, stopping QEMU on a failure or if the listener never settles. The status text
+changed in QEMU 9.0 (`net/stream.c`):
+
+| QEMU | binding | bound, no peer | failed | connected |
+| --- | --- | --- | --- | --- |
+| 9.0+ | `initializing` | `listening` | `error: <detail>` | peer address |
+| 8.x | (empty) | (empty) | `connection error` | peer address |
+
+On 8.x an empty status can't tell binding from bound, so it counts as bound; spawnQemu()'s 1.5 s
+early-exit wait comes first.
+
 Measured by `test/lab/tcp-pair-recovery/` (bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on
 Linux, 11.1.3 on macOS, 11.1.0 on Windows; guest frames on Linux 11.1.2 and Windows 11.1.0):
 
