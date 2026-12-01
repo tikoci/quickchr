@@ -20,6 +20,9 @@ if (mode === "hold") {
 			Bun.sleepSync(5);
 		}
 	} finally { lock.release(); }
+} else if (mode === "big") {
+	// Larger than the file-size limit the test runs this under: the write must throw.
+	saveInstanceCredentials(`${prefix}-big`, "ops", "x".repeat(8_000));
 } else {
 	if (ready) writeFileSync(ready, "ready");
 	if (release) {

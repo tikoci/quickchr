@@ -47,7 +47,7 @@
  * helpers in quickchr.ts rather than the public methods.
  */
 
-import { closeSync, fchmodSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachinesDir } from "./state.ts";
@@ -276,7 +276,9 @@ function linkNew(path: string, content: string): boolean {
 		const fd = openSync(tmp, "wx", 0o644);
 		try {
 			if (process.platform !== "win32") fchmodSync(fd, 0o644);
-			writeSync(fd, content);
+			// writeFileSync loops until every byte is written or throws; a bare writeSync
+			// may write part of it and would publish a truncated record.
+			writeFileSync(fd, content, "utf8");
 		} finally { closeSync(fd); }
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code === "ENOENT") throw missing(dirname(path));

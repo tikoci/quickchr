@@ -212,6 +212,18 @@ async function exited(child: ReturnType<typeof worker>): Promise<number> {
 	return code;
 }
 describe("shared instance credential store serialization", () => {
+	// ulimit -f makes the store write come up short (EFBIG with SIGXFSZ ignored).
+	test.skipIf(process.platform === "win32")("a short write fails the save and keeps the published store", async () => {
+		saveInstanceCredentials("prior", "ops", "prior-password");
+		const script = `trap '' XFSZ; ulimit -f 4; exec "$0" "$1" big short`;
+		const child = Bun.spawn(["sh", "-c", script, process.execPath, join(import.meta.dir, "helpers/credential-store-worker.ts")], { env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+		const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+		expect(code).not.toBe(0);
+		expect(stderr).toContain("EFBIG");
+		expect(getInstanceCredentials("prior")).toEqual({ user: "ops", password: "prior-password" });
+		expect(getInstanceCredentials("short-big")).toBeNull();
+	});
+
 	test("a writer waits for another process holding the store lock", async () => {
 		const ready = join(TMP, "holder-ready");
 		const release = join(TMP, "release");

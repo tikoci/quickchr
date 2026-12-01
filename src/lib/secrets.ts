@@ -10,7 +10,7 @@
  * runtime detection and fallback.
  */
 
-import { closeSync, existsSync, fchmodSync, fchownSync, lchownSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, fchownSync, lchownSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { acquireLockNow, type HeldLock } from "./lock.ts";
@@ -102,7 +102,8 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 				try {
 					if (process.platform !== "win32") fchmodSync(fd, 0o600);
 					if (owner) fchownSync(fd, owner.uid, owner.gid);
-					writeSync(fd, JSON.stringify(store, null, 2));
+					// Every byte or a throw: a short write must not publish a truncated store.
+					writeFileSync(fd, JSON.stringify(store, null, 2), "utf8");
 				} finally { closeSync(fd); }
 				renameWithRetry(tmp, path);
 			} finally { rmSync(tmp, { force: true }); }
