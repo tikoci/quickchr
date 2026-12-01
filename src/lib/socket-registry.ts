@@ -332,23 +332,33 @@ function reloadEntryForWrite(name: string, action: string): SocketEntry | undefi
 
 /** Whether a record read as `name` names that same registry file, so `saveEntry()` would
  *  write it back where it came from: the same spelling, or a spelling that differs only in
- *  case and that the filesystem resolves to the same directory entry — `socket::LAB`
- *  reading `lab.json` on a case-insensitive filesystem. The lock, the write and the cleanup
- *  then all land on one file. A symlink or hard link is not that: it is a second entry,
- *  with its own lock path, and a write through the record's name would split them, so
- *  it's refused. So is a name that isn't a string. */
+ *  case where the filesystem folds case — `socket::LAB` reading `lab.json` on macOS or
+ *  Windows. Then the lock, the write and the cleanup all land on one file. Callers hold
+ *  `name`'s lock, so it is checked as well as the registry file: both spellings must reach
+ *  the lock file this process just created exclusively, and the registry file must be one
+ *  regular file with one link. A symlink, hard link or bind mount is a second entry with
+ *  its own lock, and a write through the record's name would land on the other one, so
+ *  it's refused. Inodes are compared as bigints: on OverlayFS they can exceed 2^53, where
+ *  two numbers can round to one. A name that isn't a string is refused too. */
 function recordNamesFile(name: string, recordName: unknown): boolean {
 	if (typeof recordName !== "string") return false;
 	if (recordName === name) return true;
 	if (recordName.toLowerCase() !== name.toLowerCase()) return false;
 	try {
-		const file = lstatSync(socketPath(name));
-		const named = lstatSync(socketPath(recordName));
-		// No inode (0) can't prove the entries are one: refuse rather than guess.
-		return file.isFile() && file.nlink === 1 && file.ino !== 0 && file.dev === named.dev && file.ino === named.ino;
+		const file = socketPath(name);
+		const named = socketPath(recordName);
+		return sameSingleFile(file, named) && sameSingleFile(`${file}.lock`, `${named}.lock`);
 	} catch {
 		return false;
 	}
+}
+
+/** Whether `a` and `b` are one regular file with one link. A zero inode can't prove that,
+ *  so it is refused rather than guessed. Throws if either is missing. */
+function sameSingleFile(a: string, b: string): boolean {
+	const x = lstatSync(a, { bigint: true });
+	const y = lstatSync(b, { bigint: true });
+	return x.isFile() && x.nlink === 1n && x.ino !== 0n && x.dev === y.dev && x.ino === y.ino;
 }
 
 function misnamedEntryError(name: string, recordName: unknown, action: string): QuickCHRError {

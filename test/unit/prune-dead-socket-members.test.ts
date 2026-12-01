@@ -257,19 +257,22 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 	// each hold one lock and overwrite each other's claim. Case-sensitive filesystems only,
 	// where `LAB.json` can be a separate entry at all.
 	test.skipIf(caseInsensitiveFs() || process.platform === "win32")("a symlink or hard link to another spelling is refused", () => {
+		// Separate targets: a hard link to the symlink's target would raise its link
+		// count and refuse the symlink for the wrong reason.
 		createNamedSocket("lab", { mode: "dgram" });
+		createNamedSocket("net", { mode: "dgram" });
 		live("newcomer");
 		symlinkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "LAB.json"));
-		linkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "Lab.json"));
+		linkSync(join(getSocketRegistryDir(), "net.json"), join(getSocketRegistryDir(), "Net.json"));
 		_resetSocketCache();
-		const lab = registryBytes("lab");
+		const before = { lab: registryBytes("lab"), net: registryBytes("net") };
 
-		for (const alias of ["LAB", "Lab"]) {
+		for (const [alias, record] of [["LAB", "lab"], ["Net", "net"]] as const) {
 			const err = errorOf(() => joinNamedSocket(alias, "newcomer"));
 			expect(err.code).toBe("STATE_ERROR");
-			expect(err.message).toContain(`names the link "lab", not "${alias}"`);
+			expect(err.message).toContain(`names the link "${record}", not "${alias}"`);
 		}
-		expect(registryBytes("lab")).toBe(lab);
+		expect({ lab: registryBytes("lab"), net: registryBytes("net") }).toEqual(before);
 	});
 
 	test("a failed start releases only the links it joined, and warns about none", () => {

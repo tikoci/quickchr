@@ -1151,11 +1151,13 @@ to join it or remove it. A link with no dead members isn't written at all. `save
 writes to the record's own `name` while only the requested link's lock is held, so a record
 whose `name` doesn't name its own file is refused with `STATE_ERROR` instead of pruned: the
 write would overwrite a different link. A spelling that differs only in case counts as its
-own when the filesystem resolves both to one directory entry (`socket::LAB` reading
-`lab.json` on a case-insensitive filesystem: same device and inode, a regular file with one
-link), so the lock, the write and the cleanup all land on one file. A symlink or hard link
-doesn't count: it has its own lock path, and a write through the record's name would split
-the two. A `name` that isn't a string never counts. The same refusal guards every other
+own where the filesystem folds case (`socket::LAB` reading `lab.json` on macOS or Windows),
+so the lock, the write and the cleanup all land on one file. That is checked twice, on
+inodes compared as bigints (OverlayFS inodes can exceed 2^53): both spellings must reach the
+lock file the caller just created exclusively, and the registry file must be one regular
+file with one link. A symlink, hard link or bind mount doesn't count: it has its own lock,
+and a write through the record's name would land on the other entry. A `name` that isn't a
+string never counts. The same refusal guards every other
 write that reads a record under one name's lock: a join or `addSocketMember()` checks before
 it claims an end, even when a free end means no prune; a leave checks before it drops a
 machine the record lists; and a machine's removal (#351's strict read) checks too. A leave
