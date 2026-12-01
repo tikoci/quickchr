@@ -2,7 +2,8 @@
 
 **Status:** ⚠ Lab · four CHRs · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
-**Validated against:** RouterOS 7.25.2 and 7.26beta7, x86 CHR under KVM; 7.25.2 in CI on
+**Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7 and 7.26beta8, x86 CHR under KVM
+([version sweep](../../test/lab/mlag-approaches/REPORT.md)); 7.25.2 in CI on
 linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
 another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
 
@@ -249,6 +250,9 @@ As an external consumer:
 
 ## See also
 
+- [`test/lab/mlag-approaches/REPORT.md`](../../test/lab/mlag-approaches/REPORT.md) — this lab
+  on 7.24.7 through 7.26beta8, compared with the containerlab suite and the forum's MLAG
+  research (#343).
 - [`../cmr/`](../cmr/) — another four-CHR socket-link lab (OSPF and CMR).
 - [`../COVERAGE.md`](../COVERAGE.md) — which capability each example grounds.
 - [MikroTik MLAG manual](https://manual.mikrotik.com/docs/high-availability-solutions/multi-chassis-link-aggregation-group/)

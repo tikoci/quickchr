@@ -1,0 +1,51 @@
+# examples/mlag/mlag.ts --version 7.25.2, with pid-poll.patch   commit a88f7b4, 2026-11-30, Linux x86_64 under KVM, QEMU 11.1.2, dgram links
+Booting switch1, switch2, host1 and host2 (7.25.2, dgram links)
+✓ booted RouterOS 7.25.2
+✓ configured: MLAG pair with STP off, an LACP bond on each host
+✓ every cable port reports 10Gbps full duplex
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+✓ MLAG connected, switch1 primary; host1 reaches host2
+
+Faults, with host1 pinging host2 every 100 ms:
+  cable host1–primary down                 longest gap 0.0 s (0/82 lost)
+  cable host1–primary back                 longest gap 0.0 s (0/82 lost)
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+  cable host1–secondary down               longest gap 0.2 s (1/82 lost)
+  cable host1–secondary back               longest gap 2.7 s (25/81 lost)
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+  (host1's pings leave toward switch2)
+  silent member, at switch2's end          longest gap 2.8 s (26/81 lost)
+  silent member at switch2, back           longest gap 2.7 s (25/81 lost)
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+  (host2's replies reach host1 from switch2)
+  silent member, at host1's end (switch2)  longest gap 11.3 s (109/119 lost) — still down at the end
+    switch2's host1 bond member: flags ATGS--F-, key 15, partner none
+  silent member at host1 (switch2), back   longest gap 4.4 s (43/81 lost, first reply 3.4 s after the restore was requested)
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+  (power faults hit the primary, switch1: the stream did not cross it)
+  power loss on the primary                longest gap 0.0 s (0/82 lost)
+✓ switch2 MLAG state "peer port not running"; each host bond runs on its cable to switch2
+  host1 LACP partner ID after power loss: 02:B6:BE:D8:9A:35 → 02:67:44:E0:CE:91 (changed)
+  host2 LACP partner ID after power loss: 02:AA:62:AA:0D:41 → 02:F7:09:3B:6F:B2 (changed)
+  pid-poll starts 7.2 s after the power cut
+  pid-poll t+0.0s: 02:67:44:E0:CE:91 02:F7:09:3B:6F:B2 (changed)
+  power back on the primary                longest gap 0.4 s (3/886 lost)
+✓ each host bonds one cable to each switch and sees one LACP partner (02:B6:BE:D8:9A:35 and 02:AA:62:AA:0D:41)
+✓ MLAG reconnected (switch1 primary, switch2 secondary); both host bonds whole, host1 reaches host2
+  host1 LACP partner ID after power back: 02:B6:BE:D8:9A:35 → 02:B6:BE:D8:9A:35
+  host2 LACP partner ID after power back: 02:AA:62:AA:0D:41 → 02:AA:62:AA:0D:41
+
+  step                                     gap     narrowin Small limit
+  cable host1–primary down                 0.0 s   ≤ 1 s
+  cable host1–primary back                 0.0 s   ≤ 4 s
+  cable host1–secondary down               0.2 s   ≤ 1 s
+  cable host1–secondary back               2.7 s   ≤ 4 s
+  silent member, at switch2's end          2.8 s   ≤ 4 s
+  silent member at switch2, back           2.7 s   ≤ 4 s
+  silent member, at host1's end (switch2)  11.3 s  ≤ 4 s  (over)  (still down)
+  silent member at host1 (switch2), back   4.4 s   ≤ 4 s  (over)
+  power loss on the primary                0.0 s   ≤ 4 s
+  power back on the primary                0.4 s   ≤ 4 s
+
+✓ MLAG/LACP lab complete: LACP and MLAG work over quickchr socket links
+# exit=0

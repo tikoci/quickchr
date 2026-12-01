@@ -110,6 +110,7 @@ cpuid
 cpus
 creds
 credtest
+crs
 csi
 cutover
 cword
@@ -337,10 +338,12 @@ neoverse
 netboot
 netdev
 netdevs
+netem
 netfs
 netinstall
 netinstalled
 netinstk
+networka
 networkd
 networksetup
 newc
