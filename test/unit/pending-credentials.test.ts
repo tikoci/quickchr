@@ -50,6 +50,14 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(readFileSync(join(original.machineDir, "machine.json"), "utf8")).toBe(priorJson);
 		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
 	});
+	test("orphan removal clears credentials stranded before a state commit", () => {
+		const original = state();
+		saveMachine(original);
+		rmSync(join(original.machineDir, "machine.json"));
+		expect(QuickCHR.removeOrphan(original.name)).toBe(true);
+		expect(getInstanceCredentials(original.name)).toBeNull();
+	});
+
 	test("missing pending credentials fail before a launch, and an explicit replacement can recover", async () => {
 		const original = state();
 		saveMachine(original);

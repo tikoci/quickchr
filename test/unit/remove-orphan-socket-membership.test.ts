@@ -23,6 +23,7 @@ import {
 import { getMachineDir } from "../../src/lib/state.ts";
 
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
+const origHome = process.env.HOME;
 const isWindows = process.platform === "win32";
 let root: string;
 const children: Array<ReturnType<typeof Bun.spawn>> = [];
@@ -72,6 +73,7 @@ beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "qchr-350-"));
 	process.env.QUICKCHR_DATA_DIR = join(root, "d");
 	mkdirSync(process.env.QUICKCHR_DATA_DIR, { recursive: true });
+	process.env.HOME = join(root, "home");
 	_resetSocketCache();
 });
 
@@ -83,6 +85,8 @@ afterEach(async () => {
 		}
 	} finally {
 		_resetSocketCache();
+		if (origHome === undefined) delete process.env.HOME;
+		else process.env.HOME = origHome;
 		if (origDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
 		else process.env.QUICKCHR_DATA_DIR = origDataDir;
 		rmSync(root, { recursive: true, force: true });

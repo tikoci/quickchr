@@ -3894,6 +3894,9 @@ export class QuickCHR {
 			// Links it already finished with stay released, and an auto-created link it
 			// emptied may already be gone.
 			releaseSocketMemberships(sameMachineDir(name));
+			// A crash between saving pending credentials and machine.json can leave
+			// a credential even though no readable state remains.
+			deleteInstanceCredentials(name);
 			removeState(name);
 			return true;
 		} finally {
