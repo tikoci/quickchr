@@ -237,6 +237,9 @@ from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPO
   drops every frame the guest sends on that NIC (`queue=tx`: every frame delivered to it).
   The guest and its peer keep carrier (`running=yes` on both ends), unlike `set_link off`,
   and QEMU logs nothing. `status` and `queue` switch it at run time. It is 100 % or nothing.
+  Give each filter its own `null` chardev with a unique id: QEMU 11.1.2 refuses a second
+  redirector on a chardev already in use. One port's both-ways blackhole needs only one
+  filter and sink (`queue=all`).
 - **A `filter-redirector` loop is QEMU's only per-frame hook.** `outdev` writes each frame to
   a socket chardev (4-byte big-endian length + frame, the `stream` netdev framing) and
   consumes it; `indev` reads frames back and sends them on from the filter's position. Use

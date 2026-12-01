@@ -15,7 +15,8 @@
  */
 
 import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
-import { resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { getDataDir } from "./state.ts";
 import { credentialInput } from "./credential-input.ts";
 import { QuickCHRError, type MachineState } from "./types.ts";
@@ -119,8 +120,28 @@ export function credentialStorageLabel(): string {
 
 // --- Per-Instance Credentials (CHR login) ---
 
+/** The data directory's identity in an instance key: its real path, so a symlinked alias
+ *  (or macOS's `/tmp` → `/private/tmp`) addresses the same entries. A directory that
+ *  doesn't exist yet takes its nearest existing ancestor's real path plus the rest, so
+ *  its key doesn't change once it is created. */
+function dataDirIdentity(): string {
+	const dir = resolve(getDataDir());
+	let base = dir;
+	const rest: string[] = [];
+	for (;;) {
+		try {
+			return join(realpathSync.native(base), ...rest);
+		} catch {
+			const parent = dirname(base);
+			if (parent === base) return dir;
+			rest.unshift(basename(base));
+			base = parent;
+		}
+	}
+}
+
 function instanceKey(machineName: string): string {
-	return JSON.stringify([resolve(getDataDir()), machineName]);
+	return JSON.stringify([dataDirIdentity(), machineName]);
 }
 
 /** Decode only our scoped keys; legacy keys are plain machine names. */
@@ -172,7 +193,7 @@ export function deleteInstanceCredentials(machineName: string): void {
 
 /** Remove every credential key that names the same orphan directory. */
 export function deleteMatchingInstanceCredentials(matches: (name: string) => boolean): void {
-	const dir = resolve(getDataDir());
+	const dir = dataDirIdentity();
 	secretDeleteMatchingSync(INSTANCE_SERVICE, key => {
 		const scoped = scopedInstance(key);
 		return scoped ? scoped[0] === dir && matches(scoped[1]) : !process.env.QUICKCHR_DATA_DIR && matches(key);
