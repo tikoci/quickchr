@@ -15,6 +15,11 @@ import {
 	resolveAllNetworks,
 	socketVmnetNetdev,
 	SOCKET_VMNET_RECONNECT_MS,
+	listenConnectBackend,
+	listenConnectNetdev,
+	assertStreamListenPortsFree,
+	streamListenerStates,
+	streamListenerFailure,
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import type { NetworkConfig, SocketVmnetInfo } from "../../src/lib/types.ts";
@@ -306,6 +311,74 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,connect=127.0.0.1:4000");
 		});
 
+		// #356: the netdev behind listen-connect follows the QEMU version. A stream connector
+		// with a reconnect option reattaches to a restarted listener; a legacy connect= never does.
+		describe("listen-connect backend by QEMU version (#356)", () => {
+			beforeEach(() => {
+				createNamedSocket("mylink", { mode: "listen-connect", port: 4000 });
+				addSocketMember("mylink", "chr1");
+				addSocketMember("mylink", "chr2");
+			});
+			const netdevFor = (machine: string, qemuVersion?: string) => {
+				return resolved(resolveNetworkConfig(
+					cfg({ type: "socket", name: "mylink" }),
+					{ ...linuxCtx(), machine, qemuVersion },
+				)).qemuNetdevArgs[1];
+			};
+
+			test.each(["9.2.0", "10.2.1", "11.1.2"])("QEMU %s: stream pair, connector retries with reconnect-ms", (v) => {
+				expect(netdevFor("chr1", v)).toBe("stream,id=net0,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=4000");
+				expect(netdevFor("chr2", v)).toBe(
+					"stream,id=net0,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=4000,reconnect-ms=200",
+				);
+			});
+
+			test.each(["8.0.0", "8.2.2", "9.1.3"])("QEMU %s: stream pair, connector retries with reconnect (seconds)", (v) => {
+				expect(netdevFor("chr1", v)).toBe("stream,id=net0,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=4000");
+				expect(netdevFor("chr2", v)).toBe(
+					"stream,id=net0,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=4000,reconnect=1",
+				);
+			});
+
+			test.each([["7.2.0"], ["7.1.0"], [undefined], ["garbage"]])("QEMU %s: legacy socket pair", (v) => {
+				expect(netdevFor("chr1", v)).toBe("socket,id=net0,listen=127.0.0.1:4000");
+				expect(netdevFor("chr2", v)).toBe("socket,id=net0,connect=127.0.0.1:4000");
+			});
+
+			test("listenConnectBackend picks the band", () => {
+				expect(listenConnectBackend("11.1.2")).toBe("stream-ms");
+				expect(listenConnectBackend("9.2")).toBe("stream-ms");
+				expect(listenConnectBackend("9.1.9")).toBe("stream-s");
+				expect(listenConnectBackend("8.0")).toBe("stream-s");
+				expect(listenConnectBackend("7.2.15")).toBe("legacy");
+				expect(listenConnectBackend(undefined)).toBe("legacy");
+				expect(listenConnectBackend("")).toBe("legacy");
+			});
+
+			test("only a stream listener records its port for the launch checks", () => {
+				const resolve = (machine: string, qemuVersion?: string) => resolved(resolveNetworkConfig(
+					cfg({ type: "socket", name: "mylink" }),
+					{ ...linuxCtx(), machine, qemuVersion },
+				));
+				expect(resolve("chr1", "11.1.2").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: true });
+				expect(resolve("chr1", "9.0.0").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: true });
+				expect(resolve("chr1", "8.2.2").streamListen).toEqual({ link: "mylink", port: 4000, reportsListening: false });
+				expect(resolve("chr2", "11.1.2").streamListen).toBeUndefined();
+				expect(resolve("chr1", "7.2.0").streamListen).toBeUndefined();
+				expect(resolve("chr1").streamListen).toBeUndefined();
+			});
+
+			test("every form stays on loopback (#355)", () => {
+				for (const v of ["11.1.2", "8.2.2", "7.2.0", undefined]) {
+					for (const slot of [0, 1]) {
+						const netdev = listenConnectNetdev("net0", 4000, slot, v);
+						expect(netdev).toContain("127.0.0.1");
+						expect(netdev).not.toMatch(/listen=(0\.0\.0\.0)?:4000|addr\.host=0\.0\.0\.0/);
+					}
+				}
+			});
+		});
+
 		test("resolves dgram to a unix pair, each end pointing at the other's slot", () => {
 			createNamedSocket("mylink", { mode: "dgram" });
 			addSocketMember("mylink", "chr1");
@@ -379,6 +452,87 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 					linuxCtx(),
 				),
 			).toThrow(QuickCHRError);
+		});
+	});
+
+	// ── Stream listener port checks (#356) ────────────────────────────
+	// QEMU binds a stream listener asynchronously: on a port in use it keeps running and
+	// reports the failure only in `info network`, where the legacy listener exited.
+
+	describe("stream listener port checks (#356)", () => {
+		const listening = (id: string, port: number, reportsListening = true): NetworkConfig => ({
+			specifier: { type: "socket", name: "busy-link" },
+			id,
+			resolved: { qemuNetdevArgs: [], streamListen: { link: "busy-link", port, reportsListening } },
+		});
+
+		test("a port in use is refused before spawn, naming the link and port", () => {
+			const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			try {
+				expect(() => assertStreamListenPortsFree([listening("net1", holder.port)]))
+					.toThrow(new RegExp(`"busy-link" listens on 127\\.0\\.0\\.1:${holder.port}, and that port is in use`));
+			} finally {
+				holder.stop(true);
+			}
+		});
+
+		test("a free port passes, and NICs that don't listen are not probed", () => {
+			const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			const port = probe.port;
+			probe.stop(true);
+			expect(() => assertStreamListenPortsFree([listening("net1", port), cfg("user")])).not.toThrow();
+		});
+
+		test("info network: a failed bind (QEMU 9.0+ text) is reported for that listener only", () => {
+			// Captured from QEMU 11.1.2 with a NIC attached to each netdev.
+			const info = [
+				"virtio-net-pci.0: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:01\r",
+				" \\ net0: index=0,type=user,net=10.0.2.0,restrict=off\r",
+				"virtio-net-pci.1: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:02\r",
+				" \\ net1: index=0,type=stream,error: Failed to find an available port: Address already in use\r",
+				"virtio-net-pci.2: index=0,type=nic,model=virtio-net-pci,macaddr=02:00:00:00:00:03\r",
+				" \\ net2: index=0,type=stream,listening\r",
+			].join("\n");
+			const states = streamListenerStates(info, [cfg("user", "net0"), listening("net1", 4100), listening("net2", 4101)]);
+			expect(states.map((s) => [s.net.id, s.state, s.detail])).toEqual([
+				["net1", "failed", "Failed to find an available port: Address already in use"],
+				["net2", "listening", "listening"],
+			]);
+			const failed = states[0];
+			if (!failed) throw new Error("no state");
+			const error = streamListenerFailure(failed);
+			expect(error.code).toBe("NETWORK_UNAVAILABLE");
+			expect(error.message).toContain('"busy-link": QEMU could not listen on 127.0.0.1:4100 (Failed to find an available port');
+		});
+
+		test("info network: QEMU 8.x's bare 'connection error' is a failed bind", () => {
+			const states = streamListenerStates(" \\ net1: index=0,type=stream,connection error\r", [listening("net1", 4100, false)]);
+			expect(states.map((s) => [s.state, s.detail])).toEqual([["failed", "connection error"]]);
+		});
+
+		test("info network: QEMU 8.x's empty status is a bound listener, on 9.0+ it is pending", () => {
+			// QEMU 8.x (net/stream.c before 9.0) sets no status for a bound listener with no
+			// peer; 9.0 added `initializing` and `listening`. test/lab/tcp-pair-recovery saw
+			// the empty status on 8.2.2.
+			for (const info of [" \\ net1: index=0,type=stream,\r", " \\ net1: index=0,type=stream\r"]) {
+				expect(streamListenerStates(info, [listening("net1", 4100, false)])[0]?.state).toBe("listening");
+				expect(streamListenerStates(info, [listening("net1", 4100, true)])[0]?.state).toBe("pending");
+			}
+			// A missing line is pending on either.
+			expect(streamListenerStates("", [listening("net1", 4100, false)])[0]?.state).toBe("pending");
+		});
+
+		test("info network: initializing, or no line yet, is pending", () => {
+			expect(streamListenerStates(" \\ net1: index=0,type=stream,initializing\r", [listening("net1", 4100)])[0]?.state).toBe("pending");
+			expect(streamListenerStates("", [listening("net1", 4100)])[0]?.state).toBe("pending");
+			const pending = streamListenerStates("", [listening("net1", 4100)])[0];
+			if (!pending) throw new Error("no state");
+			expect(streamListenerFailure(pending).message).toContain("did not confirm it is listening on 127.0.0.1:4100");
+		});
+
+		test("info network: a connected listener is settled, and a similar netdev id is not matched", () => {
+			const info = " \\ net1: index=0,type=stream,tcp:127.0.0.1:4100\r\n \\ net10: index=0,type=stream,error: x\r";
+			expect(streamListenerStates(info, [listening("net1", 4100)]).map((s) => s.state)).toEqual(["listening"]);
 		});
 	});
 

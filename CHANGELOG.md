@@ -77,6 +77,27 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
+- A named `listen-connect` link (the Windows default) now survives either end restarting
+  (#356). With QEMU 8.0 or newer quickchr builds it as a `-netdev stream` pair whose
+  connecting end retries (`reconnect-ms=200` on 9.2+, `reconnect=1` on 8.0–9.1), so either
+  machine may start first, and a listening machine that stops and starts gets its peer back
+  with the peer's QEMU untouched. Before, the listener had to start first, and restarting it
+  left the link down until the other machine restarted too. QEMU 7.2, or a QEMU whose version
+  quickchr can't read, keeps the old `socket` pair and its start order. The persisted mode,
+  slots and port are unchanged, and a peer started by an older quickchr still links. A
+  connecting machine that an older quickchr started keeps its non-retrying netdev until it
+  next starts, so restart it once to get the recovery.
+  A listening port something else holds is refused at start (`NETWORK_UNAVAILABLE`): QEMU's
+  stream listener keeps running on a failed bind, so quickchr checks the port before the
+  spawn and, for a background start (every spawn, including the hardware-accel boot retry and
+  the device-mode power cycle), waits up to 10 s for QEMU to report the listener bound. On an
+  error, or no confirmation, it stops QEMU, waits for it to exit, and fails the start. A
+  foreground start gets the port check only, and on QEMU 8.x, whose status can't tell bound
+  from still binding, the second check is best effort. quickchr now reads QEMU's version only
+  from a line starting `QEMU emulator version`, so a wrapper's banner can't pick the wrong
+  backend.
+  `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
+
 - License credentials passed to the library as half a pair (#323): `start({ license: { level,
   account } })` without a password, or the reverse, used to take the missing half from the OS
   secret store, which can hold a different account. The missing half now comes only from

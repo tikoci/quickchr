@@ -136,10 +136,12 @@ Expected time: about 4 minutes with KVM, most of it the power-back window. Each 
 256 MiB. Ctrl-C removes the lab.
 
 On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
-listens and its second connects. A connector must start after its listener, and a listener
-that restarts strands its connectors, so with these links the lab boots one machine at a time,
-switch1 last, which makes switch1 (the machine the power faults restart) the connector on
-every link. `--socket-mode listen-connect` runs the same transport on Linux or macOS.
+listens and its second connects. With QEMU 8.0 or newer the connecting end retries, so the
+order doesn't matter and either end can restart. With QEMU 7.2 a connector must start after
+its listener, and a listener that restarts strands its connectors. So with these links the lab
+boots one machine at a time, switch1 last, which makes switch1 (the machine the power faults
+restart) the connector on every link and keeps the lab working on QEMU 7.2.
+`--socket-mode listen-connect` runs the same transport on Linux or macOS.
 
 ## Results
 
@@ -240,11 +242,12 @@ As an external consumer:
   driver creates the links with `createNamedSocket(link, { mode })` from the package root and
   removes them with `removeNamedSocket()` after the machines; the `--cli` driver still uses
   `quickchr networks sockets create --mode` / `remove`.
-- **A TCP link does not survive its listener restarting.** When one end of a link restarts
-  while its peer keeps running, the restarting end must be that link's connector, so the lab
-  boots switch1 last. A link whose listener must restart, or whose two ends restart at
-  different times, needs a transport that reconnects.
-  ([#337](https://github.com/tikoci/quickchr/issues/337))
+- ~~A TCP link does not survive its listener restarting.~~ Resolved for QEMU 8.0 and newer by
+  [#356](https://github.com/tikoci/quickchr/issues/356) (research in
+  [#337](https://github.com/tikoci/quickchr/issues/337)): quickchr builds `listen-connect` as a
+  `-netdev stream` pair whose connector retries. On QEMU 7.2 it still builds the old pair, where
+  the restarting end must be the link's connector, so the lab keeps booting switch1 last on
+  every QEMU.
 - **Measurement goes through the library.** In `--cli` mode the probes still use `exec()`:
   a CLI process per 100 ms probe would be far too slow, and leave unmeasured time.
 

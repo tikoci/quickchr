@@ -294,6 +294,7 @@ lru
 lsb
 lsp
 machdep
+macaddr
 mactelnet
 macvlan
 makefiles

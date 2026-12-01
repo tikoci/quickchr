@@ -44,7 +44,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -74,7 +74,7 @@ import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
-import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
+import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
 import { ensureEmptySshConfig, provision } from "./provision.ts";
@@ -382,6 +382,111 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefined {
 	const bin = arch === "arm64" ? platform.qemuBinArm64 : platform.qemuBinX86;
 	return bin ? getQemuVersion(bin) : undefined;
+}
+
+/** How long a background launch waits for QEMU to report every `listen-connect` stream
+ *  listener as bound (#356). The bind is asynchronous, but it normally finishes before
+ *  spawnQemu()'s early-exit wait ends; this covers a slow host. */
+const STREAM_LISTEN_CONFIRM_MS = 10_000;
+
+/** After a background spawn: why the launch must fail, or undefined when every
+ *  `listen-connect` stream listener is bound (#356). QEMU binds a stream listener
+ *  asynchronously and keeps running when the bind fails, so the result shows only in
+ *  `info network`; the legacy listener exited at startup instead. A failed bind is
+ *  reported at once. A status that stays pending (`initializing`, or a monitor that
+ *  can't be read) is reported at the deadline, because otherwise the launch would report
+ *  a link that may have no listener. Each query is capped at the time left, and must end
+ *  at the monitor prompt, so a partial reply from a QEMU that is exiting doesn't count.
+ *  On QEMU 8.x an empty status reads as bound (see `streamListenerStates()`): there the
+ *  check is best effort. */
+async function streamListenersFailure(state: MachineState, networks: NetworkConfig[]): Promise<QuickCHRError | undefined> {
+	if (!networks.some((n) => n.resolved?.streamListen)) return undefined;
+	const deadline = Date.now() + STREAM_LISTEN_CONFIRM_MS;
+	let unresolved: StreamListenerState | undefined;
+	let monitorError: string | undefined;
+	for (;;) {
+		const left = deadline - Date.now();
+		let info: string | undefined;
+		try {
+			info = await monitorCommand(
+				state.machineDir,
+				"info network",
+				Math.max(500, Math.min(MONITOR_FAST_QUERY_TIMEOUT_MS, left)),
+				state.portBase,
+				{ requirePrompt: true },
+			);
+			monitorError = undefined;
+		} catch (e) {
+			monitorError = e instanceof Error ? e.message : String(e);
+		}
+		if (info !== undefined) {
+			const states = streamListenerStates(info, networks);
+			const failed = states.find((s) => s.state === "failed");
+			if (failed) return streamListenerFailure(failed);
+			unresolved = states.find((s) => s.state === "pending");
+			if (!unresolved) return undefined;
+		}
+		if (Date.now() >= deadline) break;
+		await Bun.sleep(Math.min(250, Math.max(0, deadline - Date.now())));
+	}
+	if (unresolved && !monitorError) return streamListenerFailure(unresolved);
+	const listen = networks.find((n) => n.resolved?.streamListen)?.resolved?.streamListen;
+	return new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`Could not confirm that named socket "${listen?.link}" is listening on 127.0.0.1:${listen?.port}: ` +
+		`the QEMU monitor did not answer within ${STREAM_LISTEN_CONFIRM_MS / 1000} s (${monitorError}).`,
+		"Check qemu.log in the machine directory, then start the machine again.",
+	);
+}
+
+/** Every QEMU spawn of a machine goes through here: the first launch, the hardware-accel
+ *  boot retry, and the device-mode power cycle. A `listen-connect` stream listener's port
+ *  is checked before the spawn and, for a background spawn, confirmed bound after it
+ *  (#356); a replacement QEMU can find its port taken as easily as a first one. A
+ *  foreground spawn blocks until QEMU exits, so it gets the pre-spawn check only.
+ *
+ *  On a failed check this stops the QEMU it spawned and waits for it to exit. Only once
+ *  it has exited is the machine marked stopped (slot released, pid file cleared,
+ *  machine.json updated if it exists); the caller's own failure path then runs as for
+ *  any failed spawn. A QEMU that won't exit keeps its pid file, and the error says so. */
+async function spawnCheckedQemu(
+	state: MachineState,
+	networks: NetworkConfig[],
+	qemuArgs: string[],
+	background: boolean,
+): Promise<{ pid: number }> {
+	assertStreamListenPortsFree(networks);
+	const spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+	if (!background) return spawned;
+	const failure = await streamListenersFailure(state, networks);
+	if (!failure) return spawned;
+	try { await stopQemu(spawned.pid); } catch { /* judged by the exit wait below */ }
+	if (await waitForPidExit(spawned.pid, 5000)) {
+		finalizeStoppedState(state);
+		throw failure;
+	}
+	// Still alive: record the machine as running with this pid, so status, stop and remove
+	// can find the process that holds the port and the disk. Callers rethrow this error
+	// without their stopped-state or rollback paths.
+	state.pid = spawned.pid;
+	state.status = "running";
+	try { saveMachine(state); } catch { /* the error below still names the pid */ }
+	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
+}
+
+/** A spawn whose post-spawn check failed and whose QEMU didn't exit when stopped
+ *  (#356). The machine is recorded as running with `pid`; a caller must not mark it
+ *  stopped, release its socket slots, or delete its directory. */
+class SpawnedQemuStillRunning extends QuickCHRError {
+	readonly pid: number;
+	constructor(pid: number, failure: QuickCHRError, name: string) {
+		super(
+			failure.code,
+			`${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`,
+			`Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim(),
+		);
+		this.pid = pid;
+	}
 }
 
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`
@@ -2067,10 +2172,11 @@ async function hardRebootMachine(
 	try {
 		await assertSocketVmnetReachable(restartConfig.networks);
 		const qemuArgs = await buildQemuArgs(restartConfig);
-		({ pid } = await spawnQemu(qemuArgs, state.machineDir, true));
+		({ pid } = await spawnCheckedQemu(state, restartConfig.networks, qemuArgs, true));
 	} catch (err) {
-		// The old QEMU has exited; a failed replacement must not retain its PID.
-		finalizeStoppedState(state);
+		// The old QEMU has exited; a failed replacement must not retain its PID, unless that
+		// replacement is itself still running (then spawnCheckedQemu recorded it).
+		if (!(err instanceof SpawnedQemuStillRunning)) finalizeStoppedState(state);
 		throw err;
 	}
 	state.pid = pid;
@@ -3288,7 +3394,7 @@ export class QuickCHR {
 		await assertSocketVmnetReachable(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		let { pid } = await spawnQemu(qemuArgs, machineDir, spawnInBackground);
+		let { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground);
 
 		// Foreground (no provisioning): spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -3343,8 +3449,11 @@ export class QuickCHR {
 			cleanupQemuSockets(machineDir);
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
-				({ pid } = await spawnQemu(qemuArgs, machineDir, spawnInBackground));
+				({ pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground));
 			} catch (err) {
+				// A retry QEMU that won't exit stays recorded as running; rolling back would
+				// try to stop and remove what still holds the disk.
+				if (err instanceof SpawnedQemuStillRunning) throw err;
 				finalizeStoppedState(state);
 				throw await failProvisioning(err, instance, undefined);
 			}
@@ -3437,7 +3546,8 @@ export class QuickCHR {
 			// Release an endpoint this launch claimed but never committed. stop()/remove()
 			// would do it for a machine that reached persisted state; one that did not has
 			// no instance to do it.
-			if (unpersistedSocketClaim) unregisterSocketMembers(unpersistedSocketClaim);
+			// A QEMU that is still running keeps its slots (spawnCheckedQemu recorded it).
+			if (unpersistedSocketClaim && !(err instanceof SpawnedQemuStillRunning)) unregisterSocketMembers(unpersistedSocketClaim);
 			// Clean up an orphaned machine directory if the spawn failed before readable
 			// state was saved — same predicate as add()'s cleanup, so a truncated
 			// machine.json is not mistaken for a finished machine.
@@ -3741,7 +3851,7 @@ export class QuickCHR {
 		await assertSocketVmnetReachable(launchConfig.networks);
 		const qemuArgs = await buildQemuArgs(launchConfig);
 		const bootStart = Date.now();
-		const { pid } = await spawnQemu(qemuArgs, state.machineDir, spawnBackground);
+		const { pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnBackground);
 
 		// Foreground without provisioning: spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -3838,7 +3948,8 @@ export class QuickCHR {
 
 		return instance;
 		} catch (err) {
-			if (unpersistedSocketClaim) unregisterSocketMembers(unpersistedSocketClaim);
+			// A QEMU that is still running keeps its slots (spawnCheckedQemu recorded it).
+			if (unpersistedSocketClaim && !(err instanceof SpawnedQemuStillRunning)) unregisterSocketMembers(unpersistedSocketClaim);
 			throw err;
 		} finally {
 			lock.release();

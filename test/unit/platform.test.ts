@@ -16,6 +16,7 @@ import {
 	findQemuImg,
 	getQemuInstallHint,
 	getQemuVersion,
+	parseQemuVersion,
 	isAppleSiliconHost,
 	resetAppleSiliconHostCache,
 	qgaKvmWarning,
@@ -389,6 +390,35 @@ describe("getQemuVersion", () => {
 		mockSpawnSync(() => ({ exitCode: 0, stdout: "not qemu output" }));
 
 		expect(getQemuVersion("/mock/bin/qemu-system-x86_64")).toBeUndefined();
+	});
+});
+
+describe("parseQemuVersion (#356)", () => {
+	test("reads the QEMU emulator version line", () => {
+		expect(parseQemuVersion("QEMU emulator version 11.1.2\nCopyright (c) 2003-2026\n")).toBe("11.1.2");
+	});
+
+	test("ignores a distro suffix", () => {
+		expect(parseQemuVersion("QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.3)\n")).toBe("10.2.1");
+		expect(parseQemuVersion("QEMU emulator version 11.1.0 (v11.1.0-12130-ge470268ff4)\n")).toBe("11.1.0");
+	});
+
+	test("ignores a wrapper's own banner before QEMU's line, in either order", () => {
+		// The first "version" in the output used to win: a wrapper at 11.1 in front of a
+		// QEMU 7.2 picked the stream backend, which 7.2 rejects.
+		expect(parseQemuVersion("wrapper version 11.1\nQEMU emulator version 7.2.0\n")).toBe("7.2.0");
+		expect(parseQemuVersion("wrapper version 7.0\nQEMU emulator version 11.1.2\n")).toBe("11.1.2");
+		expect(parseQemuVersion("Expected QEMU emulator version 7.2.0\nQEMU emulator version 11.1.2\n")).toBe("11.1.2");
+	});
+
+	test("reads a two-part version", () => {
+		expect(parseQemuVersion("QEMU emulator version 9.2\n")).toBe("9.2");
+	});
+
+	test("unreadable output is unknown", () => {
+		expect(parseQemuVersion("")).toBeUndefined();
+		expect(parseQemuVersion("some-tool version 11.1.2\n")).toBeUndefined();
+		expect(parseQemuVersion("QEMU emulator version unknown\n")).toBeUndefined();
 	});
 });
 
