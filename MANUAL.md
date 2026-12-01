@@ -1699,7 +1699,7 @@ you never have to open a file under the data dir to find out what your link is.
 | `--mode` | Transport | Machines | Start order | Notes |
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
-| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *join* takes the listening end and keeps it; on QEMU 8.0+ the connecting end retries, so either end may restart |
+| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
 | `mcast` | UDP multicast on `230.0.0.1` | any number | any | the only N-way segment — **and the only one that fails silently** |
 
 `mcast` is worth the warning it prints at create time. Three separate hazards, all with

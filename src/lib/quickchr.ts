@@ -465,11 +465,28 @@ async function spawnCheckedQemu(
 		finalizeStoppedState(state);
 		throw failure;
 	}
-	throw new QuickCHRError(
-		failure.code,
-		`${failure.message} QEMU (pid ${spawned.pid}) was stopped but has not exited, so it may still hold the port and the disk.`,
-		`End process ${spawned.pid}, then start the machine again. ${failure.installHint ?? ""}`.trim(),
-	);
+	// Still alive: record the machine as running with this pid, so status, stop and remove
+	// can find the process that holds the port and the disk. Callers rethrow this error
+	// without their stopped-state or rollback paths.
+	state.pid = spawned.pid;
+	state.status = "running";
+	try { saveMachine(state); } catch { /* the error below still names the pid */ }
+	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
+}
+
+/** A spawn whose post-spawn check failed and whose QEMU didn't exit when stopped
+ *  (#356). The machine is recorded as running with `pid`; a caller must not mark it
+ *  stopped, release its socket slots, or delete its directory. */
+class SpawnedQemuStillRunning extends QuickCHRError {
+	readonly pid: number;
+	constructor(pid: number, failure: QuickCHRError, name: string) {
+		super(
+			failure.code,
+			`${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`,
+			`Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim(),
+		);
+		this.pid = pid;
+	}
 }
 
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`
@@ -2157,8 +2174,9 @@ async function hardRebootMachine(
 		const qemuArgs = await buildQemuArgs(restartConfig);
 		({ pid } = await spawnCheckedQemu(state, restartConfig.networks, qemuArgs, true));
 	} catch (err) {
-		// The old QEMU has exited; a failed replacement must not retain its PID.
-		finalizeStoppedState(state);
+		// The old QEMU has exited; a failed replacement must not retain its PID, unless that
+		// replacement is itself still running (then spawnCheckedQemu recorded it).
+		if (!(err instanceof SpawnedQemuStillRunning)) finalizeStoppedState(state);
 		throw err;
 	}
 	state.pid = pid;
@@ -3433,6 +3451,9 @@ export class QuickCHR {
 				await assertSocketVmnetReachable(launchConfig.networks);
 				({ pid } = await spawnCheckedQemu(state, launchConfig.networks, qemuArgs, spawnInBackground));
 			} catch (err) {
+				// A retry QEMU that won't exit stays recorded as running; rolling back would
+				// try to stop and remove what still holds the disk.
+				if (err instanceof SpawnedQemuStillRunning) throw err;
 				finalizeStoppedState(state);
 				throw await failProvisioning(err, instance, undefined);
 			}
@@ -3525,7 +3546,8 @@ export class QuickCHR {
 			// Release an endpoint this launch claimed but never committed. stop()/remove()
 			// would do it for a machine that reached persisted state; one that did not has
 			// no instance to do it.
-			if (unpersistedSocketClaim) unregisterSocketMembers(unpersistedSocketClaim);
+			// A QEMU that is still running keeps its slots (spawnCheckedQemu recorded it).
+			if (unpersistedSocketClaim && !(err instanceof SpawnedQemuStillRunning)) unregisterSocketMembers(unpersistedSocketClaim);
 			// Clean up an orphaned machine directory if the spawn failed before readable
 			// state was saved — same predicate as add()'s cleanup, so a truncated
 			// machine.json is not mistaken for a finished machine.
@@ -3926,7 +3948,8 @@ export class QuickCHR {
 
 		return instance;
 		} catch (err) {
-			if (unpersistedSocketClaim) unregisterSocketMembers(unpersistedSocketClaim);
+			// A QEMU that is still running keeps its slots (spawnCheckedQemu recorded it).
+			if (unpersistedSocketClaim && !(err instanceof SpawnedQemuStillRunning)) unregisterSocketMembers(unpersistedSocketClaim);
 			throw err;
 		} finally {
 			lock.release();

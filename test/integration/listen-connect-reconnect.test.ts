@@ -108,7 +108,9 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 	const EXISTING_LINK = "integration-lc-reconnect-existing-link";
 	const MUTE = "integration-lc-reconnect-mute";
 	const MUTE_LINK = "integration-lc-reconnect-mute-link";
-	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY, ALONE, EXISTING, MUTE];
+	const STUCK = "integration-lc-reconnect-stuck";
+	const STUCK_LINK = "integration-lc-reconnect-stuck-link";
+	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY, ALONE, EXISTING, MUTE, STUCK];
 
 	/** Machines first, then the links. A slot claimed by hand is released only once its
 	 *  machine is gone, and a link is removed only when nothing holds it, so a machine
@@ -121,7 +123,7 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 			if (problem) problems.push(problem);
 		}
 		_resetSocketCache();
-		for (const link of [LINK, MIXED_LINK, BUSY_LINK, ALONE_LINK, EXISTING_LINK, MUTE_LINK]) {
+		for (const link of [LINK, MIXED_LINK, BUSY_LINK, ALONE_LINK, EXISTING_LINK, MUTE_LINK, STUCK_LINK]) {
 			for (const member of getNamedSocket(link)?.members ?? []) {
 				if (all.includes(member) && !QuickCHR.get(member)) removeSocketMember(link, member);
 			}
@@ -362,6 +364,43 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 			spawns.restore();
 			await cleanupMachine(MUTE);
 			removeNamedSocket(MUTE_LINK);
+		}
+	}, bootTestTimeout({ boots: 1, extraMs: 15_000 }));
+
+	// A failed check whose QEMU won't exit must not record that QEMU as stopped or free its
+	// slot: status, stop and remove still have to find it. stopQemu is made a no-op here, so
+	// the spawned QEMU outlives the exit wait the way a stuck one would.
+	test("a QEMU that won't stop after a failed check stays recorded as running, slot held", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+		const spawns = trackSpawns();
+		const preflight = spyOn(network, "assertStreamListenPortsFree").mockImplementation(() => {});
+		const noStop = spyOn(qemu, "stopQemu").mockImplementation(async () => true);
+		try {
+			createNamedSocket(STUCK_LINK, { mode: "listen-connect", port: holder.port });
+			await expect(QuickCHR.start({
+				...imageTarget(),
+				background: true,
+				name: STUCK,
+				networks: ["user", { type: "socket", name: STUCK_LINK }],
+			})).rejects.toThrow(/was stopped but has not exited/);
+			expect(spawns.pids).toHaveLength(1);
+			const pid = spawns.pids[0];
+			expect(pid === undefined ? "none" : pidLiveness(pid)).toBe("alive");
+			const recorded = loadMachine(STUCK);
+			expect(recorded?.status).toBe("running");
+			expect(recorded?.pid).toBe(pid);
+			expect(getNamedSocket(STUCK_LINK)?.members).toEqual([STUCK]);
+		} finally {
+			noStop.mockRestore();
+			preflight.mockRestore();
+			spawns.restore();
+			holder.stop(true);
+			// The real stop now: the recorded pid is what lets remove() end that QEMU.
+			const problem = await cleanupMachine(STUCK);
+			expect(problem).toBeUndefined();
+			expectAllExited(spawns.pids);
+			removeNamedSocket(STUCK_LINK);
 		}
 	}, bootTestTimeout({ boots: 1, extraMs: 15_000 }));
 });
