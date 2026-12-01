@@ -204,6 +204,24 @@ must be that link's connector (join it last). Machines on disjoint links can eac
 connector of their own links; a link whose *both* ends restart at different times, or whose
 listener must restart, needs a transport that reconnects (#336).
 
+That transport exists in QEMU, but quickchr doesn't use it yet; until the implementation issue
+filed from #337 lands, the rule above stands. Measured by `test/lab/tcp-pair-recovery/` on Linux,
+macOS and Windows, QEMU 8.2.2–11.1.3:
+
+- **Only the connector decides recovery.** A `-netdev stream,server=off,…` connector with a
+  reconnect option reattaches to a restarted listener with its own QEMU unchanged, whether the
+  listener is `stream,server=on` or legacy `socket,listen=`. Guests exchanged frames again within
+  ~50 ms of the restarted listener's REST coming up. A legacy `connect=` connector never
+  reattaches, to either kind of listener.
+- **The reconnect spelling depends on the QEMU version** (`qapi/net.json`): `reconnect=<s>` from
+  8.0, `reconnect-ms=<ms>` from 9.2, and `reconnect=` removed in 10.2. Each is rejected at start
+  with `Parameter '…' is unexpected` where it doesn't exist. 7.2's stream netdev has neither.
+- **A dead TCP pair is not loss of carrier.** While its peer is stopped, the survivor's port stays
+  `running` on either backend: the guest sees silence. A manual `set_link off` on the survivor
+  survives the peer reconnecting.
+- **`socket,listen=:<port>` binds every interface** (`0.0.0.0`, or `*` on macOS), not loopback.
+  quickchr's connector always uses `127.0.0.1`, so `listen=127.0.0.1:<port>` loses nothing.
+
 ### Named socket endpoints are slots, never derived from live membership
 
 `registerSocketMembers()` runs *before* `resolveAllNetworks()`, so a resolver asking
