@@ -1150,9 +1150,12 @@ release it never deletes the entry, even an auto-created one left empty: its cal
 to join it or remove it. A link with no dead members isn't written at all. `saveEntry()`
 writes to the record's own `name` while only the requested link's lock is held, so a record
 whose `name` doesn't name its own file is refused with `STATE_ERROR` instead of pruned: the
-write would overwrite a different link. Another spelling of the same file counts as its own
-(`socket::LAB` reading `lab.json` on a case-insensitive filesystem, checked by device and
-inode), and a `name` that isn't a string never does. The same refusal guards every other
+write would overwrite a different link. A spelling that differs only in case counts as its
+own when the filesystem resolves both to one directory entry (`socket::LAB` reading
+`lab.json` on a case-insensitive filesystem: same device and inode, a regular file with one
+link), so the lock, the write and the cleanup all land on one file. A symlink or hard link
+doesn't count: it has its own lock path, and a write through the record's name would split
+the two. A `name` that isn't a string never counts. The same refusal guards every other
 write that reads a record under one name's lock: a join or `addSocketMember()` checks before
 it claims an end, even when a free end means no prune; a leave checks before it drops a
 machine the record lists; and a machine's removal (#351's strict read) checks too. A leave

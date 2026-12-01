@@ -3,7 +3,7 @@
  * Socket entries are stored as JSON files in ~/.local/share/quickchr/networks/.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync, statSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
@@ -331,17 +331,21 @@ function reloadEntryForWrite(name: string, action: string): SocketEntry | undefi
 }
 
 /** Whether a record read as `name` names that same registry file, so `saveEntry()` would
- *  write it back where it came from: the same spelling, or another spelling of the same
- *  file — `socket::LAB` reading `lab.json` on a case-insensitive filesystem. Anything else,
- *  a name that isn't a string included, is a record for another link. */
+ *  write it back where it came from: the same spelling, or a spelling that differs only in
+ *  case and that the filesystem resolves to the same directory entry — `socket::LAB`
+ *  reading `lab.json` on a case-insensitive filesystem. The lock, the write and the cleanup
+ *  then all land on one file. A symlink or hard link is not that: it is a second entry,
+ *  with its own lock path, and a write through the record's name would split them, so
+ *  it's refused. So is a name that isn't a string. */
 function recordNamesFile(name: string, recordName: unknown): boolean {
 	if (typeof recordName !== "string") return false;
 	if (recordName === name) return true;
+	if (recordName.toLowerCase() !== name.toLowerCase()) return false;
 	try {
-		const file = statSync(socketPath(name));
-		const named = statSync(socketPath(recordName));
-		// No inode (0) can't prove the files are one: refuse rather than guess.
-		return file.ino !== 0 && file.dev === named.dev && file.ino === named.ino;
+		const file = lstatSync(socketPath(name));
+		const named = lstatSync(socketPath(recordName));
+		// No inode (0) can't prove the entries are one: refuse rather than guess.
+		return file.isFile() && file.nlink === 1 && file.ino !== 0 && file.dev === named.dev && file.ino === named.ino;
 	} catch {
 		return false;
 	}

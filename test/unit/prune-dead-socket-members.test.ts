@@ -9,7 +9,7 @@
  * Pruning happens on removal and on a join into a full link, nowhere else.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertNamedSocketsHaveRoom, QuickCHR, registerAndResolveNetworks } from "../../src/lib/quickchr.ts";
@@ -87,6 +87,21 @@ function errorOf(fn: () => unknown): { code?: string; message: string } {
 		return e as { code?: string; message: string };
 	}
 	throw new Error("expected a throw");
+}
+
+/** Whether the test's filesystem folds case, probed once: `A` is found as `a`. */
+let _caseInsensitive: boolean | undefined;
+function caseInsensitiveFs(): boolean {
+	if (_caseInsensitive === undefined) {
+		const dir = mkdtempSync(join(tmpdir(), "qchr-case-"));
+		try {
+			writeFileSync(join(dir, "a"), "");
+			_caseInsensitive = existsSync(join(dir, "A"));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	return _caseInsensitive;
 }
 
 /** Warnings a logger received. */
@@ -225,12 +240,10 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 		expect(registryBytes("stale")).toBe(stale);
 	});
 
-	// Stands in for a case-insensitive filesystem: two spellings, one file.
-	test.skipIf(process.platform === "win32")("another spelling of the same file is the same link, not a misnamed one", () => {
+	// macOS and Windows: `LAB.json` is `lab.json`, one directory entry.
+	test.skipIf(!caseInsensitiveFs())("a case-only spelling of the same file is the same link", () => {
 		createNamedSocket("lab", { mode: "dgram" });
 		live("newcomer");
-		symlinkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "LAB.json"));
-		_resetSocketCache();
 
 		joinNamedSocket("LAB", "newcomer");
 		_resetSocketCache();
@@ -240,13 +253,34 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 		expect(getNamedSocket("lab")?.members).toEqual([]);
 	});
 
+	// A symlink or hard link is a second entry with its own lock path: two starts could
+	// each hold one lock and overwrite each other's claim. Case-sensitive filesystems only,
+	// where `LAB.json` can be a separate entry at all.
+	test.skipIf(caseInsensitiveFs() || process.platform === "win32")("a symlink or hard link to another spelling is refused", () => {
+		createNamedSocket("lab", { mode: "dgram" });
+		live("newcomer");
+		symlinkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "LAB.json"));
+		linkSync(join(getSocketRegistryDir(), "lab.json"), join(getSocketRegistryDir(), "Lab.json"));
+		_resetSocketCache();
+		const lab = registryBytes("lab");
+
+		for (const alias of ["LAB", "Lab"]) {
+			const err = errorOf(() => joinNamedSocket(alias, "newcomer"));
+			expect(err.code).toBe("STATE_ERROR");
+			expect(err.message).toContain(`names the link "lab", not "${alias}"`);
+		}
+		expect(registryBytes("lab")).toBe(lab);
+	});
+
 	test("a failed start releases only the links it joined, and warns about none", () => {
 		createNamedSocket("first", { mode: "dgram" });
 		createNamedSocket("target", { mode: "dgram" });
 		createNamedSocket("stale", { mode: "dgram" });
+		live("chr1");
+		// Listed already, so a rollback that touched this link would warn about it.
+		addSocketMember("stale", "chr1");
 		editRegistry("stale", (raw) => { raw.name = "target"; });
 		createNamedSocket("third", { mode: "mcast" });
-		live("chr1");
 		// A membership from before this start, on a link the start never reaches.
 		addSocketMember("third", "chr1");
 		const stale = registryBytes("stale");
