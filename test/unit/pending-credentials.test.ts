@@ -161,6 +161,18 @@ describe("pending custom-user credentials (#323)", () => {
 		expect(after?.disableAdmin).toBe(true);
 	});
 
+	test("clean keeps the login when the disk reset fails", async () => {
+		const original = state();
+		saveMachine({ ...original, lastStartedAt: new Date().toISOString(), disableAdmin: true });
+		// The cached image exists but cannot be copied: a directory in its place.
+		mkdirSync(join(getCacheDir(), "chr-7.25.2.img"), { recursive: true });
+		writeFileSync(join(original.machineDir, "disk.img"), "provisioned disk");
+		const instance = QuickCHR.get(original.name);
+		if (!instance) throw new Error("Missing test machine");
+		await expect(instance.clean()).rejects.toThrow();
+		expect(getInstanceCredentials(original.name)).toEqual({ user: "ops", password: " a:b secret " });
+	});
+
 	test("display credentials use the marker, not the placeholder text", async () => {
 		const user = { name: "ops", password: STORED_IN_SECRETS_PASSWORD };
 		expect(await resolveDisplayCredentials({ name: "never-stored", user })).toEqual({ user: "ops", password: STORED_IN_SECRETS_PASSWORD });

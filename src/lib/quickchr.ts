@@ -557,17 +557,26 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	}
 	// Before any disk is touched: a credential store that cannot be updated (unreadable
 	// or invalid JSON is STATE_ERROR) must fail the reset while the guest and its record
-	// still agree, not after the disk is already factory-fresh (#323).
+	// still agree, not after the disk is already factory-fresh (#323). A disk step that
+	// fails afterwards puts the login back: the guest it authenticates may well survive.
+	const credentials = getInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
-	// Drop boot.qcow2 and the extra disks, then rebuild the boot disk from the cache.
-	// A raw disk.img is replaced atomically. On a qcow2 machine, disk.img is the unused
-	// raw copy machines created before 0.5.1 kept: the new boot.qcow2 is converted from
-	// the cache, so the copy goes too (#199).
-	const format = bootDiskFormatOf(state);
-	cleanDiskFiles(state.machineDir);
-	await writeBootDisk(state.machineDir, imgPath, format, state.bootSize);
-	if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
-	await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
+	try {
+		// Drop boot.qcow2 and the extra disks, then rebuild the boot disk from the cache.
+		// A raw disk.img is replaced atomically. On a qcow2 machine, disk.img is the unused
+		// raw copy machines created before 0.5.1 kept: the new boot.qcow2 is converted from
+		// the cache, so the copy goes too (#199).
+		const format = bootDiskFormatOf(state);
+		cleanDiskFiles(state.machineDir);
+		await writeBootDisk(state.machineDir, imgPath, format, state.bootSize);
+		if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
+		await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
+	} catch (err) {
+		if (credentials) {
+			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the reset error says what failed */ }
+		}
+		throw err;
+	}
 
 	// The managed keypair authenticated to the account factory reset erased,
 	// so it is dead credential material sitting in the machine dir. Removing
