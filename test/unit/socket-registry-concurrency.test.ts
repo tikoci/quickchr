@@ -39,6 +39,9 @@ const origDataDir = process.env.QUICKCHR_DATA_DIR;
 
 /** Run N joiners that all start work at the same instant. */
 async function joinConcurrently(socket: string, machines: string[]): Promise<string[]> {
+	// Each joiner gets the machine directory start() creates before it joins: a holder
+	// with none is dead, and a later joiner would drop it and take its end (#352).
+	for (const name of machines) mkdirSync(join(TEST_DIR, "machines", name), { recursive: true });
 	const startAt = Date.now() + 300;
 	return Promise.all(
 		machines.map(async (name) => {

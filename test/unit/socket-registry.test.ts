@@ -17,6 +17,13 @@ import {
 	_resetSocketCache,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError } from "../../src/lib/types.ts";
+import { getMachineDir } from "../../src/lib/state.ts";
+
+/** Give a member a machine directory, as `start()` does before it joins a link. A member
+ *  with none is dead and is pruned on removal and on a full join (#352). */
+function liveMachine(...names: string[]): void {
+	for (const name of names) mkdirSync(getMachineDir(name), { recursive: true });
+}
 
 const REGISTRY_MODULE = join(import.meta.dir, "../../src/lib/socket-registry.ts");
 
@@ -423,6 +430,7 @@ describe("review findings — legacy entries, in-use links, inapplicable options
 		// Removing the entry unlinks the endpoint sockets, and the peer's `remote.path`
 		// then names nothing — so this would break a running link silently.
 		createNamedSocket("live", { mode: "dgram" });
+		liveMachine("chr-a", "chr-b");
 		addSocketMember("live", "chr-a");
 		addSocketMember("live", "chr-b");
 

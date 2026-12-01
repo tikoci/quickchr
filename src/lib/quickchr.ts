@@ -87,7 +87,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, isDeadMember } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -351,8 +351,10 @@ function getSocketNamedNetworks(state: MachineState): string[] {
  *
  *  Only a *new* member is refused: a machine already holding an endpoint is simply
  *  restarting into its own slot. An unknown socket is left alone — `start()`
- *  auto-creates it further down. */
-function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
+ *  auto-creates it further down. A holder whose machine no longer exists does not count
+ *  (#352): the join drops it under the link's lock and takes its end, so refusing here
+ *  would keep the link stuck. This check only reads; it never prunes. Exported for tests. */
+export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
 	const named = resolveStartNetworks(opts.networks, opts.network)
 		.map((n) => n.specifier)
 		.filter((spec): spec is { type: "socket"; name: string } =>
@@ -362,7 +364,8 @@ function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger):
 		if (!entry?.endpoints) continue;
 		if (opts.name && entry.endpoints.includes(opts.name)) continue;
 		if (entry.endpoints.includes(null)) continue;
-		const held = entry.endpoints.filter((m): m is string => m !== null);
+		const held = entry.endpoints.filter((m): m is string => m !== null && !isDeadMember(m));
+		if (held.length < entry.endpoints.length) continue;
 		logger.debug(`socket::${name} endpoints held by ${held.join(", ")}`);
 		throw new QuickCHRError(
 			"NETWORK_UNAVAILABLE",
@@ -381,18 +384,27 @@ function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefi
 	return bin ? getQemuVersion(bin) : undefined;
 }
 
-function registerSocketMembers(state: MachineState): void {
+/** Join every named socket the machine uses, pushing each link it joined onto `joined`
+ *  as it goes, so a caller rolling back a failed start releases only those. */
+function registerSocketMembers(state: MachineState, logger: ProgressLogger, joined: string[] = []): void {
 	for (const name of getSocketNamedNetworks(state)) {
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
 			// both pass a test-then-create, and both then claim the same endpoint slot.
-			joinNamedSocket(name, state.name, { autoCreated: true });
+			// A full link first drops holders whose machine no longer exists (#352).
+			joinNamedSocket(name, state.name, {
+				autoCreated: true,
+				onPrune: (member) => logger.warn(staleMemberMessage(member)),
+			});
+			joined.push(name);
 		} catch (e) {
 			// A full two-member link is a refusal, not a warning: carrying on would spawn
 			// QEMU with no endpoint to bind, and on a `dgram` link a second machine
 			// binding the same path unlinks the first one's socket and steals the link
-			// with nothing logged on either side.
-			if (e instanceof QuickCHRError && e.code === "NETWORK_UNAVAILABLE") throw e;
+			// with nothing logged on either side. A registry state error (a record named
+			// for another link, a lock that timed out) is one too: the join didn't
+			// happen, and the rollback must not act on a record quickchr refused (#352).
+			if (e instanceof QuickCHRError && (e.code === "NETWORK_UNAVAILABLE" || e.code === "STATE_ERROR")) throw e;
 			console.warn(`Warning: failed to register socket member "${state.name}" on "${name}": ${e instanceof Error ? e.message : String(e)}`);
 		}
 	}
@@ -462,22 +474,26 @@ export function registerAndResolveNetworks(
 	state: MachineState,
 	ctx: { platform: PlatformInfo; qemuVersion?: string | undefined },
 	hostfwd: string,
+	logger: ProgressLogger = createLogger(),
 ): NetworkConfig[] {
+	const joined: string[] = [];
 	try {
 		// Inside the try, not before it: this claims one endpoint per named socket, so a
 		// machine on two links whose second link is full would otherwise keep the first
 		// claim — and the caller cannot clean it either, since it only learns about the
 		// claim once this returns.
-		registerSocketMembers(state);
+		registerSocketMembers(state, logger, joined);
 		return resolveAllNetworks(state.networks, { ...ctx, machine: state.name }, hostfwd);
 	} catch (e) {
-		unregisterSocketMembers(state);
+		// Only the links this start joined: a link it never reached (or one whose join was
+		// refused) may hold a membership this start must not take away (#352 review).
+		unregisterSocketMembers(state, joined);
 		throw e;
 	}
 }
 
-function unregisterSocketMembers(state: MachineState): void {
-	for (const name of getSocketNamedNetworks(state)) {
+function unregisterSocketMembers(state: MachineState, links: readonly string[] = getSocketNamedNetworks(state)): void {
+	for (const name of links) {
 		try {
 			removeSocketMember(name, state.name);
 		} catch (e) {
@@ -3216,6 +3232,7 @@ export class QuickCHR {
 			state,
 			{ platform, qemuVersion: qemuVersionForArch(platform, state.arch) },
 			hostfwd,
+			logger,
 		);
 		unpersistedSocketClaim = state;
 		reportSocketTransports(state, logger);
@@ -3658,6 +3675,7 @@ export class QuickCHR {
 			state,
 			{ platform, qemuVersion: qemuVersionForArch(platform, state.arch) },
 			hostfwd,
+			logger ?? createLogger(),
 		);
 		unpersistedSocketClaim = state;
 		reportSocketTransports(state, logger ?? createLogger());
@@ -4078,7 +4096,7 @@ export class QuickCHR {
 		if (existsSync(getMachinesDir())) {
 			const orphans = listOrphanMachineDirs();
 			if (orphans.length > 0) {
-				const removeLines = orphans.map((o) => `  quickchr remove ${o}`).join("\n");
+				const removeLines = orphans.map((o) => `  quickchr remove ${shellQuote(o)}`).join("\n");
 				checks.push({
 					label: "Orphaned machine dirs",
 					status: "warn",
@@ -4091,6 +4109,22 @@ export class QuickCHR {
 					detail: `${listMachineNames().length} machine(s), no orphans`,
 				});
 			}
+		}
+
+		// Named-socket members with no machine behind them (#352). Read-only, and silent
+		// when every member is consistent.
+		const socketIssues = findSocketMemberIssues();
+		if (socketIssues.length > 0) {
+			const lines = socketIssues.map((i) =>
+				i.kind === "dead"
+					? `  socket::${i.link}: member ${i.member} no longer exists; the next 'quickchr networks sockets remove ${shellQuote(i.link)}', or a start that finds both ends of socket::${i.link} taken, drops it`
+					: `  socket::${i.link}: member ${i.member} has no readable machine.json; clear both with: quickchr remove ${shellQuote(i.member)}`,
+			);
+			checks.push({
+				label: "Named sockets",
+				status: "warn",
+				detail: `${socketIssues.length} member(s) with no machine behind them:\n${lines.join("\n")}`,
+			});
 		}
 
 		// Shell detection — always informational; useful for bug reports
