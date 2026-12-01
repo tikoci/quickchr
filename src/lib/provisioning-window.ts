@@ -15,7 +15,7 @@
  * route that would work.
  */
 
-import { getInstanceCredentials } from "./credentials.ts";
+import { getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
 import { licenseLevelOf } from "./license.ts";
 import { shellQuote } from "./names.ts";
 import {
@@ -255,7 +255,7 @@ export function pendingProvisioningFor(
 		installAllPackages: request.installAllPackages ?? existing.installAllPackages,
 		packages: request.packages?.length ? request.packages : (existing.packages.length > 0 ? existing.packages : undefined),
 		deviceMode: request.deviceMode ?? existing.deviceMode,
-		user: request.user ?? existing.user,
+		user: request.user ?? resolveUserIntent(existing.name, existing.user),
 		disableAdmin: request.disableAdmin ?? existing.disableAdmin,
 		license: pendingLicense(request.license, existing.license),
 		secureLogin: request.secureLogin ?? existing.secureLogin,

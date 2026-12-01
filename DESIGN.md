@@ -1542,3 +1542,45 @@ current host observations, alternatives, and the staged evidence needed before
 product surfacing; the first direct-QEMU experiment is preserved in
 [test/lab/macos-launchd/REPORT.md](test/lab/macos-launchd/REPORT.md). Linux TAP/TUN
 remains a later comparison, after a working macOS model establishes the boundary.
+
+
+## Credential file inputs and pending passwords (#323)
+
+License credentials and custom-user passwords may come from mounted secret files.
+The source adapter reads a UTF-8 regular file, strips one final line ending (and a
+leading byte-order mark, which TextDecoder drops by default), and passes
+an ordinary value into the existing operation. It never copies or removes the source
+file. Explicit sources conflict with their file counterpart, and failed selected files
+do not fall through to stored credentials. A complete license pair from flags/env/files
+avoids the keychain. Partial explicit pairs never borrow a different stored account.
+
+Custom-user passwords need to survive `add` until first start. The maintainer chose the
+existing instance credential store for both inline and file inputs, rather than keeping
+plaintext in `machine.json` or persisting a source path. `saveMachine` stores the password
+and serializes a placeholder with `user.passwordStored: true`, independent of the
+chosen password value (even when it equals that placeholder); a failed state commit restores the previous credential.
+The first boot resolves the placeholder before launch and refuses a missing credential.
+Its rollback snapshot keeps the original pending value in memory, so resetting the guest
+and discarding its credentials can restore the original `add` intent, also after a failed
+password override. `clean` still drops custom-user intent; `remove` deletes the credential.
+This does not redesign the instance store or add post-boot password rotation.
+
+
+Instance-store read/modify/write updates use one bounded cross-process lock beside the
+config file, shared by all machine names and data directories. A 0600 temporary file
+is atomically renamed into place, so lock-free readers see a complete old or new map.
+All config-store writers and deletions use that path; invalid existing JSON refuses an
+update instead of losing entries. Orphan removal deletes matching credential keys while
+the directory still exists, using the same directory-identity predicate as socket cleanup.
+
+`sudo quickchr` (native vmnet on macOS, TAP on Linux) can write the user's store as root
+when `HOME` is kept. The atomic replacement is chowned back to the store's owner (the
+config directory's owner for a new store), and a lock directory root has to create is
+created by quickchr and handed to that owner with `lchown`. Root never chowns entries
+it did not just create: the lock directory belongs to another account, and following a
+link planted there would let a quickchr-only sudo rule hand out arbitrary files. Lock
+records are written 0644 whatever the umask, so a record root left (also from a root
+process that died holding the lock) stays readable and its holder can be judged. Not
+covered: root creating `~/.config/quickchr` itself on first use, which leaves a
+root-owned directory, as the in-place writer before #323 left a root-owned store
+(tracked in #366).

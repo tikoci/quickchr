@@ -12,6 +12,7 @@ import { networkModeToConfigs } from "./network.ts";
 import { assertPathSafeName, isPathSafeName } from "./names.ts";
 import { pidLiveness } from "./pid.ts";
 import { renameWithRetry } from "./rename.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, isStoredUser, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { acquireLockNow, type HeldLock, legacyMachineLockPath, machineLockPath } from "./lock.ts";
 
 /** Get the quickchr data directory root. Override with QUICKCHR_DATA_DIR env var.
@@ -127,8 +128,11 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	const platform = io.platform ?? process.platform;
 	ensureDir(state.machineDir);
 	const target = machineJsonPath(state.name);
-	const body = JSON.stringify(state, null, "\t") + "\n";
-	// A replacement keeps the file's mode (machine.json can hold a password) and, when
+	const user = state.user;
+	const hasPassword = user !== undefined && !isStoredUser(user);
+	const previous = hasPassword ? getInstanceCredentials(state.name) : null;
+	const body = JSON.stringify({ ...state, user: user ? { name: user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true } : undefined }, null, "\t") + "\n";
+	// A replacement keeps the file's mode and, when
 	// root saves a user's machine, its owner — what writing in place used to preserve.
 	let existing: { mode: number; uid: number; gid: number } | undefined;
 	try {
@@ -138,7 +142,12 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	// Unique per save, created exclusively: two saves in one process (workers share a
 	// pid) must not write or rename each other's temp file.
 	const tmp = join(state.machineDir, `.machine.json.${process.pid}.${randomUUID()}.tmp`);
+	let credentialsWritten = false;
 	try {
+		if (hasPassword) {
+			credentialsWritten = true;
+			saveInstanceCredentials(state.name, user.name, user.password);
+		}
 		writeFileSync(tmp, body, { flag: "wx", ...(existing ? { mode: existing.mode } : {}) });
 		// `mode` on create is masked by the umask, so set it outright: a 0660 file saved
 		// under umask 077 must stay 0660.
@@ -158,6 +167,23 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 				`Could not replace ${target} (${code}): another program has it open — an antivirus or indexer scan, typically. The previous state is unchanged; retry the command.`,
 			);
 		}
+	} catch (error) {
+		// A failed state commit must not change the credentials of the old record. If
+		// restoring them fails too, the commit error is still the one thrown — it says what
+		// went wrong — with the failed restore added to it.
+		if (credentialsWritten) {
+			try {
+				if (previous) saveInstanceCredentials(state.name, previous.user, previous.password);
+				else deleteInstanceCredentials(state.name);
+			} catch (restoreErr) {
+				const reason = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+				const note = ` Restoring the earlier stored login for machine "${state.name}" also failed (${reason}), ` +
+					`so the credential store may hold the login this save tried to record; retry the command once the store is fixed.`;
+				if (error instanceof Error) error.message += note;
+				else throw new QuickCHRError("STATE_ERROR", `${String(error)}.${note}`);
+			}
+		}
+		throw error;
 	} finally {
 		// Gone after a successful rename; anything else (a failed write, a refused rename)
 		// must not leave a temp file behind.
@@ -280,6 +306,11 @@ export function loadMachine(name: string): MachineState | undefined {
 			`Machine "${name}" has an unreadable machine.json (${shapeProblem})`,
 			`Inspect ${path}, or clear the machine with 'quickchr remove ${name}'`,
 		);
+	}
+	// Older records used the display string as an implicit marker. Only decoding
+	// old records interprets it; new input may use that exact string as its password.
+	if (state.user?.password === STORED_IN_SECRETS_PASSWORD && state.user.passwordStored === undefined) {
+		state.user.passwordStored = true;
 	}
 	// Migrate legacy `network` field → `networks` array
 	if (!state.networks && (state as unknown as Record<string, unknown>).network) {

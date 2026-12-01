@@ -13,6 +13,20 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Credential files (#323): `MIKROTIK_WEB_ACCOUNT_FILE` / `MIKROTIK_WEB_PASSWORD_FILE`,
+  `start --license-account-file` / `--license-password-file`, and
+  `set --license --account-file` / `--password-file` (also on the deprecated `license`
+  command). Custom users accept `--add-user <name> --add-user-password-file <path>` on
+  `add` and first `start`. Files preserve whitespace except one final line ending (and a
+  leading byte-order mark).
+  Pending inline and file-sourced user passwords now live in the existing instance
+  credential store from `add`, with only a placeholder in `machine.json`; the source
+  file is unnecessary on a later plain `start`. Failed provisioning preserves the
+  original pending credential for retry. A separate marker distinguishes stored passwords
+  from user data, including a password equal to the display placeholder. Shared credential
+  updates are serialized and published atomically, and orphan cleanup handles case aliases.
+  Dry-run output redacts user/license passwords and the license account.
+
 - Named-socket lifecycle in the library (#336): `createNamedSocket(name, { mode, port,
   mcastGroup })`, `getNamedSocket`, `listNamedSockets` and `removeNamedSocket` are exported from
   the package root, with the `NamedSocketOptions`, `SocketEntry` and `SocketMode` types — the
@@ -76,6 +90,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   spawn and QEMU's own report after it. quickchr now reads QEMU's version only from its
   `QEMU emulator version` line, so a wrapper's banner can't pick the wrong backend.
   `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
+
+- License credentials passed to the library as half a pair (#323): `start({ license: { level,
+  account } })` without a password, or the reverse, used to take the missing half from the OS
+  secret store, which can hold a different account. The missing half now comes only from
+  `MIKROTIK_WEB_ACCOUNT` / `MIKROTIK_WEB_PASSWORD` or their `_FILE` forms; otherwise `start()`
+  throws `INVALID_ARGUMENT`. Pass both, or neither to use the stored pair.
 
 - `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the
   NIC options. A TAP name with a QEMU-escaped comma (`tap:nic,,review`) can no longer be given on

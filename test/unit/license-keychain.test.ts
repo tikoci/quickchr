@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { licenseFromStartFlags, parseFlags } from "../../src/cli/index.ts";
@@ -87,9 +87,11 @@ describe.skipIf(!HAS_BUN_SECRETS)("MikroTik.com credentials never reach the keyc
 
 	describe("the license provisioning step", () => {
 		let server: Server | null = null;
+		let lastRenewBody: unknown;
 		afterEach(() => {
 			server?.close();
 			server = null;
+			lastRenewBody = undefined;
 		});
 
 		async function licenseServer(): Promise<number> {
@@ -98,8 +100,13 @@ describe.skipIf(!HAS_BUN_SECRETS)("MikroTik.com credentials never reach the keyc
 				server = createServer((req, res) => {
 					res.writeHead(200, { "Content-Type": "application/json" });
 					if (req.url?.includes("/renew")) {
-						level = "p1";
-						res.end(JSON.stringify([{ ".section": "0", status: "connecting" }, { ".section": "1", status: "done" }]));
+						let body = "";
+						req.on("data", (chunk) => { body += chunk; });
+						req.on("end", () => {
+							lastRenewBody = JSON.parse(body);
+							level = "p1";
+							res.end(JSON.stringify([{ ".section": "0", status: "connecting" }, { ".section": "1", status: "done" }]));
+						});
 						return;
 					}
 					res.end(JSON.stringify({ level, "system-id": "TEST" }));
@@ -137,6 +144,19 @@ describe.skipIf(!HAS_BUN_SECRETS)("MikroTik.com credentials never reach the keyc
 				identity: false,
 			}, {} as never);
 			expect(keychainReads).toEqual([]);
+		}, 30_000);
+
+		test("a level alone with a password file resolves before the renewal without keychain reads", async () => {
+			process.env.MIKROTIK_WEB_ACCOUNT = "env@example.com";
+			const path = join(TEST_DIR, "license-password");
+			writeFileSync(path, " file:password \n");
+			process.env.MIKROTIK_WEB_PASSWORD_FILE = path;
+			try {
+				const port = await licenseServer();
+				await QuickCHR._provisionInstance({} as ChrInstance, state(port), { license: "p1", identity: false }, {} as never);
+				expect(keychainReads).toEqual([]);
+				expect(lastRenewBody).toEqual({ account: "env@example.com", password: " file:password ", level: "p1", duration: "10s" });
+			} finally { delete process.env.MIKROTIK_WEB_PASSWORD_FILE; }
 		}, 30_000);
 
 		test("a level alone with both env vars set: no keychain read", async () => {

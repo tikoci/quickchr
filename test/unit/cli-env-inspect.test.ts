@@ -123,7 +123,7 @@ describe("CLI env/inspect descriptors", () => {
 
 	test("descriptor resolves persisted secret placeholders from instance credentials", async () => {
 		const state = machineState("router", "running");
-		state.user = { name: "api-user", password: STORED_IN_SECRETS_PASSWORD };
+		state.user = { name: "api-user", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
 		writeMachine(state);
 		saveInstanceCredentials("router", "api-user", "from-store");
 

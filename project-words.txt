@@ -82,6 +82,8 @@ chardev
 chardevs
 checkpointed
 choco
+chowned
+chowns
 cidr
 cifs
 cleanuser
@@ -263,6 +265,7 @@ lanbridge
 larsa
 lastexitcode
 lba
+lchown
 libc
 libexec
 libfdt
@@ -643,6 +646,7 @@ writability
 writev
 wsl
 xdg
+xfsz
 xzf
 yiaddr
 zerotier
