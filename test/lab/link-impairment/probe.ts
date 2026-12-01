@@ -342,6 +342,9 @@ class Relay {
 	proc: Subprocess<"pipe", "pipe", "inherit">;
 	lines: string[] = [];
 	waiters: Array<(l: string) => void> = [];
+	/** Replies still owed to callers that timed out. The relay answers in order, so the
+	 *  next lines that arrive are theirs and are dropped, not handed to a later caller. */
+	late = 0;
 	readonly name: string;
 	/** A unix socket path, or `tcp:<port>` (`tcp:0` until {@link ready} names the port). */
 	outSpec: string;
@@ -363,6 +366,10 @@ class Relay {
 					const l = buf.slice(0, nl);
 					buf = buf.slice(nl + 1);
 					nl = buf.indexOf("\n");
+					if (this.late > 0) {
+						this.late--;
+						continue;
+					}
 					const w = this.waiters.shift();
 					if (w) w(l);
 					else this.lines.push(l);
@@ -371,14 +378,41 @@ class Relay {
 		})();
 	}
 	next(timeoutMs = 5000): Promise<Record<string, unknown>> {
+		const parse = (line: string): Record<string, unknown> => {
+			try {
+				return JSON.parse(line);
+			} catch {
+				throw new Error(`relay ${this.name}: unparseable reply ${JSON.stringify(line)}`);
+			}
+		};
 		const l = this.lines.shift();
-		if (l !== undefined) return Promise.resolve(JSON.parse(l));
+		if (l !== undefined) {
+			try {
+				return Promise.resolve(parse(l));
+			} catch (e) {
+				return Promise.reject(e);
+			}
+		}
 		return new Promise((res, rej) => {
-			const t = setTimeout(() => rej(new Error(`relay ${this.name}: no reply in ${timeoutMs} ms`)), timeoutMs);
-			this.waiters.push(line => {
+			const waiter = (line: string) => {
 				clearTimeout(t);
-				res(JSON.parse(line));
-			});
+				try {
+					res(parse(line));
+				} catch (e) {
+					rej(e);
+				}
+			};
+			// A timed-out waiter leaves the queue, and its reply, if it ever arrives, is
+			// dropped (`late`): neither a rejected promise nor the next caller consumes it.
+			const t = setTimeout(() => {
+				const i = this.waiters.indexOf(waiter);
+				if (i >= 0) {
+					this.waiters.splice(i, 1);
+					this.late++;
+				}
+				rej(new Error(`relay ${this.name}: no reply in ${timeoutMs} ms`));
+			}, timeoutMs);
+			this.waiters.push(waiter);
 		});
 	}
 	async send(msg: unknown): Promise<Record<string, unknown>> {
