@@ -101,10 +101,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   connecting machine that an older quickchr started keeps its non-retrying netdev until it
   next starts, so restart it once to get the recovery.
   A listening port something else holds is refused at start (`NETWORK_UNAVAILABLE`): QEMU's
-  stream listener keeps running on a failed bind, so quickchr checks the port before the
-  spawn and, for a background start (every spawn, including the hardware-accel boot retry and
-  the device-mode power cycle), waits up to 10 s for QEMU to report the listener bound. On an
-  error, or no confirmation, it stops QEMU, waits for it to exit, and fails the start. A
+  stream listener doesn't exit on a failed bind (it segfaults later, when the guest first
+  sends on that NIC), so quickchr checks the port before the spawn and, for a background
+  start (every spawn, including the hardware-accel boot retry and the device-mode power
+  cycle), waits up to 10 s for QEMU to report the listener bound. On an error, or no
+  confirmation, it stops QEMU, waits for it to exit, and fails the start; a QEMU that has
+  already crashed fails it at once with the same "could not listen" error. A
   foreground start gets the port check only, and on QEMU 8.x, whose status can't tell bound
   from still binding, the second check is best effort. quickchr now reads QEMU's version only
   from a line starting `QEMU emulator version`, so a wrapper's banner can't pick the wrong
