@@ -191,10 +191,10 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
   without it, −0.1…−0.9 s with it). `mktime()` reads only QEMU's own environment, so
   quickchr sets it on every spawn (`qemuEnv()` in `qemu.ts`).
 - **Every paused span puts a boot filter behind host time by its length, and `loadvm`
-  rewinds it** (#338 R2, probe phase `clock`; local KVM, ubuntu-latest and windows-latest
-  TCG, all agreeing within 50 ms). A frozen start (`-S` until `cont`) is behind by the
+  rewinds it** (#338 R2, probe phase `clock`; local KVM, and TCG on ubuntu-latest,
+  windows-latest and macos-latest (arm64), all agreeing within 50 ms). A frozen start (`-S` until `cont`) is behind by the
   time from QEMU's start to `cont`; a 20 s monitor `stop`/`cont` moved it −20.0 s; `savevm`
-  moved it by its own duration (−0.6 to −1.4 s); `loadvm` restores the virtual clock saved
+  moved it by its own duration (−0.2 to −1.4 s); `loadvm` restores the virtual clock saved
   with the snapshot, moving it by the time since the save (about −21 s for a 20.8 s gap),
   and the file's times step backwards once there. `start_ts` is fixed at creation, so
   nothing corrects this short of re-creating the filter (`object_add` at `cont` would

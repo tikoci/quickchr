@@ -194,17 +194,18 @@ first echo request is timed against the host clock just before the exec that sen
 ICMP sequence: `loadvm` rewinds the guest, and its ping counter with it. Each step held the
 VM 20 s (`--clock-hold 20`).
 
-| Step | Local KVM (QEMU 11.1.2) | ubuntu-latest TCG (10.2.1) | windows-latest TCG (11.1.0) |
-| --- | --- | --- | --- |
-| after the frozen start: pcap − host | −22 127 ms | −21 908 ms | −22 271 ms |
-| monitor `stop`, 20.0 s, `cont`: shift | −20 043 ms | −20 011 ms | −20 005 ms |
-| `savevm` (took 1395 / 634 / 1068 ms): shift | −1 366 ms | −626 ms | −1 036 ms |
-| 20 s running: shift | +1 ms | −1 ms | +18 ms |
-| `loadvm` 20.8–20.9 s after the save (took 261 / 122 / 268 ms): shift | −21 107 ms | −20 983 ms | −21 210 ms |
-| records whose time is earlier than the one before | 1 (−20.8 s) | 1 (−20.9 s) | 1 (−20.9 s) |
+| Step | Local KVM (QEMU 11.1.2) | ubuntu-latest TCG (10.2.1) | windows-latest TCG (11.1.0) | macos-latest TCG, arm64 (11.1.3) |
+| --- | --- | --- | --- | --- |
+| after the frozen start: pcap − host | −22 127 ms | −21 908 ms | −22 271 ms | −21 975 ms |
+| monitor `stop`, 20.0 s, `cont`: shift | −20 043 ms | −20 011 ms | −20 005 ms | −20 009 ms |
+| `savevm` (took 1395 / 634 / 1068 / 221 ms): shift | −1 366 ms | −626 ms | −1 036 ms | −199 ms |
+| 20 s running: shift | +1 ms | −1 ms | +18 ms | +27 ms |
+| `loadvm` 20.8–21.0 s after the save (took 261 / 122 / 268 / 141 ms): shift | −21 107 ms | −20 983 ms | −21 210 ms | −21 131 ms |
+| records whose time is earlier than the one before | 1 (−20.8 s) | 1 (−20.9 s) | 1 (−20.9 s) | 1 (−21.0 s) |
 
 CI: lab.yml run [46687635023](https://github.com/tikoci/quickchr/actions/runs/46687635023)
-(`filter-dump-phases=clock`). Every leg exited 0 with nothing left over.
+(`filter-dump-phases=clock`; the macOS leg is attempt 2, after attempt 1 never got a runner).
+Every leg exited 0 with nothing left over.
 
 - **A frozen start is behind by the time from QEMU's start to `cont`.** The filter's
   `start_ts` is set when QEMU creates it, and the virtual clock starts at `cont`. Here that
