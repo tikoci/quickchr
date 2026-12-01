@@ -25,6 +25,7 @@ import {
 	listNamedSockets,
 	removeNamedSocket,
 	removeNamedSocketPruning,
+	removeSocketMember,
 	staleMemberMessage,
 } from "../../src/lib/socket-registry.ts";
 import { getMachineDir, getMachinesDir } from "../../src/lib/state.ts";
@@ -181,6 +182,44 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 
 		const join = errorOf(() => joinNamedSocket("stale", "newcomer"));
 		expect(join.code).toBe("STATE_ERROR");
+
+		expect(registryBytes("target")).toBe(target);
+		expect(registryBytes("stale")).toBe(stale);
+	});
+
+	test("a record named for another link is refused before a join, add or leave writes anything", () => {
+		// The prune check alone is not enough: with a free end, a join skips the prune and
+		// claimEndpoint() would write the record — to target.json.
+		createNamedSocket("target", { mode: "dgram" });
+		live("peer", "newcomer", "chr1");
+		addSocketMember("target", "peer");
+		createNamedSocket("stale", { mode: "dgram" });
+		addSocketMember("stale", "member");
+		editRegistry("stale", (raw) => { raw.name = "target"; });
+		const target = registryBytes("target");
+		const stale = registryBytes("stale");
+
+		for (const write of [
+			() => joinNamedSocket("stale", "newcomer"),
+			() => addSocketMember("stale", "newcomer"),
+			() => removeSocketMember("stale", "member"),
+		]) {
+			const err = errorOf(write);
+			expect(err.code).toBe("STATE_ERROR");
+			expect(err.message).toContain('names the link "target", not "stale"');
+		}
+
+		// A start refuses instead of warning and spawning with no endpoint claimed.
+		const state = {
+			name: "chr1",
+			networks: [{ specifier: { type: "socket" as const, name: "stale" }, id: "net0" }],
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+		const { logger } = capture();
+		const start = errorOf(() => registerAndResolveNetworks(state, {
+			platform: { os: "linux", hostArch: "x64", packageManager: "apt", accelAvailable: [] } as never,
+			qemuVersion: "9.0.0",
+		}, "", logger));
+		expect(start.code).toBe("STATE_ERROR");
 
 		expect(registryBytes("target")).toBe(target);
 		expect(registryBytes("stale")).toBe(stale);

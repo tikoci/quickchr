@@ -320,6 +320,25 @@ function reloadEntry(name: string): SocketEntry | undefined {
 	}
 }
 
+/** {@link reloadEntry} for a caller that will write the entry back. `saveEntry()` writes
+ *  to the record's own `name`, and only `name`'s lock is held, so a record whose `name`
+ *  isn't its filename is refused with `STATE_ERROR` before anything is changed: the write
+ *  would overwrite a different link (#352 review). */
+function reloadEntryForWrite(name: string, action: string): SocketEntry | undefined {
+	const entry = reloadEntry(name);
+	if (entry && entry.name !== name) throw misnamedEntryError(name, entry.name, action);
+	return entry;
+}
+
+function misnamedEntryError(name: string, recordName: string, action: string): QuickCHRError {
+	const path = socketPath(name);
+	return new QuickCHRError(
+		"STATE_ERROR",
+		`Named socket registry file ${path} names the link "${recordName}", not "${name}", so quickchr won't rewrite it to ${action}.`,
+		`Fix or delete ${path}, then run the command again.`,
+	);
+}
+
 /** Every port the registry has handed out — read from disk *and* from this process's
  *  cache.
  *
@@ -698,7 +717,7 @@ export function getSocketSlot(entry: SocketEntry, machineName: string): number |
 
 export function addSocketMember(name: string, machineName: string): void {
 	withEntryLock(name, () => {
-		const entry = reloadEntry(name);
+		const entry = reloadEntryForWrite(name, `add ${machineName}`);
 		if (!entry) {
 			throw new QuickCHRError("STATE_ERROR", `Named socket "${name}" not found`);
 		}
@@ -721,7 +740,8 @@ export function joinNamedSocket(
 	opts?: { autoCreated?: boolean; onPrune?: (member: string) => void },
 ): SocketEntry {
 	return withEntryLock(name, () => {
-		const entry = reloadEntry(name) ?? createEntry(name, { autoCreated: opts?.autoCreated ?? false });
+		const entry = reloadEntryForWrite(name, `add ${machineName}`) ??
+			createEntry(name, { autoCreated: opts?.autoCreated ?? false });
 		if (entry.endpoints && !entry.endpoints.includes(machineName) && !entry.endpoints.includes(null)) {
 			for (const member of pruneEntry(name, entry, (m) => m !== machineName)) opts?.onPrune?.(member);
 		}
@@ -769,14 +789,7 @@ export function isDeadMember(member: string): boolean {
 function pruneEntry(name: string, entry: SocketEntry, eligible: (member: string) => boolean = () => true): string[] {
 	const dead = new Set(holdersOf(entry).filter((m) => eligible(m) && isDeadMember(m)));
 	if (dead.size === 0) return [];
-	if (entry.name !== name) {
-		const path = socketPath(name);
-		throw new QuickCHRError(
-			"STATE_ERROR",
-			`Named socket registry file ${path} names the link "${entry.name}", not "${name}", so quickchr won't rewrite it to drop ${[...dead].join(" and ")}.`,
-			`Fix or delete ${path}, then run the command again.`,
-		);
-	}
+	if (entry.name !== name) throw misnamedEntryError(name, entry.name, `drop ${[...dead].join(" and ")}`);
 	const dropped = dropMembers(entry, (m) => dead.has(m));
 	saveEntry(entry);
 	return dropped;
@@ -845,7 +858,10 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 export function removeSocketMember(name: string, machineName: string): void {
 	withEntryLock(name, () => {
 		const entry = reloadEntry(name);
-		if (!entry) return;
+		// Nothing to write when the link doesn't list the machine — such as the rollback of
+		// a start whose join was refused.
+		if (!entry || !holdersOf(entry).includes(machineName)) return;
+		if (entry.name !== name) throw misnamedEntryError(name, entry.name, `drop ${machineName}`);
 		entry.members = entry.members.filter((m) => m !== machineName);
 		if (entry.endpoints) {
 			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));

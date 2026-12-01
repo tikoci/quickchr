@@ -1150,7 +1150,11 @@ release it never deletes the entry, even an auto-created one left empty: its cal
 to join it or remove it. A link with no dead members isn't written at all. `saveEntry()`
 writes to the record's own `name` while only the requested link's lock is held, so a record
 whose `name` isn't its filename is refused with `STATE_ERROR` instead of pruned: the write
-would overwrite a different link.
+would overwrite a different link. The same refusal guards every other write that reads a
+record under one name's lock: a join or `addSocketMember()` checks before it claims an end,
+even when a free end means no prune, and a leave checks before it drops a machine the record
+lists. A start propagates the refusal (as it does a full link) instead of warning and
+spawning with no endpoint claimed.
 
 The pruned names surface through internal helpers, not the package root: the CLI's
 `networks sockets remove` calls `removeNamedSocketPruning(link, onPrune)`, the same

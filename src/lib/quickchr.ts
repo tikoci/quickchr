@@ -398,8 +398,10 @@ function registerSocketMembers(state: MachineState, logger: ProgressLogger): voi
 			// A full two-member link is a refusal, not a warning: carrying on would spawn
 			// QEMU with no endpoint to bind, and on a `dgram` link a second machine
 			// binding the same path unlinks the first one's socket and steals the link
-			// with nothing logged on either side.
-			if (e instanceof QuickCHRError && e.code === "NETWORK_UNAVAILABLE") throw e;
+			// with nothing logged on either side. A registry state error (a record named
+			// for another link, a lock that timed out) is one too: the join didn't
+			// happen, and the rollback must not act on a record quickchr refused (#352).
+			if (e instanceof QuickCHRError && (e.code === "NETWORK_UNAVAILABLE" || e.code === "STATE_ERROR")) throw e;
 			console.warn(`Warning: failed to register socket member "${state.name}" on "${name}": ${e instanceof Error ? e.message : String(e)}`);
 		}
 	}
