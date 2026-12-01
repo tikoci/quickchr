@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type Server } from "node:net";
@@ -317,9 +317,34 @@ describe("files", () => {
 		expect(invalid("INVALID_NETWORK", () =>
 			reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })), new Date(), TEST_DIR),
 		)).toContain("inside quickchr's data directory");
-		expect(existsSync(join(state.machineDir, "captures")) ? readdirSync(join(state.machineDir, "captures")) : []).toEqual([]);
-		expect(readdirSync(inside)).toEqual([]);
+		// Refused before any directory is made, the machine's own captures/ included.
+		expect(existsSync(join(state.machineDir, "captures"))).toBe(false);
+		expect(existsSync(inside)).toBe(false);
 		expect(state.networks.map((n) => n.captureFile)).toEqual([undefined, undefined, undefined]);
+	});
+
+	test("a missing dir under a symlink into the data dir is refused, not created", () => {
+		if (process.platform === "win32") return;
+		const target = join(TEST_DIR, "machines", "victim");
+		mkdirSync(target, { recursive: true });
+		mkdirSync(CALLER_DIR, { recursive: true });
+		const link = join(CALLER_DIR, "looks-outside");
+		symlinkSync(target, link);
+		const state = machine("cap-symlink");
+		state.networks[2] = { ...NETS[2] as NetworkConfig, capture: { start: "on", dir: join(link, "new", "caps") } };
+		expect(invalid("INVALID_NETWORK", () =>
+			reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })), new Date(), TEST_DIR),
+		)).toContain("inside quickchr's data directory");
+		expect(existsSync(join(target, "new"))).toBe(false);
+	});
+
+	test("add() refuses a capture dir in the data dir before recording the machine", async () => {
+		const err = await QuickCHR.add({
+			name: "cap-add-unsafe", version: "7.25.2", arch: "x86",
+			networks: ["user", { type: "socket", name: "l", capture: { dir: join(TEST_DIR, "machines", "x") } }],
+		}).then(() => undefined, (e: unknown) => e as QuickCHRError);
+		expect(err?.code).toBe("INVALID_NETWORK");
+		expect(loadMachine("cap-add-unsafe") ?? null).toBeNull();
 	});
 
 	test("reservation is all or nothing", () => {
@@ -356,6 +381,31 @@ describe("files", () => {
 		expect(carried[1]?.captureFile).toBe(current[1]?.captureFile);
 		expect(carried[2]?.captureFile).toBeUndefined(); // still empty: QEMU never opened it
 		expect(carried[0]).toEqual(restored[0]);
+	});
+
+	test("a rolled-back reservation restores the previous launch's path", async () => {
+		const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+		try {
+			const state = machine("cap-prior");
+			reserveCaptureFiles(state.name, state.machineDir, state.networks, state.networks.map((n) => ({ ...n })));
+			const previous = state.networks.map((n) => n.captureFile);
+			for (const file of previous) if (file) writeFileSync(file, "an earlier capture");
+			saveMachine(state);
+			const networks: NetworkConfig[] = state.networks.map((n, i) => (i === 1
+				? { ...n, resolved: { qemuNetdevArgs: [], streamListen: { link: "a", port: holder.port, reportsListening: true } } }
+				: { ...n }));
+			const err = await buildAndSpawnQemu(state, {
+				arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+				ports: {}, networks, background: false, portBase: state.portBase, accel: "tcg",
+			}).then(() => undefined, (e: unknown) => e);
+			expect(err).toBeInstanceOf(QuickCHRError);
+			expect(state.networks.map((n) => n.captureFile)).toEqual(previous);
+			// Foreground: the record was published and rolled back with it.
+			expect(loadMachine("cap-prior")?.networks.map((n) => n.captureFile)).toEqual(previous);
+			expect(readdirSync(join(state.machineDir, "captures"))).toHaveLength(2);
+		} finally {
+			holder.stop(true);
+		}
 	});
 
 	test("publishCaptureFiles writes only the paths into the record", () => {
@@ -564,5 +614,9 @@ describe("display", () => {
 			{ specifier: { type: "socket", name: "a" }, id: "net1", capture: { start: "on" } },
 			{ specifier: { type: "socket", name: "b" }, id: "net2", speed: 10000, capture: { start: "off", dir: "/c" } },
 		])).toBe("user, socket::a,capture=on, socket::b,speed=10000,capture=off,capture-dir=/c");
+		// A library dir with a comma is quoted, so it can't read back as a different suffix.
+		const shown = formatNetworks([{ specifier: { type: "socket", name: "a" }, id: "net0", capture: { start: "on", dir: "/x/a,b" } }]);
+		expect(shown).toBe('socket::a,capture=on,capture-dir="/x/a,b"');
+		expect(() => parseNetworkInput(shown)).toThrow();
 	});
 });

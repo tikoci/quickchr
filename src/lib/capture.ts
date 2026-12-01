@@ -12,7 +12,7 @@
  */
 
 import { closeSync, mkdirSync, openSync, realpathSync, rmSync, statSync } from "node:fs";
-import { join, relative, resolve, isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { normalizePort, portIndex } from "./link.ts";
 import type { CaptureState, NetworkConfig, NicCaptureOptions } from "./types.ts";
 import { QuickCHRError } from "./types.ts";
@@ -137,15 +137,46 @@ export function createUniqueFile(dir: string, base: string): string {
 	throw new QuickCHRError("STATE_ERROR", `Cannot find a free capture file name for ${join(dir, `${base}.pcap`)}`);
 }
 
-/** Whether `path` is `root` or inside it, comparing real paths (case-insensitively on
- *  Windows and macOS, whose default filesystems are). */
+/** `path` with symlinks resolved, even when its tail doesn't exist yet: the nearest
+ *  existing ancestor is resolved and the missing components re-appended. A directory
+ *  that `mkdir` is about to create under a symlinked parent is judged by where it lands. */
+function canonicalPath(path: string): string {
+	let cur = resolve(path);
+	const missing: string[] = [];
+	for (;;) {
+		try {
+			return join(realpathSync(cur), ...missing.reverse());
+		} catch {
+			const parent = dirname(cur);
+			if (parent === cur) return resolve(path);
+			missing.push(basename(cur));
+			cur = parent;
+		}
+	}
+}
+
+/** Whether `path` is `root` or inside it, comparing canonical paths (case-insensitively
+ *  on Windows and macOS, whose default filesystems are). */
 function isWithin(path: string, root: string): boolean {
-	const real = (p: string) => {
-		try { return realpathSync(p); } catch { return resolve(p); }
-	};
 	const fold = process.platform === "win32" || process.platform === "darwin" ? (p: string) => p.toLowerCase() : (p: string) => p;
-	const rel = relative(fold(real(root)), fold(real(path)));
+	const rel = relative(fold(canonicalPath(root)), fold(canonicalPath(path)));
 	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/** Refuse a caller capture `dir` inside quickchr's data directory: `remove` deletes
+ *  machine directories whole, so a caller's files there could go with them. Checked when
+ *  a machine's NICs are created (before anything is persisted) and again before each
+ *  launch creates a directory, since a symlink can change in between. */
+export function assertCaptureDirsOutside(networks: readonly NetworkConfig[], dataDir: string): void {
+	networks.forEach((net, i) => {
+		const dir = net.capture?.dir;
+		if (dir === undefined || !isWithin(dir, dataDir)) return;
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Capture directory ${dir} for ether${i + 1} is inside quickchr's data directory (${dataDir}), where removing a machine can delete it. ` +
+			"Choose a directory outside it, or omit capture-dir to keep captures in the machine directory.",
+		);
+	});
 }
 
 /** Reserve this launch's capture files, one per capturing NIC, and record each on the
@@ -167,22 +198,15 @@ export function reserveCaptureFiles(
 ): NetworkConfig[] {
 	const stamp = captureStamp(at);
 	const dirs = networks.map((net) => (net.capture ? net.capture.dir ?? join(machineDir, "captures") : undefined));
-	networks.forEach((net, i) => {
-		const dir = dirs[i];
-		if (!dir) return;
+	if (dataDir) assertCaptureDirsOutside(networks, dataDir);
+	for (const dir of dirs) {
+		if (!dir) continue;
 		try {
 			mkdirSync(dir, { recursive: true });
 		} catch (e) {
 			throw new QuickCHRError("STATE_ERROR", `Cannot create capture directory ${dir}: ${(e as Error).message}`);
 		}
-		if (net.capture?.dir !== undefined && dataDir && isWithin(dir, dataDir)) {
-			throw new QuickCHRError(
-				"INVALID_NETWORK",
-				`Capture directory ${dir} for ether${i + 1} is inside quickchr's data directory (${dataDir}), where removing a machine can delete it. ` +
-				"Choose a directory outside it, or omit capture-dir to keep captures in the machine directory.",
-			);
-		}
-	});
+	}
 	const created: string[] = [];
 	try {
 		const files = networks.map((net, i) => {

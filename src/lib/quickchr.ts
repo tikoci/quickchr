@@ -75,7 +75,7 @@ import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
-import { captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
+import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
@@ -484,6 +484,9 @@ async function spawnCheckedQemu(
  *  copies, and the paths are recorded on `state.networks` for the caller's save. On any
  *  failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
 export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[] }> {
+	// The previous launch's paths: a reservation rolled back below restores them, so the
+	// last capture that exists stays discoverable.
+	const prior = state.networks.map((n) => n.captureFile);
 	config.networks = reserveCaptureFiles(state.name, state.machineDir, state.networks, config.networks, new Date(), getDataDir());
 	// A foreground spawn blocks until QEMU exits, and the caller saves state only then.
 	// Publish the new paths first, so `captureFiles()` and `list` can find a live capture.
@@ -495,7 +498,7 @@ export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchC
 	} catch (e) {
 		// A QEMU that won't exit may still be writing; leave its files alone.
 		if (!(e instanceof SpawnedQemuStillRunning)) {
-			discardUnusedCaptureFiles(state, config.networks);
+			discardUnusedCaptureFiles(state, config.networks, prior);
 			if (!config.background) publishCaptureFiles(state);
 		}
 		throw e;
@@ -517,14 +520,19 @@ export function publishCaptureFiles(state: MachineState): void {
 }
 
 /** After a failed spawn: delete the capture files this launch reserved that QEMU never
- *  opened (still empty; QEMU writes the pcap header when it opens one), and forget
- *  them, so a failed start leaves no empty file behind in a caller's directory (#338). */
-function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[]): void {
+ *  opened (still empty; QEMU writes the pcap header when it opens one), so a failed start
+ *  leaves no empty file behind in a caller's directory (#338). Each NIC's record goes back
+ *  to `prior`, its path before this launch, so the last capture that exists stays
+ *  discoverable. */
+function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[], prior: readonly (string | undefined)[] = []): void {
 	networks.forEach((net, i) => {
 		const file = net.captureFile;
 		if (!file || !removeIfEmpty(file)) return;
 		const stored = state.networks[i];
-		if (stored?.captureFile === file) delete stored.captureFile;
+		if (stored?.captureFile !== file) return;
+		const previous = prior[i];
+		if (previous !== undefined && previous !== file) stored.captureFile = previous;
+		else delete stored.captureFile;
 	});
 }
 
@@ -2817,6 +2825,9 @@ async function pickNewMachineResources(
 	const usedMacs = getUsedMacs();
 	for (const r of reserved) for (const mac of r.macs) usedMacs.add(mac);
 	const networks = assignMacs(name, resolveStartNetworks(opts.networks, opts.network), usedMacs);
+	// Before anything is persisted (#338): add() records the option and start() would only
+	// find the problem at launch.
+	assertCaptureDirsOutside(networks, getDataDir());
 	if (receivePorts.length > 0) {
 		assertReceiveReachable(networks, name);
 		validateReceivePorts(receivePorts, name, ports, [], others, portBase);
@@ -3050,6 +3061,8 @@ export class QuickCHR {
 			// boots the stored topology. Refuse now, as a fresh start() does.
 			assertProvisioningReachable(resolveStartNetworks(opts.networks, opts.network), opts.name);
 		}
+		// Before QEMU checks and the image: a refusal shouldn't wait on a download (#338).
+		assertCaptureDirsOutside(resolveStartNetworks(opts.networks, opts.network), getDataDir());
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
@@ -3204,6 +3217,7 @@ export class QuickCHR {
 		// always waits for the boot, so it needs the user NIC either way.
 		if (!existingByName) {
 			const requestedNetworks = resolveStartNetworks(opts.networks, opts.network);
+			assertCaptureDirsOutside(requestedNetworks, getDataDir());
 			const wantsProvisioning = hasProvisioningMutations({
 				installAllPackages: opts.installAllPackages,
 				packages: opts.packages,
