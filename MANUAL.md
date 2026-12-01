@@ -1734,7 +1734,10 @@ or a QEMU whose version quickchr can't read, it builds the older
 be running before the connecting one starts, and if the listening machine restarts under a
 running peer, the link stays down until the peer restarts too. On QEMU 8.0+ a listening
 port that something else holds is refused at start (`NETWORK_UNAVAILABLE`); the older pair
-fails the same way when QEMU starts. `dgram` has no ordering constraint — either end may
+fails the same way when QEMU starts. quickchr checks the port before starting QEMU, and for a
+background start also waits for QEMU to report the listener bound. A foreground start gets the
+first check only, and QEMU 8.x can't report "bound" apart from "still binding", so there the
+second check catches only a bind that has already failed. `dgram` has no ordering constraint — either end may
 start first, every time. A third machine is refused, with a pointer
 to `--mode mcast`:
 

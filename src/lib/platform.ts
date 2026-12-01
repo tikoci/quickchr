@@ -502,9 +502,11 @@ export function getQemuVersion(binaryPath: string): string | undefined {
 /** The version from `qemu-system-* --version` output: the number on its
  *  `QEMU emulator version` line, never the first "version" anywhere. A wrapper that
  *  prints its own banner first would otherwise choose the netdev backend (#356) from
- *  the wrapper's version. Output with no such line reads as unknown. */
+ *  the wrapper's version. The line must start with it, so a wrapper quoting it
+ *  ("Expected QEMU emulator version 7.2.0") doesn't count either. Output with no such
+ *  line reads as unknown. */
 export function parseQemuVersion(output: string): string | undefined {
-	return output.match(/QEMU emulator version\s+(\d+\.\d+(?:\.\d+)?)/)?.[1];
+	return output.match(/^QEMU emulator version\s+(\d+\.\d+(?:\.\d+)?)/m)?.[1];
 }
 
 /** Socket search directories for socket_vmnet daemons. */

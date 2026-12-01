@@ -227,7 +227,10 @@ changed in QEMU 9.0 (`net/stream.c`):
 | 8.x | (empty) | (empty) | `connection error` | peer address |
 
 On 8.x an empty status can't tell binding from bound, so it counts as bound; spawnQemu()'s 1.5 s
-early-exit wait comes first.
+early-exit wait comes first, so the check is best effort there (a bind delayed past it that then
+fails is missed). A foreground spawn blocks until QEMU exits and gets the pre-spawn check only.
+On a failed check quickchr stops QEMU and waits for it to exit before marking the machine stopped
+(`spawnCheckedQemu()`).
 
 Measured by `test/lab/tcp-pair-recovery/` (bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on
 Linux, 11.1.3 on macOS, 11.1.0 on Windows; guest frames on Linux 11.1.2 and Windows 11.1.0):

@@ -89,9 +89,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   next starts, so restart it once to get the recovery.
   A listening port something else holds is refused at start (`NETWORK_UNAVAILABLE`): QEMU's
   stream listener keeps running on a failed bind, so quickchr checks the port before the
-  spawn and, for a background start, waits up to 10 s for QEMU to report the listener bound
-  (stopping QEMU and failing the start if it reports an error or never confirms). quickchr now reads QEMU's version only from its
-  `QEMU emulator version` line, so a wrapper's banner can't pick the wrong backend.
+  spawn and, for a background start (every spawn, including the hardware-accel boot retry and
+  the device-mode power cycle), waits up to 10 s for QEMU to report the listener bound. On an
+  error, or no confirmation, it stops QEMU, waits for it to exit, and fails the start. A
+  foreground start gets the port check only, and on QEMU 8.x, whose status can't tell bound
+  from still binding, the second check is best effort. quickchr now reads QEMU's version only
+  from a line starting `QEMU emulator version`, so a wrapper's banner can't pick the wrong
+  backend.
   `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
 
 - License credentials passed to the library as half a pair (#323): `start({ license: { level,

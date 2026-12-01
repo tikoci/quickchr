@@ -408,6 +408,7 @@ describe("parseQemuVersion (#356)", () => {
 		// QEMU 7.2 picked the stream backend, which 7.2 rejects.
 		expect(parseQemuVersion("wrapper version 11.1\nQEMU emulator version 7.2.0\n")).toBe("7.2.0");
 		expect(parseQemuVersion("wrapper version 7.0\nQEMU emulator version 11.1.2\n")).toBe("11.1.2");
+		expect(parseQemuVersion("Expected QEMU emulator version 7.2.0\nQEMU emulator version 11.1.2\n")).toBe("11.1.2");
 	});
 
 	test("reads a two-part version", () => {

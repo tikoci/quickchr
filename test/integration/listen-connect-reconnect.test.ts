@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createNamedSocket, getNamedSocket, removeNamedSocket } from "../../src/index.ts";
 import { _resetSocketCache, addSocketMember, getSocketSlot, removeSocketMember } from "../../src/lib/socket-registry.ts";
+import * as channels from "../../src/lib/channels.ts";
 import * as network from "../../src/lib/network.ts";
+import * as qemu from "../../src/lib/qemu.ts";
+import { pidLiveness } from "../../src/lib/pid.ts";
 import { listenConnectBackend } from "../../src/lib/network.ts";
 import { findQemuBinary, getQemuVersion, hostChrArch } from "../../src/lib/platform.ts";
 import { loadMachine } from "../../src/lib/state.ts";
@@ -28,9 +31,12 @@ import { bootTestTimeout } from "./timeouts.ts";
  *   3. a mixed pair: a legacy `socket,listen=` listener (what a machine started by an
  *      older quickchr has) with a stream connector, across the same listener restart.
  *      #337 measured that pair's connection only, not frames;
- *   4. a listening port something else holds fails the start, before the spawn and,
+ *   4. a listener with no peer yet starts, and its port takes a connection;
+ *   5. a listening port something else holds fails the start, before the spawn and,
  *      when that check is bypassed, after it: QEMU's stream listener keeps running on a
- *      failed bind, where the legacy one exited. No machine, QEMU or slot is left.
+ *      failed bind, where the legacy one exited. Every spawned QEMU has exited, no slot
+ *      is held, and a new machine is gone while an existing one is left stopped;
+ *   6. a monitor that never answers fails the start at the confirm deadline, the same way.
  */
 
 const INTEGRATION = !!process.env.QUICKCHR_INTEGRATION;
@@ -98,7 +104,11 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 	const BUSY_LINK = "integration-lc-reconnect-busy-link";
 	const ALONE = "integration-lc-reconnect-alone";
 	const ALONE_LINK = "integration-lc-reconnect-alone-link";
-	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY, ALONE];
+	const EXISTING = "integration-lc-reconnect-existing";
+	const EXISTING_LINK = "integration-lc-reconnect-existing-link";
+	const MUTE = "integration-lc-reconnect-mute";
+	const MUTE_LINK = "integration-lc-reconnect-mute-link";
+	const all = [LISTENER, CONNECTOR, MIXED_LISTENER, MIXED_CONNECTOR, BUSY, ALONE, EXISTING, MUTE];
 
 	/** Machines first, then the links. A slot claimed by hand is released only once its
 	 *  machine is gone, and a link is removed only when nothing holds it, so a machine
@@ -111,7 +121,7 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 			if (problem) problems.push(problem);
 		}
 		_resetSocketCache();
-		for (const link of [LINK, MIXED_LINK, BUSY_LINK, ALONE_LINK]) {
+		for (const link of [LINK, MIXED_LINK, BUSY_LINK, ALONE_LINK, EXISTING_LINK, MUTE_LINK]) {
 			for (const member of getNamedSocket(link)?.members ?? []) {
 				if (all.includes(member) && !QuickCHR.get(member)) removeSocketMember(link, member);
 			}
@@ -222,22 +232,32 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 		}
 	}, bootTestTimeout({ boots: 3 }));
 
-	/** No QEMU still has this machine's directory on its command line (POSIX only). */
-	function qemuStillRunning(name: string): boolean {
-		if (process.platform === "win32") return false;
-		const out = Bun.spawnSync(["pgrep", "-f", `qemu-system.*${name}`], { stdout: "pipe" });
-		return out.exitCode === 0;
+	/** Record the pid of every QEMU quickchr spawns until `restore()`, so a test can check
+	 *  each one is gone on every platform. */
+	function trackSpawns(): { pids: number[]; restore: () => void } {
+		const pids: number[] = [];
+		const original = qemu.spawnQemu;
+		const spy = spyOn(qemu, "spawnQemu").mockImplementation(async (...args: Parameters<typeof qemu.spawnQemu>) => {
+			const spawned = await original(...args);
+			pids.push(spawned.pid);
+			return spawned;
+		});
+		return { pids, restore: () => spy.mockRestore() };
+	}
+
+	function expectAllExited(pids: number[]): void {
+		for (const pid of pids) expect(pidLiveness(pid), `QEMU pid ${pid}`).toBe("dead");
 	}
 
 	// The post-spawn check must accept a listener with no peer yet. QEMU 8.x prints no
 	// status for one (9.0+ prints `listening`), so reading that as "not bound" would fail
 	// every listener-first start on 8.x after the confirm deadline.
-	test("a listener with no peer yet starts", async () => {
+	test("a listener with no peer yet starts, and its port accepts a connection", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-		createNamedSocket(ALONE_LINK, { mode: "listen-connect", port: freeTcpPort() });
+		const port = freeTcpPort();
 		try {
-			// Resolving is the assertion: on a misread status the start would throw at the
-			// confirm deadline.
+			createNamedSocket(ALONE_LINK, { mode: "listen-connect", port });
+			// On a misread status the start would throw at the confirm deadline.
 			const alone = await QuickCHR.start({
 				...imageTarget(),
 				background: true,
@@ -246,6 +266,9 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 				networks: ["user", { type: "socket", name: ALONE_LINK }],
 			});
 			expect(await alone.monitor("info network")).toMatch(/type=stream(,listening|,?\r?$)/m);
+			// The status can't prove the bind on 8.x; a TCP connection to the port can.
+			const peer = await Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } });
+			peer.end();
 		} finally {
 			await cleanupMachine(ALONE);
 			removeNamedSocket(ALONE_LINK);
@@ -254,14 +277,15 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 
 	for (const bypassPreflight of [false, true]) {
 		const when = bypassPreflight ? "after the spawn (pre-spawn check bypassed)" : "before the spawn";
-		test(`a listening port in use fails the start ${when}, leaving nothing behind`, async () => {
+		test(`a listening port in use fails a new machine's start ${when}, leaving nothing behind`, async () => {
 			const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 			const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			const spawns = trackSpawns();
 			const preflight = bypassPreflight
 				? spyOn(network, "assertStreamListenPortsFree").mockImplementation(() => {})
 				: undefined;
-			createNamedSocket(BUSY_LINK, { mode: "listen-connect", port: holder.port });
 			try {
+				createNamedSocket(BUSY_LINK, { mode: "listen-connect", port: holder.port });
 				const start = QuickCHR.start({
 					...imageTarget(),
 					background: true,
@@ -272,15 +296,72 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 					? new RegExp(`QEMU could not listen on 127\\.0\\.0\\.1:${holder.port}`)
 					: new RegExp(`127\\.0\\.0\\.1:${holder.port}, and that port is in use`));
 				if (bypassPreflight) expect(preflight).toHaveBeenCalled();
+				expect(spawns.pids).toHaveLength(bypassPreflight ? 1 : 0);
+				expectAllExited(spawns.pids);
 				expect(QuickCHR.get(BUSY)).toBeNull();
 				expect(getNamedSocket(BUSY_LINK)?.members).toEqual([]);
-				expect(qemuStillRunning(BUSY)).toBe(false);
 			} finally {
 				preflight?.mockRestore();
+				spawns.restore();
 				holder.stop(true);
 				await cleanupMachine(BUSY);
 				removeNamedSocket(BUSY_LINK);
 			}
 		}, bootTestTimeout({ boots: 1 }));
 	}
+
+	test("a listening port in use fails an existing machine's start, which is left stopped with no pid", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+		const spawns = trackSpawns();
+		const preflight = spyOn(network, "assertStreamListenPortsFree").mockImplementation(() => {});
+		try {
+			createNamedSocket(EXISTING_LINK, { mode: "listen-connect", port: holder.port });
+			await QuickCHR.add({ ...imageTarget(), name: EXISTING, networks: ["user", { type: "socket", name: EXISTING_LINK }] });
+			await expect(QuickCHR.start({ background: true, name: EXISTING }))
+				.rejects.toThrow(new RegExp(`QEMU could not listen on 127\\.0\\.0\\.1:${holder.port}`));
+			expect(spawns.pids).toHaveLength(1);
+			expectAllExited(spawns.pids);
+			// The machine stays (it existed before), stopped and with no pid on record.
+			const after = loadMachine(EXISTING);
+			expect(after?.status).toBe("stopped");
+			expect(after?.pid).toBeUndefined();
+			expect(getNamedSocket(EXISTING_LINK)?.members).toEqual([]);
+		} finally {
+			preflight.mockRestore();
+			spawns.restore();
+			holder.stop(true);
+			await cleanupMachine(EXISTING);
+			removeNamedSocket(EXISTING_LINK);
+		}
+	}, bootTestTimeout({ boots: 1 }));
+
+	test("a monitor that never answers fails the start at the confirm deadline, leaving nothing behind", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const spawns = trackSpawns();
+		const original = channels.monitorCommand;
+		const mute = spyOn(channels, "monitorCommand").mockImplementation(
+			(machineDir: string, command: string, ...rest: unknown[]) => command === "info network"
+				? Promise.reject(new Error("simulated: monitor not answering"))
+				: (original as (...a: unknown[]) => Promise<string>)(machineDir, command, ...rest),
+		);
+		try {
+			createNamedSocket(MUTE_LINK, { mode: "listen-connect", port: freeTcpPort() });
+			await expect(QuickCHR.start({
+				...imageTarget(),
+				background: true,
+				name: MUTE,
+				networks: ["user", { type: "socket", name: MUTE_LINK }],
+			})).rejects.toThrow(/QEMU monitor did not answer within 10 s \(simulated: monitor not answering\)/);
+			expect(spawns.pids).toHaveLength(1);
+			expectAllExited(spawns.pids);
+			expect(QuickCHR.get(MUTE)).toBeNull();
+			expect(getNamedSocket(MUTE_LINK)?.members).toEqual([]);
+		} finally {
+			mute.mockRestore();
+			spawns.restore();
+			await cleanupMachine(MUTE);
+			removeNamedSocket(MUTE_LINK);
+		}
+	}, bootTestTimeout({ boots: 1, extraMs: 15_000 }));
 });
