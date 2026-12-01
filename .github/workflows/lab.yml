@@ -562,10 +562,11 @@ jobs:
         if: always()
         shell: bash
         run: |
+          # A leftover QEMU is a probe teardown bug, so it fails the job after the reap.
           if [ "$RUNNER_OS" = Windows ]; then
-            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::warning::QEMU outlived the probe; killed it"; fi
+            if taskkill //F //IM qemu-system-x86_64.exe; then echo "::error::QEMU outlived the probe; killed it"; exit 1; fi
           elif pkill -f qemu-system; then
-            echo "::warning::QEMU outlived the probe; killed it"
+            echo "::error::QEMU outlived the probe; killed it"; exit 1
           fi
 
       - name: Gather outputs

@@ -22,9 +22,21 @@ const { values: opt } = parseArgs({
 const restarts = Number(opt.restarts);
 const qemuBin = platform() === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
 
-type Q = { label: string; proc: ReturnType<typeof Bun.spawn>; mon: number };
+type Q = { label: string; proc: ReturnType<typeof Bun.spawn>; mon: number; err: string; errDone: Promise<void> };
 const live = new Set<Q>();
 const failures: string[] = [];
+
+// A Bun.spawn() child outlives a parent killed by a signal, so a signal stops every QEMU
+// this probe started before exiting; `stopping` keeps a new one from starting meanwhile.
+let stopping = false;
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+	process.on(sig, () => {
+		if (stopping) process.exit(130);
+		stopping = true;
+		console.error(`\n${sig}: stopping ${live.size} QEMU process(es)…`);
+		void Promise.all([...live].map(stop)).finally(() => process.exit(130));
+	});
+}
 
 /** A port the OS just reported free on loopback (fixed ports collided on a CI runner). */
 function freePort(): Promise<number> {
@@ -55,27 +67,42 @@ async function spawnReady(label: string, netdev: string): Promise<Q> {
 		}
 	}
 	const exited = q.proc.exitCode;
-	if (exited === null) q.proc.kill();
-	await q.proc.exited;
-	live.delete(q);
-	const err = (await new Response(q.proc.stderr as ReadableStream).text()).trim().split("\n")[0] ?? "";
+	await stop(q);
+	await q.errDone;
+	const err = q.err.trim().split("\n")[0] ?? "";
 	throw new Error(`${label} (${netdev}): QEMU ${exited === null ? "never answered its monitor" : `exited ${exited}`}${err ? `: ${err}` : ""}`);
 }
 
 function spawn(label: string, mon: number, netdev: string): Q {
+	if (stopping) throw new Error("stopping");
 	const proc = Bun.spawn([qemuBin, "-machine", "none", "-nodefaults", "-display", "none", "-monitor", `tcp:127.0.0.1:${mon},server=on,wait=off`, "-netdev", netdev], {
 		stdout: "ignore",
 		stderr: "pipe",
 	});
-	const q = { label, proc, mon };
+	const q: Q = { label, proc, mon, err: "", errDone: Promise.resolve() };
+	// Read stderr as it arrives: a stream listener's bind is asynchronous, so a bind failure
+	// is printed by a QEMU that keeps running and answering its monitor.
+	q.errDone = (async () => {
+		const dec = new TextDecoder();
+		for await (const chunk of proc.stderr as ReadableStream<Uint8Array>) q.err += dec.decode(chunk, { stream: true });
+	})().catch(() => {});
 	live.add(q);
 	return q;
 }
 
 async function stop(q: Q): Promise<void> {
-	q.proc.kill();
+	if (q.proc.exitCode === null) q.proc.kill();
 	await q.proc.exited;
 	live.delete(q);
+}
+
+/** A listener that failed to listen: QEMU says so in its stderr or its `info network` text,
+ *  while the process keeps running. Such a phase measures nothing, so it is a harness
+ *  failure, never a "never connects" result. */
+const LISTEN_ERROR = /^error:|address already in use|failed to (bind|listen)|cannot bind|could not (bind|listen)/i;
+function assertListening(L: Q, text: string, phase: string): void {
+	const hit = [L.err, text].find(t => LISTEN_ERROR.test(t));
+	if (hit) throw new Error(`${phase}: the listener failed to listen: ${hit.trim().split("\n")[0]}`);
 }
 
 /** One HMP command over the TCP monitor: wait for the banner's prompt, send, read to the next prompt. */
@@ -122,7 +149,6 @@ async function state(q: Q): Promise<string> {
 	throw new Error(`${q.label}: monitor on ${q.mon} stopped answering`);
 }
 
-/** Poll until `pred(state)` holds or `ms` passes. Returns the elapsed ms, or null on timeout. */
 /** Poll both ends until each reports the connection, or `ms` passes. Returns the elapsed ms
  *  (null on timeout) and both ends' last text. Both, because one end's text can be wrong
  *  alone: on Windows a legacy connector reports `socket: connect to …` while its connect is
@@ -160,13 +186,22 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 	const port = await freePort();
 	console.log(`\n== ${name}: ${listenKind} ↔ ${connectKind}`);
 	const rec: Record<string, unknown> = { listenKind, connectKind, port };
-	// 1. listener first
+	// Whether this pair is expected to recover when its listener comes back: only a connector
+	// with a reconnect option retries. A phase that disagrees is reported as a failure, so a
+	// surprising result is looked at rather than written up.
+	const recovers = connectKind === "streamClient" && clientReconnect !== "";
+	const expectOutcome = (phase: string, ms: number | null) => {
+		if ((ms !== null) !== recovers) failures.push(`${name}: ${phase}: ${ms === null ? "never connected" : `connected in ${ms} ms`}, expected ${recovers ? "to recover" : "never"}`);
+	};
+	// 1. listener first. Every later result is meaningless unless this pair connects at all.
 	let L = await spawnReady("L", kinds[listenKind](port));
 	await Bun.sleep(300);
 	let C = await spawnReady("C", kinds[connectKind](port));
 	const first = await untilBoth(L, C, 3000);
 	rec.listenerFirst = first;
 	console.log("listener first:", JSON.stringify(rec.listenerFirst));
+	assertListening(L, first.l, "baseline");
+	if (first.ms === null) throw new Error(`baseline: never connected (L ${JSON.stringify(first.l)}, C ${JSON.stringify(first.c)})`);
 	// 2. listener restarts, connector kept
 	const lr: unknown[] = [];
 	for (let i = 0; i < restarts; i++) {
@@ -175,7 +210,11 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		const down = await state(C);
 		L = await spawnReady("L", kinds[listenKind](port));
 		const back = await untilBoth(L, C, 5000);
-		lr.push({ ms: back.ms, connectorPidUnchanged: C.proc.pid === cPid && C.proc.exitCode === null, cWhileDown: down, c: back.c, l: back.l });
+		assertListening(L, back.l, `listener restart ${i + 1}`);
+		const connectorPidUnchanged = C.proc.pid === cPid && C.proc.exitCode === null;
+		if (!connectorPidUnchanged) throw new Error(`listener restart ${i + 1}: the connector's QEMU exited`);
+		lr.push({ ms: back.ms, connectorPidUnchanged, cWhileDown: down, c: back.c, l: back.l });
+		expectOutcome(`listener restart ${i + 1}`, back.ms);
 	}
 	rec.listenerRestarts = lr;
 	console.log("listener restarts:", JSON.stringify(lr));
@@ -187,7 +226,11 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 		const down = await state(L);
 		C = await spawnReady("C", kinds[connectKind](port));
 		const back = await untilBoth(L, C, 5000);
-		cr.push({ ms: back.ms, listenerPidUnchanged: L.proc.pid === lPid && L.proc.exitCode === null, lWhileDown: down, c: back.c, l: back.l });
+		const listenerPidUnchanged = L.proc.pid === lPid && L.proc.exitCode === null;
+		cr.push({ ms: back.ms, listenerPidUnchanged, lWhileDown: down, c: back.c, l: back.l });
+		// Every listener accepts a fresh connector, so this also shows the last restarted
+		// listener (a "never" above included) was really listening.
+		if (back.ms === null || !listenerPidUnchanged) failures.push(`${name}: connector restart ${i + 1}: ${JSON.stringify(cr.at(-1))}, expected to connect`);
 	}
 	rec.connectorRestarts = cr;
 	console.log("connector restarts:", JSON.stringify(cr));
@@ -199,8 +242,10 @@ async function pairCase(name: string, listenKind: keyof typeof kinds, connectKin
 	const before = await state(C);
 	L = await spawnReady("L", kinds[listenKind](port));
 	const late = await untilBoth(L, C, 5000);
+	assertListening(L, late.l, "connector first");
 	rec.connectorFirst = { ms: late.ms, cBeforeListener: before, c: late.c, l: late.l };
 	console.log("connector first:", JSON.stringify(rec.connectorFirst));
+	expectOutcome("connector first", late.ms);
 	await stop(C);
 	await stop(L);
 	return rec;
@@ -216,8 +261,8 @@ async function optionSupport(): Promise<Record<string, string>> {
 		const q = spawn(label, await freePort(), base + extra);
 		const exited = await Promise.race([q.proc.exited.then(() => true), Bun.sleep(1500).then(() => false)]);
 		if (exited) {
-			const err = (await new Response(q.proc.stderr as ReadableStream).text()).trim().split("\n")[0] ?? "";
-			out[label] = `exited ${q.proc.exitCode}: ${err}`;
+			await q.errDone;
+			out[label] = `exited ${q.proc.exitCode}: ${q.err.trim().split("\n")[0] ?? ""}`;
 			live.delete(q);
 		} else {
 			out[label] = "accepted (running)";

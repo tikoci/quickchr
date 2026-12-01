@@ -45,6 +45,9 @@ const check = (cond: unknown, what: string) => {
 const owned = new Set<string>();
 let inflight: Promise<unknown> | null = null;
 let stopping = false;
+/** The bare QEMU chooseClientReconnect() runs, if one is running: a Bun.spawn() child
+ *  outlives a parent killed by a signal, so the handler stops it. */
+let probeProc: ReturnType<typeof Bun.spawn> | null = null;
 async function teardown(): Promise<string[]> {
 	const problems: string[] = [];
 	for (const name of [...owned].reverse()) {
@@ -64,6 +67,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 		if (stopping) process.exit(130);
 		stopping = true;
 		console.error(`\n${sig}: waiting for a start in progress, then removing the lab's machines…`);
+		probeProc?.kill();
 		(inflight ? inflight.catch(() => {}) : Promise.resolve())
 			.then(() => teardown())
 			.then(left => {
@@ -94,12 +98,16 @@ async function chooseClientReconnect(): Promise<string> {
 	const bin = platform() === "win32" ? "qemu-system-x86_64.exe" : arch() === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
 	const port = await freePort();
 	for (const option of ["reconnect-ms=200", "reconnect=1"]) {
+		if (stopping) throw new Error("stopping");
 		const proc = Bun.spawn([bin, "-machine", "none", "-nodefaults", "-display", "none", "-netdev", `stream,id=n,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=${port},${option}`], { stdout: "ignore", stderr: "ignore" });
-		const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(1500).then(() => false)]);
-		if (!exited) {
-			proc.kill();
+		probeProc = proc;
+		try {
+			const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(1500).then(() => false)]);
+			if (!exited) return option;
+		} finally {
+			if (proc.exitCode === null) proc.kill();
 			await proc.exited;
-			return option;
+			probeProc = null;
 		}
 	}
 	throw new Error(`${bin} accepts neither reconnect-ms nor reconnect on a stream netdev (QEMU 7.2?)`);
@@ -115,31 +123,41 @@ function netdevArg(backend: string, role: "L" | "C", port: number): string {
 }
 const macOf = (role: "L" | "C") => (role === "L" ? "02:00:00:33:7a:01" : "02:00:00:33:7a:02");
 
-async function boot(backend: string, role: "L" | "C", port: number): Promise<ChrInstance> {
+/** Run one lifecycle step as the operation a signal waits for. Refuses to begin once a
+ *  signal arrived, so teardown never races a start it didn't see. */
+async function lifecycle<T>(op: () => Promise<T>): Promise<T> {
 	if (stopping) throw new Error("stopping");
+	const running = op();
+	inflight = running;
+	try {
+		return await running;
+	} finally {
+		if (inflight === running) inflight = null;
+	}
+}
+
+async function boot(backend: string, role: "L" | "C", port: number): Promise<ChrInstance> {
 	const name = `lab-tcp-${uid}-${backend}-${role}`;
-	owned.add(name);
 	const qemuArgs = ["-netdev", netdevArg(backend, role, port), "-device", `virtio-net-pci,netdev=${NETDEV},mac=${macOf(role)},speed=10000,duplex=full`];
 	const t = Date.now();
-	const starting = QuickCHR.start({ name, ...(opt.version ? { version: opt.version } : { channel: "stable" as const }), mem: 256, networks: ["user"], qemuArgs, onProgress: () => {} });
-	inflight = starting;
-	const chr = await starting.finally(() => {
-		inflight = null;
+	const chr = await lifecycle(() => {
+		owned.add(name);
+		return QuickCHR.start({ name, ...(opt.version ? { version: opt.version } : { channel: "stable" as const }), mem: 256, networks: ["user"], qemuArgs, onProgress: () => {} });
 	});
 	console.log(`  booted ${name} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
 	return chr;
 }
 
-/** Stop and start again (stored qemuArgs reused). Returns ms from start() to REST-ready. */
-async function restart(chr: ChrInstance): Promise<{ chr: ChrInstance; readyMs: number }> {
-	await chr.stop();
-	const t = Date.now();
-	const starting = QuickCHR.start({ name: chr.name, onProgress: () => {} });
-	inflight = starting;
-	const next = await starting.finally(() => {
-		inflight = null;
+/** Stop and start again (stored qemuArgs reused), as one operation a signal waits for, with
+ *  no start once a signal arrived during the stop. Returns ms from start() to REST-ready. */
+function restart(chr: ChrInstance): Promise<{ chr: ChrInstance; readyMs: number }> {
+	return lifecycle(async () => {
+		await chr.stop();
+		if (stopping) throw new Error("stopping");
+		const t = Date.now();
+		const next = await QuickCHR.start({ name: chr.name, onProgress: () => {} });
+		return { chr: next, readyMs: Date.now() - t };
 	});
-	return { chr: next, readyMs: Date.now() - t };
 }
 
 const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value)/m;
@@ -153,8 +171,18 @@ async function hmp(chr: ChrInstance, cmd: string): Promise<string> {
 	if (out && !cmd.startsWith("info")) throw new Error(`${chr.name}: HMP ${cmd}: ${out}`);
 	return out;
 }
-function received(out: string): number {
-	return Number([...out.matchAll(/received=(\d+)/g)].at(-1)?.[1] ?? 0);
+/** Replies from a RouterOS `/ping` summary, or null when the output has none (a ping that
+ *  didn't run is not a ping that got no reply). */
+function received(out: string): number | null {
+	const m = [...out.matchAll(/received=(\d+)/g)].at(-1);
+	return m ? Number(m[1]) : null;
+}
+/** `received()` for a ping that must have run. */
+async function pings(from: ChrInstance, cmd: string): Promise<number> {
+	const out = await run(from, cmd);
+	const n = received(out);
+	if (n === null) throw new Error(`${from.name}: ${cmd}: no ping summary in ${JSON.stringify(out.slice(-200))}`);
+	return n;
 }
 /** ether2's `running` flag, as RouterOS reports it. */
 async function running(chr: ChrInstance): Promise<boolean | null> {
@@ -163,18 +191,25 @@ async function running(chr: ChrInstance): Promise<boolean | null> {
 	return r === undefined ? null : r === "true";
 }
 
-/** Poll a 1-ping until it answers. ms until the first answer, or null after `limitMs`. */
-async function pingRecovers(from: ChrInstance, to: string, limitMs: number): Promise<number | null> {
+/** Poll a 1-ping until it answers. `ms` until the first answer, or null after `limitMs`.
+ *  `completed` counts pings that ran and printed a summary with no reply; `errors` counts
+ *  attempts that failed to run at all. A "never" is evidence only when pings completed. */
+type Recovery = { ms: number | null; completed: number; errors: number; lastError?: string };
+async function pingRecovers(from: ChrInstance, to: string, limitMs: number): Promise<Recovery> {
 	const t = Date.now();
+	const r: Recovery = { ms: null, completed: 0, errors: 0 };
 	while (Date.now() - t < limitMs) {
 		try {
-			if (received(await run(from, `/ping ${to} count=1`)) === 1) return Date.now() - t;
-		} catch {
-			/* REST not ready yet */
+			const n = await pings(from, `/ping ${to} count=1`);
+			if (n === 1) return { ...r, ms: Date.now() - t };
+			r.completed++;
+		} catch (e) {
+			r.errors++;
+			r.lastError = (e as Error).message.split("\n")[0] ?? "";
 		}
 		await Bun.sleep(500);
 	}
-	return null;
+	return r;
 }
 
 /** Proof of frames both ways: 5 pings, and 32 s of the survivor's NIC captured (run-time
@@ -183,14 +218,14 @@ async function pingRecovers(from: ChrInstance, to: string, limitMs: number): Pro
 async function proof(survivor: ChrInstance, peerIp: string, peerMac: string, label: string): Promise<Record<string, unknown>> {
 	const file = join(work, `${survivor.name.slice(-8)}-${label}.pcap`);
 	await hmp(survivor, `object_add filter-dump,id=pf,netdev=${NETDEV},file=${file.replaceAll(",", ",,")}`);
-	const pings = received(await run(survivor, `/ping ${peerIp} count=5 interval=200ms`));
+	const replies = await pings(survivor, `/ping ${peerIp} count=5 interval=200ms`);
 	await Bun.sleep(32_000);
 	await hmp(survivor, "object_del pf");
 	const frames = (await readPcap(file)).frames;
 	const fromPeer = frames.filter(f => f.src === peerMac);
 	const kinds = tally(fromPeer, peerMac);
 	const discovery = ["lldp", "cdp", "mndp"].reduce((n, k) => n + (kinds[k]?.tx ?? 0), 0);
-	return { pings, framesFromPeer: fromPeer.length, discoveryFromPeer: discovery, icmpRepliesFromPeer: kinds["icmp-reply"]?.tx ?? 0 };
+	return { pings: replies, framesFromPeer: fromPeer.length, discoveryFromPeer: discovery, icmpRepliesFromPeer: kinds["icmp-reply"]?.tx ?? 0 };
 }
 
 async function backendCase(backend: string): Promise<Record<string, unknown>> {
@@ -201,7 +236,7 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 	await run(L, "/ip/address/add address=10.96.0.1/24 interface=ether2");
 	await run(C, "/ip/address/add address=10.96.0.2/24 interface=ether2");
 	const rec: Record<string, unknown> = { backend, port };
-	rec.firstPing = await pingRecovers(C, "10.96.0.1", 60_000);
+	rec.firstPing = (await pingRecovers(C, "10.96.0.1", 60_000)).ms;
 	rec.baseline = await proof(C, "10.96.0.1", macOf("L"), "baseline");
 	console.log("baseline:", JSON.stringify(rec.baseline));
 
@@ -213,10 +248,11 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 		const cRunningWhileDown = await running(C);
 		const r = await restart(L);
 		L = r.chr;
-		const recoverMs = await pingRecovers(C, "10.96.0.1", 60_000);
+		const recovery = await pingRecovers(C, "10.96.0.1", 60_000);
+		const recoverMs = recovery.ms;
 		const p = recoverMs === null ? null : await proof(C, "10.96.0.1", macOf("L"), "after-L-restart");
 		const cPidAfter = QuickCHR.get(C.name)?.state.pid;
-		rec.listenerRestart = { cRunningWhileDown, cRunningAfter: await running(C), listenerReadyMs: r.readyMs, pingRecoveredMsAfterReady: recoverMs, connectorPidUnchanged: cPid === cPidAfter, proof: p };
+		rec.listenerRestart = { cRunningWhileDown, cRunningAfter: await running(C), listenerReadyMs: r.readyMs, pingRecoveredMsAfterReady: recoverMs, recovery, connectorPidUnchanged: cPid === cPidAfter, proof: p };
 		console.log("listener restart:", JSON.stringify(rec.listenerRestart));
 	}
 	// Connector restarts; the listener keeps running. (Skipped if the link is already dead.)
@@ -227,7 +263,7 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 		const lRunningWhileDown = await running(L);
 		const r = await restart(C);
 		C = r.chr;
-		const recoverMs = await pingRecovers(C, "10.96.0.1", 60_000);
+		const recoverMs = (await pingRecovers(C, "10.96.0.1", 60_000)).ms;
 		const p = recoverMs === null ? null : await proof(L, "10.96.0.2", macOf("C"), "after-C-restart");
 		rec.connectorRestart = {
 			lRunningWhileDown,
@@ -242,7 +278,7 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 		// Restore the link for the record: restart the connector after the listener.
 		const r = await restart(C);
 		C = r.chr;
-		rec.connectorRestartAfterDeadLink = { pingRecoveredMsAfterReady: await pingRecovers(C, "10.96.0.1", 60_000) };
+		rec.connectorRestartAfterDeadLink = { pingRecoveredMsAfterReady: (await pingRecovers(C, "10.96.0.1", 60_000)).ms };
 		console.log("legacy: connector restarted to restore the link:", JSON.stringify(rec.connectorRestartAfterDeadLink));
 	}
 
@@ -254,10 +290,10 @@ async function backendCase(backend: string): Promise<Record<string, unknown>> {
 		await restart(L);
 		await Bun.sleep(8000);
 		const cRunningAfterReconnect = await running(C);
-		const pingWhileFaulted = received(await run(C, "/ping 10.96.0.1 count=3 interval=200ms"));
+		const pingWhileFaulted = await pings(C, "/ping 10.96.0.1 count=3 interval=200ms");
 		const infoNetwork = await hmp(C, "info network");
 		await hmp(C, `set_link ${NETDEV} on`);
-		const recoverMs = await pingRecovers(C, "10.96.0.1", 30_000);
+		const recoverMs = (await pingRecovers(C, "10.96.0.1", 30_000)).ms;
 		rec.manualFault = { cRunningFaulted, cRunningAfterReconnect, pingWhileFaulted, pingRecoveredMsAfterSetLinkOn: recoverMs, infoNetwork };
 		console.log("manual fault:", JSON.stringify(rec.manualFault));
 	}
@@ -268,20 +304,30 @@ function judge(r: Record<string, unknown>): void {
 	const b = r.backend as string;
 	const base = r.baseline as { pings: number; discoveryFromPeer: number; icmpRepliesFromPeer: number };
 	check(r.firstPing !== null && base.pings === 5 && base.discoveryFromPeer > 0 && base.icmpRepliesFromPeer >= 5, `${b}: baseline frames missing ${JSON.stringify(base)}`);
-	const lr = r.listenerRestart as { pingRecoveredMsAfterReady: number | null; connectorPidUnchanged: boolean; proof: { pings: number; discoveryFromPeer: number } | null };
+	type Proof = { pings: number; discoveryFromPeer: number; icmpRepliesFromPeer: number };
+	const framesBack = (p: Proof | null) => p !== null && p.pings === 5 && p.discoveryFromPeer > 0 && p.icmpRepliesFromPeer >= 5;
+	const lr = r.listenerRestart as { cRunningWhileDown: boolean | null; pingRecoveredMsAfterReady: number | null; recovery: Recovery; connectorPidUnchanged: boolean; proof: Proof | null };
 	check(lr.connectorPidUnchanged, `${b}: the connector's QEMU changed during the listener restart`);
+	// The report says a dead pair isn't loss of carrier; that has to be what was measured.
+	check(lr.cRunningWhileDown === true, `${b}: the survivor's ether2 wasn't running while its peer was stopped ${JSON.stringify(lr)}`);
 	if (b === "stream") {
-		check(lr.pingRecoveredMsAfterReady !== null && lr.proof?.pings === 5 && (lr.proof?.discoveryFromPeer ?? 0) > 0, `${b}: no frames after the listener restarted ${JSON.stringify(lr)}`);
-		const cr = r.connectorRestart as { pingRecoveredMsAfterReady: number | null; listenerPidUnchanged: boolean; proof: { pings: number; discoveryFromPeer: number } | null };
-		check(cr.listenerPidUnchanged && cr.pingRecoveredMsAfterReady !== null && cr.proof?.pings === 5 && (cr.proof?.discoveryFromPeer ?? 0) > 0, `${b}: no frames after the connector restarted ${JSON.stringify(cr)}`);
+		check(lr.pingRecoveredMsAfterReady !== null && framesBack(lr.proof), `${b}: no frames after the listener restarted ${JSON.stringify(lr)}`);
+		const cr = r.connectorRestart as { lRunningWhileDown: boolean | null; pingRecoveredMsAfterReady: number | null; listenerPidUnchanged: boolean; proof: Proof | null };
+		check(cr.listenerPidUnchanged && cr.pingRecoveredMsAfterReady !== null && framesBack(cr.proof), `${b}: no frames after the connector restarted ${JSON.stringify(cr)}`);
+		check(cr.lRunningWhileDown === true, `${b}: the listener's ether2 wasn't running while the connector was stopped ${JSON.stringify(cr)}`);
 		// A manual fault on the survivor holds across the peer reconnecting, and lifts on demand.
 		const mf = r.manualFault as { cRunningFaulted: boolean | null; cRunningAfterReconnect: boolean | null; pingWhileFaulted: number; pingRecoveredMsAfterSetLinkOn: number | null };
 		check(mf.cRunningFaulted === false && mf.cRunningAfterReconnect === false, `${b}: the survivor's carrier came back while faulted ${JSON.stringify(mf)}`);
 		check(mf.pingWhileFaulted === 0, `${b}: pings crossed a faulted link ${JSON.stringify(mf)}`);
 		check(mf.pingRecoveredMsAfterSetLinkOn !== null, `${b}: traffic didn't return after set_link on ${JSON.stringify(mf)}`);
 	} else {
-		// The negative control: a legacy connector never reconnects to a restarted listener.
+		// The negative control: a legacy connector never reconnects to a restarted listener. It
+		// counts only if pings really ran and got nothing (not if they failed to run), and if
+		// restarting the connector then restores traffic, so the listener was really there.
 		check(lr.pingRecoveredMsAfterReady === null, `legacy: the connector recovered after a listener restart (expected not to): ${JSON.stringify(lr)}`);
+		check(lr.recovery.completed >= 10 && lr.recovery.errors <= 2, `legacy: the negative control's pings didn't run cleanly ${JSON.stringify(lr.recovery)}`);
+		const restored = r.connectorRestartAfterDeadLink as { pingRecoveredMsAfterReady: number | null } | undefined;
+		check(restored?.pingRecoveredMsAfterReady != null, `legacy: restarting the connector didn't restore the dead link ${JSON.stringify(restored)}`);
 	}
 }
 

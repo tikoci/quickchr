@@ -205,20 +205,23 @@ connector of their own links; a link whose *both* ends restart at different time
 listener must restart, needs a transport that reconnects (#336).
 
 That transport exists in QEMU, but quickchr doesn't use it yet; until the implementation issue
-filed from #337 lands, the rule above stands. Measured by `test/lab/tcp-pair-recovery/` on Linux,
-macOS and Windows, QEMU 8.2.2–11.1.3:
+filed from #337 lands, the rule above stands. Measured by `test/lab/tcp-pair-recovery/`
+(bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS, 11.1.0 on Windows;
+guest frames on Linux 11.1.2 and Windows 11.1.0 only):
 
 - **Only the connector decides recovery.** A `-netdev stream,server=off,…` connector with a
-  reconnect option reattaches to a restarted listener with its own QEMU unchanged, whether the
-  listener is `stream,server=on` or legacy `socket,listen=`. Guests exchanged frames again within
-  ~50 ms of the restarted listener's REST coming up. A legacy `connect=` connector never
-  reattaches, to either kind of listener.
-- **The reconnect spelling depends on the QEMU version** (`qapi/net.json`): `reconnect=<s>` from
-  8.0, `reconnect-ms=<ms>` from 9.2, and `reconnect=` removed in 10.2. Each is rejected at start
-  with `Parameter '…' is unexpected` where it doesn't exist. 7.2's stream netdev has neither.
+  reconnect option reattaches to a restarted listener with its own QEMU unchanged. QEMU reports
+  the connection whether the listener is `stream,server=on` or legacy `socket,listen=`; frames
+  were proven only for a stream pair, where the survivor's first ping after the restarted
+  listener's `start()` returned was answered within 5 ms (Linux) and 44 ms (Windows). A legacy
+  `connect=` connector never reattaches, to either kind of listener.
+- **The reconnect spelling depends on the QEMU version** (schema, `qapi/net.json`):
+  `reconnect=<s>` from 8.0, `reconnect-ms=<ms>` from 9.2, and `reconnect=` removed in 10.2.
+  Each is rejected at start with `Parameter '…' is unexpected` where it doesn't exist (seen on
+  8.2.2, 10.2.1 and 11.x). 7.2's stream netdev has neither.
 - **A dead TCP pair is not loss of carrier.** While its peer is stopped, the survivor's port stays
-  `running` on either backend: the guest sees silence. A manual `set_link off` on the survivor
-  survives the peer reconnecting.
+  `running` on either backend: the guest sees silence. A manual `set_link off` on the connector's
+  NIC survives the listener reconnecting (the only fault case run).
 - **`socket,listen=:<port>` binds every interface** (`0.0.0.0`, or `*` on macOS), not loopback.
   quickchr's connector always uses `127.0.0.1`, so `listen=127.0.0.1:<port>` loses nothing.
 

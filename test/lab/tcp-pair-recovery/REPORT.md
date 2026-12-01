@@ -5,14 +5,27 @@ survive either end restarting, without a daemon and without restarting the survi
 
 ## Verdict
 
-**YES, on QEMU 8.0 or newer, and recovery depends only on the connector.** A connector built as
-`-netdev stream,server=off,…` with a reconnect option reattached to a restarted listener with its
-QEMU process unchanged, on Linux, macOS and Windows. QEMU 9.2+ takes `reconnect-ms=200` and was
-back in 0.1–0.3 s. QEMU 8.x takes the older `reconnect=1` and was back in 0.8–1.5 s, since it
-retries in whole seconds. The guests exchanged frames again within milliseconds
-of the restarted machine's REST coming up. Today's legacy connector (`socket,connect=`) never
-does: it stays disconnected for good. The listener's backend doesn't matter. A stream connector
-recovers against a legacy listener too, and a legacy connector fails against a stream listener.
+**YES on every QEMU build tested (8.2.2 to 11.1.3), and recovery depends only on the
+connector.** A connector built as `-netdev stream,server=off,…` with a reconnect option
+reattached to a restarted listener with its QEMU process unchanged. Where each part was
+measured:
+
+- **Connection, bare QEMU** (`mechanics.ts`): QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS
+  arm64, 11.1.0 on Windows, 11.1.2 locally. With `reconnect-ms=200` (10.2.1 and 11.x) both ends
+  reported the connection 0.1–0.3 s after the restarted listener's monitor first answered. With
+  `reconnect=1` (8.2.2) it took 0.8–1.5 s, since that option retries in whole seconds.
+- **Frames, two CHRs** (`guest.ts`): Linux (KVM, QEMU 11.1.2) and Windows (TCG, 11.1.0) only.
+  After the restarted listener's `start()` returned (its REST answering, 19 s after the start
+  on Linux and 34 s on Windows), the survivor's first ping was answered 5 ms later on Linux and
+  44 ms later on Windows.
+- **Version bands** (8.0–9.1 take `reconnect=`, 9.2+ take `reconnect-ms`, 10.2 removed
+  `reconnect=`) come from QEMU's schema; only the builds above were run.
+
+Today's legacy connector (`socket,connect=`) never reattaches: it stays disconnected for good.
+At the connection level the listener's backend doesn't matter: a stream connector reported a
+connection to a restarted legacy listener too, and a legacy connector never did to a stream
+one. Frames over such a mixed pair were not tested; that they flow is an expectation, not a
+measurement.
 
 So `listen-connect` can switch its connector, and its listener with it, to `stream` behind the
 existing persisted mode. The reconnect spelling is chosen by QEMU version: QEMU 10.2 removed
@@ -22,10 +35,11 @@ no daemon, and no device-layout change.
 Three related findings:
 
 - **A dead TCP pair is not loss of carrier.** While its peer was gone, the survivor's `ether2`
-  stayed `running` on both backends. The guest sees silence, not a link going down. That's the
+  stayed `running` on both backends (guest probe, Linux and Windows). The guest sees silence, not a link going down. That's the
   same as today, and why `examples/mlag` drops the far end's carrier itself.
-- **A manual `set_link off` survives a reconnect.** The stream backend reattaching doesn't
-  override a fault quickchr applied (#334).
+- **A manual `set_link off` survives a reconnect.** The stream backend reattaching didn't
+  override a fault applied to the connector's NIC (#334). Only that case was run: a fault on a
+  listener, or on a legacy backend, is expected to behave the same but was not tested.
 - **Today's legacy listener binds every interface.** `listen=:<port>` listens on `0.0.0.0`, not
   loopback, so a TCP named link can be reached from the local network (see "Listener bind
   address").
@@ -53,15 +67,16 @@ The two netdev shapes compared:
 
 Bare QEMUs, no guest. A connection is judged from QEMU's own `info network` text **at both ends**:
 
-- a connected stream end shows its peer's address (`tcp:127.0.0.1:47301`); a disconnected client
-  shows `connecting`, a disconnected server `listening`;
+- a connected stream end shows its peer's address (`tcp:127.0.0.1:47301`). A disconnected one
+  shows `connecting` (client) or `listening` (server) on 10.2.1 and 11.x; on 8.2.2 it shows
+  nothing, and a client started before any listener shows `connection error`;
 - a connected legacy end shows `socket: connect to …` or `socket: connection from …`, and a
   disconnected one shows nothing.
 
 Both ends count because one alone can mislead: on Windows a legacy connector shows `socket: connect
 to …` while its connect is still pending, before any listener exists. Times run from when the
 started or restarted QEMU's monitor first answers until both ends report the connection, polled
-about every 0.1 s, 3 restarts each. Final CI run
+about every 0.1 s, 3 restarts each. They measure QEMU reconnecting, not guest traffic. Final CI run
 [46553437944](https://github.com/tikoci/quickchr/actions/runs/46553437944):
 
 | Pair (listener ↔ connector) | ubuntu-24.04, QEMU 8.2.2 (`reconnect=1`) | ubuntu-latest, 10.2.1 | macos-latest, 11.1.3 | windows-latest, 11.1.0 |
@@ -76,8 +91,8 @@ about every 0.1 s, 3 restarts each. Final CI run
 | stream listener ↔ legacy connector, listener restarts | **never** | **never** | **never** | **never** |
 
 In every "listener restarts" row the connector's QEMU process was the same before and after. The
-pattern is the same on every OS. A connector with a reconnect option recovers, whatever the
-listener runs. A legacy connector never does. The 8.2 times are whole-second retries.
+pattern is the same on every OS and QEMU build run. A connector with a reconnect option
+reconnects, whatever the listener runs. A legacy connector never does. The 8.2 times are whole-second retries.
 
 ### Guest proof (`guest.ts`)
 
@@ -103,9 +118,11 @@ of all three CI runs agreed. The final one is in "CI".
 | `set_link lab on` on C | `running: true` | first reply after 1.5 s |
 
 The stream backend reattaching left C's manual fault in place, consistent with QEMU keeping link
-state on the NIC rather than the connection. Combined with the previous table: a TCP link going dead is invisible as
-carrier, and a manual fault is not undone by a reconnect. `link()` (#334) behaves the same over
-a stream pair as over a legacy one.
+state on the NIC rather than the connection. Combined with the previous table: a TCP link going
+dead is invisible as carrier, and a fault on the connector's NIC is not undone by a reconnect.
+Faults on the listener's NIC, and on a legacy pair, were not run; QEMU keeping link state on
+the NIC predicts the same, so `link()` (#334) is expected, not shown, to behave the same on
+every backend.
 
 ### Version boundary
 
@@ -143,11 +160,16 @@ Read from `src/lib/quickchr.ts` and `src/lib/socket-registry.ts` at `e1ceff8`:
 - **Claim:** `registerSocketMembers()` joins each named link before networks resolve
   (`registerAndResolveNetworks()`), taking the first free endpoint slot. Slot 0 listens, slot 1
   connects.
-- **Release:** every path that ends a machine's run gives its slot back:
+- **Release:** these paths give a machine's slot back:
   - `stop()` (`finalizeStoppedState`), `remove()`, `clean()`;
   - a foreground QEMU exiting;
   - a failed launch (`unpersistedSocketClaim`);
   - after #351, removing a half-created machine.
+
+  One doesn't: a background QEMU that dies on its own is only noticed by a status refresh
+  (`markMachineStopped()`), which marks the machine stopped but keeps its slot claim. The
+  machine's next start takes the same slot back (it is still listed as the holder), and its
+  `stop()`/`remove()` releases it, but until then the slot is held for it.
 - **A restart keeps its role.** A machine that restarts while its peer runs gets the only free
   slot, its own, so a restarted listener comes back as the listener. Roles can swap only when
   both ends were stopped and come back in the other order. With a stream connector that is
@@ -172,8 +194,10 @@ Read from `src/lib/quickchr.ts` and `src/lib/socket-registry.ts` at `e1ceff8`:
 2. **Bind the legacy listener to loopback now** (`listen=127.0.0.1:<port>`), independent of the
    above. One line, and it removes the network exposure for QEMU versions that keep the legacy
    backend.
-3. **Keep the "connector restarts" boot order in `examples/mlag`** until the new backend ships,
-   then remove it there and in `qemu.instructions.md`.
+3. **Keep the "connector restarts" boot order in `examples/mlag`** until the new backend ships.
+   After that it is needed only where quickchr still builds the legacy pair (QEMU 7.2, or a
+   version it can't read), so the example and `qemu.instructions.md` should keep it for that
+   fallback rather than drop it.
 4. **Document** that a dead pair doesn't drop carrier and that a manual fault survives a reconnect.
 
 ## CI
@@ -208,6 +232,10 @@ the final one:
 
 - QEMU 7.2, and 9.2–10.1. Their behaviour is from the schema; 8.2.2, 10.2.1, 11.1.0, 11.1.2 and
   11.1.3 were run.
+- Guest frames on macOS, on QEMU 8.x and on 10.2.1: only the bare-QEMU connection was measured
+  there.
+- Frames over a mixed pair (legacy listener with a stream connector, or the reverse).
+- A manual fault on the listener's NIC, or on a legacy pair.
 - `stream` over AF_UNIX for named links. socket_vmnet already uses it on macOS (`qemu.instructions.md`); the issue scopes this to TCP.
 - More than two members: a TCP pair stays a pair; N-way segments are #167.
 
