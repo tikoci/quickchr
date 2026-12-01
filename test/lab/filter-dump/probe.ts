@@ -3,7 +3,7 @@
  * filter-dump lab (#338): does QEMU's `-object filter-dump` give a usable pcap of what crosses
  * a quickchr NIC, on the transports quickchr creates, at run time, and at what cost?
  *
- *   bun run test/lab/filter-dump/probe.ts [--phase transports,lacp,toggle,cost|all]
+ *   bun run test/lab/filter-dump/probe.ts [--phase transports,lacp,toggle,clock,cost|all]
  *       [--transports dgram,listen-connect,mcast,user] [--version 7.25.2] [--work <dir>]
  *       [--cost-mb 64] [--cost-reps 3] [--lacp-mode dgram|listen-connect]
  *       [--expect-fail mcast]
@@ -40,6 +40,7 @@ const { values: opt } = parseArgs({
 		"cost-reps": { type: "string", default: "3" },
 		"lacp-mode": { type: "string" },
 		"expect-fail": { type: "string" },
+		"clock-hold": { type: "string", default: "20" },
 	},
 });
 
@@ -48,7 +49,7 @@ const work = opt.work ?? join(homedir(), ".cache", "quickchr-lab", "filter-dump"
 mkdirSync(work, { recursive: true });
 const defaultModes: string[] = platform() === "win32" ? ["listen-connect", "mcast", "user"] : ["dgram", "listen-connect", "mcast", "user"];
 const transports = opt.transports ? opt.transports.split(",") : defaultModes;
-const ALL_PHASES = ["transports", "lacp", "toggle", "cost"];
+const ALL_PHASES = ["transports", "lacp", "toggle", "clock", "cost"];
 const phases = (opt.phase ?? "all") === "all" ? ALL_PHASES : (opt.phase ?? "").split(",");
 const unknownPhases = phases.filter(p => !ALL_PHASES.includes(p));
 if (phases.length === 0 || unknownPhases.length > 0) {
@@ -61,7 +62,7 @@ if (unknownTransports.length > 0) {
 	process.exit(2);
 }
 // The cost server streams 256 KiB chunks and stops at an exact count, so a size must be whole MiB.
-for (const flag of ["cost-mb", "cost-reps"] as const) {
+for (const flag of ["cost-mb", "cost-reps", "clock-hold"] as const) {
 	const v = Number(opt[flag]);
 	if (!Number.isInteger(v) || v < 1) {
 		console.error(`--${flag} must be a positive integer, got ${opt[flag]}`);
@@ -167,7 +168,9 @@ type Nets = NonNullable<NonNullable<Parameters<typeof QuickCHR.start>[0]>["netwo
 /** When `boot()` called `QuickCHR.start()`: launcher time, which includes setup before QEMU runs. */
 const startCalledAt = new Map<string, number>();
 
-async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, file: string]>): Promise<ChrInstance> {
+type StartExtra = Pick<NonNullable<Parameters<typeof QuickCHR.start>[0]>, "frozen" | "bootDiskFormat">;
+
+async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, file: string]>, extra: StartExtra = {}): Promise<ChrInstance> {
 	const name = `lab-fd-${uid}-${role}`;
 	const qemuArgs = dumps.flatMap(([netdev, file], i) => ["-object", `filter-dump,id=boot${i},netdev=${netdev},file=${qemuPath(file)}`]);
 	ownedMachines.add(name);
@@ -180,6 +183,7 @@ async function boot(role: string, networks: Nets, dumps: Array<[netdev: string, 
 		mem: 256,
 		networks,
 		qemuArgs,
+		...extra,
 		onProgress: () => {},
 	});
 	inflight = starting;
@@ -599,6 +603,107 @@ async function toggleCase(): Promise<Record<string, unknown>> {
 	return row;
 }
 
+// ── Phase 2c: the capture clock across a frozen start, a pause, and savevm/loadvm (R2) ──
+
+/** One CHR on `user` networking, a qcow2 boot disk (savevm needs it), started frozen, with a
+ *  boot-time filter on net0. The guest pings slirp's gateway; each block's first echo request
+ *  is timed against the host clock just before the exec that sent it. Blocks are told apart
+ *  by record position, not ICMP sequence: loadvm rewinds the guest, and its ping counter
+ *  with it. Each step holds the VM still for --clock-hold seconds. */
+async function clockCase(): Promise<Record<string, unknown>> {
+	const holdMs = Number(opt["clock-hold"]) * 1000;
+	const file = join(work, "clock-a.pcap");
+	const a = await boot("clock-a", ["user"], [["net0", file]], { frozen: true, bootDiskFormat: "qcow2" });
+	const own = macOf(a, 0);
+	const kvm = await kvmOf(a);
+	const steps: Array<Record<string, unknown>> = [];
+	let recordsSeen = 0;
+	/** Ping block: offset of its first request (pcap − host, standard-time offset removed). */
+	const block = async (label: string): Promise<number> => {
+		const t0 = Date.now();
+		await run(a, "/ping 10.0.2.2 count=3 interval=200ms");
+		const execMs = Date.now() - t0;
+		const frames = (await readPcap(file)).frames;
+		const fresh = frames.slice(recordsSeen).filter(f => f.kind === "icmp-request" && f.src === own);
+		recordsSeen = frames.length;
+		check(fresh.length === 3, `clock ${label}: ${fresh.length} echo requests captured, expected 3`);
+		const offsetMs = Math.round((fresh[0]?.tsMs ?? Number.NaN) - t0 - stdOffsetMs);
+		steps.push({ label, offsetMs, execMs, requests: fresh.length });
+		console.log(`    ${label.padEnd(22)} pcap − host ${offsetMs} ms (exec ${execMs} ms)`);
+		return offsetMs;
+	};
+	const timed = async (what: string, fn: () => Promise<unknown>): Promise<number> => {
+		const t = Date.now();
+		await fn();
+		const ms = Date.now() - t;
+		console.log(`    ${what}: ${ms} ms`);
+		return ms;
+	};
+
+	// 1. Frozen start: QEMU (and the filter, whose start_ts is set at creation) is up, but the
+	//    virtual clock doesn't run until `cont`.
+	const frozenAt = Date.now();
+	await Bun.sleep(holdMs);
+	const heldFrozenMs = Date.now() - frozenAt;
+	const continueMs = await timed("continue() (cont, then REST ready)", () => a.continue());
+	// Guest gets its DHCP lease from slirp after boot; wait for the gateway to answer.
+	await until("gateway ping", async () => pingStats(await run(a, "/ping 10.0.2.2 count=1")).received === 1, 60_000);
+	recordsSeen = (await readPcap(file)).frames.length;
+	const afterFrozen = await block("after frozen start");
+	const launcherToFrozenSpawnMs = frozenAt - (startCalledAt.get(a.name) ?? frozenAt);
+
+	// 2. Pause and resume (monitor stop / cont), as #364's hung machine would.
+	await hmp(a, "stop");
+	const pausedAt = Date.now();
+	await Bun.sleep(holdMs);
+	await hmp(a, "cont");
+	const pausedMs = Date.now() - pausedAt;
+	await until("guest after cont", async () => pingStats(await run(a, "/ping 10.0.2.2 count=1")).received === 1, 60_000);
+	recordsSeen = (await readPcap(file)).frames.length;
+	const afterPause = await block("after stop/cont");
+
+	// 3. savevm (stops the VM while it writes), then run on, then loadvm (restores the
+	//    virtual clock saved with the snapshot).
+	const savevmMs = await timed("savevm", () => a.snapshot.save("r2"));
+	const savedAt = Date.now();
+	const afterSave = await block("after savevm");
+	await Bun.sleep(holdMs);
+	const beforeLoad = await block("before loadvm");
+	const loadStartedAt = Date.now();
+	const loadvmMs = await timed("loadvm", () => a.snapshot.load("r2"));
+	const sinceSaveMs = loadStartedAt - savedAt;
+	await until("guest after loadvm", async () => pingStats(await run(a, "/ping 10.0.2.2 count=1")).received === 1, 60_000);
+	recordsSeen = (await readPcap(file)).frames.length;
+	const afterLoad = await block("after loadvm");
+
+	// Time going backwards inside the file: how many records are earlier than the one before.
+	const all = (await readPcap(file)).frames;
+	let backSteps = 0;
+	let largestBackMs = 0;
+	for (let i = 1; i < all.length; i++) {
+		const d = (all[i]?.tsMs ?? 0) - (all[i - 1]?.tsMs ?? 0);
+		if (d < 0) {
+			backSteps++;
+			largestBackMs = Math.min(largestBackMs, d);
+		}
+	}
+	const row = {
+		kvm,
+		holdMs,
+		// Expect offsetMs ≈ −(start() return → cont): heldFrozenMs plus launcherToFrozenSpawnMs at most.
+		frozen: { heldFrozenMs, continueMs, launcherToFrozenSpawnMs, offsetMs: afterFrozen },
+		pause: { pausedMs, offsetMs: afterPause, shiftMs: afterPause - afterFrozen },
+		savevm: { savevmMs, offsetMs: afterSave, shiftMs: afterSave - afterPause },
+		runOn: { offsetMs: beforeLoad, shiftMs: beforeLoad - afterSave },
+		loadvm: { loadvmMs, sinceSaveMs, offsetMs: afterLoad, shiftMs: afterLoad - beforeLoad },
+		file: { records: all.length, backSteps, largestBackMs: Math.round(largestBackMs) },
+		steps,
+		tzEnv: process.env.TZ ?? null,
+	};
+	await phaseTeardown("clock");
+	return row;
+}
+
 // ── Phase 3: cost — guest download through user-mode NAT with and without a dump ──────
 
 async function costCase(): Promise<Record<string, unknown>> {
@@ -714,6 +819,7 @@ async function main(): Promise<void> {
 		};
 		await phase("lacp", lacpCase);
 		await phase("toggle", toggleCase);
+		await phase("clock", clockCase);
 		await phase("cost", costCase);
 	} finally {
 		const left = await teardown();

@@ -47,6 +47,10 @@ on:
         description: "download-origin only: paired 8 MiB range rounds per runner"
         type: string
         default: "12"
+      filter-dump-phases:
+        description: "filter-dump only: probe phases (all, or a comma list of transports, lacp, toggle, clock, cost)"
+        type: string
+        default: "all"
       chardev_arm:
         description: "windows-pipe-chardev: which arm to run"
         type: choice
@@ -394,8 +398,9 @@ jobs:
 
   # test/lab/filter-dump — QEMU filter-dump pcaps on every transport quickchr creates
   # (issue #338): boot-time and run-time (object_add) capture, LACP and link-local
-  # frames, one-ended set_link and power-cut semantics, run-time switching, and the
-  # cost. Dispatch only: each leg boots about twelve CHRs. ubuntu-latest runs Ubuntu's
+  # frames, one-ended set_link and power-cut semantics, run-time switching, the capture
+  # clock across a frozen start, a pause and savevm/loadvm (R2), and the cost.
+  # `filter-dump-phases` picks phases. Dispatch only: each leg boots about twelve CHRs. ubuntu-latest runs Ubuntu's
   # own QEMU, an older build than the other two legs.
   filter-dump:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'filter-dump' }}
@@ -448,13 +453,15 @@ jobs:
       - name: Probe
         shell: bash
         timeout-minutes: 80
+        env:
+          PHASES: ${{ inputs.filter-dump-phases || 'all' }}
         run: |
           set -o pipefail
           case "$RUNNER_OS" in
             Windows) transports=listen-connect,mcast,user ;;
             *)       transports=dgram,listen-connect,mcast,user ;;
           esac
-          bun run test/lab/filter-dump/probe.ts --phase all --transports "$transports" \
+          bun run test/lab/filter-dump/probe.ts --phase "$PHASES" --transports "$transports" \
             --cost-mb 16 --cost-reps 2 --work "$RUNNER_TEMP/fd" 2>&1 | tee probe.log
 
       - name: Reap QEMU
