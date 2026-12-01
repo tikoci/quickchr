@@ -358,12 +358,27 @@ export function buildQemuErrorMessage(log: string): string {
 	return `QEMU exited immediately:\n${log}`;
 }
 
+export interface QemuSpawn {
+	pid: number;
+	process?: ReturnType<typeof Bun.spawn> | undefined;
+}
+
+/** A child that exited during the initial wait. Keep its context so a caller can
+ *  diagnose a failed asynchronous stream bind without catching unrelated spawn errors. */
+export class QemuEarlyExitError extends QuickCHRError {
+	readonly spawned: QemuSpawn;
+	constructor(spawned: QemuSpawn, message: string) {
+		super("SPAWN_FAILED", message);
+		this.spawned = spawned;
+	}
+}
+
 /** Spawn QEMU process. Returns the process or PID. */
 export async function spawnQemu(
 	qemuArgs: string[],
 	machineDir: string,
 	background: boolean,
-): Promise<{ pid: number; process?: ReturnType<typeof Bun.spawn> }> {
+): Promise<QemuSpawn> {
 	ensureDir(machineDir);
 
 	const logPath = join(machineDir, "qemu.log");
@@ -451,7 +466,10 @@ export async function spawnQemu(
 					logTail = readFileSync(logPath, "utf-8").slice(-800);
 				}
 			} catch { /* ignore */ }
-			throw new QuickCHRError("SPAWN_FAILED", buildQemuErrorMessage(logTail));
+			throw new QemuEarlyExitError(
+				{ pid: spawnedPid, process: spawnedProcess },
+				buildQemuErrorMessage(logTail),
+			);
 		}
 
 		return spawnedProcess ? { pid: spawnedPid, process: spawnedProcess } : { pid: spawnedPid };

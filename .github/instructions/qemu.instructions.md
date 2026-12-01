@@ -235,7 +235,10 @@ the listener never settles. A QEMU that has exited by then is reported at once
 (`streamListenerExitFailure()`): QEMU being gone, the port is probed again, and a port still in
 use gives the same "QEMU could not listen on 127.0.0.1:<port>" error as an `error:` status,
 with the exit signal and anything this spawn wrote to `qemu.log`. A test that needs a QEMU to
-outlive a failed check can't use a real failed bind for it. The status text changed in QEMU
+outlive a failed check can't use a real failed bind for it. This also covers death during
+`spawnQemu()`'s initial 1.5 s wait: `QemuEarlyExitError` retains the child context for the
+listener diagnosis. If no listener port is occupied, the original startup error is rethrown.
+The status text changed in QEMU
 9.0 (`net/stream.c`):
 
 | QEMU | binding | bound, no peer | failed | connected |

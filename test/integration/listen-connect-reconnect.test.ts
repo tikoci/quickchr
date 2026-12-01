@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createNamedSocket, getNamedSocket, removeNamedSocket } from "../../src/index.ts";
 import { _resetSocketCache, addSocketMember, getSocketSlot, removeSocketMember } from "../../src/lib/socket-registry.ts";
 import * as channels from "../../src/lib/channels.ts";
@@ -7,7 +9,7 @@ import * as qemu from "../../src/lib/qemu.ts";
 import { pidLiveness } from "../../src/lib/pid.ts";
 import { listenConnectBackend } from "../../src/lib/network.ts";
 import { findQemuBinary, getQemuVersion, hostChrArch } from "../../src/lib/platform.ts";
-import { loadMachine } from "../../src/lib/state.ts";
+import { getMachineDir, loadMachine } from "../../src/lib/state.ts";
 import type { ChrInstance } from "../../src/lib/types.ts";
 import { imageTarget } from "./image-target.ts";
 import { bootTestTimeout } from "./timeouts.ts";
@@ -241,15 +243,24 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 
 	/** Record the pid of every QEMU quickchr spawns until `restore()`, so a test can check
 	 *  each one is gone on every platform. */
-	function trackSpawns(): { pids: number[]; restore: () => void } {
+	function trackSpawns(): { pids: number[]; earlyExits: qemu.QemuEarlyExitError[]; restore: () => void } {
 		const pids: number[] = [];
+		const earlyExits: qemu.QemuEarlyExitError[] = [];
 		const original = qemu.spawnQemu;
 		const spy = spyOn(qemu, "spawnQemu").mockImplementation(async (...args: Parameters<typeof qemu.spawnQemu>) => {
-			const spawned = await original(...args);
-			pids.push(spawned.pid);
-			return spawned;
+			try {
+				const spawned = await original(...args);
+				pids.push(spawned.pid);
+				return spawned;
+			} catch (error) {
+				if (error instanceof qemu.QemuEarlyExitError) {
+					pids.push(error.spawned.pid);
+					earlyExits.push(error);
+				}
+				throw error;
+			}
 		});
-		return { pids, restore: () => spy.mockRestore() };
+		return { pids, earlyExits, restore: () => spy.mockRestore() };
 	}
 
 	function expectAllExited(pids: number[]): void {
@@ -316,6 +327,100 @@ describe.skipIf(!INTEGRATION || LEGACY_QEMU)(`listen-connect reconnect (${QEMU?.
 			}
 		}, bootTestTimeout({ boots: 1 }));
 	}
+
+	// A child can die inside spawnQemu's initial wait, before its handle is returned.
+	// SIGKILL makes that order deterministic on every platform without waiting for a core
+	// dump. The occupied port represents the same bind race as the real busy-port test.
+	for (const scenario of ["new busy listener", "existing busy listener", "free listener"] as const) {
+		test(`an exit during the initial spawn wait diagnoses the ${scenario}`, async () => {
+			const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+			const busy = scenario !== "free listener";
+			const existing = scenario === "existing busy listener";
+			const holder = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+			const port = holder.port;
+			if (!busy) holder.stop(true);
+			const spawns = trackSpawns();
+			const preflight = spyOn(network, "assertStreamListenPortsFree").mockImplementation(() => {});
+			const originalSleep = Bun.sleep;
+			let ended = false;
+			const sleep = spyOn(Bun, "sleep").mockImplementation((ms) => {
+				if (ms === 1500 && !ended) {
+					const pid = Number(readFileSync(join(getMachineDir(BUSY), "qemu.pid"), "utf-8"));
+					process.kill(pid, "SIGKILL");
+					ended = true;
+				}
+				return originalSleep(ms);
+			});
+			try {
+				createNamedSocket(BUSY_LINK, { mode: "listen-connect", port });
+				if (existing) {
+					await QuickCHR.add({ ...imageTarget(), name: BUSY, networks: ["user", { type: "socket", name: BUSY_LINK }] });
+					writeFileSync(join(getMachineDir(BUSY), "qemu.log"), "stale output from an earlier launch\n");
+				}
+				let failure: unknown;
+				try {
+					await QuickCHR.start({
+						...imageTarget(), background: true, name: BUSY,
+						networks: ["user", { type: "socket", name: BUSY_LINK }],
+					});
+				} catch (error) { failure = error; }
+				expect(ended).toBe(true);
+				expect(spawns.earlyExits).toHaveLength(1);
+				if (busy) {
+					expect(failure).toBeInstanceOf(Error);
+					expect(failure).toHaveProperty("code", "NETWORK_UNAVAILABLE");
+					expect((failure as Error).message).toContain(`QEMU could not listen on 127.0.0.1:${port}`);
+					expect((failure as Error).message).not.toContain("stale output from an earlier launch");
+					if (process.platform !== "win32") expect((failure as Error).message).toContain("SIGKILL");
+				} else {
+					// No bind conflict: preserve the original early-exit diagnostic.
+					expect(failure).toBe(spawns.earlyExits[0]);
+					expect(failure).toMatchObject({ code: "SPAWN_FAILED" });
+				}
+				expect(spawns.pids).toHaveLength(1);
+				expectAllExited(spawns.pids);
+				if (existing) {
+					const stopped = loadMachine(BUSY);
+					expect(stopped?.status).toBe("stopped");
+					expect(stopped?.pid).toBeUndefined();
+				} else expect(QuickCHR.get(BUSY)).toBeNull();
+				expect(getNamedSocket(BUSY_LINK)?.members).toEqual([]);
+			} finally {
+				sleep.mockRestore();
+				preflight.mockRestore();
+				spawns.restore();
+				holder.stop(true);
+				await cleanupMachine(BUSY);
+				removeNamedSocket(BUSY_LINK);
+			}
+		}, bootTestTimeout({ boots: 1 }));
+	}
+
+	test("an unrelated early QEMU argument error on a free listener keeps its original diagnosis", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const spawns = trackSpawns();
+		try {
+			createNamedSocket(BUSY_LINK, { mode: "listen-connect", port: freeTcpPort() });
+			let failure: unknown;
+			try {
+				await QuickCHR.start({
+					...imageTarget(), background: true, name: BUSY,
+					networks: ["user", { type: "socket", name: BUSY_LINK }],
+					qemuArgs: ["--bogus-quickchr-test-flag"],
+				});
+			} catch (error) { failure = error; }
+			expect(spawns.earlyExits).toHaveLength(1);
+			expect(failure).toBe(spawns.earlyExits[0]);
+			expect(failure).toMatchObject({ code: "SPAWN_FAILED", message: expect.stringContaining("--bogus-quickchr-test-flag") });
+			expectAllExited(spawns.pids);
+			expect(QuickCHR.get(BUSY)).toBeNull();
+			expect(getNamedSocket(BUSY_LINK)?.members).toEqual([]);
+		} finally {
+			spawns.restore();
+			await cleanupMachine(BUSY);
+			removeNamedSocket(BUSY_LINK);
+		}
+	}, bootTestTimeout({ boots: 1 }));
 
 	// The order a slow guest's QEMU doesn't hit but a fast firmware's does (linux arm64 on
 	// QEMU 8.2): the failed bind crashes QEMU before quickchr first reads `info network`.
