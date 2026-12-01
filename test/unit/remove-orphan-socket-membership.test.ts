@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { type DirIdentity, QuickCHR, sameMachineDir } from "../../src/lib/quickchr.ts";
 import {
 	_resetSocketCache,
 	addSocketMember,
@@ -277,7 +277,9 @@ describe("removeOrphan matches claims by directory, not spelling (#351 review)",
 	test.skipIf(isWindows)("releases a claim made under another name for the same directory", () => {
 		createNamedSocket("two", { mode: "dgram" });
 		const dir = halfStarted("lab-b", ["one"]);
-		symlinkSync(dir, getMachineDir("LAB-B"));
+		// On a case-insensitive filesystem `LAB-B` already is the alias; elsewhere, make one.
+		const madeAlias = !existsSync(getMachineDir("LAB-B"));
+		if (madeAlias) symlinkSync(dir, getMachineDir("LAB-B"));
 		addSocketMember("two", "LAB-B");
 		try {
 			expect(QuickCHR.removeOrphan("lab-b")).toBe(true);
@@ -287,8 +289,37 @@ describe("removeOrphan matches claims by directory, not spelling (#351 review)",
 			// The auto-created link held only lab-b, so it went with it.
 			expect(getNamedSocket("one")).toBeUndefined();
 		} finally {
-			rmSync(getMachineDir("LAB-B"), { force: true });
+			if (madeAlias) rmSync(getMachineDir("LAB-B"), { force: true });
 		}
+	});
+
+	test("where the filesystem reports no inode, the canonical path decides", () => {
+		// Fake identities: inode 0 everywhere (as on some Windows filesystems), and a
+		// canonical path that folds case for `lab-b`'s alias but not for a stranger.
+		const fake = (path: string): DirIdentity | undefined => {
+			const base = path.split(/[\\/]/).at(-1) ?? "";
+			if (base === "lab-b" || base === "LAB-B") return { real: "/data/machines/lab-b" };
+			if (base === "Lab-C") return { real: "/data/machines/Lab-C" };
+			return undefined;
+		};
+		const match = sameMachineDir("lab-b", fake);
+		expect(match("lab-b")).toBe(true);
+		expect(match("LAB-B")).toBe(true);
+		expect(match("Lab-C")).toBe(false);
+		expect(match("nobody")).toBe(false);
+	});
+
+	test("an inode match wins over a differing path, and a differing inode over an equal path", () => {
+		const fake = (path: string): DirIdentity | undefined => {
+			const base = path.split(/[\\/]/).at(-1) ?? "";
+			if (base === "lab-b") return { inode: "1:42", real: "/a" };
+			if (base === "alias") return { inode: "1:42", real: "/b" };
+			if (base === "twin") return { inode: "1:43", real: "/a" };
+			return undefined;
+		};
+		const match = sameMachineDir("lab-b", fake);
+		expect(match("alias")).toBe(true);
+		expect(match("twin")).toBe(false);
 	});
 
 	test("keeps a claim by a different directory whose name differs only in case", () => {
