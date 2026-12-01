@@ -186,7 +186,7 @@ async function legacyBindAddress(port: number, mon: number): Promise<string> {
 	let out = "";
 	if (platform() === "win32") out = await new Response(Bun.spawn(["netstat", "-an", "-p", "TCP"]).stdout).text();
 	else if (platform() === "darwin") out = await new Response(Bun.spawn(["netstat", "-an", "-p", "tcp"]).stdout).text();
-	else out = await new Response(Bun.spawn(["ss", "-ltn"]).stdout).text();
+	else out = await new Response(Bun.spawn(["ss", "--listening", "--tcp", "--numeric"]).stdout).text();
 	await stop(L);
 	return out.split("\n").filter(l => l.includes(String(port)) && /LISTEN/i.test(l)).map(l => l.trim().replace(/\s+/g, " ")).join(" | ");
 }

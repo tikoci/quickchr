@@ -3,7 +3,7 @@
  * TCP pair recovery, guest proof (#337). Two CHRs whose ether2 is a TCP pair built with
  * qemuArgs (quickchr's own NIC builder is not involved): L listens, C connects. For each
  * backend it proves frames, not just a connection: bidirectional ping, plus the peer's
- * neighbour-discovery frames captured on the survivor's NIC with filter-dump, before and
+ * neighbor-discovery frames captured on the survivor's NIC with filter-dump, before and
  * after each end restarts. It also records the survivor's carrier while its peer is gone,
  * and whether a manual `set_link off` on the survivor survives the peer reconnecting.
  *
@@ -159,7 +159,7 @@ async function pingRecovers(from: ChrInstance, to: string, limitMs: number): Pro
 }
 
 /** Proof of frames both ways: 5 pings, and 32 s of the survivor's NIC captured (run-time
- *  filter) holding ICMP and the peer's neighbour-discovery frames. RouterOS sends those
+ *  filter) holding ICMP and the peer's neighbor-discovery frames. RouterOS sends those
  *  about every 30 s, so a shorter window can miss them (a 12 s one did). */
 async function proof(survivor: ChrInstance, peerIp: string, peerMac: string, label: string): Promise<Record<string, unknown>> {
 	const file = join(work, `${survivor.name.slice(-8)}-${label}.pcap`);
