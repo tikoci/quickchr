@@ -642,6 +642,7 @@ writability
 writev
 wsl
 xdg
+xfsz
 xzf
 yiaddr
 zerotier
