@@ -1625,12 +1625,15 @@ export async function cmdStart(argv: string[]) {
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
 		if ((opts.receivePorts?.length ?? 0) > 0) await QuickCHR.start({ ...opts, dryRun: true });
+		const { user, license, ...options } = opts;
+		// Build the displayed credentials explicitly: no password-bearing object is
+		// copied into the preview, even temporarily (#323).
 		const preview = {
-			...opts,
-			user: opts.user ? { ...opts.user, password: "[redacted]" } : undefined,
-			license: typeof opts.license === "object"
-				? { ...opts.license, password: opts.license.password === undefined ? undefined : "[redacted]" }
-				: opts.license,
+			...options,
+			user: user ? { name: user.name, password: "[redacted]" } : undefined,
+			license: typeof license === "object"
+				? { account: license.account, level: license.level, password: license.password === undefined ? undefined : "[redacted]" }
+				: license,
 		};
 		console.log("Dry run — would start with options:", JSON.stringify(preview, null, 2));
 		return;
