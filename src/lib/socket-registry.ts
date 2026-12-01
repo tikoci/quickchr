@@ -16,8 +16,11 @@ import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./n
  *    syscalls, and **either end may start first**. Two members. POSIX only:
  *    Windows' AF_UNIX has no SOCK_DGRAM.
  *  - `listen-connect` — a TCP pair on loopback. Two members; the first to join takes
- *    the listening slot and keeps it, so that machine starts first thereafter.
- *    The Windows default.
+ *    the listening slot and keeps it. On QEMU 8.0+ the connector retries (`-netdev
+ *    stream` with a reconnect option, #356), so either end may start first and a
+ *    restarted listener gets its peer back. On QEMU 7.2, or a version quickchr can't
+ *    read, it is the legacy `socket` pair: the listener starts first thereafter, and
+ *    a listener that restarts strands its connector. The Windows default.
  *  - `mcast` — UDP multicast, the only N-way segment. Broken on macOS and in
  *    sandboxes that block UDP, and it fails *silently* in both (see DESIGN.md).
  */

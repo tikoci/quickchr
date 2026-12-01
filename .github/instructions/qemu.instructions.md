@@ -87,7 +87,7 @@ docs do not say any of it.
 
 | | `mcast` | `listen-connect` | `dgram` over unix |
 |---|---|---|---|
-| start order | any | listener first | either end first |
+| start order | any | either end first (QEMU 8.0+); listener first (7.2) | either end first |
 | host port | multicast group | TCP port | none |
 | UDP syscalls | yes | no | no |
 | machines | any | 2 | 2 |
@@ -95,7 +95,9 @@ docs do not say any of it.
 
 - **`connect=` to a dead port is not an error.** QEMU runs on, logs nothing, exits
   non-zero never, and does not retry when the listener appears later. Starting the
-  connector first means the link never forms, in silence.
+  connector first means the link never forms, in silence. This is the legacy
+  `listen-connect` backend, which quickchr now emits only on QEMU 7.2 or an unreadable
+  version (#356); on 8.0+ the connector is a retrying `-netdev stream` (below).
 - **`listen=` accepts exactly one peer** and keeps the listening socket open, so a
   third member's TCP connect succeeds at the kernel level and then receives nothing.
 - **A duplicate `dgram` `local.path` silently steals the link.** The second QEMU
@@ -193,21 +195,26 @@ QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
   and far more writing to btrfs on a local host (see the report). Lab traffic rates weren't
   measured.
 
-### A restarted `listen-connect` listener strands its connector
+### `listen-connect` is a reconnecting `stream` pair on QEMU 8.0+ (#356)
 
-A restarted connector reconnects to a live listener and the link works again (MLAG lab: the
-power-cycled switch rejoined on every TCP link, Linux QEMU 11.1.2 and windows-x86 CI). A
-restarted *listener* does not get its peer back: `connect=` never retries (above), so the
-surviving connector stays disconnected — reproduced with two QEMU processes in the #333
-review. So whenever one end of a link restarts while its peer keeps running, the restarting end
-must be that link's connector (join it last). Machines on disjoint links can each be the
-connector of their own links; a link whose *both* ends restart at different times, or whose
-listener must restart, needs a transport that reconnects (#336).
+quickchr picks the netdev behind a named `listen-connect` link by QEMU version, in
+`listenConnectNetdev()` (`network.ts`). The persisted mode, slots and port don't change.
 
-That transport exists in QEMU, but quickchr doesn't use it yet; until the implementation issue
-filed from #337 lands, the rule above stands. Measured by `test/lab/tcp-pair-recovery/`
-(bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on Linux, 11.1.3 on macOS, 11.1.0 on Windows;
-guest frames on Linux 11.1.2 and Windows 11.1.0 only):
+| QEMU | listener (slot 0) | connector (slot 1) |
+| --- | --- | --- |
+| 9.2+ | `stream,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=<p>` | same, `server=off,reconnect-ms=200` |
+| 8.0–9.1 | same | same, `server=off,reconnect=1` |
+| 7.2, older, or unreadable | `socket,listen=127.0.0.1:<p>` | `socket,connect=127.0.0.1:<p>` |
+
+On the stream pair either end may start first, and either may restart while the other keeps
+running: the connector reattaches with its QEMU unchanged. On the legacy pair a restarted
+connector reconnects to a live listener, but a restarted *listener* strands its connector for
+good (`connect=` never retries), so the restarting end must be that link's connector (join it
+last), and the listener must be up before the connector starts. A retrying stream client with
+no peer writes nothing to stderr or `qemu.log` (checked on QEMU 11.1.2).
+
+Measured by `test/lab/tcp-pair-recovery/` (bare-QEMU connections on QEMU 8.2.2 and 10.2.1 on
+Linux, 11.1.3 on macOS, 11.1.0 on Windows; guest frames on Linux 11.1.2 and Windows 11.1.0):
 
 - **Only the connector decides recovery.** A `-netdev stream,server=off,…` connector with a
   reconnect option reattaches to a restarted listener with its own QEMU unchanged. QEMU reports

@@ -63,6 +63,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
+- A named `listen-connect` link (the Windows default) now survives either end restarting
+  (#356). With QEMU 8.0 or newer quickchr builds it as a `-netdev stream` pair whose
+  connecting end retries (`reconnect-ms=200` on 9.2+, `reconnect=1` on 8.0–9.1), so either
+  machine may start first, and a listening machine that stops and starts gets its peer back
+  with the peer's QEMU untouched. Before, the listener had to start first, and restarting it
+  left the link down until the other machine restarted too. QEMU 7.2, or a QEMU whose version
+  quickchr can't read, keeps the old `socket` pair and its start order. The persisted mode,
+  slots and port are unchanged, and a peer started by an older quickchr still links.
+  `examples/mlag` keeps booting the restarted switch last, so it still runs on QEMU 7.2.
+
 - `--add-network` refuses a comma in the base specifier (#335), because a comma now starts the
   NIC options. A TAP name with a QEMU-escaped comma (`tap:nic,,review`) can no longer be given on
   the CLI; the library's `{ type: "tap", ifname: "nic,,review" }` still works. The socket forms

@@ -1697,7 +1697,7 @@ you never have to open a file under the data dir to find out what your link is.
 | `--mode` | Transport | Machines | Start order | Notes |
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
-| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | the listening end first | the first machine to *join* takes the listening end and keeps it; a connector never retries, so start that machine first |
+| `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *join* takes the listening end and keeps it; on QEMU 8.0+ the connecting end retries, so either end may restart |
 | `mcast` | UDP multicast on `230.0.0.1` | any number | any | the only N-way segment — **and the only one that fails silently** |
 
 `mcast` is worth the warning it prints at create time. Three separate hazards, all with
@@ -1717,10 +1717,14 @@ its own, and check the link before you trust it. For two machines, `dgram` is bo
 confined to the filesystem and able to refuse a bad configuration up front.
 
 The two-machine modes hold their ends in named slots, so a machine that stops and
-starts again comes back on the same end. That is what makes a restart safe, and it is
-also why `listen-connect` has a start order at all: the roles are fixed when the two
-machines first join, and from then on the listening end has to be running before the
-connecting one starts, because QEMU's `connect=` fails silently and never retries.
+starts again comes back on the same end. That is what makes a restart safe. The roles are
+fixed when the two machines first join. With QEMU 8.0 or newer quickchr builds a
+`listen-connect` link as a `-netdev stream` pair whose connecting end retries every
+200 ms, so either end may start first, and either may stop and start again while the
+other keeps running. With QEMU 7.2 (or a QEMU whose version quickchr can't read) it
+builds the older `socket` pair, where `connect=` fails silently and never retries: the
+listening end has to be running before the connecting one starts, and if the listening
+machine restarts under a running peer, the link stays down until the peer restarts too.
 `dgram` has no such constraint — either end may start first, every time. A third machine is refused, with a pointer
 to `--mode mcast`:
 
@@ -1784,7 +1788,7 @@ try {
     await QuickCHR.add({ name, networks: ["user", { type: "socket", name: "lab-switch" }] });
     mine.push(name);
   }
-  // One at a time: on Windows' default (listen-connect) the listener starts first.
+  // One at a time: on QEMU 7.2, Windows' default (listen-connect) needs the listener first.
   for (const name of mine) await QuickCHR.start({ name });
   // … use the link …
 } finally {

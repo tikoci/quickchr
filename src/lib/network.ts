@@ -1136,15 +1136,60 @@ function resolveSocketNamed(
 		};
 	}
 
-	const netdevArg = slot === 0
-		? `socket,id=${config.id},listen=127.0.0.1:${entry.port}`
-		: `socket,id=${config.id},connect=127.0.0.1:${entry.port}`;
+	if (entry.port === undefined) {
+		throw new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`Named socket "${name}" is a listen-connect link with no port in its record. ` +
+			`Recreate it with 'quickchr networks sockets remove ${name}' and 'quickchr networks sockets create ${name} --mode listen-connect'.`,
+		);
+	}
 	return {
 		qemuNetdevArgs: [
-			"-netdev", netdevArg,
+			"-netdev", listenConnectNetdev(config.id, entry.port, slot, ctx.qemuVersion),
 			...deviceArgs(config),
 		],
 	};
+}
+
+/** How long a `listen-connect` connector waits between attempts to reach its listener. */
+export const LISTEN_CONNECT_RECONNECT_MS = 200;
+
+/** Which QEMU netdev a named `listen-connect` link uses, by QEMU version (#356).
+ *
+ *  - `stream-ms`: QEMU 9.2+, a `-netdev stream` pair whose connector retries with
+ *    `reconnect-ms`.
+ *  - `stream-s`: QEMU 8.0–9.1, the same pair with the seconds-based `reconnect`
+ *    (QEMU 10.2 removed it; 9.2 added `reconnect-ms`).
+ *  - `legacy`: QEMU 7.2 (its stream netdev can't reconnect), anything older, and a
+ *    version quickchr couldn't read. `socket,listen=` / `socket,connect=`: a connector
+ *    never retries, so the listener must be up first and must not restart under it.
+ *
+ *  Only the netdev changes. The persisted mode stays `listen-connect`, and peers built
+ *  by an older quickchr keep working: a stream connector reattaches to a legacy
+ *  listener too (test/lab/tcp-pair-recovery). */
+export type ListenConnectBackend = "stream-ms" | "stream-s" | "legacy";
+
+export function listenConnectBackend(qemuVersion: string | undefined): ListenConnectBackend {
+	if (!qemuVersion || !/^\d+\.\d+/.test(qemuVersion)) return "legacy";
+	if (qemuAtLeast(qemuVersion, 9, 2)) return "stream-ms";
+	if (qemuAtLeast(qemuVersion, 8, 0)) return "stream-s";
+	return "legacy";
+}
+
+/** `-netdev` value for one end of a named `listen-connect` link. Slot 0 listens, slot 1
+ *  connects; both ends use loopback only (#355). */
+export function listenConnectNetdev(id: string, port: number, slot: number, qemuVersion: string | undefined): string {
+	const backend = listenConnectBackend(qemuVersion);
+	if (backend === "legacy") {
+		return slot === 0
+			? `socket,id=${id},listen=127.0.0.1:${port}`
+			: `socket,id=${id},connect=127.0.0.1:${port}`;
+	}
+	const base = `stream,id=${id},server=${slot === 0 ? "on" : "off"},addr.type=inet,addr.host=127.0.0.1,addr.port=${port}`;
+	if (slot === 0) return base;
+	return backend === "stream-ms"
+		? `${base},reconnect-ms=${LISTEN_CONNECT_RECONNECT_MS}`
+		: `${base},reconnect=${Math.max(1, Math.ceil(LISTEN_CONNECT_RECONNECT_MS / 1000))}`;
 }
 
 function resolveSocketListen(

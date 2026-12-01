@@ -15,6 +15,8 @@ import {
 	resolveAllNetworks,
 	socketVmnetNetdev,
 	SOCKET_VMNET_RECONNECT_MS,
+	listenConnectBackend,
+	listenConnectNetdev,
 	type ResolutionContext,
 } from "../../src/lib/network.ts";
 import type { NetworkConfig, SocketVmnetInfo } from "../../src/lib/types.ts";
@@ -304,6 +306,61 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				{ ...linuxCtx(), machine: "chr2" },
 			);
 			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,connect=127.0.0.1:4000");
+		});
+
+		// #356: the netdev behind listen-connect follows the QEMU version. A stream connector
+		// with a reconnect option reattaches to a restarted listener; a legacy connect= never does.
+		describe("listen-connect backend by QEMU version (#356)", () => {
+			beforeEach(() => {
+				createNamedSocket("mylink", { mode: "listen-connect", port: 4000 });
+				addSocketMember("mylink", "chr1");
+				addSocketMember("mylink", "chr2");
+			});
+			const netdevFor = (machine: string, qemuVersion?: string) => {
+				return resolved(resolveNetworkConfig(
+					cfg({ type: "socket", name: "mylink" }),
+					{ ...linuxCtx(), machine, qemuVersion },
+				)).qemuNetdevArgs[1];
+			};
+
+			test.each(["9.2.0", "10.2.1", "11.1.2"])("QEMU %s: stream pair, connector retries with reconnect-ms", (v) => {
+				expect(netdevFor("chr1", v)).toBe("stream,id=net0,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=4000");
+				expect(netdevFor("chr2", v)).toBe(
+					"stream,id=net0,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=4000,reconnect-ms=200",
+				);
+			});
+
+			test.each(["8.0.0", "8.2.2", "9.1.3"])("QEMU %s: stream pair, connector retries with reconnect (seconds)", (v) => {
+				expect(netdevFor("chr1", v)).toBe("stream,id=net0,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=4000");
+				expect(netdevFor("chr2", v)).toBe(
+					"stream,id=net0,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=4000,reconnect=1",
+				);
+			});
+
+			test.each([["7.2.0"], ["7.1.0"], [undefined], ["garbage"]])("QEMU %s: legacy socket pair", (v) => {
+				expect(netdevFor("chr1", v)).toBe("socket,id=net0,listen=127.0.0.1:4000");
+				expect(netdevFor("chr2", v)).toBe("socket,id=net0,connect=127.0.0.1:4000");
+			});
+
+			test("listenConnectBackend picks the band", () => {
+				expect(listenConnectBackend("11.1.2")).toBe("stream-ms");
+				expect(listenConnectBackend("9.2")).toBe("stream-ms");
+				expect(listenConnectBackend("9.1.9")).toBe("stream-s");
+				expect(listenConnectBackend("8.0")).toBe("stream-s");
+				expect(listenConnectBackend("7.2.15")).toBe("legacy");
+				expect(listenConnectBackend(undefined)).toBe("legacy");
+				expect(listenConnectBackend("")).toBe("legacy");
+			});
+
+			test("every form stays on loopback (#355)", () => {
+				for (const v of ["11.1.2", "8.2.2", "7.2.0", undefined]) {
+					for (const slot of [0, 1]) {
+						const netdev = listenConnectNetdev("net0", 4000, slot, v);
+						expect(netdev).toContain("127.0.0.1");
+						expect(netdev).not.toMatch(/listen=(0\.0\.0\.0)?:4000|addr\.host=0\.0\.0\.0/);
+					}
+				}
+			});
 		});
 
 		test("resolves dgram to a unix pair, each end pointing at the other's slot", () => {

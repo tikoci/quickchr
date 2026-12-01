@@ -966,7 +966,10 @@ A consequence worth stating, because it is easy to document wrongly: the roles a
 fixed when the two machines *first* join, so `listen-connect` still has a start order
 afterwards — the listening machine must be up before the connecting one, since
 `connect=` fails silently and never retries. `dgram` has no ordering constraint at any
-point. A claim is also released if the launch that made it never reaches persisted
+point. (Since #356 that holds only for the legacy backend, which quickchr now emits on
+QEMU 7.2 or an unreadable version. On QEMU 8.0+ a `listen-connect` link is a `-netdev
+stream` pair whose connector retries, so it has no start order either, and a listener
+that restarts gets its peer back; see `qemu.instructions.md`.) A claim is also released if the launch that made it never reaches persisted
 state, so a start that fails after claiming an endpoint does not leave a link occupied
 by a machine that is not running. The invariant is the plain one — **a machine that is
 not running holds no endpoint** — and every path that reaches "stopped" has to honour
