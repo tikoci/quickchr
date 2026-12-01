@@ -121,6 +121,13 @@ than the current long-term release. The exit code still reflects `ok`.
 
 `doctor` reports the tested Bun pin and warns when the running runtime is older.
 
+A **Named sockets** warning appears only when a link lists a member with no machine
+behind it, and names the fix for each. A member whose machine directory is gone is
+dropped by the next `quickchr networks sockets remove <link>`, or by a start that needs
+its end of the link. A member whose directory has no readable `machine.json` is never
+dropped (it may be a start in progress); `quickchr remove <name>` clears the directory
+and its memberships. The check only reads.
+
 ![quickchr doctor output](./docs/images/doctor-demo.gif)
 
 Use this whenever a `start` fails — the diagnostic almost always points
@@ -1729,6 +1736,24 @@ for another machine. `networks sockets remove` refuses a link that still has mem
 removing it unlinks the endpoint sockets, which would kill a running link without
 saying so.
 
+A member whose machine directory no longer exists (left by a start that was killed, on
+a release before the #351 fix, or by a directory deleted by hand) can't be stopped, so
+it doesn't count. `networks sockets remove` drops such members first, one stderr line each, then
+applies the rule above to the members left:
+
+```console
+$ quickchr networks sockets remove lab-sw1
+dropped stale member chr9 (machine no longer exists)
+Removed named socket: lab-sw1
+```
+
+A start into a link whose two ends are taken does the same before it refuses, and
+prints the same line; if both ends are still held, the error names only the live
+holders. A member whose directory exists without a readable `machine.json` is never
+dropped, since it may be a start in progress: `quickchr remove <name>` clears it.
+`quickchr doctor` lists both kinds. Nothing else drops members: `list` and the library
+lookups only read.
+
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket
 path.
@@ -1775,7 +1800,8 @@ try {
 reconfigures a link) and `INVALID_NETWORK` for an option that is unknown, out of range or
 does not apply to the mode — checked at runtime, before anything is written, so a
 JavaScript caller gets the same refusals as the CLI. `removeNamedSocket` returns `false`
-for a name that does not exist and throws `STATE_ERROR` while a machine is on the link.
+for a name that does not exist; it drops members whose machine no longer exists, then
+throws `STATE_ERROR` while any member is still listed.
 The returned entries describe the registry; they are copies, and changing one changes
 nothing.
 

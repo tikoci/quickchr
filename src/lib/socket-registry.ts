@@ -3,10 +3,10 @@
  * Socket entries are stored as JSON files in ~/.local/share/quickchr/networks/.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { QuickCHRError } from "./types.ts";
-import { getDataDir } from "./state.ts";
+import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
 import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
 
@@ -604,9 +604,13 @@ export function listNamedSockets(): SocketEntry[] {
 
 /** Remove a named socket and its endpoint files.
  *
- *  Returns `false` when there is no such link. Throws `STATE_ERROR` while any machine
- *  is still a member — removing the link would break it under them — so remove a link
- *  after the machines using it. */
+ *  Returns `false` when there is no such link. First drops every member whose machine no
+ *  longer exists — its machine directory is gone, so it can only be left over from a
+ *  start that was killed or a directory deleted outside quickchr (#352) — then throws
+ *  `STATE_ERROR` while any member is still listed: removing the link would break it under
+ *  them, so remove a link after the machines using it. A member whose directory exists
+ *  without a readable `machine.json` is still listed and still refuses (it may be a start
+ *  in progress); `quickchr remove <machine>` clears it. */
 export function removeNamedSocket(name: string): boolean {
 	return withEntryLock(name, () => {
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
@@ -614,6 +618,7 @@ export function removeNamedSocket(name: string): boolean {
 		// machines breaks it immediately and silently. Members are dropped on
 		// stop/remove/clean, so this only refuses a link that is genuinely in use.
 		const entry = reloadEntry(name);
+		if (entry) pruneEntry(entry);
 		if (entry && entry.members.length > 0) {
 			throw new QuickCHRError(
 				"STATE_ERROR",
@@ -685,13 +690,105 @@ export function addSocketMember(name: string, machineName: string): void {
 /** Create the link if it does not exist, then join it — under one lock.
  *
  *  `start()` used to test-then-create, which two concurrent starts both pass, so both
- *  create the entry and one silently overwrites the other's slot claim. */
-export function joinNamedSocket(name: string, machineName: string, opts?: { autoCreated?: boolean }): SocketEntry {
+ *  create the entry and one silently overwrites the other's slot claim.
+ *
+ *  When both ends of a two-member link are taken, members whose machine no longer exists
+ *  are dropped first (#352) and `onPrune` is called with each; a dead holder would
+ *  otherwise keep an endpoint no machine can ever release. A link with a free end, or an
+ *  `mcast` link, is never pruned here. */
+export function joinNamedSocket(
+	name: string,
+	machineName: string,
+	opts?: { autoCreated?: boolean; onPrune?: (member: string) => void },
+): SocketEntry {
 	return withEntryLock(name, () => {
 		const entry = reloadEntry(name) ?? createEntry(name, { autoCreated: opts?.autoCreated ?? false });
+		if (entry.endpoints && !entry.endpoints.includes(machineName) && !entry.endpoints.includes(null)) {
+			for (const member of pruneEntry(entry, (m) => m !== machineName)) opts?.onPrune?.(member);
+		}
 		claimEndpoint(entry, machineName);
 		return entry;
 	});
+}
+
+/** The line the CLI prints for each member a prune dropped (#352). */
+export function staleMemberMessage(member: string): string {
+	return `dropped stale member ${member} (machine no longer exists)`;
+}
+
+/** Whether a registry member is dead: its machine directory (`getMachineDir(member)`)
+ *  does not exist (#352).
+ *
+ *  Every member is added by `start()`, which creates the machine directory before it joins
+ *  a link, and a normal removal releases memberships before deleting the directory — so a
+ *  member with no directory can only be left over. A directory with no readable
+ *  `machine.json` is **not** dead: it may be a start in progress, or a half-created machine
+ *  that `quickchr remove` clears. Only "does not exist" counts; a directory that can't be
+ *  stat'ed for any other reason (permissions) is kept. */
+export function isDeadMember(member: string): boolean {
+	if (typeof member !== "string") return false;
+	try {
+		statSync(getMachineDir(member));
+		return false;
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		return code === "ENOENT" || code === "ENOTDIR";
+	}
+}
+
+/** Drop dead members from an entry this caller holds the lock for and has just read,
+ *  and persist the result if anything was dropped. Returns the dropped names. Never
+ *  deletes the entry, even an auto-created one left empty: the caller is about to join it
+ *  or remove it. A link with no dead members is not written at all. */
+function pruneEntry(entry: SocketEntry, eligible: (member: string) => boolean = () => true): string[] {
+	const dropped = dropMembers(entry, (m) => eligible(m) && isDeadMember(m));
+	if (dropped.length > 0) saveEntry(entry);
+	return dropped;
+}
+
+/** Drop every dead member from one link, under its lock (#352). Returns the dropped
+ *  names; empty when there is no such link or nothing was dead. Internal: the CLI's
+ *  `networks sockets remove` calls it first so it can say what it dropped. */
+export function pruneDeadMembers(name: string): string[] {
+	return withEntryLock(name, () => {
+		const entry = reloadEntry(name);
+		return entry ? pruneEntry(entry) : [];
+	});
+}
+
+/** A registry member `doctor` reports (#352). `dead`: its machine directory does not
+ *  exist — the next `networks sockets remove` of the link, or a start that needs its end,
+ *  drops it. `orphan`: its directory exists with no readable `machine.json` — never
+ *  pruned; `quickchr remove <member>` clears the directory and its memberships. */
+export interface SocketMemberIssue {
+	link: string;
+	member: string;
+	kind: "dead" | "orphan";
+}
+
+/** Every member of every link that is dead or an orphan, for `doctor`. Read-only: no
+ *  lock, no write, and no directory created. An entry that can't be read is skipped. */
+export function findSocketMemberIssues(): SocketMemberIssue[] {
+	const dir = join(getDataDir(), "networks");
+	let files: string[] = [];
+	try { files = readdirSync(dir); } catch { return []; }
+	const issues: SocketMemberIssue[] = [];
+	for (const file of files.sort()) {
+		if (!file.endsWith(".json")) continue;
+		const link = file.slice(0, -".json".length);
+		let raw: Partial<SocketEntry>;
+		try { raw = JSON.parse(readFileSync(join(dir, file), "utf-8")) as Partial<SocketEntry>; } catch { continue; }
+		if (!raw || typeof raw !== "object") continue;
+		const names = new Set<string>();
+		for (const m of [...(Array.isArray(raw.members) ? raw.members : []), ...(Array.isArray(raw.endpoints) ? raw.endpoints : [])]) {
+			if (typeof m === "string") names.add(m);
+		}
+		for (const member of names) {
+			if (isDeadMember(member)) issues.push({ link, member, kind: "dead" });
+			else if (isOrphanMachineDir(member)) issues.push({ link, member, kind: "orphan" });
+		}
+	}
+	return issues;
 }
 
 /** Give `machineName` an endpoint and persist. Caller holds the entry lock. */
@@ -823,15 +920,24 @@ const KEPT = "The machine directory was kept; any link already released before t
 function releaseFromEntry(name: string, match: (member: string) => boolean): boolean {
 	return withEntryLock(name, () => {
 		const entry = readEntryStrict(name);
-		if (!entry || (!entry.members.some(match) && !entry.endpoints?.some((m) => m !== null && match(m)))) return false;
-		entry.members = entry.members.filter((m) => !match(m));
-		if (entry.endpoints) {
-			entry.endpoints = entry.endpoints.map((m) => (m !== null && match(m) ? null : m));
-		}
+		if (!entry || dropMembers(entry, match).length === 0) return false;
 		if (entry.members.length === 0 && entry.autoCreated) removeEntry(name);
 		else saveEntry(entry);
 		return true;
 	});
+}
+
+/** Drop every member `match` accepts from an entry, in memory, from `members` and from
+ *  `endpoints` alike. Returns the names dropped, each once. Shared by the release on
+ *  machine removal (#351) and the dead-member prune (#352). */
+function dropMembers(entry: SocketEntry, match: (member: string) => boolean): string[] {
+	const dropped = new Set<string>();
+	for (const m of entry.members) if (match(m)) dropped.add(m);
+	for (const m of entry.endpoints ?? []) if (m !== null && match(m)) dropped.add(m);
+	if (dropped.size === 0) return [];
+	entry.members = entry.members.filter((m) => !dropped.has(m));
+	if (entry.endpoints) entry.endpoints = entry.endpoints.map((m) => (m !== null && dropped.has(m) ? null : m));
+	return [...dropped];
 }
 
 /** Drop a machine from every named socket that lists it, as a member or as an endpoint

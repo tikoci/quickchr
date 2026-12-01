@@ -87,7 +87,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, isDeadMember } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -351,8 +351,10 @@ function getSocketNamedNetworks(state: MachineState): string[] {
  *
  *  Only a *new* member is refused: a machine already holding an endpoint is simply
  *  restarting into its own slot. An unknown socket is left alone — `start()`
- *  auto-creates it further down. */
-function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
+ *  auto-creates it further down. A holder whose machine no longer exists does not count
+ *  (#352): the join drops it under the link's lock and takes its end, so refusing here
+ *  would keep the link stuck. This check only reads; it never prunes. Exported for tests. */
+export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
 	const named = resolveStartNetworks(opts.networks, opts.network)
 		.map((n) => n.specifier)
 		.filter((spec): spec is { type: "socket"; name: string } =>
@@ -362,7 +364,8 @@ function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger):
 		if (!entry?.endpoints) continue;
 		if (opts.name && entry.endpoints.includes(opts.name)) continue;
 		if (entry.endpoints.includes(null)) continue;
-		const held = entry.endpoints.filter((m): m is string => m !== null);
+		const held = entry.endpoints.filter((m): m is string => m !== null && !isDeadMember(m));
+		if (held.length < entry.endpoints.length) continue;
 		logger.debug(`socket::${name} endpoints held by ${held.join(", ")}`);
 		throw new QuickCHRError(
 			"NETWORK_UNAVAILABLE",
@@ -381,12 +384,16 @@ function qemuVersionForArch(platform: PlatformInfo, arch: Arch): string | undefi
 	return bin ? getQemuVersion(bin) : undefined;
 }
 
-function registerSocketMembers(state: MachineState): void {
+function registerSocketMembers(state: MachineState, logger: ProgressLogger): void {
 	for (const name of getSocketNamedNetworks(state)) {
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
 			// both pass a test-then-create, and both then claim the same endpoint slot.
-			joinNamedSocket(name, state.name, { autoCreated: true });
+			// A full link first drops holders whose machine no longer exists (#352).
+			joinNamedSocket(name, state.name, {
+				autoCreated: true,
+				onPrune: (member) => logger.warn(staleMemberMessage(member)),
+			});
 		} catch (e) {
 			// A full two-member link is a refusal, not a warning: carrying on would spawn
 			// QEMU with no endpoint to bind, and on a `dgram` link a second machine
@@ -462,13 +469,14 @@ export function registerAndResolveNetworks(
 	state: MachineState,
 	ctx: { platform: PlatformInfo; qemuVersion?: string | undefined },
 	hostfwd: string,
+	logger: ProgressLogger = createLogger(),
 ): NetworkConfig[] {
 	try {
 		// Inside the try, not before it: this claims one endpoint per named socket, so a
 		// machine on two links whose second link is full would otherwise keep the first
 		// claim — and the caller cannot clean it either, since it only learns about the
 		// claim once this returns.
-		registerSocketMembers(state);
+		registerSocketMembers(state, logger);
 		return resolveAllNetworks(state.networks, { ...ctx, machine: state.name }, hostfwd);
 	} catch (e) {
 		unregisterSocketMembers(state);
@@ -3216,6 +3224,7 @@ export class QuickCHR {
 			state,
 			{ platform, qemuVersion: qemuVersionForArch(platform, state.arch) },
 			hostfwd,
+			logger,
 		);
 		unpersistedSocketClaim = state;
 		reportSocketTransports(state, logger);
@@ -3658,6 +3667,7 @@ export class QuickCHR {
 			state,
 			{ platform, qemuVersion: qemuVersionForArch(platform, state.arch) },
 			hostfwd,
+			logger ?? createLogger(),
 		);
 		unpersistedSocketClaim = state;
 		reportSocketTransports(state, logger ?? createLogger());
@@ -4091,6 +4101,22 @@ export class QuickCHR {
 					detail: `${listMachineNames().length} machine(s), no orphans`,
 				});
 			}
+		}
+
+		// Named-socket members with no machine behind them (#352). Read-only, and silent
+		// when every member is consistent.
+		const socketIssues = findSocketMemberIssues();
+		if (socketIssues.length > 0) {
+			const lines = socketIssues.map((i) =>
+				i.kind === "dead"
+					? `  socket::${i.link}: member ${i.member} no longer exists; the next 'quickchr networks sockets remove ${i.link}', or a start that needs its end of socket::${i.link}, drops it`
+					: `  socket::${i.link}: member ${i.member} has no readable machine.json; clear both with: quickchr remove ${i.member}`,
+			);
+			checks.push({
+				label: "Named sockets",
+				status: "warn",
+				detail: `${socketIssues.length} member(s) with no machine behind them:\n${lines.join("\n")}`,
+			});
 		}
 
 		// Shell detection — always informational; useful for bug reports

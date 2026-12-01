@@ -1113,8 +1113,47 @@ spelling, so both are released. On a case-sensitive one they are two directories
 other machine's claim is kept.
 
 **Links already stuck** by a removal before this fix still list a machine that has no
-directory at all. #352 settles that separately: such members are pruned when a link is
-removed or joined, and `doctor` reports them.
+directory at all. #352 settles that separately; see the next section.
+
+### Dead named-socket members are pruned where membership decides something (#352, decided 2026-11-30)
+
+A registry member is **dead** when its machine directory (`getMachineDir(name)`) does not
+exist: `isDeadMember()`, which counts only a "no such file or directory" error as
+missing, so a directory that can't be stat'ed for another reason (permissions) is kept. That can only be a leftover. Every member
+comes from quickchr's own `start()`, which creates the machine directory and holds its lock
+before it joins; a normal removal releases memberships before it deletes the directory; and
+the package root exports no way to add a member. A directory with no readable
+`machine.json` is **not** dead: it may be a start in progress, or a half-created machine that
+`quickchr remove` clears (with its memberships, after #351). Pruning it would take an end
+out from under a start that is about to spawn QEMU on it.
+
+A dead member does harm in exactly two places, and is pruned in exactly those two:
+
+- **`removeNamedSocket()`** drops dead members under the entry lock, then applies the old
+  rule ("refuses while any member is listed") to those left, so the error names only live
+  members. Its signature and return value are unchanged.
+- **`joinNamedSocket()` into a full two-member link** drops dead holders (never the joiner
+  itself) under the same lock before refusing. A link with a free end, and `mcast`, are
+  never pruned here. `start()`'s pre-flight `assertNamedSocketsHaveRoom()` runs before any
+  I/O and only reads, so it doesn't count a dead holder as holding an end; the join does the
+  write.
+
+Nowhere else: `getNamedSocket()`, `listNamedSockets()` and `doctor` only read, and nothing
+prunes in the background. `addSocketMember()`, an internal and test helper, doesn't prune
+either. The prune shares `dropMembers()` with #351's `releaseFromEntry()`, reads the entry
+fresh from disk under its lock, and writes through `saveEntry()`, so this process's own
+Windows read-after-write handling (`OWN_WRITE_GRACE_MS`) still covers the result. Unlike a
+release it never deletes the entry, even an auto-created one left empty: its caller is about
+to join it or remove it. A link with no dead members isn't written at all.
+
+The pruned names surface through internal helpers, not the package root: the CLI's
+`networks sockets remove` calls `pruneDeadMembers(link)` first and prints
+`staleMemberMessage()` to stderr for each, and `start()` passes an `onPrune` callback that
+sends the same line to its logger's `warn`. `doctor` adds a **Named sockets** warning from
+`findSocketMemberIssues()`, a lock-free read that creates nothing, listing dead members
+(cleared by the next remove or start on that link) and members whose directory has no
+`machine.json` (cleared by `quickchr remove <name>`). It is silent when every member is
+consistent.
 
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 

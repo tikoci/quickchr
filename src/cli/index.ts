@@ -3169,7 +3169,7 @@ async function showInterfaces() {
 }
 
 async function handleSockets(argv: string[]) {
-	const { listNamedSockets, createNamedSocket, removeNamedSocket, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
+	const { listNamedSockets, createNamedSocket, removeNamedSocket, pruneDeadMembers, staleMemberMessage, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport } = await import("../lib/network.ts");
 	const { bold, dim, table: fmtTable } = await import("./format.ts");
 
@@ -3262,6 +3262,9 @@ async function handleSockets(argv: string[]) {
 			console.error("Usage: quickchr networks sockets remove <name>");
 			process.exit(1);
 		}
+		// Say what was dropped before the result: removeNamedSocket() prunes the same
+		// dead members silently, so the CLI prunes first to name them (#352).
+		for (const member of pruneDeadMembers(name)) console.error(staleMemberMessage(member));
 		const removed = removeNamedSocket(name);
 		if (removed) {
 			console.log(`Removed named socket: ${bold(name)}`);

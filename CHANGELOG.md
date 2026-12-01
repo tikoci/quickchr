@@ -78,8 +78,19 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `STATE_ERROR` naming the file and keeps the machine directory, instead of leaving a link
   stuck. On a case-insensitive filesystem, a claim made under another spelling of the same
   machine is released too. A link
-  already stuck this way by an earlier release still needs its `networks/<link>.json` deleted
-  by hand until #352.
+  already stuck this way by an earlier release is cleared by `quickchr networks sockets remove`
+  (#352, below).
+- A named socket that lists a member whose machine no longer exists (its machine directory is
+  gone: a start killed on an earlier release, or a directory deleted by hand) no longer blocks
+  the link (#352). `quickchr networks sockets remove <link>` and the library's
+  `removeNamedSocket()` drop such members, then refuse only while a member is still listed; the
+  CLI prints `dropped stale member <name> (machine no longer exists)` to stderr for each. A start
+  into a two-member link whose ends are both taken drops a dead holder and takes its end, with
+  the same line, instead of failing with `NETWORK_UNAVAILABLE`. A member whose directory exists
+  without a readable `machine.json` is never dropped (it may be a start in progress);
+  `quickchr remove <name>` clears it. `quickchr doctor` has a new **Named sockets** warning,
+  shown only when a link lists either kind, naming the command that clears each. Nothing else
+  prunes: `list` and the library lookups only read.
 - A named socket created with an omitted port after one at port 65535 was given port 65536.
   Allocation now takes the lowest free port from 4000 once it passes 65535 (#336).
 - QGA works again: `quickchr exec --via=qga` and the library's QGA calls no longer
