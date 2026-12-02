@@ -79,7 +79,7 @@ import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, 
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
 import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
-import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
+import { monitorCommand, withMonitorSession, MONITOR_FAULT_TIMEOUT_MS, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
 import { ensureEmptySshConfig, provision } from "./provision.ts";
@@ -1087,7 +1087,7 @@ export async function applyFaultChanges(state: MachineState, changes: readonly F
 		// writer can change them, so each port's plan is made from what QEMU has.
 		let inSession = false;
 		try {
-			await withMonitorSession(state.machineDir, state.portBase, async (hmp) => {
+			await withMonitorSession(state.machineDir, state.portBase, MONITOR_FAULT_TIMEOUT_MS, async (hmp) => {
 				inSession = true;
 				let filters: Map<string, FilterInfo>;
 				let chardevs: Map<string, string>;
@@ -1219,7 +1219,7 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 	// one means the reads came from different moments, even when a batch and its undo
 	// (A → B → A) left the two filter reads identical.
 	const faultIdsOf = fresh.networks.map((nic) => faultIds(nic.id));
-	const pair = await withMonitorSession(fresh.machineDir, fresh.portBase, async (hmp) => {
+	const pair = await withMonitorSession(fresh.machineDir, fresh.portBase, MONITOR_FAULT_TIMEOUT_MS, async (hmp) => {
 		for (let attempt = 0; attempt < FAULT_READ_ATTEMPTS; attempt++) {
 			const before = await hmp(FAULT_SNAPSHOT_COMMAND);
 			const chardevReply = await hmp(CHARDEV_LIST_COMMAND);

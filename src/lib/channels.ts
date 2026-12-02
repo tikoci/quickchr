@@ -70,6 +70,14 @@ export const MONITOR_FAST_QUERY_TIMEOUT_MS = 5000;
 export const MONITOR_SAVEVM_TIMEOUT_MS = 120_000;
 export const MONITOR_LOADVM_TIMEOUT_MS = 120_000;
 export const MONITOR_DELVM_TIMEOUT_MS = 60_000;
+/** Per-command budget for a `fault()` / `faults()` session (#369). Each command is a
+ *  millisecond-scale filter change or read, but the windows-x86 TCG leg twice gave no
+ *  prompt at all within 5 s right after a two-way drop was lifted, while two CHRs
+ *  renegotiated LACP (runs 46782987405, 46784568862). On an idle CHR on the same runner,
+ *  102 back-to-back monitor connections and sessions all answered within 10 ms, including
+ *  after that filter change (probe run 46794639948). That points at a loaded main loop,
+ *  the pattern above, not at the connection. */
+export const MONITOR_FAULT_TIMEOUT_MS = 30_000;
 
 /** Strip ANSI escapes and the monitor's per-character command echo, leaving
  *  just the response body. The echo hid real errors from callers: QEMU renders
@@ -189,11 +197,9 @@ export async function monitorCommand(
 
 /** Run several HMP commands over one monitor connection, in turn: `fn` gets a `send`
  *  that writes one command and resolves with its cleaned reply at the next prompt.
- *
- *  QEMU's monitor serves one client at a time, and a new connection waits until QEMU
- *  has noticed the last one close. On Windows (TCP monitor) a burst of short connections
- *  left one waiting past its timeout with no prompt (#369, run 46782987405), so an
- *  operation that needs several commands opens one session instead.
+ *  An operation that needs several commands (#369's `fault()` / `faults()`) runs them on
+ *  one connection rather than reconnecting for each, and reads the prompt only at the
+ *  start of the last line, so a reply that contains "(qemu)" isn't cut short.
  *
  *  Errors match `monitorCommand(…, { requirePrompt: true })`: no socket or a refused
  *  connection is `MACHINE_STOPPED`, a command with no reply within `timeoutMs` is
@@ -201,8 +207,8 @@ export async function monitorCommand(
 export async function withMonitorSession<T>(
 	machineDir: string,
 	portBase: number | undefined,
+	timeoutMs: number,
 	fn: (send: (command: string) => Promise<string>) => Promise<T>,
-	timeoutMs: number = MONITOR_FAST_QUERY_TIMEOUT_MS,
 ): Promise<T> {
 	if (!channelFileExists(channelPath(machineDir, "monitor"))) {
 		throw new QuickCHRError("MACHINE_STOPPED", "Monitor socket not found — is the machine running in background mode?");

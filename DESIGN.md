@@ -1311,8 +1311,10 @@ behind a lock holder. The record is checked again afterwards, so a machine remov
 replaced or restarted during the read is an error, not a stale answer. `fault()` itself
 takes the lock, so a `start --fg` session (which holds it for its whole run) refuses
 `--fault` from another shell, as it does `--link`. Each operation runs over one monitor
-connection (`withMonitorSession()`): QEMU serves one monitor client at a time, and on
-Windows a burst of short connections left one waiting past its timeout. The ids
+connection (`withMonitorSession()`), with a 30 s per-command budget
+(`MONITOR_FAULT_TIMEOUT_MS`): on the windows-x86 TCG leg the monitor twice gave no
+prompt within the usual 5 s right after a two-way drop was lifted under LACP load, while
+an idle CHR on the same runner answered 102 rapid connections within 10 ms. The ids
 `fault<N>` and `fault<N>-sink` are reserved; an unused `null` chardev with a sink's id is
 taken for one an earlier failure left behind. A batch is applied port by port, so a read in the middle of one can show
 its first ports changed and not the rest. A filter that matches but writes to a sink that
