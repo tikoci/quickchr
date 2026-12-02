@@ -1274,6 +1274,50 @@ spans and `loadvm` still shift the virtual clock (R2); that is documented, not c
 because the only fix is re-creating the filter, which truncates it. Analysis helpers stay out
 of quickchr (`tikoci/tzsp-sniff`).
 
+### A NIC fault is a filter added at run time, at the head of the chain (#369)
+
+`fault()` / `set --fault` is a typed front for the blackhole that #339's research
+found (`test/lab/link-impairment/REPORT.md`): a `filter-redirector` with only an
+`outdev`, on a `null` chardev. It drops every frame one way and leaves carrier up on
+both ends, which `link()` can't do. It follows `link()` in everything else: `etherN`
+addressing, validate-all-then-apply, the machine lock (op `fault`), any HMP reply text
+is a failure, the first failure stops the batch and names what applied, nothing
+persisted, and refused next to other `set` flags.
+
+**One filter and one sink per port, switched in place.** `fault<N>` on netdev `net<N>`,
+with its own chardev `fault<N>-sink` (a chardev takes one frontend). The direction is
+the filter's `queue` (`egress`=`rx`, `ingress`=`tx`, `both`=`all`, named from the
+netdev's side), and `qom-set … queue` changes it per frame. So egress → both is one
+command with no moment where frames pass, and a port never has two filters to keep
+consistent. Clearing is `object_del` and then `chardev-remove`.
+
+**State is read from QEMU, never stored.** Each port's change starts with
+`qom-get /objects/fault<N> queue`: a value is the drop in place, and QEMU's
+`Device … not found` means none. The plan from there is zero to three commands, so a
+repeat is a no-op. A sink left behind by an earlier failure (`qom-list /chardevs`) is
+removed before a new one is added. A filter QEMU refuses after its sink was added gets
+the sink removed again. A clear whose sink QEMU keeps reports that the drop itself is
+gone. `faults()` and `list <m>` read the same query for every NIC. HMP has no read-back
+for carrier (`info network` doesn't show `set_link`), so status says "carrier
+untouched", not "up".
+
+**Added at run time, unlike capture.** A capture filter is never `object_add`ed
+because its timestamps would take a different base (#338). A drop has no such
+property, and a fault that existed from boot would need persisted desired state (#58).
+
+**At the head of the chain, so a capture is the guest's view.** QEMU walks a netdev's
+filters head to tail for frames delivered to the guest and tail to head for frames it
+sends, so the head is the wire side. Boot filters (`cap<N>`) are created first, and
+`object_add` appends at the tail by default, which would have put the drop between the
+guest and its capture: egress drops invisible, ingress drops captured. `position=head`
+puts it on the wire side. A capture then shows what the guest sent, dropped or not, and
+only what reached it, like a mirror port on the guest. The far end's capture shows what
+crossed. `test/integration/link-fault.test.ts` checks both directions.
+
+**Only the blackhole.** Partial loss, delay, jitter and rate need a process outside
+QEMU, which would be its own repo (decided 2026-12-01 on #369). `filter-buffer` and
+virtio-net `tx=timer` were rejected in the research.
+
 ### Background is not detachment, and `--bg` never claimed to be
 
 `spawnQemu()` backgrounds QEMU and calls `unref()`. That is enough for the parent to

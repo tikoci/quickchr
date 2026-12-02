@@ -13,6 +13,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- One-way drop on a NIC that keeps carrier (#369): `chr.fault("ether3", { drop:
+  "egress" | "ingress" | "both" })`, `null` to clear (and a batch form), and `quickchr
+  set <m> --fault etherN=egress|ingress|both|none`. Every frame in that direction is
+  dropped while both ends keep `running=yes`, as with a half-failed optic. `link()`
+  can't make that fault. QEMU's `filter-redirector` into a `null` chardev is added
+  and removed at run time, with no root, helper process or reboot, and nothing is
+  persisted. `chr.faults()`, `list <m>` and `list <m> --json` (`faults`) read the
+  faults in place back from QEMU. A capture on the same NIC shows the guest's side of
+  the drop.
+
 - Per-NIC packet capture (#338) with QEMU's `filter-dump`: a NIC option
   `capture: true | { start?: "on" | "off"; dir?: string }` (CLI `--add-network
   <spec>,capture=on|off,capture-dir=<path>`), set at creation and persisted. Every QEMU

@@ -18,9 +18,11 @@ import type {
 	LicenseLevel,
 	LinkState,
 	CaptureState,
+	ErrorCode,
 	MachineState,
 	NetworkConfig,
 	NetworkTopologyEntry,
+	NicFault,
 	PlatformInfo,
 	PortMapping,
 	ProvisioningStep,
@@ -75,6 +77,7 @@ import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, QemuEarlyExitError, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig, type QemuSpawn } from "./qemu.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
+import { faultIds, faultQueryCommand, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFaultQuery, planFaultSteps, resolveFaultTargets, type FaultChange, type FaultStep, type FaultTarget } from "./fault.ts";
 import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
 import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
@@ -1062,6 +1065,136 @@ function linkFailureMessage(
 	return parts.join(" ");
 }
 
+/** `fault()` (#369): validate against the locked, refreshed state, then bring each port
+ *  in order from the fault QEMU has now (`qom-get … queue`) to the one asked for. A
+ *  port already there costs no change. As with `link()`, the first failure stops the
+ *  batch and names the ports already changed; a filter QEMU refuses after its sink was
+ *  added has that sink removed again. Nothing is persisted: a new QEMU starts clean. */
+export async function applyFaultChanges(state: MachineState, changes: readonly FaultChange[]): Promise<void> {
+	const actionArgs = changes.map((c) => `--fault ${c.port}=${c.drop ?? "none"}`).join(" ");
+	preflightOwnQemu(state, "set", actionArgs);
+	await withMachineLock(state, "fault", async () => {
+		assertOwnQemu(state, "set", actionArgs);
+		const targets = resolveFaultTargets(changes, state.networks, state.name);
+		if (!state.pid || !isMachineRunning(state)) {
+			throw new QuickCHRError(
+				"MACHINE_STOPPED",
+				`Machine "${state.name}" is not running — a fault is a runtime change to a running QEMU, and a new launch starts with none.`,
+			);
+		}
+		let chardevs: Set<string> | undefined;
+		const applied: FaultTarget[] = [];
+		for (const target of targets) {
+			const failure = (code: ErrorCode, reason: string, outcomeUnknown: boolean) =>
+				new QuickCHRError(code, faultFailureMessage(state.name, target, reason, applied, targets, outcomeUnknown));
+			const send = async (command: string, outcomeUnknown: boolean): Promise<string> => {
+				try {
+					return (await monitorCommand(state.machineDir, command, undefined, state.portBase, { requirePrompt: true })).trim();
+				} catch (err) {
+					const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
+					throw failure(code, err instanceof Error ? err.message : String(err), outcomeUnknown);
+				}
+			};
+			const queryCommand = faultQueryCommand(target.filterId);
+			const query = parseFaultQuery(await send(queryCommand, false), target.filterId);
+			if ("error" in query) throw failure("PROCESS_FAILED", `QEMU answered ${query.error} to "${queryCommand}"`, false);
+			const current = query.drop;
+			let staleSink = false;
+			if (target.drop !== null && current === null) {
+				chardevs ??= parseChardevList(await send("qom-list /chardevs", false));
+				staleSink = chardevs.has(target.sinkId);
+			}
+			const steps = planFaultSteps(target, current, staleSink);
+			for (const step of steps) {
+				const reply = await send(step.command, true);
+				if (reply !== "") {
+					const why = await faultStepRefusal(step, reply, target, current, send);
+					throw failure("PROCESS_FAILED", why, false);
+				}
+				if (step.kind === "add-sink") chardevs?.add(target.sinkId);
+				if (step.kind === "remove-sink") chardevs?.delete(target.sinkId);
+			}
+			applied.push(target);
+		}
+	});
+}
+
+/** Why a fault step failed, and where that leaves the port. A filter QEMU refused after
+ *  its sink was added gets the sink removed again, so a refusal leaves nothing behind. */
+async function faultStepRefusal(
+	step: FaultStep,
+	reply: string,
+	target: FaultTarget,
+	current: FaultChange["drop"],
+	send: (command: string, outcomeUnknown: boolean) => Promise<string>,
+): Promise<string> {
+	const refused = `QEMU answered "${reply}" to "${step.command}"`;
+	const now = current === null ? `${target.port} has no fault` : `${target.port} still drops ${current}`;
+	switch (step.kind) {
+		case "add-filter": {
+			let undo: string;
+			try {
+				undo = await send(`chardev-remove ${target.sinkId}`, true);
+			} catch (err) {
+				undo = err instanceof Error ? err.message : String(err);
+			}
+			return undo === ""
+				? `${refused}. ${now}; its sink chardev was removed again`
+				: `${refused}. ${now}, but removing its sink chardev ${target.sinkId} failed too (${undo}); the next fault() on ${target.port} removes it`;
+		}
+		case "remove-sink":
+			if (target.drop === null) {
+				return `${refused}. The drop on ${target.port} is cleared; only its sink chardev ${target.sinkId} is left, and the next fault() on ${target.port} removes it`;
+			}
+			return `${refused}. ${now}`;
+		default:
+			return `${refused}. ${now}`;
+	}
+}
+
+function faultFailureMessage(
+	machine: string,
+	failed: FaultTarget,
+	reason: string,
+	applied: readonly FaultTarget[],
+	targets: readonly FaultTarget[],
+	outcomeUnknown: boolean,
+): string {
+	const pending = targets.slice(applied.length + 1);
+	const parts = [`Fault change on "${machine}" failed at ${formatFaultChanges([failed])} (${failed.filterId}): ${reason}.`];
+	if (outcomeUnknown) parts.push(`Whether ${failed.port} changed is unknown.`);
+	parts.push(applied.length > 0 ? `Already applied: ${formatFaultChanges(applied)}.` : "No earlier port was changed.");
+	if (pending.length > 0) parts.push(`Not attempted: ${formatFaultChanges(pending)}.`);
+	return parts.join(" ");
+}
+
+/** The faults QEMU has in place now, by port (#369): one `qom-get … queue` per quickchr
+ *  NIC. Read from the machine's current record, so it follows a restart made elsewhere;
+ *  a handle whose machine was removed (or replaced) is `MACHINE_NOT_FOUND`. */
+export async function readFaults(state: MachineState): Promise<Record<string, NicFault>> {
+	const fresh = loadMachine(state.name);
+	if (!fresh || fresh.createdAt !== state.createdAt) {
+		throw new QuickCHRError(
+			"MACHINE_NOT_FOUND",
+			`Machine "${state.name}" was removed${fresh ? " and created again" : ""} since this handle was created.`,
+		);
+	}
+	if (!fresh.pid || !isMachineRunning(fresh)) {
+		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — it has no faults to read.`);
+	}
+	const out: Record<string, NicFault> = {};
+	for (const [i, nic] of fresh.networks.entries()) {
+		const { filterId } = faultIds(nic.id);
+		const command = faultQueryCommand(filterId);
+		const query = parseFaultQuery(await monitorCommand(fresh.machineDir, command, undefined, fresh.portBase, { requirePrompt: true }), filterId);
+		if ("error" in query) {
+			throw new QuickCHRError("PROCESS_FAILED", `Reading ether${i + 1}'s fault on "${state.name}": QEMU answered ${query.error} to "${command}".`);
+		}
+		if (query.drop) out[`ether${i + 1}`] = { drop: query.drop };
+	}
+	return out;
+}
+
 async function continueUnderLock(state: MachineState, wait: boolean, timeoutExtra?: number): Promise<void> {
 	const pid = state.pid;
 	if (!pid || !isMachineRunning(state)) {
@@ -1502,6 +1635,14 @@ function createInstance(state: MachineState): ChrInstance {
 
 		async capture(portOrChanges: string | Readonly<Record<string, CaptureState>>, captureState?: CaptureState): Promise<void> {
 			await applyCaptureChanges(state, normalizeCaptureChanges(portOrChanges, captureState));
+		},
+
+		async fault(portOrChanges: string | Readonly<Record<string, NicFault | null>>, nicFault?: NicFault | null): Promise<void> {
+			await applyFaultChanges(state, normalizeFaultChanges(portOrChanges, nicFault));
+		},
+
+		async faults(): Promise<Record<string, NicFault>> {
+			return readFaults(state);
 		},
 
 		captureFiles(): Record<string, string> {

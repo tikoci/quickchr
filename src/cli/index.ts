@@ -3,7 +3,7 @@
  * quickchr CLI entry point — command router.
  */
 
-import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, CaptureState, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
+import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, CaptureState, NicFault, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
 import { licenseCredentialInputs } from "../lib/credentials.ts";
@@ -1829,6 +1829,7 @@ async function cmdList(argv: string[] = []) {
 	if (name) {
 		const { statusIcon, bold, dim, link, formatPorts, formatReceive, formatNetworks, machineNotFoundMessage, resolveDisplayCredentials, formatRestUrl, formatSshCommand } = await import("./format.ts");
 		const { captureFilesOf } = await import("../lib/capture.ts");
+		const { describeDrop } = await import("../lib/fault.ts");
 
 		const instance = QuickCHR.get(name);
 		if (!instance) {
@@ -1838,6 +1839,16 @@ async function cmdList(argv: string[] = []) {
 
 		const s = instance.state;
 		const foreign = isMachineForeign(s);
+		// Faults live only in the running QEMU (#369). `null` when it can't be asked
+		// (another user's QEMU, a monitor that doesn't answer); a stopped machine has none.
+		let faults: Record<string, NicFault> | null = {};
+		if (s.status === "running") {
+			try {
+				faults = foreign ? null : await instance.faults();
+			} catch {
+				faults = null;
+			}
+		}
 
 		if (asJson) {
 			const creds = s.status === "running" ? await resolveDisplayCredentials(s) : null;
@@ -1850,6 +1861,7 @@ async function cmdList(argv: string[] = []) {
 				mem: s.mem,
 				networks: s.networks,
 				captures: captureFilesOf(s.networks),
+				faults,
 				ports: s.ports,
 				receivePorts: s.receivePorts ?? [],
 				pid: s.pid ?? null,
@@ -1872,6 +1884,8 @@ async function cmdList(argv: string[] = []) {
 		console.log(`  Ports:      ${formatPorts(s.ports)}`);
 		if (s.receivePorts?.length) console.log(`  Receive:    ${formatReceive(s.receivePorts)}`);
 		for (const [port, file] of Object.entries(captureFilesOf(s.networks))) console.log(`  Capture:    ${port} → ${file}`);
+		if (faults === null) console.log(`  Faults:     ${dim("unknown (QEMU's monitor could not be asked)")}`);
+		for (const [port, f] of Object.entries(faults ?? {})) console.log(`  Fault:      ${port} ${describeDrop(f.drop)} (carrier untouched)`);
 		console.log(`  Status:     ${s.status}${s.pid ? ` (PID ${s.pid}${foreign ? ", owned by another user" : ""})` : ""}`);
 		if (s.frozen) {
 			console.log(`  Frozen:     yes — awaiting quickchr continue`);
@@ -2341,7 +2355,7 @@ async function cmdSet(argv: string[]) {
 	// --license` printed a usage error while `quickchr license --name lab` worked.
 	const name = positional[0] ?? flag(flags, "name");
 
-	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...]";
+	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...] | quickchr set <name> --fault <etherN>=egress|ingress|both|none [--fault ...]";
 	if (!name) {
 		console.error(usage);
 		process.exit(1);
@@ -2391,11 +2405,15 @@ async function cmdSet(argv: string[]) {
 	if (linkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", linkScan.error);
 	const captureScan = portAssignmentFlagValues(argv, "capture");
 	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
+	const faultScan = portAssignmentFlagValues(argv, "fault");
+	if (faultScan.error) throw new QuickCHRError("INVALID_ARGUMENT", faultScan.error);
 	const linkValues = linkScan.values;
 	const { parseLinkAssignments } = await import("../lib/link.ts");
 	const { parseCaptureAssignments } = await import("../lib/capture.ts");
+	const { parseFaultAssignments } = await import("../lib/fault.ts");
 	const parsedLinks = linkValues.length > 0 ? parseLinkAssignments(linkValues) : undefined;
 	const parsedCaptures = captureScan.values.length > 0 ? parseCaptureAssignments(captureScan.values) : undefined;
+	const parsedFaults = faultScan.values.length > 0 ? parseFaultAssignments(faultScan.values) : undefined;
 	if (linkValues.length > 0) {
 		const links = parsedLinks ?? {};
 		// A runtime carrier fault stays clear of reboots and stopped-only changes: a
@@ -2422,8 +2440,19 @@ async function cmdSet(argv: string[]) {
 		return;
 	}
 
+	// --fault (#369): runtime only and on its own, like --link: a new QEMU starts with
+	// no fault, so a power cycle in the same call would silently undo it.
+	if (parsedFaults) {
+		const others = SET_FLAGS.filter((key) => key !== "fault" && key !== "name" && key in flags).map((key) => `--${key}`);
+		if (others.length > 0) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `--fault cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);
+		}
+		await applyFaultChange(name, parsedFaults);
+		return;
+	}
+
 	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive) {
-		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link, --capture");
+		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link, --capture, --fault");
 		process.exit(1);
 	}
 
@@ -2482,6 +2511,23 @@ async function applyCaptureChange(name: string, captures: Record<string, Capture
 	const files = instance.captureFiles();
 	console.log(`Capture on ${bold(name)}: ${formatCaptureChanges(changes)}`);
 	for (const c of changes) if (files[c.port]) console.log(`  ${c.port}: ${files[c.port]}`);
+}
+
+/** `set <name> --fault etherN=egress|ingress|both|none…` (#369): drop frames one way
+ *  (or both) on this machine's NICs with carrier kept up, through `ChrInstance.fault()`.
+ *  Runtime only. */
+async function applyFaultChange(name: string, faults: Record<string, NicFault | null>) {
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { bold, machineNotFoundMessage } = await import("./format.ts");
+	const { formatFaultChanges, normalizeFaultChanges } = await import("../lib/fault.ts");
+
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	await instance.fault(faults);
+	console.log(`Fault on ${bold(name)}: ${formatFaultChanges(normalizeFaultChanges(faults))}`);
 }
 
 /** `set <name> --qemu-arg…` — the recovery route for recorded passthrough.
@@ -4400,6 +4446,11 @@ Flags:
                       Switch packet capture on a NIC created with capture
                       (repeatable). Running only; cannot be combined with the
                       other flags.
+  --fault <port>=egress|ingress|both|none
+                      Drop every frame one way (or both) on this machine's NIC
+                      while carrier stays up on both ends; none clears it
+                      (repeatable). Running only; cannot be combined with the
+                      other flags.
 
 Capture notes:
   Only a NIC created with ,capture=on|off (or capture-dir=) has a capture filter;
@@ -4407,6 +4458,14 @@ Capture notes:
   <machine dir>/captures/<port>-<UTC stamp>.pcap, or <machine>-<port>-<UTC stamp>.pcap
   in the capture-dir. quickchr list <name> --json shows each NIC's captureFile.
   Example: quickchr set lab --capture ether2=on --capture ether3=on
+
+Fault notes:
+  egress is what this machine sends on the port, ingress what it receives. Carrier
+  stays up and nothing is logged, so only protocol timeouts notice: a half-failed
+  optic, where --link is a pulled cable. Nothing is recorded (the next start has no
+  fault); quickchr list <name> shows the faults in place. After an ingress or both
+  drop is cleared, the first frames can still be lost while the peer re-resolves ARP.
+  Example: quickchr set lab --fault ether3=egress    (later: --fault ether3=none)
 
 Link notes:
   <port> is the NIC's default RouterOS name, etherN (ether1 is the first

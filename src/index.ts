@@ -55,6 +55,8 @@ export type {
 	LinkState,
 	CaptureState,
 	NicCaptureOptions,
+	FaultDrop,
+	NicFault,
 	MachineConfig,
 	MachineState,
 	NicDuplex,

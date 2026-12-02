@@ -1,0 +1,202 @@
+/**
+ * A one-way (or two-way) drop on a NIC that keeps carrier (#369):
+ * `chr.fault("ether3", { drop: "egress" })` and `quickchr set <m> --fault ether3=egress`.
+ *
+ * QEMU's `filter-redirector` with only an `outdev`, on a `null` chardev, consumes every
+ * frame in its direction and writes it nowhere. Carrier stays up on both ends and QEMU
+ * logs nothing (`test/lab/link-impairment/REPORT.md`, "Blackhole"). One filter and one
+ * sink per port, `fault<N>` and `fault<N>-sink` for netdev `net<N>`: a chardev takes
+ * one frontend, and `queue` is switched in place with `qom-set`, so a change of
+ * direction never lets frames through. The filter goes at the head of the NIC's chain,
+ * the wire side, so a capture (#338) on the same NIC is the guest's view: it shows the
+ * frames the guest sent and not the ones it never received.
+ *
+ * This module is pure — validation, ids, HMP commands and reply parsing. The locked
+ * runtime application lives in `quickchr.ts` (`applyFaultChanges`).
+ */
+
+import { nicForPort, normalizePort } from "./link.ts";
+import type { FaultDrop, NetworkConfig, NicFault } from "./types.ts";
+import { QuickCHRError } from "./types.ts";
+
+/** One requested change, normalized. `null` clears the port. */
+export interface FaultChange {
+	port: string;
+	drop: FaultDrop | null;
+}
+
+/** A change resolved to the QEMU ids that carry it. */
+export interface FaultTarget extends FaultChange {
+	netdev: string;
+	filterId: string;
+	sinkId: string;
+}
+
+const DROPS: readonly FaultDrop[] = ["egress", "ingress", "both"];
+
+/** `queue=` is named from the netdev's side: `rx` holds the guest's outgoing frames. */
+const QUEUE_OF: Readonly<Record<FaultDrop, string>> = { egress: "rx", ingress: "tx", both: "all" };
+
+function describe(value: unknown): string {
+	try {
+		return JSON.stringify(value) ?? String(value);
+	} catch {
+		return String(value);
+	}
+}
+
+function normalizeDrop(port: string, value: unknown): FaultDrop {
+	const lower = typeof value === "string" ? value.trim().toLowerCase() : value;
+	if (DROPS.includes(lower as FaultDrop)) return lower as FaultDrop;
+	throw new QuickCHRError(
+		"INVALID_ARGUMENT",
+		`Fault drop for ${port} must be "egress", "ingress" or "both", not ${describe(value)}.`,
+	);
+}
+
+/** `{ drop }` or `null`; anything else is refused with the accepted shape. */
+function normalizeFault(port: string, value: unknown): FaultDrop | null {
+	if (value === null) return null;
+	if (typeof value !== "object" || Array.isArray(value)) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			`Fault for ${port} must be { drop: "egress" | "ingress" | "both" } or null to clear it, not ${describe(value)}.`,
+		);
+	}
+	const { drop, ...rest } = value as Record<string, unknown>;
+	const unknown = Object.keys(rest);
+	if (unknown.length > 0) {
+		throw new QuickCHRError("INVALID_ARGUMENT", `Fault for ${port} has unknown option ${unknown.map((k) => `"${k}"`).join(", ")} (supported: drop).`);
+	}
+	return normalizeDrop(port, drop);
+}
+
+/** Validate either call form of `fault()` into an ordered change list. A port named
+ *  twice keeps its last value at its first position, as `link()` does. */
+export function normalizeFaultChanges(
+	portOrChanges: string | Readonly<Record<string, NicFault | null>>,
+	fault?: NicFault | null,
+): FaultChange[] {
+	let entries: Array<[unknown, unknown]>;
+	if (typeof portOrChanges === "string") {
+		if (fault === undefined) {
+			throw new QuickCHRError("INVALID_ARGUMENT", "fault(port) needs a fault: { drop: \"egress\" | \"ingress\" | \"both\" }, or null to clear it.");
+		}
+		entries = [[portOrChanges, fault]];
+	} else if (portOrChanges && typeof portOrChanges === "object" && !Array.isArray(portOrChanges)) {
+		if (fault !== undefined) {
+			throw new QuickCHRError("INVALID_ARGUMENT", "fault() takes either (port, fault) or one { port: fault } object, not both.");
+		}
+		entries = Object.entries(portOrChanges);
+	} else {
+		throw new QuickCHRError("INVALID_ARGUMENT", "fault() takes (port, fault) or a { port: fault } object, e.g. fault(\"ether3\", { drop: \"egress\" }).");
+	}
+	if (entries.length === 0) throw new QuickCHRError("INVALID_ARGUMENT", "fault() was given no ports to change.");
+	const byPort = new Map<string, FaultDrop | null>();
+	for (const [rawPort, rawFault] of entries) {
+		const port = normalizePort(rawPort, "Fault");
+		byPort.set(port, normalizeFault(port, rawFault));
+	}
+	return [...byPort].map(([port, drop]) => ({ port, drop }));
+}
+
+/** Parse the CLI's repeated `--fault <port>=egress|ingress|both|none` values into the
+ *  batch form. Every value is parsed before anything applies. */
+export function parseFaultAssignments(values: readonly string[]): Record<string, NicFault | null> {
+	const out: Record<string, NicFault | null> = {};
+	for (const value of values) {
+		const eq = value.indexOf("=");
+		if (eq < 0 || value.indexOf("=", eq + 1) >= 0) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `--fault takes <port>=egress|ingress|both|none (e.g. --fault ether3=egress), not "${value}".`);
+		}
+		const port = normalizePort(value.slice(0, eq), "Fault");
+		const raw = value.slice(eq + 1).trim().toLowerCase();
+		out[port] = raw === "none" ? null : { drop: normalizeDrop(port, raw) };
+	}
+	return out;
+}
+
+/** The filter's QEMU object id and its sink chardev's id, for netdev `net<N>`. */
+export function faultIds(netdev: string): { filterId: string; sinkId: string } {
+	const n = netdev.replace(/^net/, "");
+	return { filterId: `fault${n}`, sinkId: `fault${n}-sink` };
+}
+
+/** Map each change to its NIC's netdev and the fault's ids. */
+export function resolveFaultTargets(
+	changes: readonly FaultChange[],
+	networks: readonly NetworkConfig[],
+	machine: string,
+): FaultTarget[] {
+	return changes.map((change) => {
+		const netdev = nicForPort(change.port, networks, machine).id;
+		return { ...change, netdev, ...faultIds(netdev) };
+	});
+}
+
+/** The HMP command that reads a port's current fault. */
+export function faultQueryCommand(filterId: string): string {
+	return `qom-get /objects/${filterId} queue`;
+}
+
+/** What a {@link faultQueryCommand} reply says: the drop in place, `null` for no
+ *  filter (QEMU 11.1.2: `Error: Device '/objects/fault2' not found`), or the reply as
+ *  an error when it is neither. HMP prints the value as JSON (`"rx"`). */
+export function parseFaultQuery(reply: string, filterId: string): { drop: FaultDrop | null } | { error: string } {
+	const text = reply.trim();
+	if (text === `Error: Device '/objects/${filterId}' not found`) return { drop: null };
+	const queue = text.replace(/^"(.*)"$/, "$1");
+	const drop = DROPS.find((d) => QUEUE_OF[d] === queue);
+	return drop ? { drop } : { error: text === "" ? "an empty reply" : `"${text}"` };
+}
+
+/** Chardev ids from an HMP `qom-list /chardevs` reply (`fault2-sink (child<chardev-null>)`). */
+export function parseChardevList(reply: string): Set<string> {
+	const ids = new Set<string>();
+	for (const line of reply.split(/\r?\n/)) {
+		const m = /^(\S+) \(child<chardev-[^>]+>\)$/.exec(line.trim());
+		if (m?.[1]) ids.add(m[1]);
+	}
+	return ids;
+}
+
+/** One HMP command in a fault change, and what it does (for messages). */
+export interface FaultStep {
+	command: string;
+	kind: "add-sink" | "add-filter" | "set-queue" | "del-filter" | "remove-sink";
+}
+
+/** The HMP steps that take a port from `current` to `target.drop`. Empty when it is
+ *  already there. `staleSink` is a sink chardev left behind by an earlier failure,
+ *  removed before a new one is added. */
+export function planFaultSteps(target: FaultTarget, current: FaultDrop | null, staleSink: boolean): FaultStep[] {
+	const want = target.drop;
+	if (want === current) return [];
+	if (want === null) {
+		return [
+			{ kind: "del-filter", command: `object_del ${target.filterId}` },
+			{ kind: "remove-sink", command: `chardev-remove ${target.sinkId}` },
+		];
+	}
+	if (current !== null) {
+		return [{ kind: "set-queue", command: `qom-set /objects/${target.filterId} queue ${QUEUE_OF[want]}` }];
+	}
+	return [
+		...(staleSink ? [{ kind: "remove-sink" as const, command: `chardev-remove ${target.sinkId}` }] : []),
+		{ kind: "add-sink", command: `chardev-add null,id=${target.sinkId}` },
+		{
+			kind: "add-filter",
+			command: `object_add filter-redirector,id=${target.filterId},netdev=${target.netdev},queue=${QUEUE_OF[want]},outdev=${target.sinkId},position=head`,
+		},
+	];
+}
+
+/** `ether3=egress, ether2=none` — for messages and the CLI's report. */
+export function formatFaultChanges(changes: readonly FaultChange[]): string {
+	return changes.map((c) => `${c.port}=${c.drop ?? "none"}`).join(", ");
+}
+
+/** `dropping egress` / `dropping both ways` — for status output. */
+export function describeDrop(drop: FaultDrop): string {
+	return drop === "both" ? "dropping both ways" : `dropping ${drop}`;
+}
