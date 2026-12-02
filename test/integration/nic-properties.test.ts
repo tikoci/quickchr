@@ -63,25 +63,40 @@ async function cleanup(): Promise<void> {
 
 type Guest = { exec(command: string): Promise<{ output: string }> };
 
-/** How long a port may take to answer the monitor after boot. On linux-arm64 TCG the first
- *  monitor call right after REST came up returned empty output (CI run 46342122782); the
- *  value under test is what the port reports once it answers, so wait for an answer. */
+/** How long a port may take to answer the monitor after boot. On linux-arm64 TCG, an
+ *  `exec` in the first moments after `start()` returns can return empty output (CI run
+ *  46342122782) or fail with HTTP 400 `Session closed` (run 46773876279, attempts 1 and 2;
+ *  #374). Both came about 35 s into the test, right after boot. The value under test is
+ *  what the port reports once it answers, so wait for an answer. The monitor is a
+ *  read-only command, so repeating it is safe. quickchr's own `exec` deliberately does
+ *  not retry (#374). */
 const MONITOR_READY_MS = 60_000;
+
+/** The post-boot `/rest/execute` refusal seen on linux-arm64 TCG (#374). */
+const SESSION_CLOSED = /exec failed \(HTTP 400\):.*Session closed/;
 
 /** What RouterOS reports for one port: its rate (empty when it has none) and full-duplex. */
 async function reported(chr: Guest, ether: string): Promise<{ rate: string; fullDuplex: string }> {
 	const deadline = Date.now() + MONITOR_READY_MS;
-	let output = "";
+	let last = "";
 	for (;;) {
-		({ output } = await chr.exec(
-			`:local m [/interface/ethernet/monitor ${ether} once as-value]; :put ("rate=" . ($m->"rate") . ";full-duplex=" . ($m->"full-duplex"))`,
-		));
-		const match = /rate=([^;\n]*);full-duplex=(true|false)\b/.exec(output);
-		if (match) return { rate: match[1] ?? "", fullDuplex: match[2] ?? "" };
+		try {
+			const { output } = await chr.exec(
+				`:local m [/interface/ethernet/monitor ${ether} once as-value]; :put ("rate=" . ($m->"rate") . ";full-duplex=" . ($m->"full-duplex"))`,
+			);
+			const match = /rate=([^;\n]*);full-duplex=(true|false)\b/.exec(output);
+			if (match) return { rate: match[1] ?? "", fullDuplex: match[2] ?? "" };
+			last = `output ${JSON.stringify(output)}`;
+		} catch (e) {
+			const message = e instanceof Error ? e.message : String(e);
+			if (!SESSION_CLOSED.test(message)) throw e;
+			last = `error ${JSON.stringify(message)}`;
+			console.warn(`  ${ether}: ${message} — retrying until the monitor answers (#374)`);
+		}
 		if (Date.now() > deadline) break;
 		await Bun.sleep(1000);
 	}
-	throw new Error(`no monitor answer for ${ether} within ${MONITOR_READY_MS / 1000} s; last output ${JSON.stringify(output)}`);
+	throw new Error(`no monitor answer for ${ether} within ${MONITOR_READY_MS / 1000} s; last ${last}`);
 }
 
 async function assertPorts(chr: Guest, when: string, ports: Port[]): Promise<void> {
