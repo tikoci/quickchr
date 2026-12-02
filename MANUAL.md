@@ -1805,6 +1805,9 @@ await chr.faults();                                       // { ether3: { drop: "
   objects or chardevs those ids: a filter, or a non-null or in-use chardev, holding
   one is refused, but an unused `null` chardev named `fault<N>-sink` is taken for a
   sink left behind and removed.
+- **Don't switch a fault filter off through `monitor()`** (`qom-set … status off`).
+  quickchr then neither reports nor changes it, and on Windows QEMU's monitor stopped
+  answering after it while the link carried traffic. Clear a fault with `--fault …=none`.
 - **A foreground session (`start --fg`) holds the machine lock**, as for `--link`,
   so `--fault` from another shell is refused with `MACHINE_LOCKED` while it runs.
 - **Validated first, then applied in order**, under the machine lock, like

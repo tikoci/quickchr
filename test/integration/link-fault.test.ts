@@ -158,12 +158,17 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		expect(await lacpFrom(aCap, bMac)).toBe(both0.aHeard);
 		expect(await lacpFrom(bCap, aMac)).toBe(both0.bHeard);
 		// Switched off by hand (raw monitor): not a fault, and fault() won't touch it.
-		expect(await a.monitor("qom-set /objects/fault2 status off")).toBe("");
-		expect(await a.faults()).toEqual({});
-		await expect(a.fault("ether3", null)).rejects.toMatchObject({ code: "STATE_ERROR" });
-		await expect(a.fault("ether3", { drop: "egress" })).rejects.toMatchObject({ code: "STATE_ERROR" });
-		expect(await a.monitor("qom-set /objects/fault2 status on")).toBe("");
-		expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
+		// Not on Windows: there QEMU's monitor stopped answering right after this raw
+		// `status off` on a redirector carrying LACP (qemu.instructions.md); quickchr
+		// itself never switches status. The unit tests cover the refusal everywhere.
+		if (process.platform !== "win32") {
+			expect(await a.monitor("qom-set /objects/fault2 status off")).toBe("");
+			expect(await a.faults()).toEqual({});
+			await expect(a.fault("ether3", null)).rejects.toMatchObject({ code: "STATE_ERROR" });
+			await expect(a.fault("ether3", { drop: "egress" })).rejects.toMatchObject({ code: "STATE_ERROR" });
+			expect(await a.monitor("qom-set /objects/fault2 status on")).toBe("");
+			expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
+		}
 		await a.fault("ether3", null);
 		await until("ether3 back in both bonds after ingress/both", whole, 60_000);
 	}, bootTestTimeout({ boots: 2, extraMs: 120_000 }));

@@ -70,14 +70,6 @@ export const MONITOR_FAST_QUERY_TIMEOUT_MS = 5000;
 export const MONITOR_SAVEVM_TIMEOUT_MS = 120_000;
 export const MONITOR_LOADVM_TIMEOUT_MS = 120_000;
 export const MONITOR_DELVM_TIMEOUT_MS = 60_000;
-/** Per-command budget for a `fault()` / `faults()` session (#369). Each command is a
- *  millisecond-scale filter change or read, but the windows-x86 TCG leg twice gave no
- *  prompt at all within 5 s right after a two-way drop was lifted, while two CHRs
- *  renegotiated LACP (runs 46782987405, 46784568862). On an idle CHR on the same runner,
- *  102 back-to-back monitor connections and sessions all answered within 10 ms, including
- *  after that filter change (probe run 46794639948). That points at a loaded main loop,
- *  the pattern above, not at the connection. */
-export const MONITOR_FAULT_TIMEOUT_MS = 30_000;
 
 /** Strip ANSI escapes and the monitor's per-character command echo, leaving
  *  just the response body. The echo hid real errors from callers: QEMU renders

@@ -268,6 +268,15 @@ from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPO
   (QEMU 11.1.2, KVM, CHR 7.25.2): the capture held the LACPDUs the guest sent into an
   egress drop, and none of the peer's under an ingress drop
   (`test/integration/link-fault.test.ts`).
+- **Windows: the monitor stopped answering after a raw `status off` on a live redirector.**
+  On windows-latest (QEMU 11.1.0, TCG, `listen-connect` links, two CHRs with an LACP bond),
+  `qom-set /objects/fault2 status off` on a `queue=all` blackhole succeeded, and so did the
+  next monitor session. The connection after that was accepted but got no prompt within
+  5 s, nor within 30 s, in 3 of 3 runs (46782987405, 46784568862, 46795212755). The same
+  runs passed when the drop was lifted with `object_del`. A probe on an idle CHR with no
+  traffic on the link saw no hang, including after `status off` (102 connections, all
+  under 10 ms; run 46794639948). The mechanism is unknown. quickchr never sets `status`
+  on its fault filters, and `link-fault.test.ts` skips this step on Windows.
 - **`info network` doesn't show carrier.** After `set_link <id> off` its netdev line is
   unchanged (QEMU 11.1.2), so HMP has no read-back for link state.
 - **A `filter-redirector` loop is QEMU's only per-frame hook.** `outdev` writes each frame to
