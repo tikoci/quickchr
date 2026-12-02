@@ -150,6 +150,13 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		await a.fault("ether3", { drop: "both" });
 		expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
 		expect(await carrier(a, "ether3")).toBe(true);
+		// Switched off by hand (raw monitor): not a fault, and fault() won't touch it.
+		expect(await a.monitor("qom-set /objects/fault2 status off")).toBe("");
+		expect(await a.faults()).toEqual({});
+		await expect(a.fault("ether3", null)).rejects.toMatchObject({ code: "STATE_ERROR" });
+		await expect(a.fault("ether3", { drop: "egress" })).rejects.toMatchObject({ code: "STATE_ERROR" });
+		expect(await a.monitor("qom-set /objects/fault2 status on")).toBe("");
+		expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
 		await a.fault("ether3", null);
 		await until("ether3 back in both bonds after ingress/both", whole, 60_000);
 	}, bootTestTimeout({ boots: 2, extraMs: 120_000 }));

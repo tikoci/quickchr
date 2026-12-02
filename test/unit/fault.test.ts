@@ -421,7 +421,7 @@ describe("ChrInstance.fault() without a guest", () => {
 		try {
 			const instance = instanceOf("fault-sink-kept");
 			await instance.fault("ether2", { drop: "both" });
-			await expect(instance.fault("ether2", null)).rejects.toThrow(/The drop on ether2 is cleared; only its sink chardev fault1-sink is left/);
+			await expect(instance.fault("ether2", null)).rejects.toThrow(/The drop on ether2 is cleared; only its sink chardev fault1-sink is left, and the next fault\(\) on ether2 tries to remove it again/);
 			expect(qemu.filters.size).toBe(0);
 			expect(await instance.faults()).toEqual({});
 			keepSink = false;
@@ -449,6 +449,30 @@ describe("ChrInstance.fault() without a guest", () => {
 			await expect(instance.fault("ether3", { drop: "egress" })).rejects.toThrow(`chardev "fault2-sink" (chardev-socket) that quickchr did not create`);
 			expect(qemu.commands.filter((c) => c !== "info network" && c !== "qom-list /chardevs")).toEqual([]);
 			expect(qemu.filters.get("fault1")?.type).toBe("filter-dump");
+		} finally {
+			await closeServer(qemu.server);
+		}
+	});
+
+	test("faults() rereads the filters around the chardevs until both reads agree", async () => {
+		if (process.platform === "win32") return;
+		const state = running("fault-reread");
+		let reads = 0;
+		let unstable = false;
+		const qemu = await fakeQemu(state.machineDir, (command) => {
+			if (command !== "info network") return undefined;
+			reads++;
+			if (unstable) return `changed ${reads}`;
+			return reads === 1 ? "filters:" : undefined; // the first read differs from the second
+		});
+		try {
+			const instance = instanceOf("fault-reread");
+			qemu.filters.set("fault1", { type: "filter-redirector", netdev: "net1", queue: "tx", outdev: "fault1-sink" });
+			qemu.chardevs.set("fault1-sink", "chardev-null");
+			expect(await instance.faults()).toEqual({ ether2: { drop: "ingress" } });
+			expect(qemu.commands).toEqual(["info network", "qom-list /chardevs", "info network", "info network", "qom-list /chardevs", "info network"]);
+			unstable = true;
+			await expect(instance.faults()).rejects.toThrow(/kept changing while they were read \(5 attempts\)/);
 		} finally {
 			await closeServer(qemu.server);
 		}

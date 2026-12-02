@@ -1130,7 +1130,7 @@ export async function applyFaultChanges(state: MachineState, changes: readonly F
 
 /** Why a fault step failed, and where that leaves the port. A filter QEMU refused after
  *  its sink was added gets the sink removed again, best-effort: if QEMU refuses that too,
- *  the message names the sink left behind, and the next `fault()` on the port removes it. */
+ *  the message names the sink left behind, and the next `fault()` on the port tries again. */
 async function faultStepRefusal(
 	step: FaultStep,
 	reply: string,
@@ -1150,11 +1150,11 @@ async function faultStepRefusal(
 			}
 			return undo === ""
 				? `${refused}. ${now}; its sink chardev was removed again`
-				: `${refused}. ${now}, but removing its sink chardev ${target.sinkId} failed too (${undo}); the next fault() on ${target.port} removes it`;
+				: `${refused}. ${now}, but removing its sink chardev ${target.sinkId} failed too (${undo}); the next fault() on ${target.port} tries to remove it again`;
 		}
 		case "remove-sink":
 			if (target.drop === null) {
-				return `${refused}. The drop on ${target.port} is cleared; only its sink chardev ${target.sinkId} is left, and the next fault() on ${target.port} removes it`;
+				return `${refused}. The drop on ${target.port} is cleared; only its sink chardev ${target.sinkId} is left, and the next fault() on ${target.port} tries to remove it again`;
 			}
 			return `${refused}. ${now}`;
 		default:
@@ -1178,10 +1178,12 @@ function faultFailureMessage(
 	return parts.join(" ");
 }
 
-/** The faults quickchr has in place now, by port (#369), from one `info network`: a
- *  single monitor command, so every port is read at the same instant. It takes no lock,
- *  so a batch being applied at that instant can show its first ports changed and not
- *  the rest. A filter with a fault id that quickchr did not create, or one switched off
+const FAULT_READ_ATTEMPTS = 5;
+
+/** The faults quickchr has in place now, by port (#369), from `info network` (every
+ *  port at one instant) checked against `qom-list /chardevs`, with the filters read on
+ *  both sides of the chardevs and retried until they agree. It takes no lock, so a batch
+ *  being applied at that moment can show its first ports changed and not the rest. A filter with a fault id that quickchr did not create, or one switched off
  *  outside `fault()`, is not reported. Read from
  *  the machine's current record, so it follows a restart made elsewhere; a handle
  *  whose machine was removed (or replaced) is `MACHINE_NOT_FOUND`. */
@@ -1197,8 +1199,19 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — it has no faults to read.`);
 	}
 	const hmp = (command: string) => monitorCommand(fresh.machineDir, command, undefined, fresh.portBase, { requirePrompt: true });
-	const filters = parseFilters(await hmp(FAULT_SNAPSHOT_COMMAND));
-	const chardevs = parseChardevList(await hmp(CHARDEV_LIST_COMMAND));
+	// Filters and chardevs are two commands. Read the filters on both sides of the
+	// chardevs and keep the pair only when they agree, so a batch applied in between
+	// can't combine one port's old filter with its new sink state.
+	let pair: { filters: Map<string, FilterInfo>; chardevs: Map<string, string> } | undefined;
+	for (let attempt = 0; attempt < FAULT_READ_ATTEMPTS && !pair; attempt++) {
+		const before = await hmp(FAULT_SNAPSHOT_COMMAND);
+		const chardevReply = await hmp(CHARDEV_LIST_COMMAND);
+		if (before === await hmp(FAULT_SNAPSHOT_COMMAND)) pair = { filters: parseFilters(before), chardevs: parseChardevList(chardevReply) };
+	}
+	if (!pair) {
+		throw new QuickCHRError("PROCESS_FAILED", `QEMU's filters on "${state.name}" kept changing while they were read (${FAULT_READ_ATTEMPTS} attempts); try again.`);
+	}
+	const { filters, chardevs } = pair;
 	const out: Record<string, NicFault> = {};
 	for (const [i, nic] of fresh.networks.entries()) {
 		const inPlace = faultInPlace({ netdev: nic.id, ...faultIds(nic.id) }, filters, chardevs);
