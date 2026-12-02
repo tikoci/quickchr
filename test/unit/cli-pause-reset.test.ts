@@ -189,8 +189,15 @@ describe("reset options (mocked QuickCHR boundary)", () => {
 			state: { name: "lab", version: "7.24.5", arch: "x86", status: "running", pid: 4242 },
 			reset: async (opts: unknown) => { seen.push(opts); },
 		}) as never);
-		await cmdReset(["lab", "-T", "15"]);
-		await cmdReset(["lab", "--no-wait"]);
+		const origTimeoutExtra = process.env.QUICKCHR_TIMEOUT_EXTRA;
+		process.env.QUICKCHR_TIMEOUT_EXTRA = "0";
+		try {
+			await cmdReset(["lab", "-T", "15"]);
+			await cmdReset(["lab", "--no-wait"]);
+		} finally {
+			if (origTimeoutExtra === undefined) delete process.env.QUICKCHR_TIMEOUT_EXTRA;
+			else process.env.QUICKCHR_TIMEOUT_EXTRA = origTimeoutExtra;
+		}
 		expect(seen).toEqual([{ wait: true, timeoutExtra: 15_000 }, { wait: false, timeoutExtra: 0 }]);
 		let called = false;
 		spyOn(QuickCHR, "get").mockImplementation(() => ({ name: "lab", state: { name: "lab" }, reset: async () => { called = true; } }) as never);

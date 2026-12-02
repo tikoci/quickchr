@@ -1006,7 +1006,9 @@ export interface ChrInstance {
 	continue(options?: ContinueOptions): Promise<void>;
 	/** Pause the guest in place (monitor `stop`) and set the `paused` marker. QEMU,
 	 *  its sockets and the NICs' carrier stay up, so a link peer sees a hung box, not
-	 *  a cable pull. The guest clock stops too, so RouterOS never sees the hang.
+	 *  a cable pull. The guest clock stops too, so on Linux/KVM RouterOS never sees
+	 *  the hang; on macOS/HVF a first pause over ~10 s after a boot can make it
+	 *  reboot on resume (MANUAL.md, #377).
 	 *  Resume with `continue()`. Idempotent: an already-paused guest only gets the
 	 *  marker. While paused, `rest()`, `exec()` and `qga()` throw `MACHINE_PAUSED`.
 	 *  Throws `MACHINE_STOPPED` when QEMU is gone. */

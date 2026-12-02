@@ -1566,8 +1566,11 @@ Two in-process faults for lab topologies, researched in #364: a guest that hangs
 while its NICs keep carrier (a hung switch), and a power cycle that keeps QEMU.
 
 - **`pause()` is monitor `stop`, not SIGSTOP.** `stop` freezes the guest clock, so
-  RouterOS never sees the hang and its watchdog cannot reboot it; the monitor and
-  QGA keep answering; and it works the same on Windows. SIGSTOP is a different
+  on Linux/KVM RouterOS never sees the hang and its watchdog cannot reboot it (on
+  macOS/HVF a long *first* pause after a boot can still reboot it on resume; see
+  MANUAL.md and #377); the monitor keeps answering and the QGA chardev socket still
+  accepts connections, though the paused agent cannot reply; and it works the same
+  on Windows. SIGSTOP is a different
   fault (a hang the watchdog ends with a reboot) and is not offered.
 - **`paused` is its own marker, not `frozen`.** `frozen` means QEMU was launched
   with `-S` and a gdbstub and the guest never booted; `paused` means a booted guest

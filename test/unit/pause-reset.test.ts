@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:net";
 import { buildAndSpawnQemu, QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
@@ -17,7 +18,8 @@ import type { MachineState } from "../../src/lib/types.ts";
  * rule as continue.test.ts).
  */
 
-const TEST_DIR = join(import.meta.dir, ".tmp-pause-reset");
+// Under tmpdir(): the fake monitor binds a Unix socket, which FUSE checkouts reject.
+const TEST_DIR = join(tmpdir(), "quickchr-tmp-pause-reset");
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 const POSIX = process.platform !== "win32";
 
