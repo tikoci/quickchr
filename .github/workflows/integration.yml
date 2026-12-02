@@ -416,8 +416,9 @@ jobs:
             [ "$budget" = "standard" ] && [ -z "$FILTER" ] && timeout=70
             # `long`: a full suite that runs on TCG every time — sized from the
             # measured suite plus `start-stop`'s ~486 s, not open-ended. Raised
-            # 75 → 85 after #340/#341 added ~3.5 min of files (ci.instructions.md).
-            [ "$budget" = "long" ] && timeout=85
+            # 75 → 85 after #340/#341 added ~3.5 min of files, then 85 → 100 when
+            # four files landed on 2026-12-01 adding ~10 min (#374, ci.instructions.md).
+            [ "$budget" = "long" ] && timeout=100
             if [ "$budget" = "extended" ]; then
               if [ "$smoke" = "true" ] || [ -n "$FILTER" ]; then timeout=90; else timeout=300; fi
             fi

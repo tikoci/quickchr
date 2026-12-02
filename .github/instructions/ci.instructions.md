@@ -728,8 +728,8 @@ Inputs split into **platforms** (where), **targets** (which RouterOS), **modes**
 | Platform id | Runner | CHR arch | Accel | Full-suite timeout |
 |-------------|--------|----------|-------|--------------------|
 | `linux-x86` | ubuntu-latest | x86 | KVM | 60 min |
-| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 85 min |
-| `macos-arm64` | macos-15 | arm64 | **TCG** | 85 min |
+| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 100 min |
+| `macos-arm64` | macos-15 | arm64 | **TCG** | 100 min |
 | `macos-x86` | macos-15-intel | x86 | **HVF** | 300 min (90 with `tcg-smoke`/`test-filter`) |
 | `windows-x86` | windows-latest | x86 | TCG | 300 min (90 with `tcg-smoke`/`test-filter`) |
 
@@ -758,7 +758,7 @@ Re-run the probe
 
 **`linux-arm64` is a TCG leg.** It read "KVM if available" until 2026-10-22, but every
 `main.yml` run from 2026-09-20 on detected `tcg` (12 of 12). Its `long` budget class
-(now 85 min job / 75 min test step) exists because the full TCG suite outgrew the 50 min
+(now 100 min job / 90 min test step) exists because the full TCG suite outgrew the 50 min
 standard step once #189 added `restart-timeout.test.ts`: the last file, `start-stop`,
 needs about 488 s and was cut to a 457 s cap (#151). `long` is a measured size, not
 headroom for hangs. Re-measure before adding another slow file to the suite, and
@@ -773,6 +773,18 @@ ran had passed. The other files took about 3,120 s on that run, so the 75 min st
 `start-stop` about 1,065 s. #338 then added `capture` (three boots; 115 s under x86 TCG
 on the local host, 67 s under KVM), so expect about 950 s left there; re-measure on the first
 `main` run after it lands.
+
+It was 85/75 until #374. Four files landed on 2026-12-01 without a re-measure:
+`capture` (~117 s under TCG), `credential-files` (~139 s), `listen-connect-reconnect`
+(~253 s) and `link-fault` (~89 s), about 10 min together. The files before `start-stop`
+took 52.1 min on the green run of 2026-11-30 (`6c566d2`, run 46511352088) and 62.6 min
+(3,754 s) on `caf29a1`
+(run 46819777394, attempt 2). The watchdog keeps 5 min of the step back as a forensic
+reserve, so `start-stop` got a 445 s cap and was killed; every file that ran had passed.
+Every rerun at that commit would have failed the same way. At 90 min the same file
+times leave `start-stop` about 1,345 s, roughly 14 min beyond what it needs. At the
+past week's rate of growth that is about a week of new files, so re-measure before
+each new boot-heavy file, as the rule above says.
 
 **`linux-x86`'s `standard` full suite is 60 min step / 70 min job** (it was 50/60 until
 #361). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving
