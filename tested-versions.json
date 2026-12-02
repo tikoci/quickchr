@@ -424,9 +424,9 @@
 	},
 	"7.25.2": {
 		"linux-arm64": {
-			"conclusion": "fail",
-			"date": "2026-12-02T17:51:16.775Z",
-			"run_id": "46819777394"
+			"conclusion": "pass",
+			"date": "2026-12-02T19:28:54.243Z",
+			"run_id": "46937959753"
 		},
 		"linux-x86": {
 			"conclusion": "pass",
