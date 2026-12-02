@@ -45,7 +45,7 @@ const SET_ONLY_FLAGS = [
 	"device-mode", "device-mode-enable", "device-mode-disable",
 	"qemu-arg", "clear-qemu-args",
 	"receive", "no-receive",
-	"link", "capture",
+	"link", "capture", "fault",
 ] as const;
 
 export const ADD_FLAGS: readonly string[] = CREATE_FLAGS;
@@ -90,8 +90,8 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"qemu-arg",
 	// exec / qga / console
 	"via", "user", "password", "timeout", "path", "data", "script",
-	// set --license / --package / --receive / --link / --capture
-	"account", "account-file", "password-file", "level", "package", "no-receive", "link", "capture",
+	// set --license / --package / --receive / --link / --capture / --fault
+	"account", "account-file", "password-file", "level", "package", "no-receive", "link", "capture", "fault",
 	// networks sockets create
 	"mode", "port", "group",
 	// completions / logs
@@ -141,7 +141,7 @@ export function identityFlagError(argv: readonly string[]): string | undefined {
 }
 
 /** Every occurrence of a repeatable `<port>=<state>` flag, in order, read from the raw
- *  arguments: `--link` (#334) and `--capture` (#338).
+ *  arguments: `--link` (#334), `--capture` (#338) and `--fault` (#369).
  *
  *  `parseFlags` merges repeats, and a bare occurrence (`true`) or `--no-<flag>` (`false`)
  *  is overwritten by any later valued one — so `--link ether2 --link --link ether3=up`
@@ -150,9 +150,13 @@ export function identityFlagError(argv: readonly string[]): string | undefined {
  *  next argument unless it starts with `--`. Stops at `--`. */
 export function portAssignmentFlagValues(
 	argv: readonly string[],
-	name: "link" | "capture",
+	name: "link" | "capture" | "fault",
 ): { values: string[]; error?: string | undefined } {
-	const example = name === "link" ? { form: "<port>=up|down", sample: "ether2=down", up: "ether2=up" } : { form: "<port>=on|off", sample: "ether2=on", up: "ether2=on" };
+	const example = {
+		link: { form: "<port>=up|down", sample: "ether2=down", up: "ether2=up" },
+		capture: { form: "<port>=on|off", sample: "ether2=on", up: "ether2=on" },
+		fault: { form: "<port>=egress|ingress|both|none", sample: "ether3=egress", up: "ether3=none" },
+	}[name];
 	const values: string[] = [];
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];

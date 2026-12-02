@@ -13,7 +13,7 @@
 
 import { closeSync, mkdirSync, openSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { normalizePort, portIndex } from "./link.ts";
+import { nicForPort, normalizePort } from "./link.ts";
 import type { CaptureState, NetworkConfig, NicCaptureOptions } from "./types.ts";
 import { QuickCHRError } from "./types.ts";
 
@@ -314,14 +314,7 @@ export function resolveCaptureTargets(
 	machine: string,
 ): CaptureTarget[] {
 	return changes.map((change) => {
-		const index = portIndex(change.port);
-		const nic = networks[index];
-		if (!nic) {
-			const have = networks.length === 0
-				? "it has no quickchr NICs"
-				: `it has ${networks.length} quickchr NIC${networks.length === 1 ? "" : "s"} (ether1${networks.length > 1 ? `–ether${networks.length}` : ""})`;
-			throw new QuickCHRError("INVALID_ARGUMENT", `Machine "${machine}" has no ${change.port}: ${have}.`);
-		}
+		const nic = nicForPort(change.port, networks, machine);
 		if (!nic.capture) {
 			throw new QuickCHRError(
 				"INVALID_ARGUMENT",

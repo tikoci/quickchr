@@ -650,6 +650,8 @@ flags that were asked for so it can be run as given.
 | `--receive <spec>` | Reserve a guest→host receive port (repeatable). Running or stopped; no restart. §7 "Receive slots". |
 | `--no-receive <name>` | Drop a receive slot by name (repeatable). Applied before `--receive`. |
 | `--link <etherN>=up\|down` | Drop or restore carrier on this machine's own NIC (repeatable). Running only; not combinable with the other flags. §7 "Link state". |
+| `--capture <etherN>=on\|off` | Switch packet capture on a NIC created with `capture` (repeatable). Running only; not combinable with the other flags. §7 "Packet capture". |
+| `--fault <etherN>=egress\|ingress\|both\|none` | Drop every frame one way (or both) on this machine's NIC, with carrier kept up; `none` clears it (repeatable). Running only; not combinable with the other flags. §7 "Faults that keep carrier". |
 
 **Device-mode restarts the machine.** RouterOS only applies a device-mode change
 across a power cycle, and quickchr owns the power button — which is why this lives
@@ -1158,7 +1160,7 @@ redact before logging or attaching to bug reports.
 | `installDeps` | boolean | — | **Deprecated, ignored.** Never installed anything; run `quickchr doctor` for install hints |
 | `dryRun` | boolean | `false` | Print QEMU command and exit |
 | `timeoutExtra` | number | `0` | Extra **milliseconds** added to boot timeout |
-| `qemuArgs` | string[] | — | Extra QEMU argv elements, one entry each, appended verbatim last. Recorded by `add()`; a `start()` value replaces stored args for that boot only |
+| `qemuArgs` | string[] | — | Extra QEMU argv elements, one entry each, appended verbatim last. Recorded by `add()`; a `start()` value replaces stored args for that boot only. `[]` means not given, so the stored args are used; `set --clear-qemu-args` drops them (#370) |
 | `frozen` | boolean | `false` | Boot frozen at reset with a gdbstub; resume with `continue()`. Refused with provisioning or `background: false` |
 | `onProgress` | `(msg) => void` | `console.log` | `[debug]` lines only when `QUICKCHR_DEBUG=1` |
 
@@ -1650,6 +1652,9 @@ quickchr list sw1 --json | jq .captures    # { "ether2": "/…/caps/sw1-ether2-2
 
 What a capture shows, and doesn't:
 
+- **A NIC with a fault (`--fault`) captures from the guest's side of it**: what
+  the guest sent, dropped or not, and only what actually reached it. Capture the
+  far end to see what crossed.
 - **A NIC whose link is down captures nothing**, in either direction: QEMU drops
   the frame before the filter. A silent member (`set --link etherN=down`) shows
   in its far end's capture, where its peer's frames keep going out.
@@ -1751,6 +1756,65 @@ await chr.link({ ether2: "up", ether3: "down" });
   session (`start --fg`) holds the machine lock, as for `--receive`.
 
 `examples/mlag/` uses both forms for its cable pulls and silent members.
+
+### Faults that keep carrier (`set --fault`, `fault()`)
+
+Drop every frame one way, or both ways, on a running machine's own NIC while
+carrier stays up on both ends: a half-failed optic or SFP. `--link` can't make
+that fault, because it drops carrier. It is QEMU's `filter-redirector` into a
+`null` chardev, added and removed over the monitor, with no root, helper
+process or reboot:
+
+```sh
+quickchr set lab-a --fault ether3=egress                  # frames lab-a sends on ether3 vanish
+quickchr list lab-a                                       # Fault: ether3 dropping egress (carrier untouched)
+quickchr set lab-a --fault ether3=both --fault ether2=ingress
+quickchr set lab-a --fault ether3=none --fault ether2=none  # clear
+```
+
+```ts
+await chr.fault("ether3", { drop: "egress" });
+await chr.fault({ ether3: { drop: "both" }, ether2: null }); // null clears
+await chr.faults();                                       // { ether3: { drop: "both" } }
+```
+
+- **Directions are named from the guest.** `egress` is what this machine sends
+  on the port, `ingress` what is delivered to it, `both` is both. Ports are
+  `etherN`, as for `--link`.
+- **Nothing tells either end.** Both keep `running=yes`, RouterOS logs nothing,
+  and only protocol timeouts notice. With an egress drop on one member of an
+  802.3ad bond (`lacp-rate=1sec`), the far end took the member out of its bond
+  within 3–8 s (local KVM and CI runners), and the near end followed a few seconds
+  later once the far end's LACPDUs reported it out of sync. Clearing the drop
+  brought both back within about 2 s.
+- **All or nothing.** Every frame in that direction is dropped. QEMU can't drop
+  a percentage, delay or rate-limit frames on its own (`test/lab/link-impairment/REPORT.md`).
+- **After an `ingress` or `both` drop is cleared**, the first few frames can
+  still be lost while the peer re-resolves ARP: its requests went unanswered
+  during the drop.
+- **Changes are in place.** Setting a port to what it has is a no-op, and a
+  change of direction switches the same filter, so frames don't get through in
+  between. `list <m>` (and `faults` in `list <m> --json`) reads them back from QEMU.
+- **Runtime only.** Nothing is saved. A new QEMU launch (`start`, or a
+  device-mode power cycle) starts with no fault; a guest reboot inside the same
+  QEMU keeps it. `--fault` can't be combined with the other `set` flags.
+- **A capture on the same NIC shows the guest's side** (§ "Packet capture"):
+  what the guest sent, dropped or not, and only what reached it.
+- **`fault<N>` and `fault<N>-sink` are quickchr's names** for the filter and the
+  sink chardev on the N+1th NIC (`ether2` is `fault1`). Don't give `--qemu-arg`
+  objects or chardevs those ids: a filter, or a non-null or in-use chardev, holding
+  one is refused, but an unused `null` chardev named `fault<N>-sink` is taken for a
+  sink left behind and removed.
+- **Don't switch a fault filter off through `monitor()`** (`qom-set … status off`).
+  quickchr then neither reports nor changes it, and on Windows QEMU's monitor stopped
+  answering after it while the link carried traffic. Clear a fault with `--fault …=none`.
+- **A foreground session (`start --fg`) holds the machine lock**, as for `--link`,
+  so `--fault` from another shell is refused with `MACHINE_LOCKED` while it runs.
+- **Validated first, then applied in order**, under the machine lock, like
+  `--link`. A failure stops the batch and names the ports already changed. If
+  QEMU refuses part of one port's setup, quickchr tries to undo the rest. If QEMU
+  refuses that too, the error names what was left, and the next `--fault` on that
+  port tries to remove it again.
 
 ### Named L2 sockets
 

@@ -96,6 +96,16 @@ export type LinkState = "up" | "down";
 /** Packet-capture state of a NIC's filter (#338): recording or paused. */
 export type CaptureState = "on" | "off";
 
+/** Which way `ChrInstance.fault()` drops frames on a NIC (#369), named from the guest:
+ *  `egress` is what the guest sends, `ingress` what is delivered to it. */
+export type FaultDrop = "egress" | "ingress" | "both";
+
+/** A fault on one NIC (#369): every frame in the given direction is dropped while
+ *  carrier stays up on both ends — a half-failed optic, which `link()` can't make. */
+export interface NicFault {
+	drop: FaultDrop;
+}
+
 /** Packet capture on one NIC (#338): QEMU's `filter-dump` writes every frame that
  *  crosses the NIC, both directions and full frames, to a libpcap file. Set when the
  *  machine is created and persisted; every QEMU start creates the filter and a new file.
@@ -666,6 +676,10 @@ export interface StartOptions {
 	 *  with the same id). When `start()` creates the machine, the value is both
 	 *  used for that boot and recorded, like every other creation option.
 	 *
+	 *  An empty array means "not given", like `undefined`: `start({ qemuArgs: [] })`
+	 *  on an existing machine boots with its stored args. To drop them, use
+	 *  `quickchr set <m> --clear-qemu-args` (#370).
+	 *
 	 *  Ordering is load-bearing: passthrough goes last, so conflicting QEMU options
 	 *  resolve last-wins (e.g. a duplicate `-M pc,...` merges over quickchr's `-M pc`).
 	 *  A bad element surfaces as `SPAWN_FAILED` with the QEMU log tail. */
@@ -1041,6 +1055,43 @@ export interface ChrInstance {
 	 */
 	capture(port: string, state: CaptureState): Promise<void>;
 	capture(changes: Readonly<Record<string, CaptureState>>): Promise<void>;
+	/** Drop every frame one way (or both) on this machine's NIC while carrier stays up
+	 *  on both ends (#369) — a half-failed optic, which `link()` can't make since it drops
+	 *  carrier. QEMU `filter-redirector` into a `null` chardev, added and removed at run
+	 *  time over HMP; no root, external process or reboot.
+	 *
+	 *  `port` is `etherN`, as for `link()`. `drop` is named from the guest: `egress` is
+	 *  what it sends, `ingress` what is delivered to it, `both` is both. `null` clears the
+	 *  port. Setting a port to what it already has is a no-op, and a change of direction
+	 *  switches the filter in place, with no moment where frames get through.
+	 *
+	 *  - Neither end logs anything and both keep `running=yes`; only protocol timeouts
+	 *    notice. An 802.3ad member whose egress is dropped leaves the far end's bond in
+	 *    about 4–8 s, and the near end's a few seconds later (RouterOS 7.25.2).
+	 *  - After an `ingress` or `both` drop is cleared the first frames can still be lost
+	 *    while the peer re-resolves ARP: its requests went unanswered during the drop.
+	 *  - A capture (#338) on the same NIC is the guest's view: it shows the frames the
+	 *    guest sent, dropped or not, and not the ones dropped before reaching it.
+	 *  - Nothing is recorded: a new QEMU launch (start, or a device-mode power cycle)
+	 *    starts with no fault. A guest reboot inside the same QEMU keeps it.
+	 *
+	 *  The batch form validates every port first, then applies them in order under the
+	 *  machine lock; a failure stops the batch and names the ports already changed. If
+	 *  QEMU refuses part of a port's setup, quickchr tries to undo the rest, and names
+	 *  anything it couldn't remove. Throws `INVALID_ARGUMENT`
+	 *  for a bad port or fault, `MACHINE_STOPPED` when QEMU is not running,
+	 *  `PROCESS_FAILED` when QEMU refuses.
+	 *  @example
+	 *  await chr.fault("ether3", { drop: "egress" });
+	 *  await chr.fault({ ether2: { drop: "both" }, ether3: null });
+	 */
+	fault(port: string, fault: NicFault | null): Promise<void>;
+	fault(changes: Readonly<Record<string, NicFault | null>>): Promise<void>;
+	/** The faults in place now, by port (`{ ether3: { drop: "egress" } }`), read from
+	 *  QEMU. Ports without one are left out. Throws `MACHINE_STOPPED` when QEMU is not
+	 *  running, and `MACHINE_NOT_FOUND` when the machine was removed (or removed and
+	 *  created again) since this handle was made. */
+	faults(): Promise<Record<string, NicFault>>;
 	/** The capture file of each capturing NIC's latest QEMU start, by port
 	 *  (`{ ether2: "/…/captures/ether2-20261201T160641Z.pcap" }`). Read from the
 	 *  machine's record, so it follows a restart made elsewhere. Empty when no NIC

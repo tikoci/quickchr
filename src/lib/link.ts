@@ -104,25 +104,25 @@ export function parseLinkAssignments(values: readonly string[]): Record<string, 
 	return out;
 }
 
-/** Map each change to the netdev of the quickchr NIC at that position: `etherN` is
- *  `networks[N-1]`. A port past the last quickchr NIC is refused — QEMU passthrough
- *  NICs from `qemuArgs` are not quickchr's to address. */
+/** The quickchr NIC a normalized `etherN` names: `networks[N-1]`. A port past the last
+ *  quickchr NIC is refused — QEMU passthrough NICs from `qemuArgs` are not quickchr's
+ *  to address. Shared by `link()`, `capture()` (#338) and `fault()` (#369). */
+export function nicForPort(port: string, networks: readonly NetworkConfig[], machine: string): NetworkConfig {
+	const nic = networks[portIndex(port)];
+	if (nic) return nic;
+	const have = networks.length === 0
+		? "it has no quickchr NICs"
+		: `it has ${networks.length} quickchr NIC${networks.length === 1 ? "" : "s"} (ether1${networks.length > 1 ? `–ether${networks.length}` : ""})`;
+	throw new QuickCHRError("INVALID_ARGUMENT", `Machine "${machine}" has no ${port}: ${have}.`);
+}
+
+/** Map each change to the netdev of the quickchr NIC at that position. */
 export function resolveLinkTargets(
 	changes: readonly LinkChange[],
 	networks: readonly NetworkConfig[],
 	machine: string,
 ): LinkTarget[] {
-	return changes.map((change) => {
-		const index = portIndex(change.port);
-		const nic = networks[index];
-		if (!nic) {
-			const have = networks.length === 0
-				? "it has no quickchr NICs"
-				: `it has ${networks.length} quickchr NIC${networks.length === 1 ? "" : "s"} (ether1${networks.length > 1 ? `–ether${networks.length}` : ""})`;
-			throw new QuickCHRError("INVALID_ARGUMENT", `Machine "${machine}" has no ${change.port}: ${have}.`);
-		}
-		return { ...change, netdev: nic.id };
-	});
+	return changes.map((change) => ({ ...change, netdev: nicForPort(change.port, networks, machine).id }));
 }
 
 /** The HMP command for one target. */

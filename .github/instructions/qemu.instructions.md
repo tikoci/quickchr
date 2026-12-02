@@ -239,7 +239,46 @@ from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPO
   and QEMU logs nothing. `status` and `queue` switch it at run time. It is 100 % or nothing.
   Give each filter its own `null` chardev with a unique id: QEMU 11.1.2 refuses a second
   redirector on a chardev already in use. One port's both-ways blackhole needs only one
-  filter and sink (`queue=all`).
+  filter and sink (`queue=all`). quickchr exposes it as `fault()` / `set --fault` (#369):
+  `chardev-add null,id=fault<N>-sink`, then
+  `object_add filter-redirector,id=fault<N>,netdev=net<N>,queue=rx|tx|all,outdev=fault<N>-sink,position=head`,
+  with direction changes done by `qom-set /objects/fault<N> queue …`, and clearing by
+  `object_del` and then `chardev-remove`.
+- **HMP replies for the filter and chardev commands** (QEMU 11.1.2): success is an empty
+  reply for `chardev-add`, `object_add`, `qom-set`, `object_del` and `chardev-remove`.
+  Refusals are one `Error: …` line: a duplicate id is `attempt to add duplicate property
+  '<id>' to object (type 'container')` (chardevs and objects have separate namespaces);
+  an unknown netdev is `Parameter 'netdev' expects a network backend id`; removing a
+  chardev a filter still uses is `Chardev '<id>' is busy`; a missing one is `Chardev
+  '<id>' not found` or `object '<id>' not found`. `qom-get /objects/<id> queue` prints the
+  value as JSON (`"rx"`), or `Device '/objects/<id>' not found`. `qom-list /objects`
+  and `qom-list /chardevs` print `<id> (child<filter-redirector>)` /
+  `<id> (child<chardev-null>)` lines. `info network` prints every property of each filter
+  under its netdev's `filters:` line (`  - fault1: type=filter-redirector,vnet_hdr_support=false,indev=,outdev=fault1-sink,position=head,status=on,insert=behind,netdev=net1,queue=all`),
+  so one command reads every port's state at one instant. quickchr's `fault()` and
+  `faults()` use it: one monitor command can't interleave with commands from another
+  connection, though a batch of several commands from another connection can be seen
+  half-applied.
+- **Filter order: the head is the wire side.** QEMU walks a netdev's filters head to tail
+  for frames delivered to the guest and tail to head for frames the guest sends.
+  `info network` lists each netdev's filters in chain order, with `position=` and
+  `queue=`. Filters from `-object` exist before any `object_add`, which appends at the tail
+  unless given `position=head` (or `position=id=<filter>,insert=before|behind`). Measured
+  with a boot `filter-dump` and an `object_add`ed `position=head` blackhole on one NIC
+  (QEMU 11.1.2, KVM, CHR 7.25.2): the capture held the LACPDUs the guest sent into an
+  egress drop, and none of the peer's under an ingress drop
+  (`test/integration/link-fault.test.ts`).
+- **Windows: the monitor stopped answering after a raw `status off` on a live redirector.**
+  On windows-latest (QEMU 11.1.0, TCG, `listen-connect` links, two CHRs with an LACP bond),
+  `qom-set /objects/fault2 status off` on a `queue=all` blackhole succeeded, and so did the
+  next monitor session. The connection after that was accepted but got no prompt within
+  5 s, nor within 30 s, in 3 of 3 runs (46782987405, 46784568862, 46795212755). The same
+  runs passed when the drop was lifted with `object_del`. A probe on an idle CHR with no
+  traffic on the link saw no hang, including after `status off` (102 connections, all
+  under 10 ms; run 46794639948). The mechanism is unknown. quickchr never sets `status`
+  on its fault filters, and `link-fault.test.ts` skips this step on Windows.
+- **`info network` doesn't show carrier.** After `set_link <id> off` its netdev line is
+  unchanged (QEMU 11.1.2), so HMP has no read-back for link state.
 - **A `filter-redirector` loop is QEMU's only per-frame hook.** `outdev` writes each frame to
   a socket chardev (4-byte big-endian length + frame, the `stream` netdev framing) and
   consumes it; `indev` reads frames back and sends them on from the filter's position. Use
