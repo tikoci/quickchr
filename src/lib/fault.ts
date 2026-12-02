@@ -176,18 +176,33 @@ export function parseChardevList(reply: string): Map<string, string> {
 	return ids;
 }
 
-/** The fault quickchr has in place on a port, from a filter snapshot: `null` for none,
- *  or a conflict when something else holds the filter id — an object quickchr did not
- *  create (a `qemuArgs` filter named `fault<N>`), which it neither reports nor touches. */
+/** The fault quickchr has in place on a port, from a filter and chardev snapshot: `null`
+ *  for none, or a conflict when the filter id is held by something quickchr would not
+ *  have made — a `qemuArgs` filter named `fault<N>`, a sink that isn't a `null` chardev,
+ *  or a filter switched off outside `fault()` — which it neither reports nor touches. */
 export function faultInPlace(
 	ids: { netdev: string; filterId: string; sinkId: string },
 	filters: ReadonlyMap<string, FilterInfo>,
+	chardevs: ReadonlyMap<string, string>,
 ): { drop: FaultDrop | null } | { conflict: string } {
 	const f = filters.get(ids.filterId);
 	if (!f) return { drop: null };
-	const ours = f.type === "filter-redirector" && f.props.netdev === ids.netdev && f.props.outdev === ids.sinkId && !f.props.indev;
+	const ours = f.type === "filter-redirector" && f.props.netdev === ids.netdev && f.props.outdev === ids.sinkId && !f.props.indev &&
+		chardevs.get(ids.sinkId) === "chardev-null";
 	const drop = DROPS.find((d) => QUEUE_OF[d] === f.props.queue);
+	if (ours && drop && f.props.status === "off") {
+		return {
+			conflict: `Filter "${ids.filterId}" was switched off outside fault() (status=off), so it drops nothing. ` +
+				`Switch it back with monitor("qom-set /objects/${ids.filterId} status on") before changing it with fault()`,
+		};
+	}
 	if (ours && drop) return { drop };
+	if (f.type === "filter-redirector" && f.props.outdev === ids.sinkId && chardevs.get(ids.sinkId) !== "chardev-null") {
+		return {
+			conflict: `QEMU's filter "${ids.filterId}" writes to "${ids.sinkId}", which is ${chardevs.has(ids.sinkId) ? `a ${chardevs.get(ids.sinkId)}` : "missing"}, ` +
+				"not the null chardev fault() creates; fault() leaves both alone. Rename them in the machine's qemuArgs",
+		};
+	}
 	return {
 		conflict: `QEMU already has a filter "${ids.filterId}" that quickchr did not create (type=${f.type}, netdev=${f.props.netdev ?? "?"}); ` +
 			"fault() leaves it alone. Rename it in the machine's qemuArgs",

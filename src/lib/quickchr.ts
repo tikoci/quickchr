@@ -1106,7 +1106,7 @@ export async function applyFaultChanges(state: MachineState, changes: readonly F
 					throw failure(code, err instanceof Error ? err.message : String(err), outcomeUnknown);
 				}
 			};
-			const inPlace = faultInPlace(target, filters);
+			const inPlace = faultInPlace(target, filters, chardevs);
 			if ("conflict" in inPlace) throw failure("STATE_ERROR", inPlace.conflict, false);
 			const current = inPlace.drop;
 			let staleSink = false;
@@ -1129,7 +1129,8 @@ export async function applyFaultChanges(state: MachineState, changes: readonly F
 }
 
 /** Why a fault step failed, and where that leaves the port. A filter QEMU refused after
- *  its sink was added gets the sink removed again, so a refusal leaves nothing behind. */
+ *  its sink was added gets the sink removed again, best-effort: if QEMU refuses that too,
+ *  the message names the sink left behind, and the next `fault()` on the port removes it. */
 async function faultStepRefusal(
 	step: FaultStep,
 	reply: string,
@@ -1178,8 +1179,10 @@ function faultFailureMessage(
 }
 
 /** The faults quickchr has in place now, by port (#369), from one `info network`: a
- *  single monitor command, so a batch applied meanwhile is seen whole or not at all.
- *  A filter with a fault id that quickchr did not create is not reported. Read from
+ *  single monitor command, so every port is read at the same instant. It takes no lock,
+ *  so a batch being applied at that instant can show its first ports changed and not
+ *  the rest. A filter with a fault id that quickchr did not create, or one switched off
+ *  outside `fault()`, is not reported. Read from
  *  the machine's current record, so it follows a restart made elsewhere; a handle
  *  whose machine was removed (or replaced) is `MACHINE_NOT_FOUND`. */
 export async function readFaults(state: MachineState): Promise<Record<string, NicFault>> {
@@ -1193,10 +1196,12 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 	if (!fresh.pid || !isMachineRunning(fresh)) {
 		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — it has no faults to read.`);
 	}
-	const filters = parseFilters(await monitorCommand(fresh.machineDir, FAULT_SNAPSHOT_COMMAND, undefined, fresh.portBase, { requirePrompt: true }));
+	const hmp = (command: string) => monitorCommand(fresh.machineDir, command, undefined, fresh.portBase, { requirePrompt: true });
+	const filters = parseFilters(await hmp(FAULT_SNAPSHOT_COMMAND));
+	const chardevs = parseChardevList(await hmp(CHARDEV_LIST_COMMAND));
 	const out: Record<string, NicFault> = {};
 	for (const [i, nic] of fresh.networks.entries()) {
-		const inPlace = faultInPlace({ netdev: nic.id, ...faultIds(nic.id) }, filters);
+		const inPlace = faultInPlace({ netdev: nic.id, ...faultIds(nic.id) }, filters, chardevs);
 		if ("drop" in inPlace && inPlace.drop) out[`ether${i + 1}`] = { drop: inPlace.drop };
 	}
 	return out;

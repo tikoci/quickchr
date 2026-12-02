@@ -1802,7 +1802,9 @@ await chr.faults();                                       // { ether3: { drop: "
   what the guest sent, dropped or not, and only what reached it.
 - **Validated first, then applied in order**, under the machine lock, like
   `--link`. A failure stops the batch and names the ports already changed. If
-  QEMU refuses part of one port's setup, that part is undone.
+  QEMU refuses part of one port's setup, quickchr tries to undo the rest. If QEMU
+  refuses that too, the error names what was left, and the next `--fault` on that
+  port removes it.
 
 ### Named L2 sockets
 

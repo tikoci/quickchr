@@ -19,7 +19,7 @@ import {
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import type { MachineState, NetworkConfig, NicFault } from "../../src/lib/types.ts";
 
-type FakeFilter = { type: string; netdev: string; queue: string; outdev?: string; indev?: string };
+type FakeFilter = { type: string; netdev: string; queue: string; outdev?: string; indev?: string; status?: string };
 
 /**
  * NIC faults (#369) without a guest: validation, ids, the HMP plan, and the locked
@@ -83,7 +83,7 @@ function infoNetwork(filters: ReadonlyMap<string, FakeFilter>): string {
 		if (mine.length > 0) lines.push("filters:");
 		for (const [id, f] of mine) {
 			lines.push(f.type === "filter-redirector"
-				? `  - ${id}: type=filter-redirector,vnet_hdr_support=false,indev=${f.indev ?? ""},outdev=${f.outdev ?? ""},position=head,status=on,insert=behind,netdev=${f.netdev},queue=${f.queue}`
+				? `  - ${id}: type=filter-redirector,vnet_hdr_support=false,indev=${f.indev ?? ""},outdev=${f.outdev ?? ""},position=head,status=${f.status ?? "on"},insert=behind,netdev=${f.netdev},queue=${f.queue}`
 				: `  - ${id}: type=${f.type},file=/tmp/a,b.pcap,maxlen=65536,position=tail,status=on,insert=behind,netdev=${f.netdev},queue=${f.queue}`);
 		}
 	}
@@ -270,12 +270,18 @@ describe("ids, targets, plan and replies", () => {
 		].join("\r\n"));
 		expect([...real.keys()]).toEqual(["fault1", "cap1"]);
 		const ids = { netdev: "net1", ...faultIds("net1") };
-		expect(faultInPlace(ids, real)).toEqual({ drop: "both" });
-		expect(faultInPlace({ netdev: "net2", ...faultIds("net2") }, real)).toEqual({ drop: null });
+		const nullSink = new Map([["fault1-sink", "chardev-null"]]);
+		expect(faultInPlace(ids, real, nullSink)).toEqual({ drop: "both" });
+		expect(faultInPlace({ netdev: "net2", ...faultIds("net2") }, real, nullSink)).toEqual({ drop: null });
 		const foreign = new Map([["fault1", { type: "filter-dump", props: { netdev: "net1", queue: "rx" } }]]);
-		expect(faultInPlace(ids, foreign)).toMatchObject({ conflict: expect.stringContaining("did not create (type=filter-dump, netdev=net1)") });
+		expect(faultInPlace(ids, foreign, nullSink)).toMatchObject({ conflict: expect.stringContaining("did not create (type=filter-dump, netdev=net1)") });
 		const elsewhere = new Map([["fault1", { type: "filter-redirector", props: { netdev: "net2", outdev: "fault1-sink", queue: "rx" } }]]);
-		expect(faultInPlace(ids, elsewhere)).toHaveProperty("conflict");
+		expect(faultInPlace(ids, elsewhere, nullSink)).toHaveProperty("conflict");
+		// Our shape, but writing to someone else's socket chardev; or switched off by hand.
+		expect(faultInPlace(ids, real, new Map([["fault1-sink", "chardev-socket"]]))).toMatchObject({ conflict: expect.stringContaining("which is a chardev-socket") });
+		expect(faultInPlace(ids, real, new Map())).toMatchObject({ conflict: expect.stringContaining("which is missing") });
+		const off = new Map([["fault1", { type: "filter-redirector", props: { netdev: "net1", outdev: "fault1-sink", indev: "", queue: "rx", status: "off" } }]]);
+		expect(faultInPlace(ids, off, nullSink)).toMatchObject({ conflict: expect.stringContaining("switched off outside fault() (status=off)") });
 
 		const chardevs = parseChardevList("type (string)\r\nx2 (child<chardev-null>)\r\ncompat_monitor0 (child<chardev-socket>)\r\nfault1-sink (child<chardev-null>)\r\n");
 		expect([...chardevs]).toEqual([["x2", "chardev-null"], ["compat_monitor0", "chardev-socket"], ["fault1-sink", "chardev-null"]]);
@@ -443,6 +449,25 @@ describe("ChrInstance.fault() without a guest", () => {
 			await expect(instance.fault("ether3", { drop: "egress" })).rejects.toThrow(`chardev "fault2-sink" (chardev-socket) that quickchr did not create`);
 			expect(qemu.commands.filter((c) => c !== "info network" && c !== "qom-list /chardevs")).toEqual([]);
 			expect(qemu.filters.get("fault1")?.type).toBe("filter-dump");
+		} finally {
+			await closeServer(qemu.server);
+		}
+	});
+
+	test("a filter switched off outside fault() is not reported, and fault() refuses it", async () => {
+		if (process.platform === "win32") return;
+		const state = running("fault-off");
+		const qemu = await fakeQemu(state.machineDir);
+		try {
+			const instance = instanceOf("fault-off");
+			await instance.fault("ether2", { drop: "egress" });
+			const filter = qemu.filters.get("fault1");
+			if (!filter) throw new Error("fault1 was not created");
+			filter.status = "off"; // what monitor("qom-set /objects/fault1 status off") leaves
+			expect(await instance.faults()).toEqual({});
+			const before = qemu.commands.length;
+			await expect(instance.fault("ether2", null)).rejects.toMatchObject({ code: "STATE_ERROR", message: expect.stringContaining("status=off") });
+			expect(qemu.commands.slice(before)).toEqual(["info network", "qom-list /chardevs"]);
 		} finally {
 			await closeServer(qemu.server);
 		}

@@ -1301,9 +1301,12 @@ zero to three commands, so a repeat is a no-op. A sink an earlier failure left b
 `null` chardev no filter uses) is removed before a new one is added, and by a clear, so
 retrying a clear whose `chardev-remove` failed finishes it. A filter QEMU refuses after
 its sink was added gets the sink removed again. `faults()` and `list <m>` read one
-`info network` too: a single monitor command is one snapshot, so a batch applied from
-another process is seen whole or not at all, without taking the machine lock (a
-`start --fg` session holds that for its whole run). HMP has no read-back for carrier
+`info network` and `qom-list /chardevs` too. A single monitor command reads every port
+at one instant, without taking the machine lock (a `start --fg` session holds that for
+its whole run). A batch is applied port by port, so a read in the middle of one can show
+its first ports changed and not the rest. A filter that matches but writes to a sink that
+isn't a `null` chardev, or one switched off outside `fault()` (`status=off`), counts as
+not quickchr's: it is refused and not reported. HMP has no read-back for carrier
 (`info network` doesn't show `set_link`), so status says "carrier untouched", not "up".
 
 **Added at run time, unlike capture.** A capture filter is never `object_add`ed

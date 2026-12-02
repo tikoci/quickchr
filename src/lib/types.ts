@@ -1076,8 +1076,9 @@ export interface ChrInstance {
 	 *    starts with no fault. A guest reboot inside the same QEMU keeps it.
 	 *
 	 *  The batch form validates every port first, then applies them in order under the
-	 *  machine lock; a failure stops the batch and names the ports already changed. A
-	 *  port's own setup is undone if QEMU refuses part of it. Throws `INVALID_ARGUMENT`
+	 *  machine lock; a failure stops the batch and names the ports already changed. If
+	 *  QEMU refuses part of a port's setup, quickchr tries to undo the rest, and names
+	 *  anything it couldn't remove. Throws `INVALID_ARGUMENT`
 	 *  for a bad port or fault, `MACHINE_STOPPED` when QEMU is not running,
 	 *  `PROCESS_FAILED` when QEMU refuses.
 	 *  @example
