@@ -342,11 +342,11 @@ quickchr start beep-lab --version 7.25 --arch x86 \
 
 #### `continue <name> [--no-wait] [--timeout-extra <s>]`
 
-Resume a machine started with `start --frozen` (held at reset with a
-gdbstub). Sends one monitor `cont`, then waits for RouterOS to become
+Resume a machine paused with `pause`, or started with `start --frozen` (held
+at reset with a gdbstub). Clears both markers. Sends one monitor `cont`, then waits for RouterOS to become
 ready — the same promise `start` makes. `--no-wait` returns right after
 resuming; `--timeout-extra`/`-T` extends the resume timeout like `start`. Idempotent: when the guest is already running (e.g. gdb
-continued it), this just clears the frozen marker. A machine that never
+continued it), this just clears the marker. A machine that never
 reaches readiness is a `BOOT_TIMEOUT`; it is stopped and preserved. A
 machine with no `user` NIC has no REST forward to wait on, so a waiting
 `continue` is refused (`INVALID_NETWORK`) before it resumes anything; use
@@ -370,6 +370,71 @@ table, a `Frozen:` line plus the gdb socket path in the detail view).
 Note the vocabulary overlap: this `frozen` (QEMU held at reset) is a
 different domain from QGA `fsfreeze-status` (guest filesystems frozen for
 snapshots).
+
+#### `pause <name>`
+
+Pause a running guest in place (QEMU monitor `stop`) and mark it `paused`. QEMU,
+its sockets and every NIC's carrier stay up, so a link peer sees a hung box, not a
+pulled cable — the hung-switch fault. Resume with `continue`, which waits for REST
+like it does after `--frozen` (a paused guest answers within a moment of resuming).
+Pausing a paused guest only sets the marker.
+
+`paused` is not `frozen`: a frozen guest never booted and its QEMU carries `-S`
+and a gdbstub; a paused guest was running RouterOS. `status` stays `running`;
+`list` marks it `(paused)`, the detail view adds a `Paused:` line, and
+`list --json` carries `paused`. `stop` and `reset` work on a paused machine and
+clear the marker. While it is set, guest requests — `exec`, `qga`, and `rest()` /
+`exec()` / `qga()` in the library — fail at once with `MACHINE_PAUSED` instead of
+waiting out their timeout, and `shutdown` power-cuts immediately (the guest cannot
+act on `/system/shutdown`) and reports `forced`.
+
+What a paused guest and its peers see (grounded on Linux/KVM, RouterOS 7.25.2,
+QEMU 11.1.2, #364; macOS/HVF in #375):
+
+- **The guest clock stops too.** Uptime excludes the pause, and the guest's
+  clock falls behind by its length (51 s after a 50 s pause) until NTP corrects
+  it. RouterOS never sees the hang: no watchdog reboot at 20, 50 or 60 s.
+- **A real hang does not stop the clock.** SIGSTOP of the QEMU process stands in
+  for one, and with RouterOS's default `/system/watchdog watchdog-timer=yes`, a
+  20 s SIGSTOP made RouterOS reboot on resume (`kernel failure in previous boot`);
+  5 s did not. `pause` never triggers this. (SIGSTOP also freezes the monitor and
+  QGA, and Windows has no equivalent; quickchr does not offer it.)
+- **Backpressure onto the peer.** On `dgram` and `listen-connect` links, the
+  peer's NIC toward the paused machine stops transmitting once the socket buffer
+  fills — about 100 frames on `dgram`, about 2 MB on `listen-connect` (TCP) — and
+  the peer's guest then drops at its queue (`tx-queue-drop`). Everything else on
+  the peer (its other links, monitor, QGA) keeps working. After `continue` the
+  backlog arrives within about 0.6 s and the link works again.
+
+```sh
+quickchr pause sw1          # sw1 hangs; its neighbors keep carrier
+sleep 20
+quickchr continue sw1       # REST-ready again
+```
+
+#### `reset <name> [--no-wait] [--timeout-extra <s>]`
+
+In-place power cycle (QEMU monitor `system_reset`): the same QEMU process, PID and
+sockets stay up and RouterOS cold-boots, so nothing is respawned and no socket
+link is re-established. Waits for RouterOS to become ready again, like
+`continue`; `--no-wait` returns right after the reset, and `--timeout-extra`/`-T`
+extends the wait. A machine with no `user` NIC needs `--no-wait`
+(`INVALID_NETWORK`), as for `continue`.
+
+A reset always ends with RouterOS booting: a paused or frozen guest is reset,
+then resumed (QEMU leaves a held guest in `paused (prelaunch)` after
+`system_reset`), and both markers are cleared. RAM state goes with the reboot;
+the disk is untouched.
+
+The far end of each link keeps carrier through the reset; quickchr does not drop
+it. To make a neighbor see the power cut as a cable drop, bracket the reset with
+`set --link` on the peers, as `examples/mlag`'s power-cut step does:
+
+```sh
+quickchr set sw2 --link ether2=down
+quickchr reset sw1
+quickchr set sw2 --link ether2=up
+```
 
 #### `stop [name | --all]`
 
@@ -1048,7 +1113,7 @@ suggesting a kill (#294).
 |---|---|---|
 | Identity | `name`, `state`, `ports`, `restUrl`, `sshPort`, `portBase` | Static metadata persisted in `machine.json` |
 | Capture | `captureInterface`, `hostGatewayIp` | Platform-correct values for TZSP capture (`tshark -i …`) and the guest→host address any UDP emitter targets |
-| Lifecycle | `waitForBoot()`, `waitFor(fn, ms?)`, `stop()`, `shutdown(opts?)`, `continue(opts?)`, `remove()`, `clean()`, `destroy()` | Boot readiness, custom polling, power-cut or guest-shutdown teardown, frozen resume |
+| Lifecycle | `waitForBoot()`, `waitFor(fn, ms?)`, `stop()`, `shutdown(opts?)`, `continue(opts?)`, `pause()`, `reset(opts?)`, `remove()`, `clean()`, `destroy()` | Boot readiness, custom polling, power-cut or guest-shutdown teardown, pause/resume, in-place power cycle |
 | Comms | `rest()`, `exec()`, `monitor()`, `serial()`, `qga()` | REST, RouterOS CLI, QEMU monitor, serial console, QGA (x86 only) |
 | Provisioning | `license()`, `setDeviceMode()`, `availablePackages()`, `installPackage()` | Post-boot configuration |
 | Files | `upload()`, `download()` | SCP transfer to/from the CHR |
@@ -1070,7 +1135,9 @@ interface ChrInstance {
   waitFor(condition: () => Promise<boolean>, timeoutMs?: number): Promise<boolean>;
   stop(): Promise<void>;      // power cut: SIGTERM, then SIGKILL
   shutdown(opts?: ShutdownOptions): Promise<ShutdownResult>; // /system/shutdown, bounded fallback
-  continue(opts?: ContinueOptions): Promise<void>; // resume a frozen start, REST-ready by default
+  continue(opts?: ContinueOptions): Promise<void>; // resume a paused or frozen guest, REST-ready by default
+  pause(): Promise<void>;     // monitor `stop`: guest held, NICs keep carrier; sets state.paused
+  reset(opts?: ResetOptions): Promise<void>; // monitor `system_reset`: same QEMU/PID, RouterOS cold-boots
   remove(): Promise<void>;
   clean(): Promise<void>;
   destroy(): Promise<void>;   // stop + remove
@@ -1510,8 +1577,8 @@ reaches REST and SSH through the `user` NIC's port forwards, so a `start` that
 would wait for the boot refuses a machine without one (`INVALID_NETWORK`,
 before anything is downloaded or spawned). Pass `--no-wait` or `--fg` to boot
 such a machine anyway. Provisioning always needs the `user` NIC
-(`NETWORK_UNAVAILABLE`, also before the download). Likewise `continue` on a
-frozen machine without one needs `--no-wait`.
+(`NETWORK_UNAVAILABLE`, also before the download). Likewise `continue` or
+`reset` on a machine without one needs `--no-wait`.
 
 ### Which mechanism? (by traffic shape)
 
@@ -2538,6 +2605,7 @@ present, then exits `1`.
 | `MACHINE_EXISTS` | name already in `machines/` | choose another name or `QuickCHR.get(name)` |
 | `MACHINE_NOT_FOUND` | name not in `machines/`, or a booted machine's disk file is missing | `quickchr list`; for a missing disk, restore it or `quickchr clean <name>` |
 | `MACHINE_RUNNING` / `MACHINE_STOPPED` | wrong lifecycle state | `start` or `stop` first |
+| `MACHINE_PAUSED` | `exec`/`qga` (library: `rest()`/`exec()`/`qga()`) on a machine `pause` paused | `quickchr continue <name>` first |
 | `PERMISSION_DENIED` | `stop`/`shutdown`/`remove`/`clean`/`set --device-mode` (library: also `destroy()`) on a machine whose QEMU another user owns (e.g. started with `sudo quickchr start`); `list` shows it as `(other user)` | run the command as that user, pinned to the same data dir (`sudo` may reset `HOME`): `sudo env QUICKCHR_DATA_DIR=<data dir> quickchr stop <name>`. The error's hint prints that command for the refused operation; if your original command asked for more (say `set --device-mode … --package …`), rerun all of it that way |
 | `MACHINE_LOCKED` | another operation holds the machine (the message names it, its pid and age) | wait for it; a `foreground` holder must be quit from its console |
 | `EXEC_FAILED` | RouterOS rejected the command (auth, syntax) | check creds, command syntax |

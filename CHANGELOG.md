@@ -13,6 +13,18 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- Pause and in-place reset (#375): `chr.pause()` / `quickchr pause <name>` holds the
+  guest (QEMU monitor `stop`) while QEMU, its sockets and every NIC's carrier stay up —
+  a hung switch, not a pulled cable. The guest clock stops too, so RouterOS never sees
+  the hang. `continue()` / `quickchr continue` resumes it. A new `paused` marker in
+  machine state (not `frozen`) shows in `list` (`(paused)`), the detail view and
+  `--json`, and is cleared by `continue`, `reset` and `stop`. While it is set,
+  `rest()`, `exec()` and `qga()` fail at once with the new `MACHINE_PAUSED` code, and
+  `shutdown` power-cuts immediately. `chr.reset()` / `quickchr reset <name>
+  [--no-wait] [-T <s>]` is an in-place power cycle (`system_reset`): same QEMU PID and
+  sockets, RouterOS cold-boots, REST-ready by default; a paused or frozen guest is
+  resumed by it.
+
 - One-way drop on a NIC that keeps carrier (#369): `chr.fault("ether3", { drop:
   "egress" | "ingress" | "both" })`, `null` to clear (and a batch form), and `quickchr
   set <m> --fault etherN=egress|ingress|both|none`. Every frame in that direction is

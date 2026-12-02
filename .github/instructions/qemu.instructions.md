@@ -158,6 +158,29 @@ accepted. A successful `set_link` answers with nothing; an unknown id answers
 `Error: Device '<id>' not found` (QEMU 11.1.2, 7.25.2, `test/integration/link-state.test.ts`).
 quickchr exposes it by port name as `link()` / `set --link` (#334).
 
+### Pausing a guest: monitor `stop` keeps carrier, stops the clock, backs up the peer
+
+HMP `stop` holds the vCPUs; QEMU, its monitor and QGA, and every NIC's carrier stay up,
+so a link peer sees a hung box, not a cable pull. Grounded on Linux/KVM, RouterOS
+7.25.2, QEMU 11.1.2 (#364); quickchr exposes it as `pause()` / `quickchr pause` (#375).
+
+- **The guest clock stops with it.** Uptime excludes the pause and the guest clock
+  falls behind by its length (51 s after a 50 s pause) until NTP corrects it. No
+  RouterOS watchdog reboot at 20, 50 or 60 s.
+- **SIGSTOP of QEMU is a different fault.** Guest time jumps forward on SIGCONT, and
+  with RouterOS's default `/system/watchdog watchdog-timer=yes` a 20 s SIGSTOP rebooted
+  RouterOS (`kernel failure in previous boot`); 5 s did not, nor did 20 s with
+  `watchdog-timer=no`. SIGSTOP also freezes the monitor and QGA.
+- **Backpressure reaches the peer on both socket transports.** The peer's NIC toward
+  the paused VM stops transmitting once the socket buffer fills: about 100 frames on
+  `dgram` (unix datagram), about 2 MB on `listen-connect` (TCP). The peer's guest then
+  drops at its queue (`tx-queue-drop`). Its monitor (~2 ms), QGA and other links keep
+  working. After `cont` the backlog (328 frames on dgram, 1574 on TCP in the probe)
+  arrives within 0.6 s.
+- **`system_reset` keeps the process and its sockets.** Same PID, every socket link
+  kept, RouterOS ready again in 12–23 s on KVM. A reset of a held guest (`stop`, or
+  `-S`) leaves it in `paused (prelaunch)`; `cont` boots it.
+
 ### `filter-dump`: a pcap of one NIC, from QEMU
 
 `-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`

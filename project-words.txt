@@ -41,6 +41,7 @@ autoselect
 awk
 backgrounded
 backoff
+backpressure
 bak
 basicauth
 bavail
@@ -518,9 +519,11 @@ shellcheck
 shopt
 siaddr
 sidegrade
+sigcont
 sigill
 signalable
 sigsegv
+sigstop
 skyfi
 slirp
 smccc

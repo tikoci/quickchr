@@ -63,6 +63,8 @@ export type LockOperation =
 	| "stop"
 	| "shutdown"
 	| "continue"
+	| "pause"
+	| "reset"
 	| "clean"
 	| "remove"
 	| "device-mode"

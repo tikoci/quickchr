@@ -495,6 +495,12 @@ export interface MachineState extends MachineConfig {
 	 *  `wait: false`, not persisted config — stopping clears it, and a later
 	 *  plain `start` boots normally. `status` stays `"running"` while frozen. */
 	frozen?: boolean | undefined;
+	/** Live marker: a booted guest was paused by `pause()` (`quickchr pause`, monitor
+	 *  `stop`) and awaits `continue()`. Not `frozen`: a frozen guest never booted and
+	 *  QEMU carries `-S` and a gdbstub; a paused guest was running RouterOS and its
+	 *  QEMU is an ordinary launch. Cleared by `continue()`, `reset()` and anything
+	 *  that stops QEMU. `status` stays `"running"` while paused. */
+	paused?: boolean | undefined;
 	/** Path to the machine directory. */
 	machineDir: string;
 	/** Accelerator resolved for the most recent boot ("kvm" | "hvf" | "tcg"). */
@@ -884,6 +890,9 @@ export interface ContinueOptions {
 	timeoutExtra?: number | undefined;
 }
 
+/** Options for `ChrInstance.reset()` — the same knobs as `continue()`. */
+export type ResetOptions = ContinueOptions;
+
 /**
  * Runtime handle for a CHR virtual machine.
  *
@@ -995,6 +1004,20 @@ export interface ChrInstance {
 	 *  running (e.g. gdb continued it) this just clears the frozen marker. Throws
 	 *  `MACHINE_STOPPED` when QEMU is gone. */
 	continue(options?: ContinueOptions): Promise<void>;
+	/** Pause the guest in place (monitor `stop`) and set the `paused` marker. QEMU,
+	 *  its sockets and the NICs' carrier stay up, so a link peer sees a hung box, not
+	 *  a cable pull. The guest clock stops too, so RouterOS never sees the hang.
+	 *  Resume with `continue()`. Idempotent: an already-paused guest only gets the
+	 *  marker. While paused, `rest()`, `exec()` and `qga()` throw `MACHINE_PAUSED`.
+	 *  Throws `MACHINE_STOPPED` when QEMU is gone. */
+	pause(): Promise<void>;
+	/** In-place power cycle (monitor `system_reset`): QEMU, its PID and every socket
+	 *  stay up, and RouterOS cold-boots. A paused or frozen guest is resumed by the
+	 *  reset and both markers are cleared — a reset always ends with RouterOS
+	 *  booting. Waits for REST-ready by default, like `continue()`. Far-end carrier
+	 *  is not touched; drop a peer's link with `link()` around it when the test
+	 *  needs one. Throws `MACHINE_STOPPED` when QEMU is gone. */
+	reset(options?: ResetOptions): Promise<void>;
 	remove(): Promise<void>;
 	clean(): Promise<void>;
 	/** Stop and permanently delete this instance (disk + state). Equivalent to stop() then remove(). */
@@ -1286,6 +1309,10 @@ export type ErrorCode =
 	| "MACHINE_NOT_FOUND"
 	| "MACHINE_RUNNING"
 	| "MACHINE_STOPPED"
+	// A guest operation (`rest()`, `exec()`, `qga()`) on a machine `pause()` paused:
+	// the guest cannot answer until `continue()`, so the request is refused up front
+	// instead of waiting out its timeout (#375).
+	| "MACHINE_PAUSED"
 	| "INVALID_VERSION"
 	| "INVALID_ARCH"
 	| "INVALID_NAME"
