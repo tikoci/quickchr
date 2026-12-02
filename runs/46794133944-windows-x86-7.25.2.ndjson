@@ -1,0 +1,2 @@
+{"kind":"test-file","ts":"2026-12-02T02:22:02.715Z","run_id":"46794133944","sha":"45b78ddf1b5518d06a08d29194dfe4b419a92faa","platform":"windows-x86","host":"win32","file":"zz-monitor-probe.test.ts","duration_s":0,"status":"fail","outcome":"test-failure"}
+{"kind":"suite","ts":"2026-12-02T02:22:02.715Z","run_id":"46794133944","sha":"45b78ddf1b5518d06a08d29194dfe4b419a92faa","platform":"windows-x86","host":"win32","scope":"filtered","conclusion":"fail","target":"7.25.2","files":1,"failed":1}
