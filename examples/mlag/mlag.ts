@@ -4,25 +4,30 @@
  *
  * Four CHRs. switch1 and switch2 run MLAG with spanning tree off and a peer link between them.
  * host1 and host2 each bond one cable to each switch with LACP (802.3ad). While host1 pings
- * host2 every 100 ms, the script pulls cables, silences one end of a cable, and cuts and
- * restores the MLAG primary's power, then reports the longest gap in the pings for each step.
+ * host2 every 100 ms, the script pulls cables, silences one end of a cable, drops one
+ * direction of a cable, cuts the peer link, and hangs, reboots, power-cuts and restores the
+ * MLAG primary, then reports the longest gap in the pings for each step.
  *
  * The lab is a cut-down copy of the "Small" lab in narrowin/mikrotik-mlag-testsuite
  * (Apache-2.0), which runs the same design in containerlab. Its faults follow the CHR cases in
  * Larsa's "RouterOS MLAG: use cases, known issues and fixes" forum thread. See README.md.
  *
  * Run:  bun run mlag.ts [--version 7.25.2] [--cli] [--lacp-strict] [--no-lacp-fallback]
+ *                      [--mlag-init-delay 2m] [--capture <dir>]
  *                      [--socket-mode dgram|listen-connect|mcast] [--keep]
  *   --version           pin a RouterOS build (default: the stable channel)
  *   --channel           boot the latest build of a channel instead (stable, long-term, …)
  *   --cli               boot, configure and power-cycle through the quickchr CLI
  *   --lacp-strict       set lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
  *   --no-lacp-fallback  set mlag-lacp-fallback=no on both switches (RouterOS 7.25+)
+ *   --mlag-init-delay   set mlag-init-delay on both switches' bridge (7.25.2 takes 1m to 1h; default 1m)
+ *   --capture <dir>     record every cable NIC from boot into pcap files in <dir> (kept)
  *   --socket-mode       create the links in this mode (default: the platform's — dgram, or
  *                       listen-connect on Windows); listen-connect runs Windows' transport here
  *   --keep              leave the lab running after a successful run
  */
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import {
 	createNamedSocket,
 	getNamedSocket,
@@ -30,6 +35,7 @@ import {
 	removeNamedSocket,
 	type Channel,
 	type ChrInstance,
+	type FaultDrop,
 	type LinkState,
 	type NetworkInput,
 	type SocketMode,
@@ -53,6 +59,16 @@ const version = operand("version");
 const channel = operand("channel");
 check(!(version && channel), "--version and --channel are exclusive");
 check(!channel || ["stable", "long-term", "testing", "development"].includes(channel), "--channel must be stable, long-term, testing or development");
+const mlagInitDelay = operand("mlag-init-delay");
+check(!mlagInitDelay || /^\d+(ms|s|m)?$/.test(mlagInitDelay), "--mlag-init-delay takes a RouterOS time, such as 2m or 90s");
+/** Where every cable NIC's pcap goes; quickchr never deletes or overwrites files there. */
+const captureDir = (() => {
+	const dir = operand("capture");
+	if (!dir) return undefined;
+	// QEMU's option syntax ends a value at a comma, so the CLI's capture-dir= can't carry one.
+	check(!dir.includes(","), "--capture: the directory path can't contain a comma");
+	return isAbsolute(dir) ? dir : resolve(dir);
+})();
 const requestedSocketMode = operand("socket-mode") as SocketMode | undefined;
 check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requestedSocketMode), `--socket-mode must be dgram, listen-connect or mcast`);
 /** The transport of the links: quickchr picks listen-connect on Windows, dgram elsewhere. */
@@ -109,7 +125,8 @@ function switchConfig(n: number): string[] {
 		`/interface/bonding/add name=host2 mode=802.3ad mlag-id=2 slaves=ether4 lacp-rate=1sec${strict}`,
 		// MLAG carries the host VLAN tagged on the peer link. mlag-priority (0..128, default 128)
 		// elects the primary; the lower value wins, so switch1 is always the primary.
-		`/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=none mlag-peer-port=ether2${n === 1 ? " mlag-priority=64" : ""}${noLacpFallback ? " mlag-lacp-fallback=no" : ""}`,
+		// mlag-init-delay holds a rebooted peer's MLAG ports down for that long (default 1m).
+		`/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=none mlag-peer-port=ether2${n === 1 ? " mlag-priority=64" : ""}${noLacpFallback ? " mlag-lacp-fallback=no" : ""}${mlagInitDelay ? ` mlag-init-delay=${mlagInitDelay}` : ""}`,
 		"/interface/bridge/port/add bridge=bridge interface=ether2",
 		"/interface/bridge/port/add bridge=bridge interface=host1 pvid=10",
 		"/interface/bridge/port/add bridge=bridge interface=host2 pvid=10",
@@ -145,12 +162,13 @@ async function cli(args: string[]): Promise<string> {
  */
 async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 	const name = `${prefix}-${role}`;
-	const cables: NetworkInput[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}`, ...FULL_DUPLEX_10G }));
+	const capture = captureDir ? { capture: { start: "on", dir: captureDir } as const } : {};
+	const cables: NetworkInput[] = CABLES[role].map(cable => ({ type: "socket", name: `${prefix}-${cable}`, ...FULL_DUPLEX_10G, ...capture }));
 	if (cliMode) {
 		const args = ["start", name, ...(version ? ["--version", version] : ["--channel", channel ?? "stable"]),
 			"--secure-login", "--disable-admin", "--mem", "256", "--add-network", "user"];
 		for (const cable of CABLES[role]) {
-			args.push("--add-network", `socket::${prefix}-${cable},speed=${FULL_DUPLEX_10G.speed},duplex=${FULL_DUPLEX_10G.duplex}`);
+			args.push("--add-network", `socket::${prefix}-${cable},speed=${FULL_DUPLEX_10G.speed},duplex=${FULL_DUPLEX_10G.duplex}${captureDir ? `,capture=on,capture-dir=${captureDir}` : ""}`);
 		}
 		await cli(args);
 		const chr = QuickCHR.get(name);
@@ -178,7 +196,7 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 const SEQUENTIAL_ORDER: Role[] = ["switch2", "host1", "host2", "switch1"];
 
 /** RouterOS rejection text that /rest/execute returns with HTTP 200 (quickchr #142). */
-const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value|value of \S+ out of range)/m;
+const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value|value of \S+ (?:is )?out of range)/m;
 
 async function run(chr: ChrInstance, script: string, timeoutSeconds = 30): Promise<string> {
 	const output = cliMode
@@ -229,10 +247,82 @@ async function cable(lab: Lab, name: string, up: boolean, only?: Role): Promise<
 	await setLinks(lab, endsOf(name).filter(end => !only || end.role === only), up);
 }
 
+/**
+ * One direction of one machine's port drops every frame while carrier stays up on both ends
+ * (`fault()`, `quickchr set --fault`): a half-failed optic, which `link()` can't make. The
+ * direction is named from that machine: `egress` is what it sends. `null` clears it.
+ */
+async function drop(lab: Lab, role: Role, ether: string, direction: FaultDrop | null): Promise<void> {
+	await (cliMode
+		? cli(["set", lab[role].name, "--fault", `${ether}=${direction ?? "none"}`])
+		: lab[role].fault(ether, direction ? { drop: direction } : null));
+}
+
+/** A hung switch: `pause()` (`quickchr pause`) holds the guest, and QEMU and every NIC's carrier stay up. */
+async function hang(lab: Lab, role: Role): Promise<void> {
+	await (cliMode ? cli(["pause", lab[role].name]) : lab[role].pause());
+}
+
+/** Resume a hung machine (`continue()`); returns once its REST answers again. */
+async function resume(lab: Lab, role: Role): Promise<void> {
+	await (cliMode ? cli(["continue", lab[role].name]) : lab[role].continue());
+}
+
+/** A RouterOS uptime ("1w2d03:04:05" or "1d2h3m4s", with or without ms) in seconds. */
+function uptimeSeconds(uptime: string | undefined): number {
+	check(uptime, "no uptime in /system/resource");
+	const units: Record<string, number> = { w: 604_800, d: 86_400, h: 3600, m: 60, s: 1, ms: 0.001 };
+	let seconds = 0;
+	let rest = uptime;
+	const clock = rest.match(/(\d+):(\d+):(\d+)$/);
+	if (clock) {
+		seconds += Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+		rest = rest.slice(0, clock.index);
+	}
+	for (const [, n, unit] of rest.matchAll(/(\d+)(ms|w|d|h|m|s)/g)) seconds += Number(n) * (units[unit as string] ?? 0);
+	return seconds;
+}
+
+async function uptimeOf(chr: ChrInstance): Promise<number> {
+	return uptimeSeconds(rows(await chr.rest("/system/resource"))[0]?.uptime);
+}
+
+/**
+ * A real reboot (`/system/reboot`): RouterOS restarts inside the same QEMU process, so every
+ * cable keeps carrier, which a power cut doesn't. `:execute` runs it as a background job a
+ * second later, so the request that asks for it returns first. Returns once RouterOS answers
+ * again with a lower uptime, as power back returns once the machine has booted. (Waiting to
+ * see REST go down instead misses it: `rest()` retries a reset connection, and the outage is
+ * only a few seconds under KVM.)
+ */
+async function reboot(lab: Lab, role: Role): Promise<void> {
+	const before = await uptimeOf(lab[role]);
+	await run(lab[role], ":execute {:delay 1s; /system/reboot}");
+	await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 240_000);
+}
+
 // ── Measurement ───────────────────────────────────────────────────────────────
 
 const INTERVAL_MS = 100;
 const TARGET = "10.0.10.2";
+/** How long the hung-primary step holds switch1: past LACP's ~6 s member timeout. */
+const HANG_SECONDS = 20;
+
+/** RouterOS time ("30s", "2m", "500ms", a bare number of seconds) in seconds. */
+function timeSeconds(value: string): number {
+	const [, n, unit] = value.match(/^(\d+)(ms|s|m)?$/) ?? [];
+	check(n, `not a RouterOS time: ${value}`);
+	return Number(n) * (unit === "m" ? 60 : unit === "ms" ? 0.001 : 1);
+}
+
+/**
+ * The observation period after the primary comes back (reboot, power back): 15 s longer than
+ * mlag-init-delay (RouterOS default 1m, ending early once the peers have synchronized system
+ * IDs), so the step sees the moment it ends.
+ */
+function initDelayWindowSeconds(): number {
+	return timeSeconds(mlagInitDelay ?? "1m") + 15;
+}
 
 /**
  * Parse one RouterOS `/ping` run of `count` probes into one entry per probe. A reply row names
@@ -389,6 +479,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let pingerError: unknown;
 	const now = () => performance.now();
 	const started = now();
+	const wallStarted = new Date();
 	const settled = (since: number | undefined, at: number) => since !== undefined && at - since >= window.settleSeconds * 1000;
 	// Whether the window is over at time `at`. The pinger stops only after a probe SENT at or
 	// past that point, so the end of the window is always probed and in the coverage check.
@@ -463,6 +554,8 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
 	const note = outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after}${retried})${note}`);
+	// The pcap timestamps are host UTC (to within about a second), so this finds the step in them.
+	if (captureDir) console.log(`    pcap window ${wallStarted.toISOString()} → ${new Date().toISOString()}`);
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage };
 }
@@ -748,6 +841,83 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		() => cable(lab, path.rx, true, "host1"), { ...quick, baseline: false }));
 	const partnerIds = await checkBonds(lab);
 
+	// MLAG connected on both switches and both host bonds whole: the lab is back to normal.
+	const labWhole = async () => {
+		const states = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
+		if (!states.every(s => s["mlag-state"] === "connected")) return false;
+		const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
+		return members.every(bondWhole);
+	};
+
+	// One-way loss: one direction of the stream's cable drops every frame and both ends keep
+	// carrier (narrowin's cable-packet-loss at 100 %). Only LACP can notice. #339 measured
+	// RouterOS 7.25.2 taking a member out about 6 s after its last LACPDU, and the far end
+	// following once the LACPDUs it still hears report it out of sync, so each step runs 20 s.
+	// A stream that is still down is reported, not failed, as for the silent member.
+	const oneWay: Window = { minSeconds: 20, settleSeconds: 5, mustRecover: false };
+	// Clearing it: once both ends have defaulted the member, both send LACPDUs on it only at
+	// the slow 30 s rate (802.1AX's periodic machine follows the defaulted partner's long
+	// timeout), so the member can't rejoin until the next one. Probing goes on until both
+	// bonds are whole and MLAG connected, then 10 s more, with a 90 s deadline.
+	const oneWayCleared: Window = { minSeconds: 0, settleSeconds: 10, readyDeadlineSeconds: 90, until: labWhole, baseline: false };
+	path = await streamCables(lab);
+	const owTx = switchOf(path.tx);
+	const hostEnd = endsOf(path.tx).find(end => end.role === "host1");
+	check(hostEnd, `host1 has no end on ${path.tx}`);
+	console.log(`  (host1's pings leave toward ${owTx})`);
+	steps.push(await measure(lab, `one-way loss, host1 → ${owTx}`, "—", () => drop(lab, "host1", hostEnd.ether, "egress"), oneWay));
+	steps.push(await measure(lab, `one-way loss, host1 → ${owTx}, cleared`, "—", () => drop(lab, "host1", hostEnd.ether, null), oneWayCleared));
+	await checkBonds(lab);
+	path = await streamCables(lab);
+	const owRx = switchOf(path.rx);
+	const switchEnd = endsOf(path.rx).find(end => end.role === owRx);
+	check(switchEnd, `${owRx} has no end on ${path.rx}`);
+	console.log(`  (host2's replies reach host1 from ${owRx})`);
+	steps.push(await measure(lab, `one-way loss, ${owRx} → host1`, "—", () => drop(lab, owRx, switchEnd.ether, "egress"), oneWay));
+	steps.push(await measure(lab, `one-way loss, ${owRx} → host1, cleared`, "—", () => drop(lab, owRx, switchEnd.ether, null), oneWayCleared));
+	await checkBonds(lab);
+
+	// Peer-link loss: the peer link is pulled at both ends while every host cable stays up. Each
+	// switch loses its MLAG peer; what the pair does next (both acting alone, or one standing down)
+	// is RouterOS behavior, so the step reports rather than fails.
+	steps.push(await measure(lab, "peer link down", "—", () => cable(lab, "peer", false), { minSeconds: 15, settleSeconds: 5, mustRecover: false }));
+	const split = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
+	const described = (s: Row | undefined) => [s?.["mlag-state"] ?? "no state", s?.["mlag-active-role"]].filter(Boolean).join(", ");
+	console.log(`    MLAG with the peer link down: switch1 "${described(split[0])}", switch2 "${described(split[1])}"`);
+	steps.push(await measure(lab, "peer link back", "—", () => cable(lab, "peer", true),
+		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, until: labWhole, baseline: false }));
+	await connected();
+	await checkBonds(lab);
+
+	// A hung primary: the guest stops (monitor `stop`, as narrowin freezes a node) while QEMU and
+	// every cable keep carrier, so only LACP and MLAG's own timeouts can notice. Held for 20 s, then
+	// resumed; probing goes on until MLAG is connected and both bonds are whole, then 15 s more.
+	// The guest clock stops too, so RouterOS's watchdog doesn't reboot it. On macOS/HVF the first
+	// pause after a boot is different (a long one crashed the guest kernel, #377), and a 1 s pause
+	// first avoids it; it costs nothing elsewhere.
+	await hang(lab, primary);
+	await Bun.sleep(1000);
+	await resume(lab, primary);
+	await until("the lab to settle after a 1 s pause of switch1", labWhole, 60_000);
+	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", async () => {
+		await hang(lab, primary);
+		await Bun.sleep(HANG_SECONDS * 1000);
+		await resume(lab, primary);
+	}, { minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, until: labWhole }));
+	await connected();
+	await checkBonds(lab);
+
+	// A real reboot of the primary keeps carrier on every cable, unlike the power cut below; the
+	// forum's CHR reports put its cost at 2 to 3 s. Probing goes on until MLAG has reconnected and
+	// both bonds are whole, then through the same 75 s observation period as power back, which
+	// covers mlag-init-delay.
+	steps.push(await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
+		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
+	const uptime = await uptimeOf(lab[primary]);
+	await connected();
+	await checkBonds(lab);
+	console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s); MLAG reconnected and both host bonds whole`);
+
 	// Power loss: a power cut stops QEMU, and the far ends of its cables lose carrier, as on
 	// hardware (on a socket link they would otherwise keep link-ok).
 	path = await streamCables(lab);
@@ -788,17 +958,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		check(restarted, "switch1 is gone after its restart");
 		lab[primary] = restarted;
 		await setLinks(lab, farEnds, true);
-	}, {
-		minSeconds: 0,
-		settleSeconds: 75,
-		readyDeadlineSeconds: 240,
-		until: async () => {
-			const states = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
-			if (!states.every(s => s["mlag-state"] === "connected")) return false;
-			const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
-			return members.every(bondWhole);
-		},
-	}));
+	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
 	const [r1, r2] = await connected();
 	await checkBonds(lab);
 	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
@@ -808,9 +968,15 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	console.log("\n  step                                     gap     narrowin Small limit");
 	for (const step of steps) {
 		const gap = `${(step.outage.longestGapMs / 1000).toFixed(1)} s`;
-		const limit = Number(step.reference.replace(/[^\d.]/g, "")) * 1000;
+		const limit = /\d/.test(step.reference) ? Number(step.reference.replace(/[^\d.]/g, "")) * 1000 : Number.POSITIVE_INFINITY;
 		const over = step.outage.longestGapMs > limit ? "  (over)" : "";
 		console.log(`  ${step.name.padEnd(40)} ${gap.padEnd(7)} ${step.reference}${over}${step.outage.recovered ? "" : "  (still down)"}`);
+	}
+	if (captureDir) {
+		// One file per cable NIC per QEMU start: ten from boot, three more for each switch1 restart.
+		const files = readdirSync(captureDir).filter(f => f.startsWith(`${prefix}-`) && f.endsWith(".pcap"));
+		check(files.length >= 10, `expected a capture file per cable NIC in ${captureDir}, found ${files.length}`);
+		console.log(`\n  ${files.length} capture files in ${captureDir}, kept after the lab; each step's pcap window is above`);
 	}
 	console.log("\n✓ MLAG/LACP lab complete: LACP and MLAG work over quickchr socket links");
 }

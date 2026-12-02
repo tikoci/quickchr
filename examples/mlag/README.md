@@ -27,7 +27,7 @@ login and the factory `admin` account is disabled.
 
 `switch1` is the MLAG primary (`mlag-priority=64`; the lower value wins, default 128).
 
-The script checks that the lab came up, then runs ten faults while `host1` pings `host2`
+The script checks that the lab came up, then runs eighteen fault steps while `host1` pings `host2`
 every 100 ms. Each fault reports the longest run of lost pings:
 
 | Fault | How the lab makes it |
@@ -35,8 +35,13 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Cable down, cable back (to the primary, then the secondary) | `link(port, "down")` (`quickchr set <m> --link etherN=down`) on **both** ends of the socket link |
 | Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `link(…, "down")` on the switch's end only, on the cable host1 sends on |
 | Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `link(…, "down")` on host1's end only, on the cable the replies come back on |
+| One-way loss, host1 → switch, and back | `fault(port, { drop: "egress" })` (`quickchr set <m> --fault etherN=egress`) on host1's end of the cable its pings leave on; both ends keep carrier, so only LACP can notice. 20 s, then cleared; probing goes on until MLAG is connected and both bonds are whole, then 10 s |
+| One-way loss, switch → host1, and back | the same on the switch's end of the cable the replies come back on |
+| Peer link down, peer link back | `link(…, "down")` on both ends of the peer link; every host cable stays up. Back: probing goes on until MLAG has reconnected and both host bonds are whole, then 30 s |
+| Hung primary | `pause()` (`quickchr pause`) for 20 s, then `continue()`: the guest stops and every cable keeps carrier. Probing goes on until MLAG is connected and both bonds are whole, then 15 s |
+| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
-| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through a 75 s observation period that restarts if that stops holding |
+| Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
 
 How each step is measured:
 
@@ -124,6 +129,8 @@ bun run mlag.ts --channel long-term   # or the latest build of a channel
 bun run mlag.ts --version 7.26beta7 --lacp-strict   # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
 bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (7.25+)
 bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
+bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2: 1m to 1h, default 1m)
+bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
 bun run mlag.ts --keep                # leave the lab running after a successful run
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
@@ -132,8 +139,16 @@ sh mlag.sh
 pwsh mlag.ps1
 ```
 
-Expected time: about 4 minutes with KVM, most of it the power-back window. Each CHR gets
-256 MiB. Ctrl-C removes the lab.
+Expected time: about 9 minutes with KVM (library, `dgram` links), most of it the reboot and
+power-back windows; each minute of `--mlag-init-delay` over the default adds two. Each
+CHR gets 256 MiB. Ctrl-C removes the lab.
+
+With `--capture <dir>`, every cable NIC is created with `capture=on` and a `capture-dir`, so
+QEMU's `filter-dump` writes a pcap of each cable end from boot: ten files, and three more each
+time switch1's QEMU restarts. They stay in `<dir>` after the lab is removed, and each step
+prints its window in UTC (`pcap window …`) to find it in them. Capture is from the guest's
+side of the NIC: with a one-way fault on the same NIC it shows what the guest sent, dropped or
+not, so read the far end to see what crossed.
 
 On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
 listens and its second connects. With QEMU 8.0 or newer the connecting end retries, so the
@@ -145,8 +160,47 @@ restart) the connector on every link and keeps the lab working on QEMU 7.2.
 
 ## Results
 
-**CI, current script** (integration.yml dispatched on the branch at `8d2b337`, RouterOS 7.25.2,
-default options). All four platforms passed:
+**Local, the steps added in #346** (one x86 Linux host under KVM, RouterOS 7.25.2, 2 December
+2026; four runs: three library runs on `dgram` links with default options, two of them
+complete, and one complete `mlag.sh` run on `listen-connect` links with
+`--mlag-init-delay 2m`). The earlier steps stayed in their ranges below, except the host-end
+silent member's return, which cost 4.5 s in the CLI run.
+
+| Fault | Longest gap | Notes |
+|---|---|---|
+| One-way loss, host1 → switch | **19.2–19.3 s, still down when the 20 s step ended** | every run, through either switch |
+| …cleared | 20.4–21.0 s; first reply 19.3–19.9 s after the drop was cleared | |
+| One-way loss, switch → host1 | **19.3 s, still down when the step ended** | |
+| …cleared | 19.6–20.1 s; first reply 18.6–18.7 s after (library runs) | |
+| Peer link down | 0 s | both switches report `peer port not running` |
+| Peer link back | 0 s | |
+| Hung primary, 20 s | 2.5–3.0 s | |
+| Reboot of the primary | 2.9–3.1 s (two runs) | carrier kept; narrowin Small limit ≤ 4 s |
+
+What the captures (`--capture`) showed for the one-way loss, host1 → switch1 (a run on
+7.25.2; switch1's and host1's ends of the cable, aligned on the LACPDUs both saw):
+
+- **The switch keeps forwarding into a member it has expired.** About 3 s into the drop,
+  switch1's LACPDUs on the member report it `Expired` and no longer collecting or
+  distributing, and host1 defaults the member about 9 s later and moves its own traffic to
+  the other cable. Yet for the rest of the drop switch1 kept sending host2's replies down that
+  member, where host1 discarded them. That is narrowin's main finding ("an MLAG bond whose
+  bond member has no LACP partner keeps forwarding"), here with RouterOS hosts and a one-way
+  fault that keeps carrier, which is narrowin's `cable-packet-loss`.
+- **Recovery waits for the slow LACP timer.** Once both ends had defaulted the member, both
+  stopped sending LACPDUs on it at the fast rate: none crossed the cable for about 30 s. So
+  clearing the drop changed nothing until the next LACPDU, about 19 s later in each run. That
+  fits 802.1AX, whose periodic machine sends at the slow 30 s rate to a defaulted partner
+  (which carries the default long timeout), but it is inferred from the timing. A cable that
+  comes back with carrier cost about 3 s instead.
+- **A hung primary is not Finding 2's 17–23 s outage on one pair.** With the guest stopped and
+  carrier kept, the stream lost 2.5–3.0 s, about LACP's timeout on the hosts. narrowin
+  reproduces Finding 2 by freezing a node in its two-pair lab, which is #345.
+- **Peer-link loss cost nothing here.** Every host bond is dual-attached, and both switches
+  kept forwarding on their own members.
+
+**CI, before the #346 steps** (integration.yml dispatched on the branch at `8d2b337`, RouterOS
+7.25.2, default options). All four platforms passed:
 
 | Platform | Driver | Accelerator | Time |
 |---|---|---|---|
@@ -211,11 +265,12 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   port-channel over it.
 - **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
-  cycle does not, so the two are not the same fault.
+  cycle does not, so the two are not the same fault. The reboot step (#346) cost 2.9–3.1 s,
+  close to the thread's 2 to 3 s.
 
 Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
 10 to 23 s outages are), access switches or a second MLAG pair below the pair, VRRP on or
-behind the peers, peer-link loss, and `edge`/`bpdu-guard` settings.
+behind the peers, and `edge`/`bpdu-guard` settings. A second MLAG pair is #345.
 
 ## If you copied only this directory
 
@@ -247,7 +302,9 @@ As an external consumer:
   [#337](https://github.com/tikoci/quickchr/issues/337)): quickchr builds `listen-connect` as a
   `-netdev stream` pair whose connector retries. On QEMU 7.2 it still builds the old pair, where
   the restarting end must be the link's connector, so the lab keeps booting switch1 last on
-  every QEMU.
+  every QEMU. Booting switch1 first where the connector retries would show that recovery, but
+  the example can't tell which pair quickchr built
+  ([#381](https://github.com/tikoci/quickchr/issues/381)).
 - **Measurement goes through the library.** In `--cli` mode the probes still use `exec()`:
   a CLI process per 100 ms probe would be far too slow, and leave unmeasured time.
 

@@ -106,6 +106,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   full duplex, which the example sets with the new per-NIC `speed`/`duplex` options; with
   virtio-net's default (speed and duplex unspecified) RouterOS shows `full-duplex: no` and
   gives a bond member LACP key 0.
+  It also drops one direction of a bond member with `fault()` (carrier kept), pulls the peer
+  link, hangs the primary with `pause()`, and reboots it with `/system/reboot` (#346).
+  `--mlag-init-delay` sets that bridge option, and `--capture <dir>` keeps a pcap of every
+  cable end. On 7.25.2 a one-way drop kept the stream down for the whole 20 s step, in
+  either direction, and it came back about 19 s after the drop was cleared. The captures
+  show the switch forwarding into a member it had already expired.
 
 ### Changed
 
