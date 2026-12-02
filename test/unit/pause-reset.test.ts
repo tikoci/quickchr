@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { buildAndSpawnQemu, QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 
@@ -57,6 +57,9 @@ afterEach(() => {
 
 type RunState = "running" | "paused" | "prelaunch";
 
+/** Reply override that closes the socket after the command, before QEMU's prompt. */
+const CLOSE = "__close__";
+
 /** A QEMU monitor stand-in that tracks the guest's run state the way HMP does. */
 async function fakeMonitor(machineDir: string, initial: RunState, overrides: Record<string, string> = {}) {
 	const vm = { state: initial, commands: [] as string[] };
@@ -66,6 +69,10 @@ async function fakeMonitor(machineDir: string, initial: RunState, overrides: Rec
 			const command = data.toString().trim();
 			vm.commands.push(command);
 			let reply = overrides[command];
+			if (reply === CLOSE) {
+				sock.end(`${command}\n`);
+				return;
+			}
 			if (reply === undefined) {
 				reply = "";
 				if (command === "info status") reply = vm.state === "running" ? "VM status: running" : vm.state === "paused" ? "VM status: paused" : "VM status: paused (prelaunch)";
@@ -133,6 +140,35 @@ describe("pause()", () => {
 		}
 	});
 
+	for (const [label, overrides] of [
+		["a monitor that closes before answering stop", { stop: CLOSE }],
+		["an unrecognised info status reply", { "info status": "Error: unavailable" }],
+		["an ERROR… reply without a colon", { stop: "ERROR_REJECTED" }],
+	] as const) {
+		test.skipIf(!POSIX)(`${label} is PROCESS_FAILED and sets no marker`, async () => {
+			saveMachine(machine("p-strict"));
+			const { server } = await fakeMonitor(join(TEST_DIR, "machines", "p-strict"), "running", overrides);
+			try {
+				await expect(get("p-strict").pause()).rejects.toMatchObject({ code: "PROCESS_FAILED" });
+				expect(loadMachine("p-strict")?.paused).toBeUndefined();
+			} finally {
+				await closeServer(server);
+			}
+		});
+	}
+
+	test.skipIf(!POSIX)("a stop QEMU acknowledges but does not apply sets no marker", async () => {
+		saveMachine(machine("p-ignored"));
+		// `stop` answers with the prompt, but the guest keeps running.
+		const { server } = await fakeMonitor(join(TEST_DIR, "machines", "p-ignored"), "running", { stop: "" });
+		try {
+			await expect(get("p-ignored").pause()).rejects.toMatchObject({ code: "PROCESS_FAILED", message: expect.stringContaining("still reports") });
+			expect(loadMachine("p-ignored")?.paused).toBeUndefined();
+		} finally {
+			await closeServer(server);
+		}
+	});
+
 	test("a dead pid is MACHINE_STOPPED and leaves clean state", async () => {
 		saveMachine(machine("p-dead", { pid: 999_999_999, paused: true }));
 		await expect(get("p-dead").pause()).rejects.toMatchObject({ code: "MACHINE_STOPPED" });
@@ -168,6 +204,15 @@ describe("continue() after pause()", () => {
 			await expect(stale.rest("/system/resource")).rejects.toMatchObject({ code: "MACHINE_PAUSED" });
 			await stale.continue({ wait: false });
 			expect(loadMachine("c-stale")?.paused).toBeUndefined();
+
+			// Reverse: a handle that saw the marker must not keep refusing once
+			// another handle has resumed the machine.
+			const sawPaused = get("c-stale");
+			await sawPaused.pause();
+			expect(sawPaused.state.paused).toBe(true);
+			await get("c-stale").continue({ wait: false });
+			const err = await sawPaused.qga("guest-ping").then(() => undefined, (e: unknown) => e);
+			expect((err as { code?: string } | undefined)?.code).not.toBe("MACHINE_PAUSED");
 		} finally {
 			await closeServer(server);
 		}
@@ -193,8 +238,7 @@ describe("reset()", () => {
 		const { vm, server } = await fakeMonitor(join(TEST_DIR, "machines", "r-run"), "running");
 		try {
 			await get("r-run").reset({ wait: false });
-			expect(vm.commands).toContain("system_reset");
-			expect(vm.commands).not.toContain("cont");
+			expect(vm.commands).toEqual(["system_reset", "info status"]);
 			expect(vm.state).toBe("running");
 			expect(loadMachine("r-run")?.pid).toBe(process.pid);
 		} finally {
@@ -208,7 +252,7 @@ describe("reset()", () => {
 		try {
 			const instance = get("r-paused");
 			await instance.reset({ wait: false });
-			expect(vm.commands.indexOf("system_reset")).toBeLessThan(vm.commands.indexOf("cont"));
+			expect(vm.commands).toEqual(["system_reset", "info status", "cont"]);
 			expect(vm.state).toBe("running");
 			expect(instance.state.paused).toBeUndefined();
 			expect(instance.state.frozen).toBeUndefined();
@@ -279,5 +323,63 @@ describe("stopping clears the paused marker", () => {
 		const instance = get("s-gone");
 		expect(instance.state.status).toBe("stopped");
 		expect(loadMachine("s-gone")?.paused).toBeUndefined();
+	});
+});
+
+describe("snapshot.load() on a paused machine", () => {
+	test.skipIf(!POSIX)("a failed loadvm leaves a paused guest paused and its marker set", async () => {
+		saveMachine(machine("snap-paused", { bootDiskFormat: "qcow2", paused: true }));
+		const { vm, server } = await fakeMonitor(join(TEST_DIR, "machines", "snap-paused"), "paused", {
+			"loadvm nope": "Error: Snapshot 'nope' does not exist",
+		});
+		try {
+			await expect(get("snap-paused").snapshot.load("nope")).rejects.toMatchObject({ code: "PROCESS_FAILED" });
+			expect(vm.commands).not.toContain("cont");
+			expect(vm.state).toBe("paused");
+			expect(loadMachine("snap-paused")?.paused).toBe(true);
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	test.skipIf(!POSIX)("a failed loadvm on a running guest still resumes it", async () => {
+		saveMachine(machine("snap-running", { bootDiskFormat: "qcow2" }));
+		const { vm, server } = await fakeMonitor(join(TEST_DIR, "machines", "snap-running"), "running", {
+			"loadvm nope": "Error: Snapshot 'nope' does not exist",
+		});
+		try {
+			await expect(get("snap-running").snapshot.load("nope")).rejects.toMatchObject({ code: "PROCESS_FAILED" });
+			expect(vm.commands).toContain("cont");
+		} finally {
+			await closeServer(server);
+		}
+	});
+});
+
+describe("a new QEMU spawn starts with fresh run markers", () => {
+	test("the previous process's markers are gone even when the spawn fails early", async () => {
+		const state = machine("spawn-fresh", { paused: true, frozen: true });
+		// A capture directory inside the data dir is refused before anything spawns.
+		const networks = [{ specifier: "user" as const, id: "net0", capture: { start: "on" as const, dir: join(TEST_DIR, "inside") } }];
+		state.networks = networks;
+		const err = await buildAndSpawnQemu(state, {
+			arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+			ports: {}, networks: networks.map((n) => ({ ...n })), background: false, portBase: state.portBase, accel: "tcg",
+		}).then(() => undefined, (e: unknown) => e);
+		expect((err as { code?: string }).code).toBe("INVALID_NETWORK");
+		expect(state.paused).toBeUndefined();
+		expect(state.frozen).toBeUndefined();
+	});
+
+	test("a frozen launch records frozen, never paused", async () => {
+		const state = machine("spawn-frozen", { paused: true });
+		const networks = [{ specifier: "user" as const, id: "net0", capture: { start: "on" as const, dir: join(TEST_DIR, "inside") } }];
+		state.networks = networks;
+		await buildAndSpawnQemu(state, {
+			arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+			ports: {}, networks: networks.map((n) => ({ ...n })), background: true, portBase: state.portBase, accel: "tcg", frozen: true,
+		}).catch(() => undefined);
+		expect(state.paused).toBeUndefined();
+		expect(state.frozen).toBe(true);
 	});
 });

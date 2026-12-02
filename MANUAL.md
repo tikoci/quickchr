@@ -385,8 +385,11 @@ and a gdbstub; a paused guest was running RouterOS. `status` stays `running`;
 `list --json` carries `paused`. `stop` and `reset` work on a paused machine and
 clear the marker. While it is set, guest requests — `exec`, `qga`, and `rest()` /
 `exec()` / `qga()` in the library — fail at once with `MACHINE_PAUSED` instead of
-waiting out their timeout, and `shutdown` power-cuts immediately (the guest cannot
-act on `/system/shutdown`) and reports `forced`.
+waiting out their timeout (the QGA socket belongs to QEMU and still accepts a
+connection, but the agent inside the guest cannot answer). `get` prints what it
+knows locally with a `paused` note instead of its live reads, `shutdown`
+power-cuts immediately (the guest cannot act on `/system/shutdown`) and reports
+`forced`, and a failed `snapshot load` leaves the guest paused.
 
 What a paused guest and its peers see (grounded on Linux/KVM, RouterOS 7.25.2,
 QEMU 11.1.2, #364; macOS/HVF in #375):
@@ -419,7 +422,10 @@ sockets stay up and RouterOS cold-boots, so nothing is respawned and no socket
 link is re-established. Waits for RouterOS to become ready again, like
 `continue`; `--no-wait` returns right after the reset, and `--timeout-extra`/`-T`
 extends the wait. A machine with no `user` NIC needs `--no-wait`
-(`INVALID_NETWORK`), as for `continue`.
+(`INVALID_NETWORK`), as for `continue`. A wait that never reaches readiness is a
+`BOOT_TIMEOUT` with the usual failure report, but unlike `continue`, QEMU is left
+running: stopping it would pull every link the reset kept. Wait longer, reset
+again, or `stop` it.
 
 A reset always ends with RouterOS booting: a paused or frozen guest is reset,
 then resumed (QEMU leaves a held guest in `paused (prelaunch)` after

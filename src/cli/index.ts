@@ -334,6 +334,20 @@ export function applyTimeoutExtraShortFlag(
  *  Callers merge the `-T` short-flag alias into `flags["timeout-extra"]` before
  *  calling this — `-T` is single-dash and parseFlags only recognizes `--` flags
  *  (same reason cmdLogs scans argv directly for its own `-f`/`-n` aliases). */
+/** `continue`/`reset`: a `--timeout-extra` or `-T` with no value is refused before the
+ *  machine is touched, rather than read as "no extra time" (#375 review). Call before
+ *  `applyTimeoutExtraShortFlag()`, which would take the next flag as the value. */
+export function assertTimeoutExtraHasValue(argv: readonly string[], flags: Record<string, string | boolean | string[]>, command: string): void {
+	const end = argv.indexOf("--");
+	const args = end === -1 ? argv : argv.slice(0, end);
+	const tIdx = args.indexOf("-T");
+	const short = tIdx !== -1 && (args[tIdx + 1] === undefined || args[tIdx + 1]?.startsWith("-"));
+	const valueless = valuelessFlags(flags, ["timeout-extra"]);
+	if (short || valueless.length > 0) {
+		throw new QuickCHRError("INVALID_ARGUMENT", `${command}: --timeout-extra (-T) needs a value in seconds, e.g. -T 60`);
+	}
+}
+
 export async function resolveTimeoutExtraMs(flags: Record<string, string | boolean | string[]>): Promise<number | undefined> {
 	const { resolveSetting, parseTimeoutExtraSeconds } = await import("../lib/settings.ts");
 	const flagRaw = flag(flags, "timeout-extra");
@@ -996,6 +1010,10 @@ Options:
 		console.error(`Machine "${name}" is not running. Start it first: quickchr start ${name}`);
 		process.exit(1);
 	}
+	// The QGA socket is QEMU's and accepts a connection while the guest is paused;
+	// the agent inside cannot answer, so refuse instead of waiting out --timeout.
+	const { assertNotPaused } = await import("../lib/quickchr.ts");
+	assertNotPaused(machine.state, "qga");
 
 	const timeoutMs = flag(flags, "timeout") ? Number(flag(flags, "timeout")) * 1000 : 10_000;
 	const {
@@ -1719,6 +1737,7 @@ export async function cmdStart(argv: string[]) {
 
 export async function cmdContinue(argv: string[]) {
 	const { flags, positional } = parseFlags(argv);
+	assertTimeoutExtraHasValue(argv, flags, "continue");
 	applyTimeoutExtraShortFlag(argv, flags, positional);
 	const invalid = unknownFlags(flags, ["wait", "timeout-extra"]);
 	if (invalid.length) throw new QuickCHRError("INVALID_ARGUMENT", "continue accepts only <name>, --no-wait and --timeout-extra <s>");
@@ -1768,6 +1787,7 @@ export async function cmdPause(argv: string[]) {
 
 export async function cmdReset(argv: string[]) {
 	const { flags, positional } = parseFlags(argv);
+	assertTimeoutExtraHasValue(argv, flags, "reset");
 	applyTimeoutExtraShortFlag(argv, flags, positional);
 	const invalid = unknownFlags(flags, ["wait", "timeout-extra"]);
 	if (invalid.length) throw new QuickCHRError("INVALID_ARGUMENT", "reset accepts only <name>, --no-wait and --timeout-extra <s>");
@@ -2124,6 +2144,29 @@ async function cmdGet(argv: string[]) {
 			console.log(`  Version: ${s.version} (${s.arch})`);
 			for (const [port, file] of Object.entries(captures)) console.log(`  Capture: ${port} → ${file}`);
 			console.log(`  ${dim("Start the machine to query live properties.")}`);
+			console.log();
+		}
+		return;
+	}
+
+	if (s.paused) {
+		// A paused guest cannot answer REST; every live read would only time out (#375).
+		const pausedData = {
+			name: s.name,
+			status: s.status,
+			paused: true,
+			version: s.version,
+			arch: s.arch,
+			...(hasCaptures ? { captures } : {}),
+			note: `machine is paused — live properties unavailable until 'quickchr continue ${s.name}'`,
+		};
+		if (asJson) {
+			console.log(JSON.stringify(pausedData, null, 2));
+		} else {
+			console.log(`\n${bold(s.name)} (running, paused)`);
+			console.log(`  Version: ${s.version} (${s.arch})`);
+			for (const [port, file] of Object.entries(captures)) console.log(`  Capture: ${port} → ${file}`);
+			console.log(`  ${dim(`Resume it with quickchr continue ${s.name} to query live properties.`)}`);
 			console.log();
 		}
 		return;
@@ -4337,8 +4380,8 @@ cable. Resume with 'quickchr continue <name>'.
 
 The guest clock stops with it: RouterOS never sees the hang (uptime excludes
 it, and the clock runs behind until NTP corrects it). While paused, 'exec',
-'qga' and other guest requests fail with MACHINE_PAUSED; 'stop' and 'reset'
-work, and 'shutdown' power-cuts at once. 'list' marks the machine (paused).
+'qga' and other guest requests fail with MACHINE_PAUSED and 'get' skips its
+live reads; 'stop' and 'reset' work, and 'shutdown' power-cuts at once. 'list' marks the machine (paused).
 Pausing an already-paused guest only sets the marker.`);
 			break;
 		case "reset":
@@ -4356,7 +4399,8 @@ become ready again, like 'continue'.
 A paused or frozen guest is resumed by the reset, and both markers are
 cleared. The far end of each link keeps carrier; to make a neighbor see the
 cable drop too, use 'quickchr set <peer> --link <port>=down' around the reset.
-Unlike 'stop' + 'start', nothing is respawned.`);
+Unlike 'stop' + 'start', nothing is respawned. A wait that never reaches
+readiness is a BOOT_TIMEOUT, and QEMU is left running with its links.`);
 			break;
 		case "stop":
 			console.log(`quickchr stop [<name>] [--all]

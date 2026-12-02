@@ -124,6 +124,33 @@ describe("pause / reset argument handling", () => {
 		expect(result.stderr).toContain("MACHINE_PAUSED");
 	});
 
+	test("qga on a paused machine fails fast with MACHINE_PAUSED", async () => {
+		const started = Date.now();
+		const result = await runQuickchr(["qga", "hung", "ping", "--timeout", "5"]);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("MACHINE_PAUSED");
+		expect(Date.now() - started).toBeLessThan(4_000);
+	});
+
+	test("get reports the pause instead of attempting live reads", async () => {
+		const started = Date.now();
+		const json = JSON.parse((await runQuickchr(["get", "hung", "--json"])).stdout) as Record<string, unknown>;
+		expect(json["paused"]).toBe(true);
+		expect(String(json["note"])).toContain("quickchr continue hung");
+		const text = await runQuickchr(["get", "hung"]);
+		expect(text.exitCode).toBe(0);
+		expect(text.stdout).toContain("(running, paused)");
+		expect(Date.now() - started).toBeLessThan(4_000);
+	});
+
+	test("a missing --timeout-extra / -T value is refused before anything is reset", async () => {
+		for (const args of [["reset", "hung", "--no-wait", "--timeout-extra"], ["reset", "hung", "-T"], ["reset", "hung", "-T", "--no-wait"], ["continue", "hung", "-T"]]) {
+			const result = await runQuickchr(args);
+			expect({ args, exitCode: result.exitCode }).toEqual({ args, exitCode: 1 });
+			expect(result.stderr).toContain("needs a value");
+		}
+	});
+
 	test("help documents the verbs and continue names pause", async () => {
 		expect((await runQuickchr(["pause", "--help"])).stdout).toContain("quickchr continue");
 		expect((await runQuickchr(["reset", "--help"])).stdout).toContain("system_reset");
@@ -165,6 +192,10 @@ describe("reset options (mocked QuickCHR boundary)", () => {
 		await cmdReset(["lab", "-T", "15"]);
 		await cmdReset(["lab", "--no-wait"]);
 		expect(seen).toEqual([{ wait: true, timeoutExtra: 15_000 }, { wait: false, timeoutExtra: 0 }]);
+		let called = false;
+		spyOn(QuickCHR, "get").mockImplementation(() => ({ name: "lab", state: { name: "lab" }, reset: async () => { called = true; } }) as never);
+		await expect(cmdReset(["lab", "--timeout-extra"])).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+		expect(called).toBe(false);
 		expect(lines[0]).toContain("PID 4242");
 	});
 

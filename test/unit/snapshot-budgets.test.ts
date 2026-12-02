@@ -52,6 +52,8 @@ mock.module("../../src/lib/channels.ts", () => ({
 			throw error;
 		}
 		if (command === "info snapshots") return LISTING;
+		// load() reads the run state first, so a failed loadvm can leave a held guest held (#375).
+		if (command === "info status") return "VM status: running";
 		return "";
 	},
 	channelPath: notStubbed("channelPath"),
@@ -130,6 +132,7 @@ describe("snapshot monitor budgets (issue #80)", () => {
 		await instance.snapshot.delete("snap1");
 		await instance.snapshot.list();
 		expect(calls.find((c) => c.command === "loadvm snap1")?.timeoutMs).toBe(MONITOR_LOADVM_TIMEOUT_MS);
+		expect(calls.map((c) => c.command)).toContain("info status");
 		expect(calls.find((c) => c.command === "delvm snap1")?.timeoutMs).toBe(MONITOR_DELVM_TIMEOUT_MS);
 		// list() inherits the fast-query default — explicitly or by passing
 		// undefined. Either way it must not take a snapshot-sized budget.

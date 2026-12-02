@@ -177,6 +177,12 @@ so a link peer sees a hung box, not a cable pull. Grounded on Linux/KVM, RouterO
   drops at its queue (`tx-queue-drop`). Its monitor (~2 ms), QGA and other links keep
   working. After `cont` the backlog (328 frames on dgram, 1574 on TCP in the probe)
   arrives within 0.6 s.
+- **The paused VM's own channels stay up, its guest does not answer.** The monitor
+  works throughout, and the QGA chardev socket (QEMU's) still accepts a connection,
+  but the agent inside the guest cannot reply, so a QGA call waits out its timeout.
+  quickchr refuses guest requests on a paused machine instead (`MACHINE_PAUSED`).
+- **A failed `loadvm` leaves the VM held** (`paused (restore-vm)`); quickchr's
+  `snapshot.load()` resumes it with `cont` only if the guest was running before.
 - **`system_reset` keeps the process and its sockets.** Same PID, every socket link
   kept, RouterOS ready again in 12–23 s on KVM. A reset of a held guest (`stop`, or
   `-S`) leaves it in `paused (prelaunch)`; `cont` boots it.

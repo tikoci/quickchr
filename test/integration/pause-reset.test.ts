@@ -140,9 +140,13 @@ describe.skipIf(SKIP)("pause / continue / reset (#375)", () => {
 		expect(await bootMark(b)).toBe("nothing");
 		expect(await waitReplies(a, B_ADDR, 3)).toBe(3);
 
-		// Reset of a paused machine resumes it and clears the marker.
+		// Reset of a paused machine reboots it (RAM state gone), resumes it and
+		// clears the marker — a bare `cont` would keep the RAM value.
+		await run(b, ":global quickchrBootMark \"set\"");
+		expect(await bootMark(b)).toBe("str");
 		await b.pause();
 		await b.reset();
+		expect(await bootMark(b)).toBe("nothing");
 		expect(b.state.paused).toBeFalsy();
 		expect(QuickCHR.get(B)?.state.paused).toBeFalsy();
 		expect(b.state.pid).toBe(pid);

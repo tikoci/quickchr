@@ -1587,7 +1587,18 @@ while its NICs keep carrier (a hung switch), and a power cycle that keeps QEMU.
   booting**: QEMU leaves a held guest in `paused (prelaunch)` after `system_reset`,
   so `reset()` resumes it and clears both markers. The other choice (reset but stay
   held) has no use a `pause()` after the reset doesn't cover, and would make
-  `reset()`'s REST wait impossible to keep.
+  `reset()`'s REST wait impossible to keep. A reset whose REST wait times out is a
+  `BOOT_TIMEOUT` with the usual report, but QEMU is left running: stopping it, as
+  `continue()`'s timeout does, would pull every link the reset exists to keep.
+- **Every QEMU spawn starts with fresh markers.** `buildAndSpawnQemu()` clears
+  `paused` and sets `frozen` from the launch config before any path can record the
+  new pid or save the record, so neither a foreground exit nor a still-running
+  spawn failure can carry the previous process's marker.
+- **Monitor replies are confirmed, not assumed.** `pause`, `reset` and `continue`
+  read `info status` and send `stop`/`cont`/`system_reset` with the final prompt
+  required; an unrecognised status, a close before the prompt, or an `error…` reply
+  is `PROCESS_FAILED`, and the `paused` marker is set only after QEMU reports the
+  guest held.
 
 ## Managed macOS networks (#256, decided 2026-11-11)
 
