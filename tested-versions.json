@@ -424,14 +424,14 @@
 	},
 	"7.25.2": {
 		"linux-arm64": {
-			"conclusion": "pass",
-			"date": "2026-12-01T23:22:34.246Z",
-			"run_id": "46757212240"
+			"conclusion": "fail",
+			"date": "2026-12-02T01:01:42.843Z",
+			"run_id": "46773876279"
 		},
 		"linux-x86": {
 			"conclusion": "pass",
-			"date": "2026-12-01T22:59:20.174Z",
-			"run_id": "46757212240"
+			"date": "2026-12-02T00:39:58.516Z",
+			"run_id": "46773876279"
 		},
 		"macos-arm64": {
 			"conclusion": "pass",
