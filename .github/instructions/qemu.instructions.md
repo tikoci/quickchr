@@ -158,6 +158,43 @@ accepted. A successful `set_link` answers with nothing; an unknown id answers
 `Error: Device '<id>' not found` (QEMU 11.1.2, 7.25.2, `test/integration/link-state.test.ts`).
 quickchr exposes it by port name as `link()` / `set --link` (#334).
 
+### Pausing a guest: monitor `stop` keeps carrier, stops the clock, backs up the peer
+
+HMP `stop` holds the vCPUs; QEMU, its monitor and QGA, and every NIC's carrier stay up,
+so a link peer sees a hung box, not a cable pull. Grounded on Linux/KVM, RouterOS
+7.25.2, QEMU 11.1.2 (#364); quickchr exposes it as `pause()` / `quickchr pause` (#375).
+
+- **The guest clock stops with it (KVM).** Uptime excludes the pause and the guest
+  clock falls behind by its length (51 s after a 50 s pause) until NTP corrects it.
+  No RouterOS reboot at 20, 30, 50 or 60 s, including a 30 s pause straight after
+  boot (#375).
+- **HVF (x86, Intel Mac, QEMU 11.1.1): the first `stop` after a boot does not freeze
+  guest time.** On the first `cont` the guest sees the whole pause at once: 3 and
+  10 s were harmless, 20 and 30 s made the kernel fail and RouterOS reboot in the
+  same QEMU process (same PID, `kernel failure in previous boot`). Every later
+  `stop` in that boot froze the clock like KVM. Suspected: the TSC keeps counting
+  across the first stop under HVF and the jump trips the soft-lockup limit;
+  unconfirmed. Not tested on Apple Silicon/TCG. Follow-up: #377.
+- **SIGSTOP of QEMU is a different fault.** Guest time jumps forward on SIGCONT, and
+  with RouterOS's default `/system/watchdog watchdog-timer=yes` a 20 s SIGSTOP rebooted
+  RouterOS (`kernel failure in previous boot`); 5 s did not, nor did 20 s with
+  `watchdog-timer=no`. SIGSTOP also freezes the monitor and QGA.
+- **Backpressure reaches the peer on both socket transports.** The peer's NIC toward
+  the paused VM stops transmitting once the socket buffer fills: about 100 frames on
+  `dgram` (unix datagram), about 2 MB on `listen-connect` (TCP). The peer's guest then
+  drops at its queue (`tx-queue-drop`). Its monitor (~2 ms), QGA and other links keep
+  working. After `cont` the backlog (328 frames on dgram, 1574 on TCP in the probe)
+  arrives within 0.6 s.
+- **The paused VM's own channels stay up, its guest does not answer.** The monitor
+  works throughout, and the QGA chardev socket (QEMU's) still accepts a connection,
+  but the agent inside the guest cannot reply, so a QGA call waits out its timeout.
+  quickchr refuses guest requests on a paused machine instead (`MACHINE_PAUSED`).
+- **A failed `loadvm` leaves the VM held** (`paused (restore-vm)`); quickchr's
+  `snapshot.load()` resumes it with `cont` only if the guest was running before.
+- **`system_reset` keeps the process and its sockets.** Same PID, every socket link
+  kept, RouterOS ready again in 12–23 s on KVM. A reset of a held guest (`stop`, or
+  `-S`) leaves it in `paused (prelaunch)`; `cont` boots it.
+
 ### `filter-dump`: a pcap of one NIC, from QEMU
 
 `-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`

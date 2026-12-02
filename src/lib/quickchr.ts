@@ -8,6 +8,7 @@ import type {
 	ChrInstance,
 	ChrLoadSample,
 	ContinueOptions,
+	ResetOptions,
 	CustomForward,
 	Descriptor,
 	DeviceModeOptions,
@@ -537,6 +538,11 @@ async function spawnCheckedQemu(
  *  copies, and the paths are recorded on `state.networks` for the caller's save. On any
  *  failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
 export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[] }> {
+	// The run markers describe one QEMU process. A new one is never paused and is
+	// frozen only when launched so; set them before any path can record its pid
+	// (the still-running spawn failure saves it) or save the record (foreground exit).
+	state.paused = undefined;
+	state.frozen = config.frozen ? true : undefined;
 	// The previous launch's paths: a reservation rolled back below restores them, so the
 	// last capture that exists stays discoverable.
 	const prior = state.networks.map((n) => n.captureFile);
@@ -924,29 +930,51 @@ function finalizeStoppedState(state: MachineState): void {
 	// A background QEMU leaves qemu.pid behind; once it has exited, a stale pid there
 	// could later be reused by an unrelated process (#294).
 	clearStalePidfile(state.machineDir);
-	// A frozen marker belongs to a live QEMU held at reset — a stopped machine
-	// holds nothing, so the flag goes with the pid (#214).
+	// The frozen and paused markers belong to a live QEMU — a stopped machine
+	// holds nothing, so the flags go with the pid (#214, #375).
 	const current = loadMachine(state.name);
 	if (current) {
 		current.status = "stopped";
 		current.pid = undefined;
 		current.frozen = undefined;
+		current.paused = undefined;
 		saveMachine(current);
 	}
 	state.status = "stopped";
 	state.pid = undefined;
 	state.frozen = undefined;
+	state.paused = undefined;
 }
 
-/** Drop the frozen marker after a resume, in state and on disk. Dual-write like
- *  the provisioning record: the caller's handle and the next reader agree. */
-function clearFrozenMarker(state: MachineState): void {
+/** Set or drop the live run markers (`frozen`, `paused`), in state and on disk.
+ *  Dual-write like the provisioning record: the caller's handle and the next reader
+ *  agree. A key left out of `markers` is not touched. */
+function setRunMarkers(state: MachineState, markers: { frozen?: true | undefined; paused?: true | undefined }): void {
 	const current = loadMachine(state.name);
 	if (current) {
-		current.frozen = undefined;
+		if ("frozen" in markers) current.frozen = markers.frozen;
+		if ("paused" in markers) current.paused = markers.paused;
 		saveMachine(current);
 	}
-	state.frozen = undefined;
+	if ("frozen" in markers) state.frozen = markers.frozen;
+	if ("paused" in markers) state.paused = markers.paused;
+}
+
+/** Refuse a guest operation on a paused machine (#375): the guest cannot answer
+ *  until `continue()`, so the request would only wait out its own timeout. Reads the
+ *  record on disk, since another process (`quickchr pause`, `quickchr continue`) may
+ *  have changed it after this handle was made. */
+export function assertNotPaused(state: MachineState, operation: string): void {
+	// The record wins in both directions: another process may have paused the
+	// machine, or resumed one this handle saw paused.
+	const fresh = loadMachine(state.name);
+	const paused = fresh ? fresh.paused === true : state.paused === true;
+	if (!paused) return;
+	throw new QuickCHRError(
+		"MACHINE_PAUSED",
+		`Machine "${state.name}" is paused — ${operation} needs the guest, which cannot answer until it is resumed. ` +
+		`Run 'quickchr continue ${shellQuote(state.name)}' (continue()) first.`,
+	);
 }
 
 /** Best-effort QEMU argv for a continue-timeout forensics report: rebuilt from
@@ -1254,6 +1282,28 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 	return out;
 }
 
+/** HMP `info status` as a run state, with the final prompt required: an unanswered or
+ *  unrecognised reply is an error, never a guess (#375 review). `held` is every
+ *  `paused (…)` form — `stop`, `-S` prelaunch, gdb, a failed loadvm. */
+async function guestRunState(state: MachineState): Promise<"running" | "held"> {
+	const reply = await monitorCommand(state.machineDir, "info status", undefined, state.portBase, { requirePrompt: true });
+	const match = /VM status:\s*(running|paused)/i.exec(reply);
+	if (!match) {
+		throw new QuickCHRError("PROCESS_FAILED", `QEMU answered "info status" with "${reply.trim() || "(empty)"}" — cannot tell whether the guest is running.`);
+	}
+	return match[1]?.toLowerCase() === "running" ? "running" : "held";
+}
+
+/** One state-changing HMP command (`stop`, `cont`, `system_reset`). Success is an
+ *  empty reply with the prompt back; a close before the prompt or any `error…`
+ *  reply throws `PROCESS_FAILED`, with `label` naming the operation. */
+async function monitorMutation(state: MachineState, command: string, label: string): Promise<void> {
+	const reply = (await monitorCommand(state.machineDir, command, undefined, state.portBase, { requirePrompt: true })).trim();
+	if (/^error/i.test(reply)) {
+		throw new QuickCHRError("PROCESS_FAILED", `${label}: ${reply}`);
+	}
+}
+
 async function continueUnderLock(state: MachineState, wait: boolean, timeoutExtra?: number): Promise<void> {
 	const pid = state.pid;
 	if (!pid || !isMachineRunning(state)) {
@@ -1268,20 +1318,57 @@ async function continueUnderLock(state: MachineState, wait: boolean, timeoutExtr
 	assertBootWaitReachable(state.networks, wait, state.name, "continue",
 		`Resume it with 'quickchr continue ${shellQuote(state.name)} --no-wait' (wait: false).`);
 	// Idempotent: gdb (or an earlier continue) may have resumed the guest already.
-	const status = await monitorCommand(state.machineDir, "info status", undefined, state.portBase);
-	if (!status.includes("running")) {
-		const contOut = await monitorCommand(state.machineDir, "cont", undefined, state.portBase);
-		// A QEMU-level `cont` error is the answer, not a cue to wait: the guest
-		// never resumed, so the marker stays and no boot wait is burned. Same
-		// /^error/i contract as savevm/loadvm/delvm.
-		if (/^error[:\s]/i.test(contOut)) {
-			throw new QuickCHRError("PROCESS_FAILED", `continue failed: ${contOut.trim() || "(empty)"}`);
-		}
-	}
+	// A QEMU-level `cont` error is the answer, not a cue to wait: the guest never
+	// resumed, so the marker stays and no boot wait is burned.
+	if (await guestRunState(state) === "held") await monitorMutation(state, "cont", "continue failed");
 	const wasFrozen = state.frozen === true;
-	clearFrozenMarker(state);
+	setRunMarkers(state, { frozen: undefined, paused: undefined });
 	if (!wait) return;
+	await waitAfterResume(state, pid, wasFrozen, "continue", timeoutExtra);
+}
 
+/** The body of `pause()`, for a caller that already holds the machine lock. */
+async function pauseUnderLock(state: MachineState): Promise<void> {
+	assertOwnQemu(state, "pause");
+	if (!state.pid || !isMachineRunning(state)) {
+		finalizeStoppedState(state);
+		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — nothing to pause.`);
+	}
+	// Idempotent: a guest that is already held (an earlier pause, a frozen start,
+	// a raw monitor `stop`) only gets the marker.
+	// The marker is set only once QEMU has confirmed the guest is held.
+	if (await guestRunState(state) === "running") await monitorMutation(state, "stop", "pause failed");
+	if (await guestRunState(state) !== "held") {
+		throw new QuickCHRError("PROCESS_FAILED", `pause failed: QEMU still reports machine "${state.name}" running after "stop".`);
+	}
+	setRunMarkers(state, { paused: true });
+}
+
+/** The body of `reset()`, for a caller that already holds the machine lock. */
+async function resetUnderLock(state: MachineState, wait: boolean, timeoutExtra?: number): Promise<void> {
+	assertOwnQemu(state, "reset");
+	const pid = state.pid;
+	if (!pid || !isMachineRunning(state)) {
+		finalizeStoppedState(state);
+		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — nothing to reset. Start it with 'quickchr start ${shellQuote(state.name)}'.`);
+	}
+	assertBootWaitReachable(state.networks, wait, state.name, "reset",
+		`Reset it with 'quickchr reset ${shellQuote(state.name)} --no-wait' (wait: false).`);
+	await monitorMutation(state, "system_reset", "reset failed");
+	// A reset of a held guest (paused, or frozen at -S) leaves it held in
+	// `paused (prelaunch)` (#364). A power cycle always ends with RouterOS booting,
+	// so resume it.
+	if (await guestRunState(state) === "held") await monitorMutation(state, "cont", "reset: the guest was reset but did not resume");
+	const wasFrozen = state.frozen === true;
+	setRunMarkers(state, { frozen: undefined, paused: undefined });
+	if (!wait) return;
+	await waitAfterResume(state, pid, wasFrozen, "reset", timeoutExtra);
+}
+
+/** The REST-ready wait after `continue()` or `reset()`, with the same failure
+ *  capture. A timeout is `BOOT_TIMEOUT`; after `continue()` the machine is stopped
+ *  and preserved, after `reset()` QEMU is left running. */
+async function waitAfterResume(state: MachineState, pid: number, wasFrozen: boolean, phase: "continue" | "reset", timeoutExtra?: number): Promise<void> {
 	const instance = createInstance(state);
 	// The frozen launch's accelerator when recorded: detectAccel() prefers the
 	// current process's override, which may differ from the launch's.
@@ -1302,17 +1389,23 @@ async function continueUnderLock(state: MachineState, wait: boolean, timeoutExtr
 		portBase: state.portBase,
 		qemuArgs: await launchedQemuArgsForReport(state, wasFrozen),
 		probe,
-		phase: "continue",
+		phase,
 		reportDir: bootFailureReportDir(),
 		monitorQuery: (cmd) => monitorCommand(state.machineDir, cmd, 3000, state.portBase),
 		forwards: Object.values(state.ports),
 		guestExec: guest?.exec,
 		guestUser: guest?.users.join(" → "),
 	});
+	// A reset promises the same QEMU and its links, so a slow reboot leaves both up:
+	// stopping it would turn the in-place power cycle into a cable pull on every peer.
+	const cleanup = phase === "reset"
+		? ` QEMU (PID ${pid}) and its links were left running — wait on it with \`quickchr list ${shellQuote(state.name)}\` or a REST probe, ` +
+			`reset it again, or stop it with \`quickchr stop ${shellQuote(state.name)}\`.`
+		: await cleanupAfterBootFailure(instance, state.name, failure, { kind: "preserve-existing" });
 	throw new QuickCHRError(
 		"BOOT_TIMEOUT",
-		`CHR did not respond within ${bootTimeout / 1000}s (accel=${accel}) after continue.` +
-		await cleanupAfterBootFailure(instance, state.name, failure, { kind: "preserve-existing" }) +
+		`CHR did not respond within ${bootTimeout / 1000}s (accel=${accel}) after ${phase}.` +
+		cleanup +
 		`\n${failure.summary}`,
 	);
 }
@@ -1384,6 +1477,7 @@ async function cleanUnderLock(state: MachineState): Promise<void> {
 		current.status = "stopped";
 		current.pid = undefined;
 		current.frozen = undefined;
+		current.paused = undefined;
 		current.user = undefined;
 		current.managedSshKey = undefined;
 		current.disableAdmin = undefined;
@@ -1396,6 +1490,7 @@ async function cleanUnderLock(state: MachineState): Promise<void> {
 	state.status = "stopped";
 	state.pid = undefined;
 	state.frozen = undefined;
+	state.paused = undefined;
 	state.user = undefined;
 	state.managedSshKey = undefined;
 	state.disableAdmin = undefined;
@@ -1663,10 +1758,13 @@ function createInstance(state: MachineState): ChrInstance {
 					return { outcome: "already-stopped" };
 				}
 				const pid = state.pid;
-				const result = await shutdownGuest(timeoutMs, async (requestTimeoutMs) => {
+				// A paused guest cannot act on /system/shutdown (#375): power-cut it now
+				// rather than wait out the whole timeout for an exit that cannot happen.
+				const request = state.paused
+					? () => Promise.reject(new Error(`Machine "${state.name}" is paused; the guest cannot shut itself down`))
 					// Rebuild after the locked refresh: a waiting handle may predate a relaunch.
-					return createInstance(state).exec("/system/shutdown", { via: "rest", timeout: requestTimeoutMs });
-				}, () => isMachineRunning(state), () => stopQemu(pid));
+					: (requestTimeoutMs: number) => createInstance(state).exec("/system/shutdown", { via: "rest", timeout: requestTimeoutMs });
+				const result = await shutdownGuest(state.paused ? 0 : timeoutMs, request, () => isMachineRunning(state), () => stopQemu(pid));
 				finalizeStoppedState(state);
 				return result;
 			});
@@ -1674,6 +1772,16 @@ function createInstance(state: MachineState): ChrInstance {
 
 		async continue(options?: ContinueOptions): Promise<void> {
 			await withMachineLock(state, "continue", () => continueUnderLock(state, options?.wait ?? true, options?.timeoutExtra));
+		},
+
+		async pause(): Promise<void> {
+			preflightOwnQemu(state, "pause");
+			await withMachineLock(state, "pause", () => pauseUnderLock(state));
+		},
+
+		async reset(options?: ResetOptions): Promise<void> {
+			preflightOwnQemu(state, "reset");
+			await withMachineLock(state, "reset", () => resetUnderLock(state, options?.wait ?? true, options?.timeoutExtra));
 		},
 
 		async remove(): Promise<void> {
@@ -1723,11 +1831,13 @@ function createInstance(state: MachineState): ChrInstance {
 		},
 
 		async qga(command: QgaCommand, args?: object): Promise<unknown> {
+			assertNotPaused(state, "qga()");
 			return qgaCommand(state.machineDir, state.arch, command, args, undefined, state.portBase);
 		},
 
 		async rest(path: string, opts?: RequestInit): Promise<unknown> {
 			assertRestAvailable(state, "rest()");
+			assertNotPaused(state, "rest()");
 			const url = `${restUrl}/rest${path.startsWith("/") ? path : "/" + path}`;
 
 			// Retry on ECONNRESET — RouterOS can transiently reset connections in the
@@ -1781,6 +1891,7 @@ function createInstance(state: MachineState): ChrInstance {
 
 		async exec(command: string, opts?: ExecOptions): Promise<ExecResult> {
 			const via = opts?.via ?? "auto";
+			assertNotPaused(state, "exec");
 
 			if (via === "qga") {
 				if (state.arch === "arm64") {
@@ -2175,8 +2286,11 @@ function createInstance(state: MachineState): ChrInstance {
 					throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" must be running to load a snapshot.`);
 				}
 
+				// A guest held before the load (pause(), --frozen) stays held if it fails.
+				const wasHeld = await guestRunState(state) === "held";
 				const out = await monitorCommand(state.machineDir, `loadvm ${name}`, MONITOR_LOADVM_TIMEOUT_MS, state.portBase);
 				if (/^error[:\s]/i.test(out)) {
+					if (wasHeld) throw new QuickCHRError("PROCESS_FAILED", `loadvm failed: ${out.trim()}`);
 					// A failed loadvm leaves the VM in "paused (restore-vm)" — resume
 					// it so the guest isn't wedged (REST dead) on top of the error.
 					try {
@@ -2565,8 +2679,9 @@ async function hardRebootMachine(
 	state.status = "running";
 	state.lastStartedAt = new Date().toISOString();
 	// A power-cycle always boots normally: the replacement QEMU carries no -S,
-	// so a frozen marker from before must not survive it.
+	// so a frozen or paused marker from before must not survive it.
 	state.frozen = undefined;
+	state.paused = undefined;
 	await saveSpawnedState(state, pid);
 
 	return method;
@@ -4245,6 +4360,8 @@ export class QuickCHR {
 			// See the same branch in start(): QEMU has exited, so the endpoint goes back.
 			unregisterSocketMembers(state);
 			state.status = "stopped";
+			state.pid = undefined;
+			state.frozen = undefined;
 			state.lastStartedAt = new Date().toISOString();
 			saveMachine(state);
 			unpersistedSocketClaim = undefined;
@@ -4258,6 +4375,7 @@ export class QuickCHR {
 		// not frozen must not inherit a stale one (e.g. a kill -9'd frozen
 		// machine rebooted normally still listing as frozen).
 		state.frozen = launch?.frozen ? true : undefined;
+		state.paused = undefined;
 		// Frozen returns before the post-boot lastAccel recording below, so a
 		// frozen relaunch records the launch accelerator for continue().
 		if (launch?.frozen) state.lastAccel = accel;

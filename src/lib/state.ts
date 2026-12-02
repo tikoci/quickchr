@@ -191,18 +191,19 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	}
 }
 
-/** Record that a machine's QEMU is gone: status `stopped`, no pid, not frozen.
+/** Record that a machine's QEMU is gone: status `stopped`, no pid, not frozen or paused.
  *
  *  Takes the machine lock without waiting, then re-reads `machine.json` and changes only
  *  those fields, so a status refresh cannot write back stale config over a change made
  *  meanwhile — a receive slot added by `set --receive` while `list` was running, for one
  *  (#299). Every writer of a live record (`set --receive`, `start`, `stop`, …) holds that
  *  lock, so while it is held the refresh skips the write: the holder saves its own state,
- *  and the next refresh retries. The caller's object gets the three fields either way. */
+ *  and the next refresh retries. The caller's object gets those fields either way. */
 export function markMachineStopped(state: MachineState): void {
 	state.status = "stopped";
 	state.pid = undefined;
 	state.frozen = undefined;
+	state.paused = undefined;
 	let lock: HeldLock;
 	try {
 		lock = acquireLockNow(machineLockPath(state.machineDir), "status", {
@@ -219,6 +220,7 @@ export function markMachineStopped(state: MachineState): void {
 		current.status = "stopped";
 		current.pid = undefined;
 		current.frozen = undefined;
+		current.paused = undefined;
 		// Best effort: the caller already has the computed status, and a save refused
 		// (a scanner holding the file on Windows, a read-only directory) must not fail
 		// `list()`/`get()`. The next refresh tries again.

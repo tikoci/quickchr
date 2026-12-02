@@ -144,7 +144,7 @@ A **receive slot** is a per-machine named port for traffic the guest sends to th
 - **Separate from forwards.** Stored as `MachineState.receivePorts`, never in `ports`/`extraPorts`: `buildHostfwdString` would otherwise emit a `hostfwd` for it, and `PortMapping.guest` has no meaning. Because there is no QEMU side, a slot can be added or removed on a running machine (contrast #141).
 - **Not in the block, for now.** Ports are explicit or registry defaults (`WELL_KNOWN_RECEIVE_PORTS`, kept apart from `WELL_KNOWN_GUEST_PORTS` so `--forward tzsp` cannot mean the wrong direction). The block has no spare offset (auto extras take `+6+i`; Windows IPC takes +6..+8), and receive slots will **not** draw from the extras pool (decided on #57): with one to four extra slots per block, they would mostly spill into a second block. Registry defaults below 1024 are replaced by an unprivileged stand-in (syslog → 5514) so a listener needs no root; `snmp-trap` is absent because RouterOS has no trap-port setting.
 - **Collisions** are checked against every machine's port block (whole block, so Windows IPC at +6..+8 is covered), forwards and receive ports, and against in-flight creations: the lock reservation carries the resolved forward hosts and receive ports. Reservations are read **before** `machine.json` — a creation saves before it releases its reservation, so it cannot be missed in both — and `saveMachine()` writes a uniquely named, exclusively created temp file and renames it, so a reader never sees a truncated file; the replacement keeps the old file's mode (and owner, when root saves), and a failed write or rename removes the temp file (a Windows rename refused by a scanner holding the file is retried by `renameWithRetry` for ~1.6 s, then the save fails with `STATE_ERROR` and leaves the old file — never an in-place write, which could publish a partial record the allocator would skip). An explicit `portBase` is checked offset by offset (all ten) against held ports. Blocks ruled out by a reservation do not count against the allocator's 20 live probes. The allocator also checks where auto extras land (`+6+i`, so a fifth is past the block) against reservations. Explicit forwards are checked against other machines' whole blocks. The block allocator skips a block containing any reserved port, mapped or not; an explicit `portBase` or fixed forward that clashes is a `PORT_CONFLICT`. A clash names the next free port. A change (removals + additions) is validated and saved once, under the machine lock then the allocation lock — creation takes them in the other order but never waits on an existing machine's lock, so this cannot deadlock. The change re-reads `machine.json` after the allocation-lock wait and replaces only `receivePorts`; `license()` runs entirely under the machine lock (renew, verification and record), so neither overwrites the other and a `clean` cannot reset the disk between the guest's verification and the record. Because a save can now fail (`STATE_ERROR`), the first save after a spawn stops the new QEMU on failure (`saveSpawnedState()`), and a status refresh treats its save as best effort.
-- **Status refreshes patch, not rewrite.** `list`/`get` marking a dead QEMU stopped take the machine lock fail-fast, re-read `machine.json` and change only `status`/`pid`/`frozen` (`markMachineStopped()`); if another operation holds the lock they skip the write (the holder saves its own state). In turn `acquireLockNow` waits up to 2 s for a `status` holder instead of failing a `start` that races a `list`. So they cannot write back a stale record over a receive change. `set --qemu-arg` still rewrites the whole record without the lock (stopped machines only; pre-existing).
+- **Status refreshes patch, not rewrite.** `list`/`get` marking a dead QEMU stopped take the machine lock fail-fast, re-read `machine.json` and change only `status`/`pid`/`frozen`/`paused` (`markMachineStopped()`); if another operation holds the lock they skip the write (the holder saves its own state). In turn `acquireLockNow` waits up to 2 s for a `status` holder instead of failing a `start` that races a `list`. So they cannot write back a stale record over a receive change. `set --qemu-arg` still rewrites the whole record without the lock (stopped machines only; pre-existing).
 
 Current consumers are all first-party tikoci projects (centrs, donny, restraml), so a port-scheme migration can be coordinated across them — but `@tikoci/quickchr` is published and public, so a change to the persisted port contract still needs an issue, a CHANGELOG/docs note, and (for the `ChrInstance`/`StartOptions` surface) a deprecation/migration path, not a silent break.
 
@@ -1559,6 +1559,49 @@ is `MACHINE_STOPPED`; a wait that never reaches REST is a genuine
 `BOOT_TIMEOUT` with `preserve-existing` cleanup. Deliberately out: no frozen-specific hint on `exec`/`get` failures,
 and no `savevm` refusal on prelaunch VMs (snapshot is already tricky business;
 QEMU accepts or errors on its own).
+
+## Pause and in-place reset (#375)
+
+Two in-process faults for lab topologies, researched in #364: a guest that hangs
+while its NICs keep carrier (a hung switch), and a power cycle that keeps QEMU.
+
+- **`pause()` is monitor `stop`, not SIGSTOP.** `stop` freezes the guest clock, so
+  on Linux/KVM RouterOS never sees the hang and its watchdog cannot reboot it (on
+  macOS/HVF a long *first* pause after a boot can still reboot it on resume; see
+  MANUAL.md and #377); the monitor keeps answering and the QGA chardev socket still
+  accepts connections, though the paused agent cannot reply; and it works the same
+  on Windows. SIGSTOP is a different
+  fault (a hang the watchdog ends with a reboot) and is not offered.
+- **`paused` is its own marker, not `frozen`.** `frozen` means QEMU was launched
+  with `-S` and a gdbstub and the guest never booted; `paused` means a booted guest
+  was held. Both are live markers cleared with the pid (`finalizeStoppedState()`,
+  `markMachineStopped()`, `clean()`, a relaunch). `status` stays `"running"`, as for
+  `frozen`, so every running-machine check works unchanged. `continue()` clears both.
+- **Guest requests fail fast on a paused machine.** `rest()`, `exec()` (every
+  transport) and `qga()` throw `MACHINE_PAUSED` instead of waiting out their own
+  timeout, reading the marker from disk so a handle made before a `quickchr pause`
+  in another process sees it. `shutdown()` power-cuts at once and reports `forced`:
+  the guest cannot act on `/system/shutdown`. The alternative — documenting the
+  wait — would make every `exec` against a hung switch in a test cost its timeout.
+- **`reset()` is `system_reset` on that machine only.** QEMU, its PID and its sockets
+  stay up, so no link is re-established. It never touches far-end carrier: a lab
+  that wants the neighbor to see a cable drop calls `link()` on the peers, as
+  `examples/mlag`'s power-cut step does. **A reset always ends with RouterOS
+  booting**: QEMU leaves a held guest in `paused (prelaunch)` after `system_reset`,
+  so `reset()` resumes it and clears both markers. The other choice (reset but stay
+  held) has no use a `pause()` after the reset doesn't cover, and would make
+  `reset()`'s REST wait impossible to keep. A reset whose REST wait times out is a
+  `BOOT_TIMEOUT` with the usual report, but QEMU is left running: stopping it, as
+  `continue()`'s timeout does, would pull every link the reset exists to keep.
+- **Every QEMU spawn starts with fresh markers.** `buildAndSpawnQemu()` clears
+  `paused` and sets `frozen` from the launch config before any path can record the
+  new pid or save the record, so neither a foreground exit nor a still-running
+  spawn failure can carry the previous process's marker.
+- **Monitor replies are confirmed, not assumed.** `pause`, `reset` and `continue`
+  read `info status` and send `stop`/`cont`/`system_reset` with the final prompt
+  required; an unrecognised status, a close before the prompt, or an `error…` reply
+  is `PROCESS_FAILED`, and the `paused` marker is set only after QEMU reports the
+  guest held.
 
 ## Managed macOS networks (#256, decided 2026-11-11)
 

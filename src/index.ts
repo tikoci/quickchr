@@ -37,6 +37,7 @@ export type {
 	ChrInstance,
 	ChrPorts,
 	ContinueOptions,
+	ResetOptions,
 	CustomForward,
 	Descriptor,
 	DeviceModeOptions,

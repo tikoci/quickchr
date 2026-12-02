@@ -334,6 +334,20 @@ export function applyTimeoutExtraShortFlag(
  *  Callers merge the `-T` short-flag alias into `flags["timeout-extra"]` before
  *  calling this — `-T` is single-dash and parseFlags only recognizes `--` flags
  *  (same reason cmdLogs scans argv directly for its own `-f`/`-n` aliases). */
+/** `continue`/`reset`: a `--timeout-extra` or `-T` with no value is refused before the
+ *  machine is touched, rather than read as "no extra time" (#375 review). Call before
+ *  `applyTimeoutExtraShortFlag()`, which would take the next flag as the value. */
+export function assertTimeoutExtraHasValue(argv: readonly string[], flags: Record<string, string | boolean | string[]>, command: string): void {
+	const end = argv.indexOf("--");
+	const args = end === -1 ? argv : argv.slice(0, end);
+	const tIdx = args.indexOf("-T");
+	const short = tIdx !== -1 && (args[tIdx + 1] === undefined || args[tIdx + 1]?.startsWith("-"));
+	const valueless = valuelessFlags(flags, ["timeout-extra"]);
+	if (short || valueless.length > 0) {
+		throw new QuickCHRError("INVALID_ARGUMENT", `${command}: --timeout-extra (-T) needs a value in seconds, e.g. -T 60`);
+	}
+}
+
 export async function resolveTimeoutExtraMs(flags: Record<string, string | boolean | string[]>): Promise<number | undefined> {
 	const { resolveSetting, parseTimeoutExtraSeconds } = await import("../lib/settings.ts");
 	const flagRaw = flag(flags, "timeout-extra");
@@ -421,6 +435,12 @@ async function main() {
 				break;
 			case "continue":
 				await cmdContinue(args.slice(1));
+				break;
+			case "pause":
+				await cmdPause(args.slice(1));
+				break;
+			case "reset":
+				await cmdReset(args.slice(1));
 				break;
 			case "stop":
 				await cmdStop(args.slice(1));
@@ -990,6 +1010,10 @@ Options:
 		console.error(`Machine "${name}" is not running. Start it first: quickchr start ${name}`);
 		process.exit(1);
 	}
+	// The QGA socket is QEMU's and accepts a connection while the guest is paused;
+	// the agent inside cannot answer, so refuse instead of waiting out --timeout.
+	const { assertNotPaused } = await import("../lib/quickchr.ts");
+	assertNotPaused(machine.state, "qga");
 
 	const timeoutMs = flag(flags, "timeout") ? Number(flag(flags, "timeout")) * 1000 : 10_000;
 	const {
@@ -1713,6 +1737,7 @@ export async function cmdStart(argv: string[]) {
 
 export async function cmdContinue(argv: string[]) {
 	const { flags, positional } = parseFlags(argv);
+	assertTimeoutExtraHasValue(argv, flags, "continue");
 	applyTimeoutExtraShortFlag(argv, flags, positional);
 	const invalid = unknownFlags(flags, ["wait", "timeout-extra"]);
 	if (invalid.length) throw new QuickCHRError("INVALID_ARGUMENT", "continue accepts only <name>, --no-wait and --timeout-extra <s>");
@@ -1742,6 +1767,48 @@ export async function cmdContinue(argv: string[]) {
 		console.log(`  REST:    ${link(formatRestUrl(instance.ports.http, creds.user, creds.password))}`);
 	}
 	console.log(`  SSH:     ${formatSshCommand(creds.user, instance.sshPort)}`);
+}
+
+export async function cmdPause(argv: string[]) {
+	const { flags, positional } = parseFlags(argv);
+	if (unknownFlags(flags, []).length) throw new QuickCHRError("INVALID_ARGUMENT", "pause accepts only <name>");
+	const name = positional[0];
+	if (!name || positional.length !== 1) throw new QuickCHRError("INVALID_ARGUMENT", "Usage: quickchr pause <name>");
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { machineNotFoundMessage, statusIcon, bold } = await import("./format.ts");
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	await instance.pause();
+	console.log(`${statusIcon("running")} ${bold(name)} paused — NICs keep carrier; resume with ${bold(`quickchr continue ${name}`)}`);
+}
+
+export async function cmdReset(argv: string[]) {
+	const { flags, positional } = parseFlags(argv);
+	assertTimeoutExtraHasValue(argv, flags, "reset");
+	applyTimeoutExtraShortFlag(argv, flags, positional);
+	const invalid = unknownFlags(flags, ["wait", "timeout-extra"]);
+	if (invalid.length) throw new QuickCHRError("INVALID_ARGUMENT", "reset accepts only <name>, --no-wait and --timeout-extra <s>");
+	const name = positional[0];
+	if (!name || positional.length !== 1) throw new QuickCHRError("INVALID_ARGUMENT", "Usage: quickchr reset <name> [--no-wait] [--timeout-extra <s>]");
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { machineNotFoundMessage, statusIcon, bold } = await import("./format.ts");
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	const wait = flags.wait !== false;
+	const timeoutExtra = await resolveTimeoutExtraMs(flags);
+	await instance.reset({ wait, timeoutExtra });
+	if (!wait) {
+		console.log(`${statusIcon("running")} ${bold(name)} reset — RouterOS is booting (--no-wait)`);
+		printReadinessTip(name, instance.state.version);
+		return;
+	}
+	console.log(`${statusIcon("running")} ${bold(name)} reset — RouterOS booted again (same QEMU, PID ${instance.state.pid})`);
 }
 
 async function cmdShutdown(argv: string[]) {
@@ -1867,6 +1934,7 @@ async function cmdList(argv: string[] = []) {
 				pid: s.pid ?? null,
 				foreign,
 				frozen: s.frozen ?? false,
+				paused: s.paused ?? false,
 				qemuArgs: s.qemuArgs ?? [],
 				packages: s.packages,
 				machineDir: s.machineDir,
@@ -1891,6 +1959,7 @@ async function cmdList(argv: string[] = []) {
 			console.log(`  Frozen:     yes — awaiting quickchr continue`);
 			console.log(`  GDB:        ${dim(join(s.machineDir, "gdb.sock"))}`);
 		}
+		if (s.paused) console.log(`  Paused:     yes — NICs keep carrier; resume with quickchr continue`);
 		console.log(`  Created:    ${new Date(s.createdAt).toLocaleString()}`);
 		if (s.lastStartedAt) console.log(`  Started:    ${new Date(s.lastStartedAt).toLocaleString()}`);
 		if (s.packages.length > 0) console.log(`  Packages:   ${s.packages.join(", ")}`);
@@ -1900,7 +1969,7 @@ async function cmdList(argv: string[] = []) {
 		if (s.status === "running") {
 			const creds = await resolveDisplayCredentials(s);
 			console.log();
-			if (s.frozen) console.log(`  ${dim(`(endpoints answer after 'quickchr continue ${s.name}')`)}`);
+			if (s.frozen || s.paused) console.log(`  ${dim(`(endpoints answer after 'quickchr continue ${s.name}')`)}`);
 			console.log(`  REST:       ${link(formatRestUrl(instance.ports.http, creds.user, creds.password))}`);
 			console.log(`  WinBox:     127.0.0.1:${instance.ports.winbox}`);
 			console.log(`  SSH:        ${formatSshCommand(creds.user, instance.sshPort)}`);
@@ -1947,7 +2016,7 @@ async function cmdList(argv: string[] = []) {
 	const headers = ["", "Name", "Version", "Arch", "Network", "Ports", "PID"];
 	const rows = machines.map((m) => [
 		statusIcon(m.status),
-		`${m.name}${m.frozen ? " (frozen)" : ""}${isMachineForeign(m) ? " (other user)" : ""}`,
+		`${m.name}${m.frozen ? " (frozen)" : ""}${m.paused ? " (paused)" : ""}${isMachineForeign(m) ? " (other user)" : ""}`,
 		m.version,
 		m.arch,
 		formatNetworks(m.networks ?? []),
@@ -2075,6 +2144,29 @@ async function cmdGet(argv: string[]) {
 			console.log(`  Version: ${s.version} (${s.arch})`);
 			for (const [port, file] of Object.entries(captures)) console.log(`  Capture: ${port} → ${file}`);
 			console.log(`  ${dim("Start the machine to query live properties.")}`);
+			console.log();
+		}
+		return;
+	}
+
+	if (s.paused) {
+		// A paused guest cannot answer REST; every live read would only time out (#375).
+		const pausedData = {
+			name: s.name,
+			status: s.status,
+			paused: true,
+			version: s.version,
+			arch: s.arch,
+			...(hasCaptures ? { captures } : {}),
+			note: `machine is paused — live properties unavailable until 'quickchr continue ${s.name}'`,
+		};
+		if (asJson) {
+			console.log(JSON.stringify(pausedData, null, 2));
+		} else {
+			console.log(`\n${bold(s.name)} (running, paused)`);
+			console.log(`  Version: ${s.version} (${s.arch})`);
+			for (const [port, file] of Object.entries(captures)) console.log(`  Capture: ${port} → ${file}`);
+			console.log(`  ${dim(`Resume it with quickchr continue ${s.name} to query live properties.`)}`);
 			console.log();
 		}
 		return;
@@ -3991,7 +4083,9 @@ Commands:
   setup                   Interactive setup wizard (TTY only)
   add [options]           Create a new CHR machine (without starting)
   start [<name>|options]  Start or restart a CHR instance
-  continue <name>         Resume a machine started with --frozen
+  continue <name>         Resume a paused machine, or one started with --frozen
+  pause <name>            Pause the guest in place; NICs keep carrier (a hung box)
+  reset <name>            In-place power cycle: same QEMU, RouterOS cold-boots
   stop [<name>|--all]     Power cut — print list if no name
   shutdown <name>         Request guest shutdown, then bounded hard-stop fallback
   list [<name>] [--json]  List all instances, or detail for one
@@ -4261,11 +4355,12 @@ guest's configuration, and reopens the first-boot window.`);
 		case "continue":
 			console.log(`quickchr continue <name> [--no-wait] [--timeout-extra <s>]
 
-Resume a machine started with 'start --frozen' (held at reset with a gdbstub
-on <machineDir>/gdb.sock). Sends one monitor 'cont', then waits for RouterOS
-to become ready — the same promise 'start' makes.
+Resume a machine paused with 'quickchr pause', or started with 'start --frozen'
+(held at reset with a gdbstub on <machineDir>/gdb.sock). Sends one monitor
+'cont', then waits for RouterOS to become ready — the same promise 'start'
+makes. Clears both the paused and the frozen marker.
 
-  <name>      Name of a frozen (or otherwise paused) running machine.
+  <name>      Name of a paused, frozen (or otherwise held) running machine.
   --no-wait   Return right after resuming; do not wait for RouterOS.
   --timeout-extra <s>, -T <s>
               Add extra seconds to the auto-computed resume timeout.
@@ -4273,6 +4368,41 @@ to become ready — the same promise 'start' makes.
 Resuming is idempotent: when the guest is already running (e.g. gdb continued
 it), this just clears the frozen marker. A wait that never reaches readiness
 is a BOOT_TIMEOUT; the machine is stopped and preserved.`);
+			break;
+		case "pause":
+			console.log(`quickchr pause <name>
+
+Pause a running guest in place (QEMU monitor 'stop'). QEMU, its sockets and
+every NIC's carrier stay up, so a link peer sees a hung box, not a pulled
+cable. Resume with 'quickchr continue <name>'.
+
+  <name>      Name of a running machine.
+
+On Linux/KVM the guest clock stops with it, so RouterOS never sees the hang
+(uptime excludes it, and the clock runs behind until NTP corrects it). On
+macOS/HVF the guest sees the first pause after a boot when it resumes: keep
+that one under 10 s, or RouterOS can reboot on 'continue' (see MANUAL.md). While paused, 'exec',
+'qga' and other guest requests fail with MACHINE_PAUSED and 'get' skips its
+live reads; 'stop' and 'reset' work, and 'shutdown' power-cuts at once. 'list' marks the machine (paused).
+Pausing an already-paused guest only sets the marker.`);
+			break;
+		case "reset":
+			console.log(`quickchr reset <name> [--no-wait] [--timeout-extra <s>]
+
+In-place power cycle (QEMU monitor 'system_reset'): the same QEMU process,
+PID and sockets stay up, and RouterOS cold-boots. Waits for RouterOS to
+become ready again, like 'continue'.
+
+  <name>      Name of a running machine.
+  --no-wait   Return right after the reset; do not wait for RouterOS.
+  --timeout-extra <s>, -T <s>
+              Add extra seconds to the auto-computed boot timeout.
+
+A paused or frozen guest is resumed by the reset, and both markers are
+cleared. The far end of each link keeps carrier; to make a neighbor see the
+cable drop too, use 'quickchr set <peer> --link <port>=down' around the reset.
+Unlike 'stop' + 'start', nothing is respawned. A wait that never reaches
+readiness is a BOOT_TIMEOUT, and QEMU is left running with its links.`);
 			break;
 		case "stop":
 			console.log(`quickchr stop [<name>] [--all]
