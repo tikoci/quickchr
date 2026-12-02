@@ -164,9 +164,17 @@ HMP `stop` holds the vCPUs; QEMU, its monitor and QGA, and every NIC's carrier s
 so a link peer sees a hung box, not a cable pull. Grounded on Linux/KVM, RouterOS
 7.25.2, QEMU 11.1.2 (#364); quickchr exposes it as `pause()` / `quickchr pause` (#375).
 
-- **The guest clock stops with it.** Uptime excludes the pause and the guest clock
-  falls behind by its length (51 s after a 50 s pause) until NTP corrects it. No
-  RouterOS watchdog reboot at 20, 50 or 60 s.
+- **The guest clock stops with it (KVM).** Uptime excludes the pause and the guest
+  clock falls behind by its length (51 s after a 50 s pause) until NTP corrects it.
+  No RouterOS reboot at 20, 30, 50 or 60 s, including a 30 s pause straight after
+  boot (#375).
+- **HVF (x86, Intel Mac, QEMU 11.1.1): the first `stop` after a boot does not freeze
+  guest time.** On the first `cont` the guest sees the whole pause at once: 3 and
+  10 s were harmless, 20 and 30 s made the kernel fail and RouterOS reboot in the
+  same QEMU process (same PID, `kernel failure in previous boot`). Every later
+  `stop` in that boot froze the clock like KVM. Suspected: the TSC keeps counting
+  across the first stop under HVF and the jump trips the soft-lockup limit;
+  unconfirmed. Not tested on Apple Silicon/TCG. Follow-up: #377.
 - **SIGSTOP of QEMU is a different fault.** Guest time jumps forward on SIGCONT, and
   with RouterOS's default `/system/watchdog watchdog-timer=yes` a 20 s SIGSTOP rebooted
   RouterOS (`kernel failure in previous boot`); 5 s did not, nor did 20 s with

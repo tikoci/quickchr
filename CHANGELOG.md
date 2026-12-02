@@ -23,7 +23,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `shutdown` power-cuts immediately. `chr.reset()` / `quickchr reset <name>
   [--no-wait] [-T <s>]` is an in-place power cycle (`system_reset`): same QEMU PID and
   sockets, RouterOS cold-boots, REST-ready by default; a paused or frozen guest is
-  resumed by it.
+  resumed by it. Known limitation: on macOS/HVF (x86), the first pause after a boot
+  that lasts 20 s or more makes the guest reboot on `continue` (#377).
 
 - One-way drop on a NIC that keeps carrier (#369): `chr.fault("ether3", { drop:
   "egress" | "ingress" | "both" })`, `null` to clear (and a batch form), and `quickchr

@@ -392,15 +392,25 @@ power-cuts immediately (the guest cannot act on `/system/shutdown`) and reports
 `forced`, and a failed `snapshot load` leaves the guest paused.
 
 What a paused guest and its peers see (grounded on Linux/KVM, RouterOS 7.25.2,
-QEMU 11.1.2, #364; macOS/HVF in #375):
+QEMU 11.1.2, #364 and #375; macOS/HVF on an Intel Mac in #375):
 
 - **The guest clock stops too.** Uptime excludes the pause, and the guest's
   clock falls behind by its length (51 s after a 50 s pause) until NTP corrects
-  it. RouterOS never sees the hang: no watchdog reboot at 20, 50 or 60 s.
+  it. On Linux/KVM RouterOS never sees the hang: no reboot at 20, 30, 50 or 60 s,
+  including a 30 s pause right after boot.
+- **macOS/HVF (x86): keep the first pause after a boot under 10 s.** On HVF the
+  guest sees the whole length of the *first* pause after each boot pass at once
+  when it resumes. 3 and 10 s were harmless; at 20 and 30 s the guest kernel
+  failed on `continue` and RouterOS rebooted inside the same QEMU process (same
+  PID, `kernel failure in previous boot` in `/log`). `continue` still returns
+  success, after the reboot's REST wait. Every later pause in the same boot froze
+  the clock as on KVM (five 30 s pauses, no reboot). A short first pause (say
+  `pause`, then `continue` after a second) avoids it; follow-up in #377.
 - **A real hang does not stop the clock.** SIGSTOP of the QEMU process stands in
   for one, and with RouterOS's default `/system/watchdog watchdog-timer=yes`, a
   20 s SIGSTOP made RouterOS reboot on resume (`kernel failure in previous boot`);
-  5 s did not. `pause` never triggers this. (SIGSTOP also freezes the monitor and
+  5 s did not. `pause` does not trigger this on Linux/KVM; see the HVF caveat
+  above. (SIGSTOP also freezes the monitor and
   QGA, and Windows has no equivalent; quickchr does not offer it.)
 - **Backpressure onto the peer.** On `dgram` and `listen-connect` links, the
   peer's NIC toward the paused machine stops transmitting once the socket buffer

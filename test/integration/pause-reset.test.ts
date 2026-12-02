@@ -104,7 +104,11 @@ describe.skipIf(SKIP)("pause / continue / reset (#375)", () => {
 		expect(await waitReplies(a, B_ADDR, 3)).toBe(3);
 
 		// Pause: B's guest stops, A's end of the link keeps carrier the whole time.
+		// The RAM mark set first must survive the pause: a resume that came back
+		// through a guest reboot (seen on macOS HVF after a long first pause) would
+		// still pass the REST check below.
 		const pid = b.state.pid;
+		await run(b, ":global quickchrBootMark \"set\"");
 		await b.pause();
 		expect(b.state.paused).toBe(true);
 		expect(b.state.frozen).toBeFalsy();
@@ -129,11 +133,10 @@ describe.skipIf(SKIP)("pause / continue / reset (#375)", () => {
 		expect(b.state.paused).toBeFalsy();
 		const resource = await b.rest("/system/resource") as Record<string, unknown>;
 		expect(String(resource["board-name"])).toContain("CHR");
+		expect(await bootMark(b)).toBe("str");
 		expect(await waitReplies(a, B_ADDR, 3)).toBe(3);
 
 		// Reset: same QEMU, RouterOS boots again (RAM state gone), disk config kept.
-		await run(b, ":global quickchrBootMark \"set\"");
-		expect(await bootMark(b)).toBe("str");
 		await b.reset();
 		expect(b.state.pid).toBe(pid);
 		expect(QuickCHR.get(B)?.state.pid).toBe(pid);
