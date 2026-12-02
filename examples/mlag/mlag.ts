@@ -912,11 +912,17 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// The guest clock stops while paused, so uptime only grows across both pauses; a lower
 	// uptime afterwards means RouterOS rebooted (the HVF failure ends that way, and
 	// continue() still succeeds), and the step would be measuring a reboot.
+	// Whether a fault on switch1 can cost anything depends on whether the stream crosses it.
+	const crossing = async () => {
+		const p = await streamCables(lab);
+		return [switchOf(p.tx), switchOf(p.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
+	};
 	const uptimeBeforeHang = await uptimeOf(lab[primary]);
 	await hang(lab, primary);
 	await Bun.sleep(1000);
 	await resume(lab, primary);
 	await until("the lab to settle after a 1 s pause of switch1", labWhole, 120_000);
+	console.log(`  (the hang hits the primary, switch1: ${await crossing()})`);
 	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", async () => {
 		await hang(lab, primary);
 		await Bun.sleep(HANG_SECONDS * 1000);
@@ -931,6 +937,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// forum's CHR reports put its cost at 2 to 3 s. Probing goes on until MLAG has reconnected and
 	// both bonds are whole, then through the same 75 s observation period as power back, which
 	// covers mlag-init-delay.
+	console.log(`  (the reboot hits the primary, switch1: ${await crossing()})`);
 	steps.push(await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
 		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
 	const uptime = await uptimeOf(lab[primary]);
@@ -940,9 +947,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 
 	// Power loss: a power cut stops QEMU, and the far ends of its cables lose carrier, as on
 	// hardware (on a socket link they would otherwise keep link-ok).
-	path = await streamCables(lab);
-	const crossed = [switchOf(path.tx), switchOf(path.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
-	console.log(`  (power faults hit the primary, switch1: ${crossed})`);
+	console.log(`  (power faults hit the primary, switch1: ${await crossing()})`);
 	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
 	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
