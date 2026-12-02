@@ -10,12 +10,16 @@ import {
 	normalizeFaultChanges,
 	parseChardevList,
 	parseFaultAssignments,
-	parseFaultQuery,
+	faultInPlace,
+	parseFilters,
+	sinkState,
 	planFaultSteps,
 	resolveFaultTargets,
 } from "../../src/lib/fault.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import type { MachineState, NetworkConfig, NicFault } from "../../src/lib/types.ts";
+
+type FakeFilter = { type: string; netdev: string; queue: string; outdev?: string; indev?: string };
 
 /**
  * NIC faults (#369) without a guest: validation, ids, the HMP plan, and the locked
@@ -65,34 +69,48 @@ function running(name: string, overrides: Partial<MachineState> = {}): MachineSt
 interface FakeQemu {
 	server: Server;
 	commands: string[];
-	filters: Map<string, { netdev: string; queue: string; outdev: string }>;
-	chardevs: Set<string>;
+	filters: Map<string, FakeFilter>;
+	chardevs: Map<string, string>;
+}
+
+/** `info network` as QEMU 11.1.2 prints it: each NIC and netdev, then its filters in order. */
+function infoNetwork(filters: ReadonlyMap<string, FakeFilter>): string {
+	const lines: string[] = [];
+	for (const [i, nic] of THREE_PORTS.entries()) {
+		lines.push(`virtio-net-pci.${i}: index=0,type=nic,model=virtio-net-pci,macaddr=52:54:00:12:34:5${i}`);
+		lines.push(` \\ ${nic.id}: index=0,type=${i === 0 ? "user,net=10.0.2.0,restrict=off" : `dgram,udp=/x/${nic.id}.0.sock:/x/${nic.id}.1.sock`}`);
+		const mine = [...filters].filter(([, f]) => f.netdev === nic.id);
+		if (mine.length > 0) lines.push("filters:");
+		for (const [id, f] of mine) {
+			lines.push(f.type === "filter-redirector"
+				? `  - ${id}: type=filter-redirector,vnet_hdr_support=false,indev=${f.indev ?? ""},outdev=${f.outdev ?? ""},position=head,status=on,insert=behind,netdev=${f.netdev},queue=${f.queue}`
+				: `  - ${id}: type=${f.type},file=/tmp/a,b.pcap,maxlen=65536,position=tail,status=on,insert=behind,netdev=${f.netdev},queue=${f.queue}`);
+		}
+	}
+	return lines.join("\r\n");
 }
 
 /** A stand-in for QEMU's HMP over the filter and chardev commands `fault()` uses, with
  *  QEMU 11.1.2's reply texts. `refuse` answers a command with an error instead. */
 async function fakeQemu(machineDir: string, refuse: (command: string) => string | undefined = () => undefined): Promise<FakeQemu> {
 	const commands: string[] = [];
-	const filters = new Map<string, { netdev: string; queue: string; outdev: string }>();
-	const chardevs = new Set<string>(["compat_monitor0"]);
+	const filters = new Map<string, FakeFilter>();
+	const chardevs = new Map<string, string>([["compat_monitor0", "chardev-socket"]]);
 	const netdevs = new Set(THREE_PORTS.map((n) => n.id));
 	const routes: Array<[RegExp, (m: string[]) => string]> = [
-		[/^qom-get \/objects\/(\S+) queue$/, ([, id = ""]) => {
-			const f = filters.get(id);
-			return f ? `"${f.queue}"` : `Error: Device '/objects/${id}' not found`;
-		}],
+		[/^info network$/, () => infoNetwork(filters)],
 		[/^qom-list \/chardevs$/, () =>
-			["type (string)", ...[...chardevs].map((id) => `${id} (child<chardev-${id === "compat_monitor0" ? "socket" : "null"}>)`)].join("\r\n")],
+			["type (string)", ...[...chardevs].map(([id, type]) => `${id} (child<${type}>)`)].join("\r\n")],
 		[/^chardev-add null,id=(\S+)$/, ([, id = ""]) => {
 			if (chardevs.has(id)) return `Error: attempt to add duplicate property '${id}' to object (type 'container')`;
-			chardevs.add(id);
+			chardevs.set(id, "chardev-null");
 			return "";
 		}],
 		[/^object_add filter-redirector,id=([^,]+),netdev=([^,]+),queue=([^,]+),outdev=([^,]+),position=head$/, ([, id = "", netdev = "", queue = "", outdev = ""]) => {
 			if (filters.has(id)) return `Error: attempt to add duplicate property '${id}' to object (type 'container')`;
 			if (!netdevs.has(netdev)) return "Error: Parameter 'netdev' expects a network backend id";
 			if (!chardevs.has(outdev)) return `Error: Device '${outdev}' not found`;
-			filters.set(id, { netdev, queue, outdev });
+			filters.set(id, { type: "filter-redirector", netdev, queue, outdev });
 			return "";
 		}],
 		[/^qom-set \/objects\/(\S+) queue (\S+)$/, ([, id = "", queue = ""]) => {
@@ -104,7 +122,7 @@ async function fakeQemu(machineDir: string, refuse: (command: string) => string 
 		[/^object_del (\S+)$/, ([, id = ""]) => (filters.delete(id) ? "" : `Error: object '${id}' not found`)],
 		[/^chardev-remove (\S+)$/, ([, id = ""]) => {
 			if (!chardevs.has(id)) return `Error: Chardev '${id}' not found`;
-			if ([...filters.values()].some((f) => f.outdev === id)) return `Error: Chardev '${id}' is busy`;
+			if ([...filters.values()].some((f) => f.outdev === id || f.indev === id)) return `Error: Chardev '${id}' is busy`;
 			chardevs.delete(id);
 			return "";
 		}],
@@ -241,15 +259,30 @@ describe("ids, targets, plan and replies", () => {
 		expect(planFaultSteps(t(null), "ingress", false).map((s) => s.command)).toEqual(["object_del fault1", "chardev-remove fault1-sink"]);
 	});
 
-	test("QEMU 11.1.2 replies: a queue value, a missing filter, and anything else", () => {
-		expect(parseFaultQuery('"rx"', "fault1")).toEqual({ drop: "egress" });
-		expect(parseFaultQuery('"tx"', "fault1")).toEqual({ drop: "ingress" });
-		expect(parseFaultQuery('"all"\r\n', "fault1")).toEqual({ drop: "both" });
-		expect(parseFaultQuery("Error: Device '/objects/fault1' not found", "fault1")).toEqual({ drop: null });
-		expect(parseFaultQuery("Error: Device '/objects/fault2' not found", "fault1")).toEqual({ error: `"Error: Device '/objects/fault2' not found"` });
-		expect(parseFaultQuery("", "fault1")).toEqual({ error: "an empty reply" });
-		expect([...parseChardevList("type (string)\r\nx2 (child<chardev-null>)\r\ncompat_monitor0 (child<chardev-socket>)\r\nfault1-sink (child<chardev-null>)\r\n")])
-			.toEqual(["x2", "compat_monitor0", "fault1-sink"]);
+	test("QEMU 11.1.2 snapshots: ours, none, someone else's filter or chardev", () => {
+		// Verbatim from QEMU 11.1.2 (a boot filter-dump on net1 and an added fault1).
+		const real = parseFilters([
+			"virtio-net-pci.1: index=0,type=nic,model=virtio-net-pci,macaddr=52:54:00:12:34:57",
+			" \\ net1: index=0,type=user,net=10.0.2.0,restrict=off",
+			"filters:",
+			"  - fault1: type=filter-redirector,vnet_hdr_support=false,indev=,outdev=fault1-sink,position=head,status=on,insert=behind,netdev=net1,queue=all",
+			"  - cap1: type=filter-dump,file=/tmp/cap1.pcap,maxlen=65536,position=tail,status=on,insert=behind,netdev=net1,queue=all",
+		].join("\r\n"));
+		expect([...real.keys()]).toEqual(["fault1", "cap1"]);
+		const ids = { netdev: "net1", ...faultIds("net1") };
+		expect(faultInPlace(ids, real)).toEqual({ drop: "both" });
+		expect(faultInPlace({ netdev: "net2", ...faultIds("net2") }, real)).toEqual({ drop: null });
+		const foreign = new Map([["fault1", { type: "filter-dump", props: { netdev: "net1", queue: "rx" } }]]);
+		expect(faultInPlace(ids, foreign)).toMatchObject({ conflict: expect.stringContaining("did not create (type=filter-dump, netdev=net1)") });
+		const elsewhere = new Map([["fault1", { type: "filter-redirector", props: { netdev: "net2", outdev: "fault1-sink", queue: "rx" } }]]);
+		expect(faultInPlace(ids, elsewhere)).toHaveProperty("conflict");
+
+		const chardevs = parseChardevList("type (string)\r\nx2 (child<chardev-null>)\r\ncompat_monitor0 (child<chardev-socket>)\r\nfault1-sink (child<chardev-null>)\r\n");
+		expect([...chardevs]).toEqual([["x2", "chardev-null"], ["compat_monitor0", "chardev-socket"], ["fault1-sink", "chardev-null"]]);
+		expect(sinkState("fault2-sink", chardevs, new Map())).toBe("free");
+		expect(sinkState("fault1-sink", chardevs, new Map())).toBe("stale");
+		expect(sinkState("fault1-sink", chardevs, real)).toHaveProperty("conflict");
+		expect(sinkState("compat_monitor0", chardevs, new Map())).toMatchObject({ conflict: expect.stringContaining("chardev-socket") });
 	});
 });
 
@@ -284,7 +317,7 @@ describe("ChrInstance.fault() without a guest", () => {
 			const instance = instanceOf("fault-cycle");
 			await instance.fault("ether3", { drop: "egress" });
 			expect(qemu.commands).toEqual([
-				"qom-get /objects/fault2 queue",
+				"info network",
 				"qom-list /chardevs",
 				"chardev-add null,id=fault2-sink",
 				"object_add filter-redirector,id=fault2,netdev=net2,queue=rx,outdev=fault2-sink,position=head",
@@ -293,15 +326,14 @@ describe("ChrInstance.fault() without a guest", () => {
 
 			qemu.commands.length = 0;
 			await instance.fault("ether3", { drop: "egress" });
-			expect(qemu.commands).toEqual(["qom-get /objects/fault2 queue"]);
+			expect(qemu.commands).toEqual(["info network", "qom-list /chardevs"]);
 
 			qemu.commands.length = 0;
 			await instance.fault({ ether3: { drop: "both" }, ether2: { drop: "ingress" } });
 			expect(qemu.commands).toEqual([
-				"qom-get /objects/fault2 queue",
-				"qom-set /objects/fault2 queue all",
-				"qom-get /objects/fault1 queue",
+				"info network",
 				"qom-list /chardevs",
+				"qom-set /objects/fault2 queue all",
 				"chardev-add null,id=fault1-sink",
 				"object_add filter-redirector,id=fault1,netdev=net1,queue=tx,outdev=fault1-sink,position=head",
 			]);
@@ -309,7 +341,7 @@ describe("ChrInstance.fault() without a guest", () => {
 
 			await instance.fault({ ether2: null, ether3: null, ether1: null });
 			expect(qemu.filters.size).toBe(0);
-			expect([...qemu.chardevs]).toEqual(["compat_monitor0"]);
+			expect([...qemu.chardevs.keys()]).toEqual(["compat_monitor0"]);
 			expect(await instance.faults()).toEqual({});
 			expect(JSON.stringify(loadMachine("fault-cycle"))).toBe(before);
 		} finally {
@@ -321,7 +353,7 @@ describe("ChrInstance.fault() without a guest", () => {
 		if (process.platform === "win32") return;
 		const state = running("fault-stale");
 		const qemu = await fakeQemu(state.machineDir);
-		qemu.chardevs.add("fault1-sink");
+		qemu.chardevs.set("fault1-sink", "chardev-null");
 		try {
 			await instanceOf("fault-stale").fault("ether2", { drop: "egress" });
 			expect(qemu.commands.slice(2)).toEqual([
@@ -329,7 +361,7 @@ describe("ChrInstance.fault() without a guest", () => {
 				"chardev-add null,id=fault1-sink",
 				"object_add filter-redirector,id=fault1,netdev=net1,queue=rx,outdev=fault1-sink,position=head",
 			]);
-			expect(qemu.filters.get("fault1")).toEqual({ netdev: "net1", queue: "rx", outdev: "fault1-sink" });
+			expect(qemu.filters.get("fault1")).toEqual({ type: "filter-redirector", netdev: "net1", queue: "rx", outdev: "fault1-sink" });
 		} finally {
 			await closeServer(qemu.server);
 		}
@@ -354,7 +386,7 @@ describe("ChrInstance.fault() without a guest", () => {
 			expect(message).toContain("Not attempted: ether1=ingress.");
 			expect(qemu.commands.at(-1)).toBe("chardev-remove fault2-sink");
 			expect([...qemu.filters.keys()]).toEqual(["fault1"]);
-			expect([...qemu.chardevs]).toEqual(["compat_monitor0", "fault1-sink"]);
+			expect([...qemu.chardevs.keys()]).toEqual(["compat_monitor0", "fault1-sink"]);
 		} finally {
 			await closeServer(qemu.server);
 		}
@@ -374,29 +406,43 @@ describe("ChrInstance.fault() without a guest", () => {
 		}
 	});
 
-	test("a clear whose sink QEMU keeps says the drop itself is gone", async () => {
+	test("a clear whose sink QEMU keeps says the drop is gone, and a retried clear removes the sink", async () => {
 		if (process.platform === "win32") return;
 		const state = running("fault-sink-kept");
-		const qemu = await fakeQemu(state.machineDir, (command) => (command === "chardev-remove fault1-sink" ? "Error: Chardev 'fault1-sink' is busy" : undefined));
+		let keepSink = true;
+		const qemu = await fakeQemu(state.machineDir, (command) =>
+			keepSink && command === "chardev-remove fault1-sink" ? "Error: Chardev 'fault1-sink' is busy" : undefined);
 		try {
 			const instance = instanceOf("fault-sink-kept");
 			await instance.fault("ether2", { drop: "both" });
 			await expect(instance.fault("ether2", null)).rejects.toThrow(/The drop on ether2 is cleared; only its sink chardev fault1-sink is left/);
 			expect(qemu.filters.size).toBe(0);
+			expect(await instance.faults()).toEqual({});
+			keepSink = false;
+			qemu.commands.length = 0;
+			await instance.fault("ether2", null);
+			expect(qemu.commands).toEqual(["info network", "qom-list /chardevs", "chardev-remove fault1-sink"]);
+			expect([...qemu.chardevs.keys()]).toEqual(["compat_monitor0"]);
 		} finally {
 			await closeServer(qemu.server);
 		}
 	});
 
-	test("an unexpected query reply refuses before any change", async () => {
+	test("a filter or chardev quickchr did not create is never reported or touched", async () => {
 		if (process.platform === "win32") return;
-		const state = running("fault-odd");
-		const qemu = await fakeQemu(state.machineDir, (command) => (command.startsWith("qom-get") ? `"off"` : undefined));
+		const state = running("fault-foreign");
+		const qemu = await fakeQemu(state.machineDir);
+		// A qemuArgs capture that happens to be called fault1, and a socket chardev named like a sink.
+		qemu.filters.set("fault1", { type: "filter-dump", netdev: "net1", queue: "rx" });
+		qemu.chardevs.set("fault2-sink", "chardev-socket");
 		try {
-			const instance = instanceOf("fault-odd");
-			await expect(instance.fault("ether2", { drop: "egress" })).rejects.toThrow(`QEMU answered ""off"" to "qom-get /objects/fault1 queue". No earlier port was changed.`);
-			await expect(instance.faults()).rejects.toMatchObject({ code: "PROCESS_FAILED" });
-			expect(qemu.commands.filter((c) => !c.startsWith("qom-get"))).toEqual([]);
+			const instance = instanceOf("fault-foreign");
+			expect(await instance.faults()).toEqual({});
+			await expect(instance.fault("ether2", null)).rejects.toMatchObject({ code: "STATE_ERROR", message: expect.stringContaining(`filter "fault1" that quickchr did not create (type=filter-dump, netdev=net1)`) });
+			await expect(instance.fault("ether2", { drop: "egress" })).rejects.toMatchObject({ code: "STATE_ERROR" });
+			await expect(instance.fault("ether3", { drop: "egress" })).rejects.toThrow(`chardev "fault2-sink" (chardev-socket) that quickchr did not create`);
+			expect(qemu.commands.filter((c) => c !== "info network" && c !== "qom-list /chardevs")).toEqual([]);
+			expect(qemu.filters.get("fault1")?.type).toBe("filter-dump");
 		} finally {
 			await closeServer(qemu.server);
 		}
@@ -412,7 +458,6 @@ describe("ChrInstance.fault() without a guest", () => {
 				const command = data.toString().trim();
 				commands.push(command);
 				if (command.startsWith("object_add")) sock.destroy();
-				else if (command.startsWith("qom-get")) sock.write(`${command}\r\nError: Device '/objects/fault1' not found\r\n(qemu) `);
 				else if (command === "qom-list /chardevs") sock.write(`${command}\r\ntype (string)\r\n(qemu) `);
 				else sock.write(`${command}\r\n(qemu) `);
 			});

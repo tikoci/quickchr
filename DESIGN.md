@@ -1291,15 +1291,20 @@ netdev's side), and `qom-set … queue` changes it per frame. So egress → both
 command with no moment where frames pass, and a port never has two filters to keep
 consistent. Clearing is `object_del` and then `chardev-remove`.
 
-**State is read from QEMU, never stored.** Each port's change starts with
-`qom-get /objects/fault<N> queue`: a value is the drop in place, and QEMU's
-`Device … not found` means none. The plan from there is zero to three commands, so a
-repeat is a no-op. A sink left behind by an earlier failure (`qom-list /chardevs`) is
-removed before a new one is added. A filter QEMU refuses after its sink was added gets
-the sink removed again. A clear whose sink QEMU keeps reports that the drop itself is
-gone. `faults()` and `list <m>` read the same query for every NIC. HMP has no read-back
-for carrier (`info network` doesn't show `set_link`), so status says "carrier
-untouched", not "up".
+**State is read from QEMU, never stored.** A change starts, under the lock, from one
+`info network` (every netdev's filters with type, `netdev`, `outdev` and `queue`) and one
+`qom-list /chardevs` (ids with types). A `fault<N>` counts as quickchr's only if it is a
+`filter-redirector` on `net<N>` writing to `fault<N>-sink` with no `indev`. Anything else
+holding the id, such as a `qemuArgs` filter that happens to be named `fault1`, is refused
+with `STATE_ERROR` and never reported, changed or deleted. The plan from the snapshot is
+zero to three commands, so a repeat is a no-op. A sink an earlier failure left behind (a
+`null` chardev no filter uses) is removed before a new one is added, and by a clear, so
+retrying a clear whose `chardev-remove` failed finishes it. A filter QEMU refuses after
+its sink was added gets the sink removed again. `faults()` and `list <m>` read one
+`info network` too: a single monitor command is one snapshot, so a batch applied from
+another process is seen whole or not at all, without taking the machine lock (a
+`start --fg` session holds that for its whole run). HMP has no read-back for carrier
+(`info network` doesn't show `set_link`), so status says "carrier untouched", not "up".
 
 **Added at run time, unlike capture.** A capture filter is never `object_add`ed
 because its timestamps would take a different base (#338). A drop has no such

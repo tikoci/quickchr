@@ -134,30 +134,81 @@ export function resolveFaultTargets(
 	});
 }
 
-/** The HMP command that reads a port's current fault. */
-export function faultQueryCommand(filterId: string): string {
-	return `qom-get /objects/${filterId} queue`;
+/** HMP command that lists every netdev's filters with their properties, in chain order.
+ *  One command is one snapshot: QEMU runs a monitor command whole, so a batch applied
+ *  from another monitor connection can't be half-seen within it. */
+export const FAULT_SNAPSHOT_COMMAND = "info network";
+
+/** HMP command that lists chardevs with their types. */
+export const CHARDEV_LIST_COMMAND = "qom-list /chardevs";
+
+/** One filter as `info network` prints it (`  - fault2: type=filter-redirector,…,netdev=net2,queue=rx`). */
+export interface FilterInfo {
+	type: string;
+	props: Record<string, string>;
 }
 
-/** What a {@link faultQueryCommand} reply says: the drop in place, `null` for no
- *  filter (QEMU 11.1.2: `Error: Device '/objects/fault2' not found`), or the reply as
- *  an error when it is neither. HMP prints the value as JSON (`"rx"`). */
-export function parseFaultQuery(reply: string, filterId: string): { drop: FaultDrop | null } | { error: string } {
-	const text = reply.trim();
-	if (text === `Error: Device '/objects/${filterId}' not found`) return { drop: null };
-	const queue = text.replace(/^"(.*)"$/, "$1");
-	const drop = DROPS.find((d) => QUEUE_OF[d] === queue);
-	return drop ? { drop } : { error: text === "" ? "an empty reply" : `"${text}"` };
-}
-
-/** Chardev ids from an HMP `qom-list /chardevs` reply (`fault2-sink (child<chardev-null>)`). */
-export function parseChardevList(reply: string): Set<string> {
-	const ids = new Set<string>();
+/** Every filter in an `info network` reply, by id. Values are split at commas, which
+ *  is exact for the redirector's ids and enums (a `filter-dump` file path may break,
+ *  but only its `type` is read). */
+export function parseFilters(reply: string): Map<string, FilterInfo> {
+	const filters = new Map<string, FilterInfo>();
 	for (const line of reply.split(/\r?\n/)) {
-		const m = /^(\S+) \(child<chardev-[^>]+>\)$/.exec(line.trim());
-		if (m?.[1]) ids.add(m[1]);
+		const m = /^\s*- ([^:\s]+): type=([^,\s]+)(.*)$/.exec(line);
+		if (!m?.[1] || !m[2]) continue;
+		const props: Record<string, string> = {};
+		for (const pair of (m[3] ?? "").split(",")) {
+			const eq = pair.indexOf("=");
+			if (eq > 0) props[pair.slice(0, eq)] = pair.slice(eq + 1).trim();
+		}
+		filters.set(m[1], { type: m[2], props });
+	}
+	return filters;
+}
+
+/** Chardev ids and types from a `qom-list /chardevs` reply (`fault2-sink (child<chardev-null>)`). */
+export function parseChardevList(reply: string): Map<string, string> {
+	const ids = new Map<string, string>();
+	for (const line of reply.split(/\r?\n/)) {
+		const m = /^(\S+) \(child<(chardev-[^>]+)>\)$/.exec(line.trim());
+		if (m?.[1] && m[2]) ids.set(m[1], m[2]);
 	}
 	return ids;
+}
+
+/** The fault quickchr has in place on a port, from a filter snapshot: `null` for none,
+ *  or a conflict when something else holds the filter id — an object quickchr did not
+ *  create (a `qemuArgs` filter named `fault<N>`), which it neither reports nor touches. */
+export function faultInPlace(
+	ids: { netdev: string; filterId: string; sinkId: string },
+	filters: ReadonlyMap<string, FilterInfo>,
+): { drop: FaultDrop | null } | { conflict: string } {
+	const f = filters.get(ids.filterId);
+	if (!f) return { drop: null };
+	const ours = f.type === "filter-redirector" && f.props.netdev === ids.netdev && f.props.outdev === ids.sinkId && !f.props.indev;
+	const drop = DROPS.find((d) => QUEUE_OF[d] === f.props.queue);
+	if (ours && drop) return { drop };
+	return {
+		conflict: `QEMU already has a filter "${ids.filterId}" that quickchr did not create (type=${f.type}, netdev=${f.props.netdev ?? "?"}); ` +
+			"fault() leaves it alone. Rename it in the machine's qemuArgs",
+	};
+}
+
+/** Whether a port's sink id is free, held by a sink an earlier failure left behind
+ *  (a `null` chardev no filter uses: removed before reuse), or held by something else. */
+export function sinkState(
+	sinkId: string,
+	chardevs: ReadonlyMap<string, string>,
+	filters: ReadonlyMap<string, FilterInfo>,
+): "free" | "stale" | { conflict: string } {
+	const type = chardevs.get(sinkId);
+	if (type === undefined) return "free";
+	const user = [...filters].find(([, f]) => f.props.outdev === sinkId || f.props.indev === sinkId)?.[0];
+	if (type === "chardev-null" && user === undefined) return "stale";
+	return {
+		conflict: `QEMU already has a chardev "${sinkId}" (${type}${user ? `, used by filter ${user}` : ""}) that quickchr did not create; ` +
+			"fault() leaves it alone. Rename it in the machine's qemuArgs",
+	};
 }
 
 /** One HMP command in a fault change, and what it does (for messages). */
@@ -168,9 +219,11 @@ export interface FaultStep {
 
 /** The HMP steps that take a port from `current` to `target.drop`. Empty when it is
  *  already there. `staleSink` is a sink chardev left behind by an earlier failure,
- *  removed before a new one is added. */
+ *  removed before a new one is added, or on its own by a clear. */
 export function planFaultSteps(target: FaultTarget, current: FaultDrop | null, staleSink: boolean): FaultStep[] {
 	const want = target.drop;
+	// A clear retried after QEMU kept the sink: the filter is gone, the sink isn't.
+	if (want === null && current === null) return staleSink ? [{ kind: "remove-sink", command: `chardev-remove ${target.sinkId}` }] : [];
 	if (want === current) return [];
 	if (want === null) {
 		return [

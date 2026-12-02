@@ -1767,9 +1767,9 @@ process or reboot:
 
 ```sh
 quickchr set lab-a --fault ether3=egress                  # frames lab-a sends on ether3 vanish
+quickchr list lab-a                                       # Fault: ether3 dropping egress (carrier untouched)
 quickchr set lab-a --fault ether3=both --fault ether2=ingress
 quickchr set lab-a --fault ether3=none --fault ether2=none  # clear
-quickchr list lab-a                                       # Fault: ether3 dropping egress (carrier untouched)
 ```
 
 ```ts

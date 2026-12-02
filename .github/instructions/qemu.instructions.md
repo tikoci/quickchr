@@ -253,7 +253,10 @@ from `net/filter*.c` (QEMU master and 11.1.2) and `test/lab/link-impairment/REPO
   '<id>' not found` or `object '<id>' not found`. `qom-get /objects/<id> queue` prints the
   value as JSON (`"rx"`), or `Device '/objects/<id>' not found`. `qom-list /objects`
   and `qom-list /chardevs` print `<id> (child<filter-redirector>)` /
-  `<id> (child<chardev-null>)` lines.
+  `<id> (child<chardev-null>)` lines. `info network` prints every property of each filter
+  under its netdev's `filters:` line (`  - fault1: type=filter-redirector,vnet_hdr_support=false,indev=,outdev=fault1-sink,position=head,status=on,insert=behind,netdev=net1,queue=all`),
+  so one command reads every port's state. quickchr's `fault()` and `faults()` use it,
+  since one monitor command can't interleave with commands from another connection.
 - **Filter order: the head is the wire side.** QEMU walks a netdev's filters head to tail
   for frames delivered to the guest and tail to head for frames the guest sends.
   `info network` lists each netdev's filters in chain order, with `position=` and

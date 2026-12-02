@@ -17,7 +17,8 @@ import { bootTestTimeout } from "./timeouts.ts";
  * while ether3 keeps `running=yes` on both ends and the bond keeps carrying traffic on
  * ether2; clearing it brings the member back. The captures show where the filter sits:
  * A's capture still has the LACPDUs A sends into the drop and B's gets none of them, and
- * under an ingress drop A's capture has none of B's. `faults()` reads each state back,
+ * under an ingress drop A's capture has none of B's. Each time the other direction keeps
+ * delivering, so the drop is one-way. `faults()` reads each state back,
  * including a change of direction made in place.
  */
 
@@ -114,6 +115,7 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		const aSent0 = await lacpFrom(aCap, aMac);
 		await a.fault("ether3", { drop: "egress" });
 		const bHeard0 = await lacpFrom(bCap, aMac);
+		const aHeardFromB0 = await lacpFrom(aCap, bMac);
 		expect(await a.faults()).toEqual({ ether3: { drop: "egress" } });
 		const out = await until("B to drop ether3 from its bond", async () => !(await inBond(b)).includes("ether3"), 60_000);
 		console.log(`  B dropped ether3 ${(out / 1000).toFixed(1)} s after the egress drop`);
@@ -125,6 +127,8 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		// A's capture is the guest's side of the drop: what A sent is in it, and none reached B.
 		expect(await lacpFrom(aCap, aMac) - aSent0).toBeGreaterThan(2);
 		expect(await lacpFrom(bCap, aMac)).toBe(bHeard0);
+		// One way only: B's LACPDUs still reach A over the same port.
+		expect(await lacpFrom(aCap, bMac) - aHeardFromB0).toBeGreaterThan(2);
 
 		await a.fault("ether3", null);
 		expect(await a.faults()).toEqual({});
@@ -136,9 +140,12 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		await a.fault({ ether3: { drop: "ingress" } });
 		const aHeard0 = await lacpFrom(aCap, bMac);
 		const bSent0 = await lacpFrom(bCap, bMac);
+		const bHeardFromA0 = await lacpFrom(bCap, aMac);
 		await Bun.sleep(4000);
 		expect(await lacpFrom(aCap, bMac)).toBe(aHeard0);
 		expect(await lacpFrom(bCap, bMac) - bSent0).toBeGreaterThan(1);
+		// One way only: A's LACPDUs still reach B.
+		expect(await lacpFrom(bCap, aMac) - bHeardFromA0).toBeGreaterThan(1);
 		// A change of direction is made in place and reads back.
 		await a.fault("ether3", { drop: "both" });
 		expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
