@@ -1302,7 +1302,10 @@ zero to three commands, so a repeat is a no-op. A sink an earlier failure left b
 retrying a clear whose `chardev-remove` failed finishes it. A filter QEMU refuses after
 its sink was added gets the sink removed again. `faults()` and `list <m>` read one
 `info network` and `qom-list /chardevs` too, reading the filters on both sides of the
-chardevs and retrying until the two agree, so the pair is coherent. One `info network`
+chardevs and retrying until the two agree and every fault filter's sink is listed. QEMU
+refuses to remove a chardev a filter uses, so a missing sink means the reads came from
+different moments, even when a batch and its undo (A → B → A) left both filter reads
+identical. That makes the pair coherent against quickchr's own writers without a lock. One `info network`
 reads every port at one instant, without taking the machine lock (a `start --fg` session holds that for
 its whole run). A batch is applied port by port, so a read in the middle of one can show
 its first ports changed and not the rest. A filter that matches but writes to a sink that

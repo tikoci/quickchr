@@ -478,6 +478,27 @@ describe("ChrInstance.fault() without a guest", () => {
 		}
 	});
 
+	test("faults() retries an A → B → A read whose chardev list lacks a filter's sink", async () => {
+		if (process.platform === "win32") return;
+		const state = running("fault-aba");
+		let chardevReads = 0;
+		const qemu = await fakeQemu(state.machineDir, (command) => {
+			if (command !== "qom-list /chardevs") return undefined;
+			// First chardev read lands while a batch had cleared ether2 (sink gone) and a
+			// second had not yet restored it; both filter reads around it show fault1.
+			return ++chardevReads === 1 ? "type (string)\r\ncompat_monitor0 (child<chardev-socket>)" : undefined;
+		});
+		try {
+			const instance = instanceOf("fault-aba");
+			qemu.filters.set("fault1", { type: "filter-redirector", netdev: "net1", queue: "rx", outdev: "fault1-sink" });
+			qemu.chardevs.set("fault1-sink", "chardev-null");
+			expect(await instance.faults()).toEqual({ ether2: { drop: "egress" } });
+			expect(chardevReads).toBe(2);
+		} finally {
+			await closeServer(qemu.server);
+		}
+	});
+
 	test("a filter switched off outside fault() is not reported, and fault() refuses it", async () => {
 		if (process.platform === "win32") return;
 		const state = running("fault-off");

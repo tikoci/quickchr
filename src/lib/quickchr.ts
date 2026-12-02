@@ -1182,7 +1182,8 @@ const FAULT_READ_ATTEMPTS = 5;
 
 /** The faults quickchr has in place now, by port (#369), from `info network` (every
  *  port at one instant) checked against `qom-list /chardevs`, with the filters read on
- *  both sides of the chardevs and retried until they agree. It takes no lock, so a batch
+ *  both sides of the chardevs and retried until they agree and every fault filter's
+ *  sink is listed. It takes no lock, so a batch
  *  being applied at that moment can show its first ports changed and not the rest. A filter with a fault id that quickchr did not create, or one switched off
  *  outside `fault()`, is not reported. Read from
  *  the machine's current record, so it follows a restart made elsewhere; a handle
@@ -1200,13 +1201,23 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 	}
 	const hmp = (command: string) => monitorCommand(fresh.machineDir, command, undefined, fresh.portBase, { requirePrompt: true });
 	// Filters and chardevs are two commands. Read the filters on both sides of the
-	// chardevs and keep the pair only when they agree, so a batch applied in between
-	// can't combine one port's old filter with its new sink state.
+	// chardevs and keep the pair only when they agree and every fault filter's sink is
+	// in the chardev list: QEMU refuses to remove a chardev a filter uses, so a missing
+	// one means the reads came from different moments, even when a batch and its undo
+	// (A → B → A) left the two filter reads identical.
+	const faultIdsOf = fresh.networks.map((nic) => faultIds(nic.id));
 	let pair: { filters: Map<string, FilterInfo>; chardevs: Map<string, string> } | undefined;
 	for (let attempt = 0; attempt < FAULT_READ_ATTEMPTS && !pair; attempt++) {
 		const before = await hmp(FAULT_SNAPSHOT_COMMAND);
 		const chardevReply = await hmp(CHARDEV_LIST_COMMAND);
-		if (before === await hmp(FAULT_SNAPSHOT_COMMAND)) pair = { filters: parseFilters(before), chardevs: parseChardevList(chardevReply) };
+		if (before !== await hmp(FAULT_SNAPSHOT_COMMAND)) continue;
+		const filters = parseFilters(before);
+		const chardevs = parseChardevList(chardevReply);
+		const sinkMissing = faultIdsOf.some(({ filterId }) => {
+			const outdev = filters.get(filterId)?.props.outdev;
+			return outdev !== undefined && outdev !== "" && !chardevs.has(outdev);
+		});
+		if (!sinkMissing) pair = { filters, chardevs };
 	}
 	if (!pair) {
 		throw new QuickCHRError("PROCESS_FAILED", `QEMU's filters on "${state.name}" kept changing while they were read (${FAULT_READ_ATTEMPTS} attempts); try again.`);
