@@ -1800,6 +1800,13 @@ await chr.faults();                                       // { ether3: { drop: "
   QEMU keeps it. `--fault` can't be combined with the other `set` flags.
 - **A capture on the same NIC shows the guest's side** (§ "Packet capture"):
   what the guest sent, dropped or not, and only what reached it.
+- **`fault<N>` and `fault<N>-sink` are quickchr's names** for the filter and the
+  sink chardev on the N+1th NIC (`ether2` is `fault1`). Don't give `--qemu-arg`
+  objects or chardevs those ids: a filter, or a non-null or in-use chardev, holding
+  one is refused, but an unused `null` chardev named `fault<N>-sink` is taken for a
+  sink left behind and removed.
+- **A foreground session (`start --fg`) holds the machine lock**, as for `--link`,
+  so `--fault` from another shell is refused with `MACHINE_LOCKED` while it runs.
 - **Validated first, then applied in order**, under the machine lock, like
   `--link`. A failure stops the batch and names the ports already changed. If
   QEMU refuses part of one port's setup, quickchr tries to undo the rest. If QEMU

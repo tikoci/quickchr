@@ -146,10 +146,17 @@ describe.skipIf(SKIP)("one-way drop that keeps carrier (#369)", () => {
 		expect(await lacpFrom(bCap, bMac) - bSent0).toBeGreaterThan(1);
 		// One way only: A's LACPDUs still reach B.
 		expect(await lacpFrom(bCap, aMac) - bHeardFromA0).toBeGreaterThan(1);
-		// A change of direction is made in place and reads back.
+		// A change of direction is made in place and reads back, and drops both ways:
+		// each guest still sends (its own capture), and neither peer receives.
 		await a.fault("ether3", { drop: "both" });
 		expect(await a.faults()).toEqual({ ether3: { drop: "both" } });
 		expect(await carrier(a, "ether3")).toBe(true);
+		const both0 = { aSent: await lacpFrom(aCap, aMac), aHeard: await lacpFrom(aCap, bMac), bSent: await lacpFrom(bCap, bMac), bHeard: await lacpFrom(bCap, aMac) };
+		await Bun.sleep(4000);
+		expect(await lacpFrom(aCap, aMac) - both0.aSent).toBeGreaterThan(1);
+		expect(await lacpFrom(bCap, bMac) - both0.bSent).toBeGreaterThan(1);
+		expect(await lacpFrom(aCap, bMac)).toBe(both0.aHeard);
+		expect(await lacpFrom(bCap, aMac)).toBe(both0.bHeard);
 		// Switched off by hand (raw monitor): not a fault, and fault() won't touch it.
 		expect(await a.monitor("qom-set /objects/fault2 status off")).toBe("");
 		expect(await a.faults()).toEqual({});

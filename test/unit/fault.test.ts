@@ -478,6 +478,37 @@ describe("ChrInstance.fault() without a guest", () => {
 		}
 	});
 
+	test("a reply with \"(qemu)\" inside a line is not cut short at it", async () => {
+		if (process.platform === "win32") return;
+		const state = running("fault-prompt");
+		// A capture in a directory named "lab (qemu)", printed (as QEMU flushes it) one line
+		// per chunk, then the fault line and the real prompt.
+		const capture = "  - cap0: type=filter-dump,file=/tmp/lab (qemu)/x.pcap,maxlen=65536,position=tail,status=on,insert=behind,netdev=net0,queue=all";
+		const fault = "  - fault1: type=filter-redirector,vnet_hdr_support=false,indev=,outdev=fault1-sink,position=head,status=on,insert=behind,netdev=net1,queue=rx";
+		const server = createServer((sock) => {
+			sock.write("QEMU monitor\r\n(qemu) ");
+			sock.on("data", async (data) => {
+				const command = data.toString().trim();
+				if (command === "info network") {
+					sock.write(`${command}\r\nfilters:\r\n${capture}\r\n`);
+					await Bun.sleep(20);
+					sock.write(`filters:\r\n${fault}\r\n`);
+					await Bun.sleep(20);
+					sock.write("(qemu) ");
+				} else {
+					sock.write(`${command}\r\ntype (string)\r\nfault1-sink (child<chardev-null>)\r\n(qemu) `);
+				}
+			});
+		});
+		mkdirSync(state.machineDir, { recursive: true });
+		await new Promise<void>((resolve) => server.listen(join(state.machineDir, "monitor.sock"), resolve));
+		try {
+			expect(await instanceOf("fault-prompt").faults()).toEqual({ ether2: { drop: "egress" } });
+		} finally {
+			await closeServer(server);
+		}
+	});
+
 	test("faults() retries an A → B → A read whose chardev list lacks a filter's sink", async () => {
 		if (process.platform === "win32") return;
 		const state = running("fault-aba");

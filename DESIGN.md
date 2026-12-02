@@ -1306,8 +1306,15 @@ chardevs and retrying until the two agree and every fault filter's sink is liste
 refuses to remove a chardev a filter uses, so a missing sink means the reads came from
 different moments, even when a batch and its undo (A → B → A) left both filter reads
 identical. That makes the pair coherent against quickchr's own writers without a lock. One `info network`
-reads every port at one instant, without taking the machine lock (a `start --fg` session holds that for
-its whole run). A batch is applied port by port, so a read in the middle of one can show
+reads every port at one instant, without taking the machine lock, so a read never waits
+behind a lock holder. The record is checked again afterwards, so a machine removed,
+replaced or restarted during the read is an error, not a stale answer. `fault()` itself
+takes the lock, so a `start --fg` session (which holds it for its whole run) refuses
+`--fault` from another shell, as it does `--link`. Each operation runs over one monitor
+connection (`withMonitorSession()`): QEMU serves one monitor client at a time, and on
+Windows a burst of short connections left one waiting past its timeout. The ids
+`fault<N>` and `fault<N>-sink` are reserved; an unused `null` chardev with a sink's id is
+taken for one an earlier failure left behind. A batch is applied port by port, so a read in the middle of one can show
 its first ports changed and not the rest. A filter that matches but writes to a sink that
 isn't a `null` chardev, or one switched off outside `fault()` (`status=off`), counts as
 not quickchr's: it is refused and not reported. HMP has no read-back for carrier

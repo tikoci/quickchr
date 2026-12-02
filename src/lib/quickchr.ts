@@ -79,7 +79,7 @@ import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, 
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
 import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
-import { monitorCommand, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
+import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
 import { ensureEmptySshConfig, provision } from "./provision.ts";
@@ -1082,50 +1082,64 @@ export async function applyFaultChanges(state: MachineState, changes: readonly F
 				`Machine "${state.name}" is not running — a fault is a runtime change to a running QEMU, and a new launch starts with none.`,
 			);
 		}
-		// One snapshot of every filter and chardev, under the lock: no other quickchr
+		// One monitor session for the whole change (see withMonitorSession), starting from
+		// one snapshot of every filter and chardev, under the lock: no other quickchr
 		// writer can change them, so each port's plan is made from what QEMU has.
-		const hmp = (command: string) => monitorCommand(state.machineDir, command, undefined, state.portBase, { requirePrompt: true });
-		let filters: Map<string, FilterInfo>;
-		let chardevs: Map<string, string>;
+		let inSession = false;
 		try {
-			filters = parseFilters(await hmp(FAULT_SNAPSHOT_COMMAND));
-			chardevs = parseChardevList(await hmp(CHARDEV_LIST_COMMAND));
-		} catch (err) {
-			const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
-			throw new QuickCHRError(code, `Reading QEMU's filters on "${state.name}" failed: ${err instanceof Error ? err.message : String(err)}. No port was changed.`);
-		}
-		const applied: FaultTarget[] = [];
-		for (const target of targets) {
-			const failure = (code: ErrorCode, reason: string, outcomeUnknown: boolean) =>
-				new QuickCHRError(code, faultFailureMessage(state.name, target, reason, applied, targets, outcomeUnknown));
-			const send = async (command: string, outcomeUnknown: boolean): Promise<string> => {
+			await withMonitorSession(state.machineDir, state.portBase, async (hmp) => {
+				inSession = true;
+				let filters: Map<string, FilterInfo>;
+				let chardevs: Map<string, string>;
 				try {
-					return (await hmp(command)).trim();
+					filters = parseFilters(await hmp(FAULT_SNAPSHOT_COMMAND));
+					chardevs = parseChardevList(await hmp(CHARDEV_LIST_COMMAND));
 				} catch (err) {
-					const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
-					throw failure(code, err instanceof Error ? err.message : String(err), outcomeUnknown);
+					throw faultReadError(state.name, err);
 				}
-			};
-			const inPlace = faultInPlace(target, filters, chardevs);
-			if ("conflict" in inPlace) throw failure("STATE_ERROR", inPlace.conflict, false);
-			const current = inPlace.drop;
-			let staleSink = false;
-			if (current === null) {
-				const sink = sinkState(target.sinkId, chardevs, filters);
-				if (typeof sink === "object") throw failure("STATE_ERROR", sink.conflict, false);
-				staleSink = sink === "stale";
-			}
-			const steps = planFaultSteps(target, current, staleSink);
-			for (const step of steps) {
-				const reply = await send(step.command, true);
-				if (reply !== "") {
-					const why = await faultStepRefusal(step, reply, target, current, send);
-					throw failure("PROCESS_FAILED", why, false);
+				const applied: FaultTarget[] = [];
+				for (const target of targets) {
+					const failure = (code: ErrorCode, reason: string, outcomeUnknown: boolean) =>
+						new QuickCHRError(code, faultFailureMessage(state.name, target, reason, applied, targets, outcomeUnknown));
+					const send = async (command: string, outcomeUnknown: boolean): Promise<string> => {
+						try {
+							return (await hmp(command)).trim();
+						} catch (err) {
+							const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
+							throw failure(code, err instanceof Error ? err.message : String(err), outcomeUnknown);
+						}
+					};
+					const inPlace = faultInPlace(target, filters, chardevs);
+					if ("conflict" in inPlace) throw failure("STATE_ERROR", inPlace.conflict, false);
+					const current = inPlace.drop;
+					let staleSink = false;
+					if (current === null) {
+						const sink = sinkState(target.sinkId, chardevs, filters);
+						if (typeof sink === "object") throw failure("STATE_ERROR", sink.conflict, false);
+						staleSink = sink === "stale";
+					}
+					const steps = planFaultSteps(target, current, staleSink);
+					for (const step of steps) {
+						const reply = await send(step.command, true);
+						if (reply !== "") {
+							const why = await faultStepRefusal(step, reply, target, current, send);
+							throw failure("PROCESS_FAILED", why, false);
+						}
+					}
+					applied.push(target);
 				}
-			}
-			applied.push(target);
+			});
+		} catch (err) {
+			// Failing to open the session (no prompt) changed nothing; anything later is
+			// already framed with what applied.
+			throw inSession ? err : faultReadError(state.name, err);
 		}
 	});
+}
+
+function faultReadError(machine: string, err: unknown): QuickCHRError {
+	const code = err instanceof QuickCHRError ? err.code : "PROCESS_FAILED";
+	return new QuickCHRError(code, `Reading QEMU's filters on "${machine}" failed: ${err instanceof Error ? err.message : String(err)}. No port was changed.`);
 }
 
 /** Why a fault step failed, and where that leaves the port. A filter QEMU refused after
@@ -1199,28 +1213,37 @@ export async function readFaults(state: MachineState): Promise<Record<string, Ni
 	if (!fresh.pid || !isMachineRunning(fresh)) {
 		throw new QuickCHRError("MACHINE_STOPPED", `Machine "${state.name}" is not running — it has no faults to read.`);
 	}
-	const hmp = (command: string) => monitorCommand(fresh.machineDir, command, undefined, fresh.portBase, { requirePrompt: true });
-	// Filters and chardevs are two commands. Read the filters on both sides of the
+	// One monitor session (see withMonitorSession). Filters and chardevs are two commands. Read the filters on both sides of the
 	// chardevs and keep the pair only when they agree and every fault filter's sink is
 	// in the chardev list: QEMU refuses to remove a chardev a filter uses, so a missing
 	// one means the reads came from different moments, even when a batch and its undo
 	// (A → B → A) left the two filter reads identical.
 	const faultIdsOf = fresh.networks.map((nic) => faultIds(nic.id));
-	let pair: { filters: Map<string, FilterInfo>; chardevs: Map<string, string> } | undefined;
-	for (let attempt = 0; attempt < FAULT_READ_ATTEMPTS && !pair; attempt++) {
-		const before = await hmp(FAULT_SNAPSHOT_COMMAND);
-		const chardevReply = await hmp(CHARDEV_LIST_COMMAND);
-		if (before !== await hmp(FAULT_SNAPSHOT_COMMAND)) continue;
-		const filters = parseFilters(before);
-		const chardevs = parseChardevList(chardevReply);
-		const sinkMissing = faultIdsOf.some(({ filterId }) => {
-			const outdev = filters.get(filterId)?.props.outdev;
-			return outdev !== undefined && outdev !== "" && !chardevs.has(outdev);
-		});
-		if (!sinkMissing) pair = { filters, chardevs };
-	}
+	const pair = await withMonitorSession(fresh.machineDir, fresh.portBase, async (hmp) => {
+		for (let attempt = 0; attempt < FAULT_READ_ATTEMPTS; attempt++) {
+			const before = await hmp(FAULT_SNAPSHOT_COMMAND);
+			const chardevReply = await hmp(CHARDEV_LIST_COMMAND);
+			if (before !== await hmp(FAULT_SNAPSHOT_COMMAND)) continue;
+			const filters = parseFilters(before);
+			const chardevs = parseChardevList(chardevReply);
+			const sinkMissing = faultIdsOf.some(({ filterId }) => {
+				const outdev = filters.get(filterId)?.props.outdev;
+				return outdev !== undefined && outdev !== "" && !chardevs.has(outdev);
+			});
+			if (!sinkMissing) return { filters, chardevs };
+		}
+		return undefined;
+	});
 	if (!pair) {
 		throw new QuickCHRError("PROCESS_FAILED", `QEMU's filters on "${state.name}" kept changing while they were read (${FAULT_READ_ATTEMPTS} attempts); try again.`);
+	}
+	// No lock: the machine may have been replaced, or restarted, while it was read.
+	const after = loadMachine(state.name);
+	if (!after || after.createdAt !== state.createdAt) {
+		throw new QuickCHRError("MACHINE_NOT_FOUND", `Machine "${state.name}" was removed${after ? " and created again" : ""} while its faults were read.`);
+	}
+	if (after.pid !== fresh.pid) {
+		throw new QuickCHRError("PROCESS_FAILED", `Machine "${state.name}" restarted while its faults were read; a new QEMU starts with none. Try again.`);
 	}
 	const { filters, chardevs } = pair;
 	const out: Record<string, NicFault> = {};

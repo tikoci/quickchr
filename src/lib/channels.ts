@@ -187,6 +187,94 @@ export async function monitorCommand(
 	});
 }
 
+/** Run several HMP commands over one monitor connection, in turn: `fn` gets a `send`
+ *  that writes one command and resolves with its cleaned reply at the next prompt.
+ *
+ *  QEMU's monitor serves one client at a time, and a new connection waits until QEMU
+ *  has noticed the last one close. On Windows (TCP monitor) a burst of short connections
+ *  left one waiting past its timeout with no prompt (#369, run 46782987405), so an
+ *  operation that needs several commands opens one session instead.
+ *
+ *  Errors match `monitorCommand(…, { requirePrompt: true })`: no socket or a refused
+ *  connection is `MACHINE_STOPPED`, a command with no reply within `timeoutMs` is
+ *  `BOOT_TIMEOUT`, and a monitor that closes after a command was sent is `PROCESS_FAILED`. */
+export async function withMonitorSession<T>(
+	machineDir: string,
+	portBase: number | undefined,
+	fn: (send: (command: string) => Promise<string>) => Promise<T>,
+	timeoutMs: number = MONITOR_FAST_QUERY_TIMEOUT_MS,
+): Promise<T> {
+	if (!channelFileExists(channelPath(machineDir, "monitor"))) {
+		throw new QuickCHRError("MACHINE_STOPPED", "Monitor socket not found — is the machine running in background mode?");
+	}
+	const endpoint = channelEndpoint(machineDir, "monitor", portBase);
+	const socket = typeof endpoint === "string" ? connect({ path: endpoint }) : connect(endpoint.port, endpoint.host);
+	let buffer = "";
+	let ended: QuickCHRError | undefined;
+	let waiter: { command: string | undefined; resolve: (reply: string) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> } | undefined;
+
+	// The prompt is `(qemu) ` at the start of the last line. Matching "(qemu)" anywhere
+	// would end a reply early at a filter-dump path containing it, since QEMU flushes
+	// `info network` line by line.
+	const PROMPT_AT_END = /(?:^|\n)\(qemu\) ?$/;
+	const settle = (): void => {
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes are the point
+		if (!waiter || !PROMPT_AT_END.test(buffer.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ""))) return;
+		const w = waiter;
+		waiter = undefined;
+		clearTimeout(w.timer);
+		const text = buffer;
+		buffer = "";
+		w.resolve(cleanMonitorResponse(text.replace(/\(qemu\) ?$/, "")));
+	};
+	const fail = (err: QuickCHRError): void => {
+		ended ??= err;
+		if (!waiter) return;
+		const w = waiter;
+		waiter = undefined;
+		clearTimeout(w.timer);
+		w.reject(err);
+	};
+	socket.on("data", (data) => {
+		buffer += data.toString();
+		settle();
+	});
+	socket.on("close", () => {
+		const command = waiter?.command;
+		fail(command !== undefined
+			? new QuickCHRError("PROCESS_FAILED", `Monitor closed after "${command}" was sent, before QEMU answered.`)
+			: new QuickCHRError("MACHINE_STOPPED", "Monitor socket closed before a command could be sent."));
+	});
+	socket.on("error", (err) => {
+		const code = (err as NodeJS.ErrnoException).code;
+		fail(code === "ENOENT" || code === "ECONNREFUSED"
+			? new QuickCHRError("MACHINE_STOPPED", "Monitor not available — is the machine running in background mode?")
+			: new QuickCHRError("PROCESS_FAILED", `Monitor connection failed: ${err.message}`));
+	});
+
+	/** Wait for the next prompt, after writing `command` if one is given. */
+	const next = (command: string | undefined): Promise<string> => new Promise<string>((resolve, reject) => {
+		if (ended) {
+			reject(ended);
+			return;
+		}
+		const timer = setTimeout(() => {
+			fail(new QuickCHRError("BOOT_TIMEOUT", `Monitor command timed out after ${timeoutMs}ms: "${command ?? "(waiting for the prompt)"}"`));
+			socket.destroy();
+		}, timeoutMs);
+		waiter = { command, resolve, reject, timer };
+		if (command === undefined) settle();
+		else socket.write(`${command}\n`);
+	});
+
+	try {
+		await next(undefined);
+		return await fn((command) => next(command));
+	} finally {
+		socket.destroy();
+	}
+}
+
 /** Get a readable/writable stream pair for the serial console. */
 export function serialStreams(machineDir: string, portBase?: number): {
 	readable: ReadableStream<Uint8Array>;
