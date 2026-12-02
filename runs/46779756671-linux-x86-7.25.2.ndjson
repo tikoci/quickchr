@@ -1,0 +1,4 @@
+{"kind":"boot","ts":"2026-12-02T00:33:22.588Z","run_id":"46779756671","sha":"c85fe6e49bea3a82431240b3bb9caa52ede88d92","platform":"linux-x86","host":"linux","name":"integration-fault-a","version":"7.25.2","arch":"x86","accel":"kvm","boot_ms":23769}
+{"kind":"boot","ts":"2026-12-02T00:33:46.409Z","run_id":"46779756671","sha":"c85fe6e49bea3a82431240b3bb9caa52ede88d92","platform":"linux-x86","host":"linux","name":"integration-fault-b","version":"7.25.2","arch":"x86","accel":"kvm","boot_ms":23764}
+{"kind":"test-file","ts":"2026-12-02T00:34:04.501Z","run_id":"46779756671","sha":"c85fe6e49bea3a82431240b3bb9caa52ede88d92","platform":"linux-x86","host":"linux","file":"link-fault.test.ts","duration_s":62,"status":"pass","outcome":"pass"}
+{"kind":"suite","ts":"2026-12-02T00:34:04.501Z","run_id":"46779756671","sha":"c85fe6e49bea3a82431240b3bb9caa52ede88d92","platform":"linux-x86","host":"linux","scope":"filtered","conclusion":"pass","target":"7.25.2","files":1,"failed":0}
