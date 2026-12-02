@@ -4378,10 +4378,10 @@ cable. Resume with 'quickchr continue <name>'.
 
   <name>      Name of a running machine.
 
-The guest clock stops with it: on Linux/KVM RouterOS never sees the hang
+On Linux/KVM the guest clock stops with it, so RouterOS never sees the hang
 (uptime excludes it, and the clock runs behind until NTP corrects it). On
-macOS/HVF keep the first pause after a boot under 10 s: a longer one can make
-RouterOS reboot on 'continue' (see MANUAL.md). While paused, 'exec',
+macOS/HVF the guest sees the first pause after a boot when it resumes: keep
+that one under 10 s, or RouterOS can reboot on 'continue' (see MANUAL.md). While paused, 'exec',
 'qga' and other guest requests fail with MACHINE_PAUSED and 'get' skips its
 live reads; 'stop' and 'reset' work, and 'shutdown' power-cuts at once. 'list' marks the machine (paused).
 Pausing an already-paused guest only sets the marker.`);
