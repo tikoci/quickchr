@@ -35,7 +35,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Cable down, cable back (to the primary, then the secondary) | `link(port, "down")` (`quickchr set <m> --link etherN=down`) on **both** ends of the socket link |
 | Silent member at the switch's end: host1 keeps carrier, the switch hears nothing | `link(…, "down")` on the switch's end only, on the cable host1 sends on |
 | Silent member at host1's end: the switch keeps carrier, host1 hears nothing | `link(…, "down")` on host1's end only, on the cable the replies come back on |
-| One-way loss, host1 → switch, and back | `fault(port, { drop: "egress" })` (`quickchr set <m> --fault etherN=egress`) on host1's end of the cable its pings leave on; both ends keep carrier, so only LACP can notice. 20 s, then cleared; probing goes on until MLAG is connected and both bonds are whole, then 10 s |
+| One-way loss, host1 → switch, and back | `fault(port, { drop: "egress" })` (`quickchr set <m> --fault etherN=egress`) on host1's end of the cable its pings leave on; both ends keep carrier, so only LACP can notice. Held 20 s from when quickchr confirmed it, then cleared; probing goes on until MLAG is connected and both bonds are whole, then 10 s |
 | One-way loss, switch → host1, and back | the same on the switch's end of the cable the replies come back on |
 | Peer link down, peer link back | `link(…, "down")` on both ends of the peer link; every host cable stays up. Back: probing goes on until MLAG has reconnected and both host bonds are whole, then 30 s |
 | Hung primary | `pause()` (`quickchr pause`) for 20 s, then `continue()`: the guest stops and every cable keeps carrier. Probing goes on until MLAG is connected and both bonds are whole, then 15 s |
@@ -146,7 +146,10 @@ CHR gets 256 MiB. Ctrl-C removes the lab.
 With `--capture <dir>`, every cable NIC is created with `capture=on` and a `capture-dir`, so
 QEMU's `filter-dump` writes a pcap of each cable end from boot: ten files, and three more each
 time switch1's QEMU restarts. They stay in `<dir>` after the lab is removed, and each step
-prints its window in UTC (`pcap window …`) to find it in them. Capture is from the guest's
+prints its window in host UTC (`pcap window …`) to find it in them. A capture's timestamps
+follow its VM's clock, which stops while the VM is paused, so after the hung-primary step
+switch1's files run about 21 s behind until its QEMU restarts: align two ends on frames both
+captured. Capture is from the guest's
 side of the NIC: with a one-way fault on the same NIC it shows what the guest sent, dropped or
 not, so read the far end to see what crossed.
 
@@ -161,21 +164,21 @@ restart) the connector on every link and keeps the lab working on QEMU 7.2.
 ## Results
 
 **Local, the steps added in #346** (one x86 Linux host under KVM, RouterOS 7.25.2, 2 December
-2026; four runs: three library runs on `dgram` links with default options, two of them
+2026; five runs: four library runs on `dgram` links with default options, three of them
 complete, and one complete `mlag.sh` run on `listen-connect` links with
 `--mlag-init-delay 2m`). The earlier steps stayed in their ranges below, except the host-end
 silent member's return, which cost 4.5 s in the CLI run.
 
 | Fault | Longest gap | Notes |
 |---|---|---|
-| One-way loss, host1 → switch | **19.2–19.3 s, still down when the 20 s step ended** | every run, through either switch |
-| …cleared | 20.4–21.0 s; first reply 19.3–19.9 s after the drop was cleared | |
-| One-way loss, switch → host1 | **19.3 s, still down when the step ended** | |
-| …cleared | 19.6–20.1 s; first reply 18.6–18.7 s after (library runs) | |
+| One-way loss, host1 → switch | **19.2–20.2 s, still down when the step ended** | every run, through either switch. The last run held the drop 20 s from when quickchr confirmed it (20.2 s); the earlier ones 20 s from the start of the step, lead-in and fault call included |
+| …cleared | 19.8–21.0 s; first reply 19.3–19.9 s after clearing was requested | |
+| One-way loss, switch → host1 | **19.3–20.2 s, still down when the step ended** | |
+| …cleared | 19.4–20.1 s; first reply 18.6–18.7 s after | |
 | Peer link down | 0 s | both switches report `peer port not running` |
 | Peer link back | 0 s | |
-| Hung primary, 20 s | 2.5–3.0 s | |
-| Reboot of the primary | 2.9–3.1 s (two runs) | carrier kept; narrowin Small limit ≤ 4 s |
+| Hung primary, 20 s | 2.5–3.0 s | uptime checked: no reboot during the hang |
+| Reboot of the primary | 2.9–3.2 s (three runs) | carrier kept; narrowin Small limit ≤ 4 s |
 
 What the captures (`--capture`) showed for the one-way loss, host1 → switch1 (a run on
 7.25.2; switch1's and host1's ends of the cable, aligned on the LACPDUs both saw):
@@ -265,7 +268,7 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   port-channel over it.
 - **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
-  cycle does not, so the two are not the same fault. The reboot step (#346) cost 2.9–3.1 s,
+  cycle does not, so the two are not the same fault. The reboot step (#346) cost 2.9–3.2 s,
   close to the thread's 2 to 3 s.
 
 Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
