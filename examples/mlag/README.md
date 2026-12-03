@@ -266,9 +266,9 @@ About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each
 [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#two-pairs-345). The table
 counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8, all on Linux
 x86 with KVM; `--lacp-strict` has 4 such runs per primary fault and 5 for the secondary reboot.
-A 0.0 s gap means no 100 ms probe went unanswered. One later validation run with
-`--lacp-strict`, on the reviewed code, measured 3.2 s for the hang and 3.3 s for the primary
-reboot: read that column as about 3 s.
+A 0.0 s gap means no 100 ms probe went unanswered. Later validation runs on the reviewed code
+stayed in these ranges except 3.2 s (hang) and 3.3 s (primary reboot) with `--lacp-strict`,
+so read that column as about 3 s, and 6.7 s for one secondary reboot.
 
 | Fault on pair A | Two pairs | With `--lacp-strict` (7.26beta8) | Single pair (#380) |
 |---|---|---|---|
