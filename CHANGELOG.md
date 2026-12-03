@@ -119,6 +119,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   under `EXAMPLE_OUTPUT_DIR`; `integration.yml` has a matching `example-args` dispatch input and
   uploads the record and any `--capture` pcaps as a `-results-` artifact. The lab now refuses
   an unknown, repeated or `--name=value` option before it boots, instead of ignoring it.
+  Keep `--mlag-init-delay` at 3m or less: above that the reboot step outlasts its 4 min
+  deadline and its end isn't measured reliably (examples/mlag/README.md).
 
 ### Changed
 

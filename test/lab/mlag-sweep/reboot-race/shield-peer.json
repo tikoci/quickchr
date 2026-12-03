@@ -1,0 +1,1489 @@
+{
+  "routeros": "7.24.7 (long-term)",
+  "base": {
+    "macs": {
+      "switch1": {
+        "ether2": "02:2D:40:1D:44:BB",
+        "ether3": "02:3D:0A:D5:76:2F",
+        "ether4": "02:9F:23:20:27:28",
+        "bridge": "02:2D:40:1D:44:BB",
+        "host1": "02:3D:0A:D5:76:2F",
+        "host2": "02:9F:23:20:27:28"
+      },
+      "switch2": {
+        "ether2": "02:0D:D1:39:E6:83",
+        "ether3": "02:19:BB:29:75:12",
+        "ether4": "02:3D:27:D1:52:AC",
+        "bridge": "02:0D:D1:39:E6:83",
+        "host1": "02:19:BB:29:75:12",
+        "host2": "02:3D:27:D1:52:AC"
+      },
+      "host1": {
+        "ether2": "02:DF:E8:F8:C0:8D",
+        "ether3": "02:12:0A:E6:6A:52",
+        "bond0": "02:DF:E8:F8:C0:8D"
+      },
+      "host2": {
+        "ether2": "02:E4:D3:D2:E5:D0",
+        "ether3": "02:0C:62:00:86:D2",
+        "bond0": "02:E4:D3:D2:E5:D0"
+      }
+    },
+    "switch1Bonds": [
+      {
+        "name": "host1",
+        "mac-address": "02:3D:0A:D5:76:2F",
+        "slaves": "ether3"
+      },
+      {
+        "name": "host2",
+        "mac-address": "02:9F:23:20:27:28",
+        "slaves": "ether4"
+      }
+    ],
+    "switch2Bonds": [
+      {
+        "name": "host1",
+        "mac-address": "02:19:BB:29:75:12",
+        "slaves": "ether3"
+      },
+      {
+        "name": "host2",
+        "mac-address": "02:3D:27:D1:52:AC",
+        "slaves": "ether4"
+      }
+    ],
+    "sharedIds": [
+      "02:3D:0A:D5:76:2F",
+      "02:9F:23:20:27:28"
+    ]
+  },
+  "races": [
+    {
+      "i": 1,
+      "stream": true,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:38:14.026Z",
+      "rebootAt": 6849,
+      "backMs": 19201,
+      "uptimeBack": 15,
+      "firstConnectedMs": 24638,
+      "firstWholeMs": 24638,
+      "broken": false,
+      "sent": 550,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 19718,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 24638,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 2,
+      "stream": false,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:39:15.031Z",
+      "rebootAt": 67854,
+      "backMs": 13272,
+      "uptimeBack": 9,
+      "firstConnectedMs": 13799,
+      "firstWholeMs": 13799,
+      "broken": false,
+      "sent": 0,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 13294,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 13799,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 3,
+      "stream": true,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:39:55.855Z",
+      "rebootAt": 108678,
+      "backMs": 13270,
+      "uptimeBack": 9,
+      "firstConnectedMs": 19656,
+      "firstWholeMs": 19656,
+      "broken": false,
+      "sent": 500,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 14737,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 19656,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 4,
+      "stream": false,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:40:51.949Z",
+      "rebootAt": 164772,
+      "backMs": 13270,
+      "uptimeBack": 9,
+      "firstConnectedMs": 13797,
+      "firstWholeMs": 13797,
+      "broken": false,
+      "sent": 0,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 13291,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 13797,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 5,
+      "stream": true,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:41:32.756Z",
+      "rebootAt": 205579,
+      "backMs": 13260,
+      "uptimeBack": 9,
+      "firstConnectedMs": 19675,
+      "firstWholeMs": 19675,
+      "broken": false,
+      "sent": 500,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 14747,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 19675,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 6,
+      "stream": false,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:42:28.824Z",
+      "rebootAt": 261647,
+      "backMs": 13270,
+      "uptimeBack": 9,
+      "firstConnectedMs": 13796,
+      "firstWholeMs": 13796,
+      "broken": false,
+      "sent": 0,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 13291,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 13796,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 7,
+      "stream": true,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:43:09.639Z",
+      "rebootAt": 302462,
+      "backMs": 13271,
+      "uptimeBack": 9,
+      "firstConnectedMs": 19717,
+      "firstWholeMs": 19717,
+      "broken": false,
+      "sent": 500,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 14796,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 19717,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 8,
+      "stream": false,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:44:05.728Z",
+      "rebootAt": 358551,
+      "backMs": 13273,
+      "uptimeBack": 9,
+      "firstConnectedMs": 13299,
+      "firstWholeMs": 13299,
+      "broken": false,
+      "sent": 0,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 13299,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 9,
+      "stream": true,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:44:46.036Z",
+      "rebootAt": 398859,
+      "backMs": 13271,
+      "uptimeBack": 9,
+      "firstConnectedMs": 19714,
+      "firstWholeMs": 19714,
+      "broken": false,
+      "sent": 500,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGSCD--",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 14764,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 19714,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    },
+    {
+      "i": 10,
+      "stream": false,
+      "path": "tx switch2, rx switch2",
+      "startedAt": "2026-12-03T12:45:42.156Z",
+      "rebootAt": 454979,
+      "backMs": 13271,
+      "uptimeBack": 9,
+      "firstConnectedMs": 13795,
+      "firstWholeMs": 13795,
+      "broken": false,
+      "sent": 0,
+      "lost": 0,
+      "s1Bonds": [
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:DF:E8:F8:C0:8D",
+            "partner-sys-priority": "65535",
+            "port": "ether3"
+          }
+        ],
+        [
+          {
+            ".section": "0",
+            "flags": "ATGS----",
+            "key": "15",
+            "partner-flags": "ATGSCD--",
+            "partner-key": "15",
+            "partner-sys-id": "02:E4:D3:D2:E5:D0",
+            "partner-sys-priority": "65535",
+            "port": "ether4"
+          }
+        ]
+      ],
+      "macsBack": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "macsEnd": {
+        "ifaces": {
+          "ether2": "02:2D:40:1D:44:BB",
+          "ether3": "02:3D:0A:D5:76:2F",
+          "ether4": "02:9F:23:20:27:28",
+          "bridge": "02:2D:40:1D:44:BB",
+          "host1": "02:3D:0A:D5:76:2F",
+          "host2": "02:9F:23:20:27:28"
+        },
+        "bonds": [
+          {
+            "name": "host1",
+            "mac-address": "02:3D:0A:D5:76:2F",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:9F:23:20:27:28",
+            "slaves": "ether4"
+          }
+        ],
+        "switch2": [
+          {
+            "name": "host1",
+            "mac-address": "02:19:BB:29:75:12",
+            "slaves": "ether3"
+          },
+          {
+            "name": "host2",
+            "mac-address": "02:3D:27:D1:52:AC",
+            "slaves": "ether4"
+          }
+        ]
+      },
+      "final": {
+        "m1": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "m2": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "h1": [
+          "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+          "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+        ],
+        "h2": [
+          "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+          "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+        ]
+      },
+      "timeline": [
+        {
+          "t": 13292,
+          "whole": false,
+          "m1": "-/disabled",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        },
+        {
+          "t": 13795,
+          "whole": true,
+          "m1": "primary/connected",
+          "m2": "secondary/connected",
+          "h1": [
+            "ether2 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F",
+            "ether3 ATGSCD-- key 15 partner 02:3D:0A:D5:76:2F"
+          ],
+          "h2": [
+            "ether2 ATGSCD-- key 15 partner 02:9F:23:20:27:28",
+            "ether3 ATGSCD-- key 15 partner 02:9F:23:20:27:28"
+          ]
+        }
+      ]
+    }
+  ]
+}

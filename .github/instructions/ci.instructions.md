@@ -864,7 +864,8 @@ The harness gives the lab `--json $EXAMPLE_OUTPUT_DIR/mlag.json` (a step env set
 whether a leg's lab finished, and a leg killed mid-run keeps the steps it measured.
 `--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by twice the
 difference, since the reboot and power-back steps each wait it out. Each selected lab's fault
-windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 16m; with
+windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 16m (but
+measure with 3m or less: examples/mlag/README.md says why); with
 both mlag and mlag-ps1 selected (one Windows job) it refuses any delay above the 1m default. `--version`,
 `--channel` (the leg's target) and `--json` (the harness's record) are refused in
 `example-args`; `--socket-mode` there replaces the harness's default transport. mlag.ts itself

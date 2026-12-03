@@ -146,6 +146,12 @@ Expected time: about 9 minutes with KVM (library, `dgram` links), most of it the
 power-back windows; each minute of `--mlag-init-delay` over the default adds two. Each
 CHR gets 256 MiB. Ctrl-C removes the lab.
 
+Keep `--mlag-init-delay` at 3m or less. Above that, the reboot step's observation period (the
+delay plus 15 s) runs past its 4 min deadline, and the step's end is no longer measured
+reliably: a single lost ping or failed REST read at the end can record a stream that came back
+as not recovered, or a whole lab as not whole. The outage gaps themselves are still measured.
+The sweep's 5m runs (#380) passed, but read such results against the step's probes.
+
 With `--capture <dir>`, every cable NIC is created with `capture=on` and a `capture-dir`, so
 QEMU's `filter-dump` writes a pcap of each cable end from boot: ten files, and three more each
 time switch1's QEMU restarts. They stay in `<dir>` after the lab is removed, and each step
@@ -360,6 +366,9 @@ As an external consumer:
 - [`test/lab/mlag-approaches/REPORT.md`](../../test/lab/mlag-approaches/REPORT.md) — this lab
   on 7.24.7 through 7.26beta8, compared with the containerlab suite and the forum's MLAG
   research (#343).
+- [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md) — three runs per
+  cell on the same builds and four option variants, from CI (#380): on 7.24.7 a reboot of the
+  primary left the pair broken in 5 of 8 runs.
 - [`../cmr/`](../cmr/) — another four-CHR socket-link lab (OSPF and CMR).
 - [`../COVERAGE.md`](../COVERAGE.md) — which capability each example grounds.
 - [MikroTik MLAG manual](https://manual.mikrotik.com/docs/high-availability-solutions/multi-chassis-link-aggregation-group/)
