@@ -1,0 +1,468 @@
+{
+  "schema": 1,
+  "example": "mlag",
+  "outcome": "passed",
+  "startedAt": "2026-12-03T20:52:49.763Z",
+  "options": {
+    "version": "7.24.7",
+    "channel": null,
+    "cli": false,
+    "lacpStrict": false,
+    "noLacpFallback": false,
+    "twoPair": true,
+    "flood": true,
+    "mlagInitDelaySeconds": null,
+    "socketMode": "dgram",
+    "capture": true
+  },
+  "host": {
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "routeros": "7.24.7 (long-term)",
+  "machines": {
+    "switch-a1": {
+      "accel": "kvm",
+      "bootMs": 28789
+    },
+    "switch-a2": {
+      "accel": "kvm",
+      "bootMs": 30780
+    },
+    "switch-b1": {
+      "accel": "kvm",
+      "bootMs": 30271
+    },
+    "switch-b2": {
+      "accel": "kvm",
+      "bootMs": 30636
+    },
+    "host1": {
+      "accel": "kvm",
+      "bootMs": 30360
+    },
+    "host2": {
+      "accel": "kvm",
+      "bootMs": 29825
+    }
+  },
+  "steps": [
+    {
+      "name": "hung primary of pair A (20 s)",
+      "reference": "—",
+      "startedAt": "2026-12-03T20:54:00.151Z",
+      "windowMs": 37133,
+      "faultMs": 20009,
+      "sent": 368,
+      "lost": 200,
+      "longestGapMs": 20563,
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 20561,
+      "readyAfterFaultMs": 21067,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-a1",
+        "txSwitch": "switch-a1",
+        "rx": "h1-a1",
+        "rxSwitch": "switch-a1",
+        "legs": {
+          "requests": "ab1",
+          "replies": "ab1"
+        },
+        "ageMs": 6818
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "observed": {
+        "legs": {
+          "switch-a1": {
+            "to": "switch-b1",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 20,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-a2": {
+            "to": "switch-b2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-b1": {
+            "to": "switch-a1",
+            "out": [
+              [
+                3.1,
+                21.1
+              ]
+            ],
+            "outSeconds": 18,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80"
+            ]
+          },
+          "switch-b2": {
+            "to": "switch-a2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reboot of pair A's primary",
+      "reference": "—",
+      "startedAt": "2026-12-03T20:54:49.979Z",
+      "windowMs": 250175,
+      "faultMs": 8332,
+      "sent": 2504,
+      "lost": 141,
+      "longestGapMs": 14547,
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 95,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-a1",
+        "txSwitch": "switch-a1",
+        "rx": "h1-a1",
+        "rxSwitch": "switch-a1",
+        "legs": {
+          "requests": "ab1",
+          "replies": "ab1"
+        },
+        "ageMs": 6817
+      },
+      "inconclusive": null,
+      "settled": false,
+      "error": null,
+      "observed": {
+        "notWhole": "MLAG switch-a1 connected, switch-a2 connected, switch-b1 connected, switch-b2 connected; host1 bond ether2 ATGSCD-- partner 62:B3:52:9C:80:04; ether3 ATG----- partner 02:9D:56:68:94:03; host2 bond ether2 ATGSCD-- partner 02:40:19:8B:8D:CE; ether3 ATGSCD-- partner 02:40:19:8B:8D:CE; inter-pair switch-a1 ATGSCD-- partner 02:0A:88:5E:12:28; switch-a2 ATGSCD-- partner 02:0A:88:5E:12:28; switch-b1 ATGSCD-- partner 86:A3:09:15:91:A6; switch-b2 ATGSCD-- partner 02:B6:4E:BC:37:80",
+        "legs": {
+          "switch-a1": {
+            "to": "switch-b1",
+            "out": [
+              [
+                1.1,
+                16.1
+              ]
+            ],
+            "outSeconds": 15,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-a2": {
+            "to": "switch-b2",
+            "out": [
+              [
+                7.1,
+                8.1
+              ]
+            ],
+            "outSeconds": 1,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-b1": {
+            "to": "switch-a1",
+            "out": [
+              [
+                4.1,
+                10.1
+              ]
+            ],
+            "outSeconds": 6,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80",
+              "86:A3:09:15:91:A6"
+            ]
+          },
+          "switch-b2": {
+            "to": "switch-a2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80",
+              "02:BA:85:55:8D:9D"
+            ]
+          }
+        },
+        "uptimeAfter": 245
+      }
+    },
+    {
+      "name": "power loss on pair A's primary",
+      "reference": "—",
+      "startedAt": "2026-12-03T20:59:00.918Z",
+      "windowMs": 15095,
+      "faultMs": 14,
+      "sent": 152,
+      "lost": 2,
+      "longestGapMs": 210,
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": false,
+      "firstReplyAfterFaultMs": 210,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-a1",
+        "txSwitch": "switch-a1",
+        "rx": "h1-a1",
+        "rxSwitch": "switch-a1",
+        "legs": {
+          "requests": "ab1",
+          "replies": "ab1"
+        },
+        "ageMs": 256852
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null,
+      "observed": {
+        "legs": {
+          "switch-a1": {
+            "to": "switch-b1",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 15,
+            "partners": []
+          },
+          "switch-a2": {
+            "to": "switch-b2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-b1": {
+            "to": "switch-a1",
+            "out": [
+              [
+                1,
+                null
+              ]
+            ],
+            "outSeconds": 14,
+            "unreadableSeconds": 0,
+            "partners": [
+              "86:A3:09:15:91:A6"
+            ]
+          },
+          "switch-b2": {
+            "to": "switch-a2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80",
+              "02:BA:85:55:8D:9D"
+            ]
+          }
+        },
+        "survivorMlag": {
+          "mlag-state": "peer port not running"
+        },
+        "partnerIds": [
+          "02:E6:5A:51:62:61",
+          "02:40:19:8B:8D:CE"
+        ],
+        "pairBPartner": [
+          "86:A3:09:15:91:A6",
+          "02:BA:85:55:8D:9D"
+        ]
+      }
+    },
+    {
+      "name": "power back on pair A's primary",
+      "reference": "—",
+      "startedAt": "2026-12-03T20:59:16.926Z",
+      "windowMs": 91880,
+      "faultMs": 12266,
+      "sent": 921,
+      "lost": 24,
+      "longestGapMs": 2555,
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 101,
+      "readyAfterFaultMs": 15331,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-a1",
+        "txSwitch": "switch-a1",
+        "rx": "h1-a1",
+        "rxSwitch": "switch-a1",
+        "legs": {
+          "requests": "ab1",
+          "replies": "ab1"
+        },
+        "ageMs": 273763
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "observed": {
+        "legs": {
+          "switch-a1": {
+            "to": "switch-b1",
+            "out": [
+              [
+                10.1,
+                15.1
+              ]
+            ],
+            "outSeconds": 5,
+            "unreadableSeconds": 11,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-a2": {
+            "to": "switch-b2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-b1": {
+            "to": "switch-a1",
+            "out": [
+              [
+                -0.9,
+                15.1
+              ]
+            ],
+            "outSeconds": 16,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80"
+            ]
+          },
+          "switch-b2": {
+            "to": "switch-a2",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:BA:85:55:8D:9D",
+              "02:B6:4E:BC:37:80"
+            ]
+          }
+        },
+        "partnerIds": [
+          "02:9D:56:68:94:03",
+          "02:40:19:8B:8D:CE"
+        ],
+        "switchA1Uptime": 88
+      }
+    },
+    {
+      "name": "reboot of pair A's secondary",
+      "reference": "—",
+      "startedAt": "2026-12-03T21:01:12.606Z",
+      "windowMs": 99677,
+      "faultMs": 7972,
+      "sent": 985,
+      "lost": 547,
+      "longestGapMs": 37087,
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 97,
+      "readyAfterFaultMs": 15041,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-a1",
+        "txSwitch": "switch-a1",
+        "rx": "h1-a1",
+        "rxSwitch": "switch-a1",
+        "legs": {
+          "requests": "ab1",
+          "replies": "ab1"
+        },
+        "ageMs": 6830
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "observed": {
+        "legs": {
+          "switch-a1": {
+            "to": "switch-b1",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-a2": {
+            "to": "switch-b2",
+            "out": [
+              [
+                1.1,
+                15.7
+              ]
+            ],
+            "outSeconds": 14.6,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:0A:88:5E:12:28"
+            ]
+          },
+          "switch-b1": {
+            "to": "switch-a1",
+            "out": [],
+            "outSeconds": null,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80"
+            ]
+          },
+          "switch-b2": {
+            "to": "switch-a2",
+            "out": [
+              [
+                4.1,
+                9.1
+              ]
+            ],
+            "outSeconds": 5,
+            "unreadableSeconds": 0,
+            "partners": [
+              "02:B6:4E:BC:37:80"
+            ]
+          }
+        },
+        "uptimeAfter": 95
+      }
+    }
+  ],
+  "finishedAt": "2026-12-03T21:02:53.891Z"
+}

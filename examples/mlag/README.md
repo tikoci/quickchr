@@ -232,7 +232,7 @@ in both. Between them the lab covers both ways of making a power cut.
 **The stream is aimed at the faulted switch.** Every bond hashes on MACs (layer 2, the
 default), so the stream takes one member at each end for the whole run, and a fault on a switch
 it doesn't cross costs it nothing. So host1 gets three more sources, `alt1` to `alt3`:
-macvlans on its bond whose MACs differ from the bond's in the last byte, with `10.0.10.4` to
+macvlan interfaces on its bond whose MACs differ from the bond's in the last byte, with `10.0.10.4` to
 `10.0.10.6`. Pinging host2 from one changes the hash at host1 (requests) and at host2
 (replies). Before each fault the script probes the sources in turn (host1's and the four
 switches' byte counters across a 1400-byte ping burst) and pings from the first whose requests
@@ -260,6 +260,29 @@ bun run mlag.ts --two-pair --flood --capture ./caps --json run.json
 About 12 minutes with KVM; each CHR gets 256 MiB (1.5 GiB in all).
 
 ## Results
+
+**Two pairs (`--two-pair`, #345)**: 24 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
+3 December 2026. The full tables and the capture analysis are in
+[`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#two-pairs-345). The table
+counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8.
+
+| Fault on pair A | Two pairs | With `--lacp-strict` (7.26beta8) | Single pair (#380) |
+|---|---|---|---|
+| Hung primary, 20 s | **20.1–21.1 s**, the whole hang | 2.0–3.1 s | 2.3–3.4 s |
+| Reboot of the primary | **6.8–17.2 s** | 2.1–2.9 s | 2.4–3.2 s |
+| Reboot of the secondary | **6.8–11.5 s** | 2.3–3.1 s | not run |
+| Power loss on the primary | 0.0–0.5 s | 0.0–0.5 s | 0.0–0.5 s |
+| Power back | 2.5–2.7 s | 0.0–0.4 s | 0.0–0.5 s |
+
+- In the hang, the far pair's switch-b1 kept sending host2's replies down its leg into the
+  paused switch-a1, though it showed that leg out of its bond. That is narrowin's Finding 2.
+  `lacp-strict` on the inter-pair bond withdraws the leg, and the replies cross on the other one.
+- After a reboot, the far pair's leg was out of its bond for 4–14 s, with the default and with a 1m
+  `mlag-init-delay` alike.
+- On 7.24.7 every primary reboot (5 of 5) came back with a random LACP ID. Pair B's bond split
+  between it and the real one, and the stream stayed down to the 4 min deadline in 4 of 5 runs.
+
+The rest of this section is the single pair.
 
 **Local, the steps added in #346** (one x86 Linux host under KVM, RouterOS 7.25.2, 2 December
 2026; five runs: four library runs on `dgram` links with default options, three of them

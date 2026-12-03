@@ -20,7 +20,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   every leg of the inter-pair bond was out of its bond, and aims the ping stream at the
   faulted switch. `--flood` adds a broadcast and an unknown-unicast stream from host1, and
   `test/lab/mlag-sweep/loops.py` finds frames looped back to a bond in the `--capture`
-  files. The single-pair path probe now counts bytes of a 1400-byte burst.
+  files. The single-pair path probe now counts bytes of a 1400-byte burst. Results from 24
+  CI runs (7.24.7, 7.25.2, 7.26beta8), the looped-frame check of #380's captures and a
+  static `lacp-system-id` probe (`test/lab/mlag-sweep/lacp-system-id.ts`) are in
+  `test/lab/mlag-sweep/REPORT.md`.
 
 - Pause and in-place reset (#375): `chr.pause()` / `quickchr pause <name>` holds the
   guest (QEMU monitor `stop`) while QEMU, its sockets and every NIC's carrier stay up —

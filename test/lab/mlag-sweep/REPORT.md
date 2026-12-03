@@ -72,6 +72,21 @@ records are in [`runs/`](runs/). Written for the forum threads
    it, 0 when it did not**, on every build and option: three missed 1 s LACPDUs. The peer link
    going down or coming back cost at most 0.4 s, and with it down both switches reported
    `peer port not running`.
+7. **(#345) Two pairs (UC3): a primary reboot cost 6.8–17.2 s and a hung primary the whole hang**
+   on 7.25.2 and 7.26beta8. The captures show narrowin's Finding 2 mechanism: the far pair
+   keeps sending into the hung switch's leg. `lacp-strict` on the inter-pair bond cut every
+   fault to 3.1 s or less. A power cut cost 0.5 s at most. The far pair's leg was out 4–14 s
+   per reboot, nowhere near sirbryan's 90 s. 7.24.7 broke on every primary reboot.
+   [Two pairs](#two-pairs-345).
+8. **(#345) Looped-back frames:**
+   - **7.24.7:** a reboot loops broadcasts back to the hosts (single pair) and floods (two pairs).
+   - **7.25.2 and later:** nothing looped in 44 single-pair runs. Two pairs looped a frame or two
+     at the moment a peer rejoined.
+
+   [Looped-back frames](#looped-back-frames-in-the-sweeps-captures-345).
+9. **(#345) A static `lacp-system-id` never reaches the wire on an MLAG bond**, on any build, in any
+   creation order, or across a 7.24.7 → 7.25.2 upgrade. Without MLAG it does.
+   [Static ID](#a-static-lacp-system-id-on-both-peers-345).
 
 ## Setup
 
@@ -344,6 +359,218 @@ runs' records are `reboot-race/{plain,shield-host,shield-peer}.json` (7.24.7) an
 captures themselves are not committed), `reboot-race/peer.py` lists each reboot's peer-link
 exchange and `reboot-race/ids.py` lists the IDs switch1 announced and sent, flagging random ones.
 
+## Looped-back frames in the sweep's captures (#345)
+
+The forum thread (274744) lists a 7.25.2 and 7.26beta7 fix, "packets looped back to a
+dual-connected bond", and narrowin's Finding 1 says it doesn't fully hold on CHR. The sweep
+captured every cable in every run, so `loops.py` reads those captures. A host's bond sends
+each frame on one member only, so a frame seen on both of a host's cables within 50 ms is a
+second copy some switch delivered. It counts two kinds:
+
+- **back at sender:** a frame from the host itself (its own source MAC) came back on its other cable;
+- **twice at a host:** a frame from someone else reached the host on both cables.
+
+The sweep ran no flood stream: the ping stream is unicast to a learned MAC. So the frames
+that could loop were the hosts' own MNDP and CDP broadcasts, every 30 s. A loop shorter than
+30 s can be missed.
+
+| Build | Runs with captures | Runs with looped frames | Where |
+| --- | --- | --- | --- |
+| 7.24.7 | 5 | 3 | all in the reboot of the primary, in the 3 reboots that came back with the pair's real LACP ID |
+| 7.25.2 | 14 | 0 | |
+| 7.26beta7 | 15 | 0 | |
+| 7.26beta8 | 15 | 0 | |
+
+**On 7.24.7 the rebooted primary sent the peer link's broadcasts back out the hosts' bonds.**
+In each of the 3 runs, from about 17 s after the reboot (once switch1 was back) until the
+power cut about 75 s later, every MNDP and CDP broadcast from either host came back:
+
+- to its sender, through switch1, 0.1–0.7 ms after it crossed the peer link;
+- to the other host, on both its cables.
+
+That is 24 events per run, 8 per 30 s cycle, and none in any other step. In the 2 reboots
+that came back with a random LACP ID (finding 1), no frame looped. So on 7.24.7 a reboot of
+the primary either breaks the LACP ID or loops the broadcasts.
+
+**7.25.2, 7.26beta7 and 7.26beta8 looped nothing in 44 runs, in every variant.** For
+broadcasts in a single pair on CHR, the fix holds. The two-pair runs add a flood stream (10
+broadcast and 10 unknown-unicast pings a second), which catches short loops. Their results
+are in [Two pairs](#two-pairs-345).
+
+```sh
+python3 -I test/lab/mlag-sweep/loops.py <run dir>...   # a dir with mlag.json and pcap/
+```
+
+## A static `lacp-system-id` on both peers (#345)
+
+sirbryan (274744 #19 and #32) set the same `lacp-system-id` on both peers' MLAG bonds. The
+neighbors kept seeing the pair's own ID: on 7.24.7, and on 7.25.2 for bonds made before the
+upgrade. `lacp-system-id.ts` boots switch1 and switch2 (MLAG, STP off, switch1 primary) and
+host1, bonded to both. For each case it sets `02:00:00:00:AA:01` on both switches' host1 bonds
+and reads the partner system ID on host1's two members. That ID is the actor system ID in the
+switches' LACPDUs.
+
+| Case | 7.24.7 | 7.24.7 → 7.25.2 upgrade | 7.25.2 | 7.26beta8 |
+| --- | --- | --- | --- | --- |
+| `before`: bonds with the ID, then MLAG on the bridge (this lab's order) | switch1's bond MAC | switch1's bond MAC, after the upgrade and after a further reboot | switch1's bond MAC | switch1's bond MAC |
+| `after`: MLAG bridge first, then the bonds with the ID | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `set-later`: `set` the ID on both bonds once MLAG runs | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `none`: no ID (control) | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `no-mlag`: the ID, no `mlag-id`, no MLAG on the bridge | **the static ID** | **the static ID** | **the static ID** | **the static ID** |
+
+**With MLAG on the bridge the static ID never reached the wire**: in any creation order, on
+any build, and across the upgrade. RouterOS kept the setting on both bonds (`print` shows it)
+and offered the primary's bond MAC instead, the same as with no ID. Without MLAG the same
+setting is used. So the 7.25.2 fix for bonds created before MLAG doesn't change this:
+RouterOS ignores a static `lacp-system-id` on an MLAG bond. That matches sirbryan, and the
+7.24.7 → 7.25.2 upgrade didn't change it either.
+
+The upgrade column configures `before` on 7.24.7, upgrades both switches in place with
+`/system/package/update` (which needs internet through the management NIC), reads host1
+again, reboots and reads again, then runs the other cases on the upgraded install. Records: `runs/lacp-system-id/<build>.json`.
+
+```sh
+bun run test/lab/mlag-sweep/lacp-system-id.ts --version 7.25.2 [--upgrade stable] [--json <file>]
+```
+
+## Two pairs (#345)
+
+[#345](https://github.com/tikoci/quickchr/issues/345) adds `examples/mlag --two-pair`: six
+CHRs, two MLAG pairs (switch-a1/a2 and switch-b1/b2, the `1` switch primary) joined by one
+MLAG bond, `inter-pair`, with legs `ab1` (switch-a1–switch-b1) and `ab2` (switch-a2–switch-b2).
+host1 is on pair A, host2 on pair B. It follows narrowin's two-pair lab and is the forum's UC3.
+Spanning tree is off. Every fault is on pair A; before each one the lab aims host1's stream so
+that both directions cross the switch it is about to fault (see the example's README). Each
+step also reads every switch's `inter-pair` member once a second, to time how long each leg is
+out of the bond.
+
+| | |
+| --- | --- |
+| Lab | `examples/mlag/mlag.ts --two-pair --flood --capture`, PR for #345 (rounds 1–3 at `72ae303`, rounds 4–5 at `e9f0d03`, which aims from three extra sources instead of one) |
+| Host | GitHub `ubuntu-latest`, KVM, as above |
+| Runs | 13 `integration.yml` dispatches on 2026-12-03 (`two-pair/dispatches.tsv`): 24 legs, all passed. Defaults on 7.24.7, 7.25.2 and 7.26beta8 (5 runs each); `--mlag-init-delay 1m` on 7.25.2 and 7.26beta8 (3 each); `--lacp-strict` on 7.26beta8 (5) |
+| Records | `two-pair/runs/<run-id>/<build>.json`; tables from `bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs` |
+
+In rounds 1–3 the single extra source missed the faulted switch in 7 steps (5 runs); those are
+the "not crossed" entries. With three extra sources no step missed.
+
+### What it found
+
+1. **A primary reboot costs more with two pairs, but less than narrowin measured.** On 7.25.2
+   and 7.26beta8 (13 runs that crossed the rebooted switch, default and 1m `mlag-init-delay`)
+   it cost 6.8–17.2 s, median about 7.5 s. A single pair costs 2.4–3.2 s. narrowin's Finding 2
+   is 19.7–23 s with STP off (7.26beta7, containerlab). A reboot of the **secondary** cost
+   about the same, 6.8–11.5 s (15 runs). Sledge's ≤ 1 s for a secondary reboot (hardware,
+   RSTP) doesn't hold here.
+2. **A hung primary takes the stream down for the whole hang: Finding 2's mechanism.** With
+   switch-a1 paused for 20 s, the stream was down 20.1–21.1 s in all 13 crossing runs on 7.25.2
+   and 7.26beta8 (0 when the stream didn't cross it). A single pair costs 2.3–3.4 s. The
+   captures show why. host1 moved its requests to switch-a2 after about 3 s, but host2's replies
+   still reached switch-b1, and switch-b1 kept sending them down `ab1` into the paused switch
+   for the whole hang. Its own `monitor-slaves` had shown that leg out of the bond since about 3
+   s. That is narrowin's "MLAG bond without an LACP partner keeps forwarding".
+3. **`lacp-strict=yes min-links=1` on the inter-pair bond fixes it here** (7.26beta8, 5 runs).
+   Hang 2.0–3.1 s, primary reboot 2.1–2.9 s, secondary reboot 2.3–3.1 s, power loss
+   0.0–0.5 s, power back 0.0–0.4 s. During the hang the captures show switch-b1 sending nothing
+   on `ab1` and the replies crossing on `ab2`. This disagrees with narrowin's two-pair strict
+   lab, which still measured 19.2–19.4 s.
+4. **Power loss avoids it.** A power cut (guest paused, the far ends' carrier dropped) cost
+   0.0–0.5 s on 7.25.2 and 7.26beta8 in every variant (0.2–1.4 s on 7.24.7), and power back 2.5–2.7 s when the stream crossed the
+   switch (0.0–0.4 s with `lacp-strict`). narrowin lists power loss on two pairs as not
+   verified. Power back costs more than in the single pair (0.0–0.5 s). These runs don't
+   separate two causes: the second pair, and the way power returns (an in-place `reset()`
+   here, a QEMU restart there).
+5. **sirbryan's 90 s vs 40 s per leg is not reproduced.** After a primary reboot the far pair's
+   leg (switch-b1's member) was out of the bond 4–14 s, and 4–9 s after a secondary reboot, on
+   7.25.2 and 7.26beta8. With `mlag-init-delay` 1m it was 4–9 s. The rebooted switch's own leg
+   read as in the bond whenever it could be read on 7.25.2. On 7.26beta8 it read as out for
+   about 9–11 s in 5 of 16 reboots, from 1 s after the reboot (its last reading before it went
+   away). After power back the far leg returned 12–20 s after the reset, and the rebooted
+   switch's own leg 5–15 s. None of these come near 40 or 90 s.
+6. **`mlag-init-delay` 1m changed nothing measurable against the default** (7.25.2 and
+   7.26beta8, 3 runs each), as in the single pair.
+7. **On 7.24.7 a primary reboot broke the lab in 5 of 5 runs** (single pair: 5 of 8). Each
+   time switch-a1 came back offering a random LACP system ID. host1 left its member to switch-a1
+   out of the bond. Pair B did worse: switch-b1 bonded to the random ID while switch-b2 stayed on
+   pair A's real one, so pair B's `inter-pair` bond had two partners. The stream stayed down to
+   the 4 min deadline in 4 of 5 runs (14.5 s in the fifth), and the flood stream looped (see 8).
+   The power cycle that follows restored the lab every time. A secondary reboot on 7.24.7 cost
+   20.4–53.2 s when the stream crossed it and 30.0–37.1 s when it didn't. The race doesn't block
+   the run, but every 7.24.7 cell after a reboot is about the race, not about two pairs.
+8. **Looped-back frames, with a flood stream** (10 broadcast and 10 unknown-unicast pings a
+   second from host1):
+   - **7.24.7:** every run looped, 1,762–5,222 events, during both reboots and for as long as
+     the step lasted.
+   - **7.25.2:** 1 event in 8 runs.
+   - **7.26beta8:** events in 7 of 13 runs, 1–6 each, every one at a single instant (one or two
+     flood frames, plus MNDP and CDP if one was due). They came at a rebooted or reset switch's
+     return (power back, a reboot), and the copy came back 0.3–2.2 ms after crossing the peer
+     link.
+
+   So the 7.25.2/7.26beta7 fix holds, except for a frame or two at the moment a peer rejoins.
+
+### Tables
+
+Cells are "median (min–max) n" for the runs whose stream crossed the faulted switch. "not
+crossed" lists the others. `k*`: still down (gap) or still out (legs) when the step ended.
+`k†`: lab not whole at the 4 min deadline.
+
+#### Runs
+
+| variant | build | runs | outcome |
+| --- | --- | --- | --- |
+| --lacp-strict | 7.26beta8 | 5 | passed |
+| --mlag-init-delay 1m | 7.25.2 | 3 | passed |
+| --mlag-init-delay 1m | 7.26beta8 | 3 | passed |
+| defaults | 7.24.7 | 5 | passed |
+| defaults | 7.25.2 | 5 | passed |
+| defaults | 7.26beta8 | 5 | passed |
+
+#### Longest gap in host1's stream, s (stream through the faulted switch)
+
+| variant | build | hung primary (20 s) | reboot of the primary | power loss on the primary | power back on the primary | reboot of the secondary |
+| --- | --- | --- | --- | --- | --- | --- |
+| --lacp-strict | 7.26beta8 | 3.0 (2.0–3.1) n=4; not crossed 0.0 n=1 | 2.8 (2.1–2.9) n=4; not crossed 0.0 n=1 | 0.4 (0.0–0.5) n=4; not crossed 0.5 n=1 | 0.3 (0.0–0.4) n=5 | 2.7 (2.3–3.1) n=5 |
+| --mlag-init-delay 1m | 7.25.2 | 20.1 (20.1–21.1) n=3 | 7.7 (7.3–7.8) n=3 | 0.0 (0.0–0.2) n=3 | 2.6 (2.5–2.7) n=3 | 7.4 (6.9–7.6) n=3 |
+| --mlag-init-delay 1m | 7.26beta8 | 20.3 (20.1–20.3) n=3 | 6.8 (6.8–11.6) n=3 | 0.0 (0.0–0.5) n=3 | 2.6 (2.5–2.7) n=3 | 8.3 (6.8–11.5) n=3 |
+| defaults | 7.24.7 | 20.6 (20.1–21.3) n=5 | 252.6 (14.5–263.1) n=5 4* 5† | 0.9 (0.2–1.4) n=5 | 2.6 (2.5–2.7) n=5 | 47.0 (20.4–53.2) n=3; not crossed 33.5 (30.0–37.1) n=2 |
+| defaults | 7.25.2 | 20.5 (20.1–20.9) n=4; not crossed 0.0 n=1 | 9.3 (7.4–17.2) n=4; not crossed 0.0 n=1 | 0.1 (0.0–0.5) n=4; not crossed 0.0 n=1 | 2.5 (0.0–2.6) n=5 | 7.4 (6.8–7.6) n=4; not crossed 0.0 n=1 |
+| defaults | 7.26beta8 | 20.2 (20.2–20.4) n=3; not crossed 0.0 (0.0–0.0) n=2 | 7.5 (7.5–7.6) n=3; not crossed 0.0 (0.0–0.0) n=2 | 0.0 (0.0–0.4) n=3; not crossed 0.2 (0.0–0.4) n=2 | 2.5 (0.0–2.6) n=5 | 8.4 (7.3–9.7) n=5 |
+
+#### The far pair's leg out of its inter-pair bond, s (switch-b1 for primary faults, switch-b2 for the secondary)
+
+| variant | build | hung primary (20 s) | reboot of the primary | power loss on the primary | power back on the primary | reboot of the secondary |
+| --- | --- | --- | --- | --- | --- | --- |
+| --lacp-strict | 7.26beta8 | 18.0 (17.0–18.0) n=4; not crossed 17.0 n=1 | 5.5 (5.0–9.0) n=4; not crossed 6.0 n=1 | 14.0 (13.0–14.0) n=4 5*; not crossed 14.0 n=1 | 15.1 (15.1–20.1) n=5 | 6.0 (5.0–8.0) n=5 |
+| --mlag-init-delay 1m | 7.25.2 | 18.0 (17.0–19.0) n=3 | 5.0 (5.0–5.0) n=3 | 14.0 (13.0–14.0) n=3 3* | 15.1 (12.1–15.1) n=3 | 4.0 (4.0–5.0) n=3 |
+| --mlag-init-delay 1m | 7.26beta8 | 17.0 (17.0–18.0) n=3 | 6.0 (4.0–9.0) n=3 | 14.0 (14.0–14.0) n=3 3* | 15.1 (15.1–20.1) n=3 | 6.0 (4.0–9.0) n=3 |
+| defaults | 7.24.7 | 18.0 (17.0–18.0) n=5 | 6.0 (5.0–18.0) n=5 | 14.0 (14.0–14.0) n=5 5* | 15.1 (15.1–25.1) n=5 | 7.0 (6.0–10.0) n=3; not crossed 5.0 (5.0–5.0) n=2 |
+| defaults | 7.25.2 | 17.5 (17.0–18.0) n=4; not crossed 19.0 n=1 | 7.0 (4.0–14.0) n=4; not crossed 5.0 n=1 | 14.0 (14.0–14.0) n=4 5*; not crossed 14.0 n=1 | 15.1 (15.1–20.1) n=5 | 4.5 (4.0–5.0) n=4; not crossed 8.0 n=1 |
+| defaults | 7.26beta8 | 18.0 (18.0–18.0) n=3; not crossed 17.0 (17.0–17.0) n=2 | 5.0 (5.0–5.0) n=3; not crossed 5.5 (5.0–6.0) n=2 | 14.0 (13.0–14.0) n=3 5*; not crossed 14.0 (14.0–14.0) n=2 | 15.1 (15.1–15.1) n=5 | 6.0 (4.0–7.0) n=5 |
+
+#### The faulted switch's own leg out of its inter-pair bond, s (while readable)
+
+| variant | build | hung primary (20 s) | reboot of the primary | power loss on the primary | power back on the primary | reboot of the secondary |
+| --- | --- | --- | --- | --- | --- | --- |
+| --lacp-strict | 7.26beta8 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 | 0.0 (0.0–9.0) n=4; not crossed 9.4 n=1 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 | 5.0 (5.0–9.9) n=5 | 0.0 (0.0–9.1) n=5 |
+| --mlag-init-delay 1m | 7.25.2 | 0.0 (0.0–0.0) n=3 | 0.0 (0.0–0.0) n=3 | 0.0 (0.0–0.0) n=3 | 15.1 (14.6–15.1) n=3 | 0.0 (0.0–0.0) n=3 |
+| --mlag-init-delay 1m | 7.26beta8 | 0.0 (0.0–0.0) n=3 | 0.0 (0.0–10.1) n=3 | 0.0 (0.0–0.0) n=3 | 10.0 (5.0–15.1) n=3 | 0.0 (0.0–0.0) n=3 |
+| defaults | 7.24.7 | 0.0 (0.0–1.0) n=5 | 14.8 (6.0–15.2) n=5 | 0.0 (0.0–0.0) n=5 | 5.0 (5.0–15.1) n=5 | 15.0 (7.0–16.1) n=3; not crossed 14.4 (14.3–14.6) n=2 |
+| defaults | 7.25.2 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 | 10.7 (5.0–15.2) n=5 | 0.0 (0.0–0.0) n=4; not crossed 0.0 n=1 |
+| defaults | 7.26beta8 | 0.0 (0.0–0.0) n=3; not crossed 0.0 (0.0–0.0) n=2 | 0.0 (0.0–0.0) n=3; not crossed 9.1 (9.1–9.1) n=2 | 0.0 (0.0–0.0) n=3; not crossed 0.0 (0.0–0.0) n=2 | 5.0 (5.0–15.4) n=5 | 0.0 (0.0–8.7) n=5 |
+
+`*` in the leg tables: still out when the step ended. Power back counts from the reset to the leg's return (the leg was already out since the power cut).
+
+```sh
+# two pairs, one variant across builds, one CI dispatch (a round)
+gh workflow run integration.yml --ref main -f platforms=linux-x86 \
+  -f run-integration=false -f example-filter=mlag \
+  -f routeros-targets=7.24.7,7.25.2,7.26beta8 \
+  -f example-args="--two-pair --flood --capture {output}/pcap"
+bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs
+python3 -I test/lab/mlag-sweep/loops.py <run dir>...
+```
+
 ## The lab changes the sweep needed
 
 The first verification dispatch (run 47030619351) failed on 7.24.7 with "the lab did not
@@ -375,6 +602,9 @@ that:
   their results stand, but a delay above 3m is not a supported variant.
 - The reboot table's 7.24.7 count mixes the sweep (3 runs) with the PR's verification runs
   (5): the same lab, with the record changes above made between them.
+- Two pairs: five runs per default cell and five with `lacp-strict`, three with
+  `mlag-init-delay` 1m. `lacp-strict` ran on 7.26beta8 only. The two-pair power cut pauses the
+  guest instead of stopping QEMU; the far ends lose carrier the same way.
 
 ## Reproduce
 

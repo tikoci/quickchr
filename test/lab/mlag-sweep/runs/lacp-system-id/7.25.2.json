@@ -1,0 +1,111 @@
+{
+  "version": "7.25.2",
+  "upgrade": null,
+  "staticId": "02:00:00:00:AA:01",
+  "readings": [
+    {
+      "case": "before",
+      "build": "7.25.2",
+      "partners": [
+        "02:3B:D8:9C:E0:58",
+        "02:3B:D8:9C:E0:58"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:3B:D8:9C:E0:58",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:B8:E8:6F:5F:7C",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after",
+      "build": "7.25.2",
+      "partners": [
+        "02:3B:D8:9C:E0:58",
+        "02:3B:D8:9C:E0:58"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:3B:D8:9C:E0:58",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:B8:E8:6F:5F:7C",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "set-later",
+      "build": "7.25.2",
+      "partners": [
+        "02:3B:D8:9C:E0:58",
+        "02:3B:D8:9C:E0:58"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:3B:D8:9C:E0:58",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:B8:E8:6F:5F:7C",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "none",
+      "build": "7.25.2",
+      "partners": [
+        "02:3B:D8:9C:E0:58",
+        "02:3B:D8:9C:E0:58"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:3B:D8:9C:E0:58",
+          "lacp-system-id": ""
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:B8:E8:6F:5F:7C",
+          "lacp-system-id": ""
+        }
+      ]
+    }
+  ]
+}

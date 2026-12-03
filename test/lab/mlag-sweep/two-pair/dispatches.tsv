@@ -1,0 +1,14 @@
+round	variant	targets	example_args	run_url
+1	defaults	7.24.7,7.25.2,7.26beta8	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200488738
+1	init-delay-1m	7.25.2,7.26beta8	--two-pair --flood --mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200509195
+1	lacp-strict	7.26beta8	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200529543
+2	defaults	7.24.7,7.25.2,7.26beta8	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200550367
+2	init-delay-1m	7.25.2,7.26beta8	--two-pair --flood --mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200569045
+2	lacp-strict	7.26beta8	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200589438
+3	defaults	7.24.7,7.25.2,7.26beta8	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200607658
+3	init-delay-1m	7.25.2,7.26beta8	--two-pair --flood --mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200627350
+3	lacp-strict	7.26beta8	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47200645988
+4	defaults	7.24.7,7.25.2,7.26beta8	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47203087735
+4	lacp-strict	7.26beta8	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47203119940
+5	defaults	7.24.7,7.25.2,7.26beta8	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47203149967
+5	lacp-strict	7.26beta8	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47203181942
