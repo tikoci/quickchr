@@ -36,7 +36,7 @@ import type {
 import { QuickCHRError, ARCHES, CHANNELS, SERVICE_IDS, QUICKCHR_DESCRIPTOR_VERSION, HOST_GATEWAY_IP, PORTS_PER_BLOCK } from "./types.ts";
 import { assertValidResourceName, assertPathSafeName, shellQuote } from "./names.ts";
 import packageJson from "../../package.json";
-import { bunRuntimeCheck, detectPlatform, requireQemu, requireFirmware, getQemuVersion, getQemuInstallHint, isCrossArchEmulation, hostChrArch, accelTimeoutFactor, detectAccel, accelNote, resolveAccelOverrideWithSource, accelSourceLabel, findQemuImg, qgaKvmWarning, detectSocketVmnet, findCommandOnPath, accelDoctorCheck, proxyDoctorCheck } from "./platform.ts";
+import { bunRuntimeCheck, detectPlatform, requireQemu, requireFirmware, getQemuVersion, probeQemuVersion, getQemuInstallHint, isCrossArchEmulation, hostChrArch, accelTimeoutFactor, detectAccel, accelNote, resolveAccelOverrideWithSource, accelSourceLabel, findQemuImg, qgaKvmWarning, detectSocketVmnet, findCommandOnPath, accelDoctorCheck, proxyDoctorCheck } from "./platform.ts";
 import {
 	resolveVersion,
 	isValidVersion,
@@ -4590,15 +4590,26 @@ export class QuickCHR {
 		// QEMU for each arch
 		for (const qemuArch of ARCHES) {
 			const qemuName = qemuArch === "arm64" ? "qemu-system-aarch64" : "qemu-system-x86_64";
+			let qemuBin: string | undefined;
 			try {
-				const qemuBin = requireQemu(qemuArch);
-				const ver = getQemuVersion(qemuBin);
-				checks.push({
-					label: qemuName,
-					status: "ok",
-					detail: ver ?? "found (version unknown)",
-				});
-			} catch (_e) {
+				qemuBin = requireQemu(qemuArch);
+			} catch { /* not found: reported below */ }
+			if (qemuBin) {
+				// Found is not enough: a binary that cannot run `--version` cannot boot a
+				// CHR either (#383 — a QEMU build missing a DLL hung instead of starting).
+				const probe = probeQemuVersion(qemuBin);
+				checks.push(probe.problem
+					? {
+						label: qemuName,
+						status: qemuArch === defaultArch ? "error" : "warn",
+						detail: `found at ${qemuBin}, but it does not run — ${probe.problem}`,
+					}
+					: {
+						label: qemuName,
+						status: "ok",
+						detail: probe.version ?? "found (version unknown)",
+					});
+			} else {
 				const hint = getQemuInstallHint();
 				checks.push({
 					label: qemuName,

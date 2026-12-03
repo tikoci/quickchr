@@ -192,6 +192,14 @@ on:
         description: "Experiment lever — in-file host sampling every N seconds to a check run (#76). Empty = off. Rate-limited resource; keep to 1-3 legs."
         default: ""
 
+# Chocolatey's QEMU, pinned (#383). The `qemu` package mirrors every weilnetz.de build,
+# release candidates included, as an approved non-prerelease version, so unpinned CI
+# tested whatever snapshot was newest: 2026.12.2 (QEMU 11.2.0-rc1) shipped without
+# OpenSSL 3 DLLs and hung `--version`. 2026.8.11 is QEMU 11.1.0, the current release.
+# Review this pin when a QEMU release ships (ci.instructions.md, "Windows QEMU is pinned").
+env:
+  CHOCO_QEMU_VERSION: "2026.8.11"
+
 # Least-privilege: this workflow only runs tests and uploads artifacts.
 permissions:
   contents: read
@@ -645,6 +653,7 @@ jobs:
 
       # No HVF/WHPX on GitHub Windows runners → QEMU falls back to TCG.
       - name: Install QEMU (Windows)
+        timeout-minutes: 20
         if: ${{ runner.os == 'Windows' }}
         shell: bash
         run: |
@@ -661,9 +670,9 @@ jobs:
           # covers failing silently.
           qemu_dir="/c/Program Files/qemu"
           for attempt in 1 2 3; do
-            choco install qemu -y --no-progress || true
+            choco install qemu --version="$CHOCO_QEMU_VERSION" -y --no-progress || true
             [ -x "$qemu_dir/qemu-system-x86_64.exe" ] && break
-            echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
+            echo "::warning::choco install qemu $CHOCO_QEMU_VERSION produced no binary (attempt $attempt/3)"
             [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
           done
           for bin in qemu-system-x86_64.exe qemu-img.exe; do
@@ -673,7 +682,14 @@ jobs:
             fi
           done
           echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
-          "$qemu_dir/qemu-system-x86_64.exe" --version
+          # Bounded: a build that cannot start hung here until the job limit (#383).
+          # /usr/bin/timeout is coreutils; plain `timeout` can resolve to Windows' own.
+          rc=0
+          /usr/bin/timeout 120 "$qemu_dir/qemu-system-x86_64.exe" --version || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::qemu-system-x86_64.exe --version failed (exit $rc; 124 = hung for 120 s): the installed QEMU (choco $CHOCO_QEMU_VERSION) does not start. Infrastructure failure, not a product defect: no test on this leg ran."
+            exit 1
+          fi
 
       - name: Enable KVM
         if: ${{ runner.os == 'Linux' }}
@@ -1529,6 +1545,7 @@ jobs:
           echo "::notice::Accelerator pinned to '$ACCEL_INPUT' by the accel input — detectAccel is overridden on this leg"
 
       - name: Install QEMU (Windows)
+        timeout-minutes: 20
         if: ${{ runner.os == 'Windows' }}
         shell: bash
         run: |
@@ -1545,9 +1562,9 @@ jobs:
           # covers failing silently.
           qemu_dir="/c/Program Files/qemu"
           for attempt in 1 2 3; do
-            choco install qemu -y --no-progress || true
+            choco install qemu --version="$CHOCO_QEMU_VERSION" -y --no-progress || true
             [ -x "$qemu_dir/qemu-system-x86_64.exe" ] && break
-            echo "::warning::choco install qemu produced no binary (attempt $attempt/3)"
+            echo "::warning::choco install qemu $CHOCO_QEMU_VERSION produced no binary (attempt $attempt/3)"
             [ "$attempt" -lt 3 ] && sleep "$((20 * attempt))"
           done
           for bin in qemu-system-x86_64.exe qemu-img.exe; do
@@ -1557,7 +1574,14 @@ jobs:
             fi
           done
           echo 'C:\Program Files\qemu' >> "$GITHUB_PATH"
-          "$qemu_dir/qemu-system-x86_64.exe" --version
+          # Bounded: a build that cannot start hung here until the job limit (#383).
+          # /usr/bin/timeout is coreutils; plain `timeout` can resolve to Windows' own.
+          rc=0
+          /usr/bin/timeout 120 "$qemu_dir/qemu-system-x86_64.exe" --version || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::qemu-system-x86_64.exe --version failed (exit $rc; 124 = hung for 120 s): the installed QEMU (choco $CHOCO_QEMU_VERSION) does not start. Infrastructure failure, not a product defect: no test on this leg ran."
+            exit 1
+          fi
 
       # uv runs the Python example representative (mndp.py) the documented way.
       - name: Install uv (Linux/macOS)

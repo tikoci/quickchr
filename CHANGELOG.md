@@ -149,6 +149,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- quickchr's `qemu-system-* --version` probe now times out after 10 s (#383). It had no
+  limit, so a QEMU that cannot start could hang `doctor` and every command that reads the
+  version. That happened with Chocolatey's QEMU 2026.12.2 (11.2.0-rc1), which was built
+  without two DLLs it needs. `doctor` now reports a QEMU binary that is found but does not
+  run as an error, naming the cause (timeout, exit code, or Windows status such as
+  `STATUS_DLL_NOT_FOUND`). A version line quickchr cannot parse still reads as "version
+  unknown".
+
 - Instance credentials are isolated by data directory and machine name (#368), including
   pending passwords. Legacy name-only entries remain readable for booted guests in the
   default tree; pending users and custom trees must supply them again (see MANUAL.md). A failed credential-store lock

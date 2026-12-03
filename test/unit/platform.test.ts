@@ -16,6 +16,8 @@ import {
 	findQemuImg,
 	getQemuInstallHint,
 	getQemuVersion,
+	probeQemuVersion,
+	QEMU_VERSION_TIMEOUT_MS,
 	parseQemuVersion,
 	isAppleSiliconHost,
 	resetAppleSiliconHostCache,
@@ -64,14 +66,18 @@ function stdout(text: string): Uint8Array {
 }
 
 function mockSpawnSync(
-	impl: (cmd: string[]) => { exitCode: number; stdout?: string; stderr?: string },
+	impl: (cmd: string[], opts?: { timeout?: number }) => {
+		exitCode: number | null; stdout?: string; stderr?: string; exitedDueToTimeout?: boolean; signalCode?: string;
+	},
 ) {
-	const spawn = mock((cmd: string[]) => {
-		const result = impl(cmd);
+	const spawn = mock((cmd: string[], opts?: { timeout?: number }) => {
+		const result = impl(cmd, opts);
 		return {
 			exitCode: result.exitCode,
 			stdout: stdout(result.stdout ?? ""),
 			stderr: stdout(result.stderr ?? ""),
+			exitedDueToTimeout: result.exitedDueToTimeout,
+			signalCode: result.signalCode,
 		} as unknown as ReturnType<typeof Bun.spawnSync>;
 	});
 	(Bun as unknown as { spawnSync: typeof Bun.spawnSync }).spawnSync = spawn as unknown as typeof Bun.spawnSync;
@@ -390,6 +396,49 @@ describe("getQemuVersion", () => {
 		mockSpawnSync(() => ({ exitCode: 0, stdout: "not qemu output" }));
 
 		expect(getQemuVersion("/mock/bin/qemu-system-x86_64")).toBeUndefined();
+	});
+});
+
+describe("probeQemuVersion (#383)", () => {
+	test("bounds --version with a timeout", () => {
+		let timeout: number | undefined;
+		mockSpawnSync((_cmd, opts) => {
+			timeout = opts?.timeout;
+			return { exitCode: 0, stdout: "QEMU emulator version 11.1.0\n" };
+		});
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64")).toEqual({ version: "11.1.0" });
+		expect(timeout).toBe(QEMU_VERSION_TIMEOUT_MS);
+	});
+
+	test("a hung --version is a problem, not an unknown version", () => {
+		// Chocolatey's 20261202 build: OpenSSL 3 DLLs missing, --version never returned.
+		mockSpawnSync(() => ({ exitCode: null, exitedDueToTimeout: true, signalCode: "SIGTERM" }));
+		const probe = probeQemuVersion("/mock/bin/qemu-system-x86_64.exe");
+		expect(probe.version).toBeUndefined();
+		expect(probe.problem).toContain("did not answer within 10 s");
+	});
+
+	test("names a Windows missing-DLL exit status", () => {
+		mockSpawnSync(() => ({ exitCode: 0xc0000135 }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64.exe").problem)
+			.toBe("`--version` exited 0xC0000135 (STATUS_DLL_NOT_FOUND: a DLL it needs is missing)");
+	});
+
+	test("a non-zero exit carries the first stderr line", () => {
+		mockSpawnSync(() => ({ exitCode: 1, stderr: "qemu: fatal: something\nmore\n" }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64").problem)
+			.toBe("`--version` exited 1: qemu: fatal: something");
+	});
+
+	test("ran, but the output format changed: unknown version, no problem", () => {
+		mockSpawnSync(() => ({ exitCode: 0, stdout: "QEMU 12 says hello\n" }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64")).toEqual({});
+	});
+
+	test("a binary that cannot be spawned is a problem", () => {
+		const probe = probeQemuVersion("/nonexistent/path/to/qemu-binary");
+		expect(probe.version).toBeUndefined();
+		expect(probe.problem).toBeDefined();
 	});
 });
 

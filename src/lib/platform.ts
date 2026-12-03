@@ -490,13 +490,60 @@ export function getQemuInstallHint(pkgMgr?: PackageManager): string {
 	}
 }
 
-/** Get QEMU version string. */
-export function getQemuVersion(binaryPath: string): string | undefined {
+/** How long `<qemu> --version` may take. It answers in well under a second; one that
+ *  does not answer at all cannot start (#383). */
+export const QEMU_VERSION_TIMEOUT_MS = 10_000;
+
+/** What running `<qemu> --version` found. `problem` is set when the binary did not run
+ *  (it could not be spawned, exited non-zero, or hung). A binary that ran but printed
+ *  output with no `QEMU emulator version` line has neither field: its version is
+ *  unknown, which callers already tolerate. */
+export interface QemuVersionProbe {
+	version?: string;
+	problem?: string;
+}
+
+/** Windows NTSTATUS exit codes a QEMU that cannot start reports, read back to the user. */
+const WINDOWS_EXIT_STATUS: Record<number, string> = {
+	0xc0000135: "STATUS_DLL_NOT_FOUND: a DLL it needs is missing",
+	0xc0000139: "STATUS_ENTRYPOINT_NOT_FOUND: a DLL it loads is the wrong version",
+	0xc000007b: "STATUS_INVALID_IMAGE_FORMAT: a DLL it loads is for another architecture",
+};
+
+function describeExitCode(code: number): string {
+	if (code <= 0xffff) return `exited ${code}`;
+	const hex = `0x${(code >>> 0).toString(16).toUpperCase()}`;
+	const known = WINDOWS_EXIT_STATUS[code >>> 0];
+	return known ? `exited ${hex} (${known})` : `exited ${hex}`;
+}
+
+/** Run `<qemu> --version`, bounded by a timeout. On 2026-12-02 Chocolatey's QEMU 11.2.0-rc1
+ *  (installer 20261202) shipped without the OpenSSL 3 DLLs its spice and u2f libraries
+ *  load; `--version` never returned on a headless Windows runner (#383). */
+export function probeQemuVersion(binaryPath: string, timeoutMs = QEMU_VERSION_TIMEOUT_MS): QemuVersionProbe {
+	let result: ReturnType<typeof Bun.spawnSync>;
 	try {
-		const result = Bun.spawnSync([binaryPath, "--version"], { stdout: "pipe", stderr: "pipe" });
-		if (result.exitCode === 0) return parseQemuVersion(new TextDecoder().decode(result.stdout));
-	} catch { /* not available */ }
-	return undefined;
+		result = Bun.spawnSync([binaryPath, "--version"], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
+	} catch (e) {
+		return { problem: `could not run it: ${e instanceof Error ? e.message : String(e)}` };
+	}
+	if (result.exitedDueToTimeout) {
+		return { problem: `\`--version\` did not answer within ${timeoutMs / 1000} s` };
+	}
+	if (result.exitCode !== 0) {
+		const stderr = result.stderr ? new TextDecoder().decode(result.stderr).trim().split(/\r?\n/)[0] : "";
+		const how = result.exitCode === null || result.exitCode === undefined
+			? `was killed${result.signalCode ? ` (${result.signalCode})` : ""}`
+			: describeExitCode(result.exitCode);
+		return { problem: `\`--version\` ${how}${stderr ? `: ${stderr}` : ""}` };
+	}
+	const version = parseQemuVersion(new TextDecoder().decode(result.stdout));
+	return version ? { version } : {};
+}
+
+/** Get QEMU version string, or undefined when it cannot be read (see probeQemuVersion). */
+export function getQemuVersion(binaryPath: string): string | undefined {
+	return probeQemuVersion(binaryPath).version;
 }
 
 /** The version from `qemu-system-* --version` output: the number on its
