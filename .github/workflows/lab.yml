@@ -77,6 +77,12 @@ on:
 # Review this pin when a QEMU release ships (ci.instructions.md, "Windows QEMU is pinned").
 env:
   CHOCO_QEMU_VERSION: "2026.8.11"
+  # windows-arm64-qemu installs the native arm64 build instead (#390): winget's
+  # SoftwareFreedomConservancy.QEMU manifest pins it by QEMU version; the URL and
+  # SHA-256 are that manifest's arm64 entry, used when winget isn't available.
+  WINGET_QEMU_VERSION: "11.1.0"
+  QEMU_ARM64_URL: "https://qemu.weilnetz.de/aarch64/2026/qemu-arm-setup-20260811.exe"
+  QEMU_ARM64_SHA256: "58bf65887e4d3af1eef705bdecdcb1fa25dead950fc970c20e6094662afc957f"
 
 permissions:
   contents: read
@@ -271,30 +277,72 @@ jobs:
         with:
           bun-version-file: .bun-version
           no-cache: true
-      - name: Install QEMU (choco, as integration.yml does)
+      # EXPERIMENT (#390): what can this runner trust, and is winget usable here?
+      - name: Diagnose TLS trust and winget (#390)
+        continue-on-error: true
+        shell: bash
+        run: |
+          {
+            echo "### TLS / winget diagnostics"
+            echo '```'
+            echo "-- ISRG roots in LocalMachine\\Root:"
+            certutil -store Root 2>/dev/null | grep -i -E "ISRG|Root YE" || echo "(none)"
+            echo "-- Windows PowerShell 5.1 (choco's downloader) HEAD $QEMU_ARM64_URL:"
+            powershell -NoProfile -Command "try { (Invoke-WebRequest -UseBasicParsing -Method Head '$QEMU_ARM64_URL').StatusCode } catch { \$_.Exception.Message }" || true
+            echo "-- pwsh 7 HEAD:"
+            pwsh -NoProfile -Command "try { (Invoke-WebRequest -Method Head '$QEMU_ARM64_URL').StatusCode } catch { \$_.Exception.Message }" || true
+            echo "-- winget:"
+            (command -v winget && winget --version) 2>&1 || echo "winget not on PATH"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      # Native arm64 QEMU, pinned. winget first (quickchr's own install hint for
+      # Windows users); if winget is missing or fails, fetch the same installer
+      # with Bun, which carries its own root store, check the manifest's SHA-256,
+      # and run it silently.
+      - name: Install QEMU (winget, native arm64)
         timeout-minutes: 20
         shell: bash
         run: |
           set -eo pipefail
-          # choco can exit 0 having installed nothing ("installed 0/0 packages")
-          # or part of the package, so check for both binaries the probe runs.
           qemu_dir="/c/Program Files/qemu"
           bins=("$qemu_dir/qemu-system-x86_64.exe" "$qemu_dir/qemu-system-aarch64.exe")
-          for attempt in 1 2 3; do
-            choco install qemu --version="$CHOCO_QEMU_VERSION" -y --no-progress || true
+          have_bins() {
             missing=()
-            for bin in "${bins[@]}"; do
-              [ -f "$bin" ] || missing+=("${bin##*/}")
-            done
-            if [ "${#missing[@]}" -eq 0 ]; then break; fi
-            echo "::warning::choco install qemu $CHOCO_QEMU_VERSION left out: ${missing[*]} (attempt $attempt/3)"
-            if [ "$attempt" -lt 3 ]; then sleep "$((20 * attempt))"; fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::QEMU install failed: missing ${missing[*]} in $qemu_dir after 3 attempts"
+            for bin in "${bins[@]}"; do [ -f "$bin" ] || missing+=("${bin##*/}"); done
+            [ "${#missing[@]}" -eq 0 ]
+          }
+          how=""
+          if command -v winget >/dev/null 2>&1; then
+            winget install --id SoftwareFreedomConservancy.QEMU --exact \
+              --version "$WINGET_QEMU_VERSION" --architecture arm64 --scope machine \
+              --silent --disable-interactivity \
+              --accept-package-agreements --accept-source-agreements \
+              || echo "::warning::winget install exited $?"
+            if have_bins; then how="winget"; else echo "::warning::winget left out: ${missing[*]}"; fi
+          else
+            echo "::warning::winget not on PATH on this runner"
+          fi
+          if [ -z "$how" ]; then
+            installer="$RUNNER_TEMP/qemu-arm-setup.exe"
+            # shellcheck disable=SC2016 # the JS template literal is for Bun, not bash
+            bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
+              "$QEMU_ARM64_URL" "$installer"
+            echo "$QEMU_ARM64_SHA256  $installer" | sha256sum -c -
+            pwsh -NoProfile -Command "\$p = Start-Process -FilePath '$(cygpath -w "$installer")' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
+            if have_bins; then how="bun download + NSIS /S"; fi
+          fi
+          if [ -z "$how" ]; then
+            echo "::error::QEMU install failed: missing ${missing[*]} in $qemu_dir"
+            find "$qemu_dir" -maxdepth 1 2>&1 | head -20 || true
             exit 1
           fi
-          file -- "${bins[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "QEMU installed via: **$how**"
+            echo '```'
+            file -- "${bins[@]}"
+            "${bins[1]}" --version | head -1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           pwsh --version
       - name: Probe
         shell: bash
