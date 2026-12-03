@@ -59,7 +59,7 @@ How each step is measured:
   power back it goes on until MLAG has reconnected and both bonds are whole, then for a 75 s
   observation period. Readiness is polled throughout; if it stops holding, the period starts
   over, and it must still hold when probing ends. 75 s is longer than the default
-  `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 bridge reference, ending early
+  `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 [bridge reference](https://manual.mikrotik.com/docs/7.25/cli-reference/interface/bridge/#mlag-init-delay), ending early
   once the peers have synchronized system IDs). No rejoin within 4 min of the restart and
   carrier returning fails the step as inconclusive. The reboot step reports that instead,
   with the MLAG and bond state it last read, and the run goes on to the power steps.
