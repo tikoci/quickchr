@@ -959,8 +959,10 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	console.log(`  (the hang hits the primary, switch1: ${await crossing()})`);
 	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", () => timedHang(HANG_SECONDS * 1000),
 		{ minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, until: labWhole }));
-	const uptimeAfterHang = await uptimeOf(lab[primary]);
+	// The clock is read before the request: RouterOS samples its uptime after this point, so
+	// a slow reply cannot add its transit time to the time the guest is credited with running.
 	const ranSeconds = (performance.now() - hangClockStarted - pausedMs) / 1000;
+	const uptimeAfterHang = await uptimeOf(lab[primary]);
 	// 5 s for uptime's whole seconds and pause/continue latency. A reboot leaves uptime at most
 	// `ranSeconds`, far below this: the lab has been up for minutes by now.
 	const expectedUptime = uptimeBeforeHang + ranSeconds - 5;

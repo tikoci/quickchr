@@ -295,9 +295,10 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
 - **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
   cycle does not, so the two are not the same fault. The reboot step (#346) cost 0.7–3.2 s:
-  2.9–3.2 s where the stream crossed the primary (the local runs, linux-x86 and windows-x86
-  CI), close to the thread's 2 to 3 s, and 0.7 s on both arm64 CI legs, whose stream was last
-  seen on switch2.
+  2.9–3.2 s in the local runs and on linux-x86 and windows-x86 CI, close to the thread's 2 to
+  3 s, and 0.7 s on both arm64 CI legs. The stream crossed the primary on windows-x86, printed
+  right before the step; on linux-x86 that it crossed the primary, and on arm64 that it ran
+  through switch2, is inferred from earlier path samples.
 
 Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
 10 to 23 s outages are), access switches or a second MLAG pair below the pair, VRRP on or
