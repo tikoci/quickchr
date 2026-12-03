@@ -243,13 +243,16 @@ if (!SKIP && EXAMPLE_ARGS.length > 0 && !RUNNABLE.some((r) => r.takesArgs && wan
 
 // A delay the cap would cut short fails here instead of as a killed lab with no power-back result:
 // each selected lab's fault windows (20 min of budget; about 6 min under KVM) plus what the delay
-// adds must fit in the cap, together, since they run one after another in one job (mlag and
-// mlag-ps1 on Windows). One lab allows up to 16m, two up to 3m. The boots' share is the budget's
-// pessimistic part (a KVM boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so
-// it is left to the cap.
+// adds must fit in the cap, which allows up to 16m. The boots' share is the budget's pessimistic
+// part (a KVM boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so it is left to
+// the cap. Two labs (mlag and mlag-ps1, one after another in one Windows job, each with its own
+// cap) get no added delay at all: the job's 60 min has no room for it on a TCG runner.
 const labsWithArgs = RUNNABLE.filter((r) => r.takesArgs && want(r) && applies(r)).map((r) => r.name);
-if (!SKIP && labsWithArgs.length * (1_200_000 + INIT_DELAY_EXTRA_MS) > LAB_CAP_MS) {
-	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min to each of ${labsWithArgs.join(", ")}, more than the ${LAB_CAP_MS / 60_000} min cap holds; use a shorter delay${labsWithArgs.length > 1 ? " or select one lab" : ""}`);
+if (!SKIP && labsWithArgs.length > 1 && INIT_DELAY_EXTRA_MS > 0) {
+	throw new Error(`--mlag-init-delay above 1m in EXAMPLE_ARGS needs one lab, not ${labsWithArgs.join(" and ")} in one job; select one with EXAMPLE_FILTER`);
+}
+if (!SKIP && 1_200_000 + INIT_DELAY_EXTRA_MS > LAB_CAP_MS) {
+	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 16m or less`);
 }
 
 /** The command line, with the lab options and the results file for an entry that takes them. */

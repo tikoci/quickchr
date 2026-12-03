@@ -854,8 +854,8 @@ target is a parallel KVM leg of about 10 minutes:
 ```bash
 gh workflow run integration.yml --ref main -f platforms=linux-x86 \
   -f run-integration=false -f example-filter=mlag \
-  -f routeros-targets=7.24.7,7.25.2,7.26beta7,7.26beta8 \
-  -f example-args="--lacp-strict"
+  -f routeros-targets=7.26beta7,7.26beta8 \
+  -f example-args="--lacp-strict"   # lacp-strict needs 7.26beta4+; --no-lacp-fallback 7.25+
 gh run download <run-id> -p 'integration-results-*'   # one mlag.json per leg
 ```
 
@@ -864,8 +864,8 @@ The harness gives the lab `--json $EXAMPLE_OUTPUT_DIR/mlag.json` (a step env set
 whether a leg's lab finished, and a leg killed mid-run keeps the steps it measured.
 `--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by twice the
 difference, since the reboot and power-back steps each wait it out. Each selected lab's fault
-windows plus that must fit the 50 min lab cap together (mlag and mlag-ps1 run in one Windows
-job), so the harness refuses a delay above 16m for one lab, or above 3m for both. `--version`,
+windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 16m; with
+both mlag and mlag-ps1 selected (one Windows job) it refuses any delay above the 1m default. `--version`,
 `--channel` (the leg's target) and `--json` (the harness's record) are refused in
 `example-args`; `--socket-mode` there replaces the harness's default transport. mlag.ts itself
 refuses an unknown, repeated or `--name=value` option before it boots, so a typo fails the leg

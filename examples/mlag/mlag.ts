@@ -443,6 +443,16 @@ interface Outage { sent: number; lost: number; longestGapMs: number; recovered: 
  * step began down, and from the last answer to the end when it ended down. An unbroken stream
  * reports 0.
  */
+/**
+ * Recovered: the last three probes came back and at least eight of the last ten. A stream that is
+ * still down loses nearly all of them; this tolerates two isolated drops (TCG jitter on a loaded
+ * CI runner), which still count toward the gap.
+ */
+function recoveredAt(probes: Probe[]): boolean {
+	const tail = probes.slice(-10);
+	return tail.length === 10 && tail.slice(-3).every(p => p.ok) && tail.filter(p => p.ok).length >= 8;
+}
+
 function outageOf(probes: Probe[], faultStarted: number): Outage {
 	let longest = 0;
 	let lastReply = probes[0]?.ok ? probes[0].returned : (probes[0]?.sent ?? 0);
@@ -455,16 +465,12 @@ function outageOf(probes: Probe[], faultStarted: number): Outage {
 	}
 	const last = probes.at(-1);
 	if (lostSince && last) longest = Math.max(longest, last.returned - lastReply);
-	// Recovered: the last three probes came back and at least eight of the last ten. A stream
-	// that is still down loses nearly all of them; this tolerates two isolated drops (TCG jitter
-	// on a loaded CI runner), which still count toward the gap.
-	const tail = probes.slice(-10);
 	const firstReply = probes.find(p => p.ok && p.sent >= faultStarted);
 	return {
 		sent: probes.length,
 		lost: probes.filter(p => !p.ok).length,
 		longestGapMs: longest,
-		recovered: tail.length === 10 && tail.slice(-3).every(p => p.ok) && tail.filter(p => p.ok).length >= 8,
+		recovered: recoveredAt(probes),
 		...(firstReply ? { firstReplyAfterFaultMs: firstReply.returned - faultStarted } : {}),
 	};
 }
@@ -582,13 +588,15 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			// from when the fault returned, applies while readiness does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
 			const late = () => new Inconclusive(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s${window.explain ? `; last seen: ${window.explain()}` : ""}`);
-			/** The last readiness check threw: the lab's state was unreadable, not seen unready. */
+			/** The last readiness check that answered by the deadline threw: the lab's state was
+			 *  unreadable then, not seen unready. A check answering later doesn't count. */
 			let unreadable = false;
 			const poll = async () => {
 				if (pingerError) throw pingerError;
-				unreadable = false;
-				const ready = await window.until?.().catch(() => { unreadable = true; return false; }) ?? false;
+				let threw = false;
+				const ready = await window.until?.().catch(() => { threw = true; return false; }) ?? false;
 				if (pingerError) throw pingerError;
+				if (now() <= deadline) unreadable = threw;
 				return ready;
 			};
 			// Past the deadline: fail as inconclusive, or end the window and report the state. A
@@ -603,7 +611,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			// A step that reports a stream still down (mustRecover: false) keeps probing a whole
 			// lab until the stream is back or the deadline passes, so "still down" means down
 			// for as long as a lab that is not whole gets.
-			const streamDown = () => window.mustRecover === false && probes.at(-1)?.ok === false && now() <= deadline;
+			const streamDown = () => window.mustRecover === false && !recoveredAt(probes) && now() <= deadline;
 			while (finishedAt === undefined) {
 				if (overdue()) break;
 				const ready = await poll();
