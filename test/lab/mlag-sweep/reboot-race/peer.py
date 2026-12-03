@@ -17,9 +17,12 @@ for run in sys.argv[1:]:
     print(f"## {run}")
     for r in race["races"]:
         t0 = datetime.fromisoformat(r["startedAt"].replace("Z", "+00:00")).timestamp()
-        # resume = first frame after a gap of > 2 s following the reboot request
+        # The session resumes at switch1's first frame after the reboot request that follows
+        # more than 2 s of silence from switch1 (startedAt is logged just before the request,
+        # and switch1 keeps sending until it shuts down, about a second later).
         after = [p for p in pk if p[0] > t0]
-        resume = next((p[0] for p in after if p[1] == "switch1" and p[0] > t0 + 3), None)
+        s1 = [p[0] for p in pk if p[1] == "switch1"]
+        resume = next((t for k, t in enumerate(s1) if t > t0 and k > 0 and t - s1[k - 1] > 2), None)
         if resume is None: print(f"  reboot {r['i']}: no resume found"); continue
         burst = [f"{'s1' if w=='switch1' else 's2'}:{n}" for t, w, n in after if resume - 0.3 <= t <= resume + 2 and n != 36]
         print(f"  reboot {r['i']:2} {'BROKEN' if r['broken'] else 'ok    '} stream={'y' if r['stream'] else 'n'}  resumed {resume - t0:5.1f}s  {' '.join(burst)}")
