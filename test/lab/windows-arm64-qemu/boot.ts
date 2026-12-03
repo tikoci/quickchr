@@ -24,6 +24,9 @@ const onProgress = (m: string) => console.log(`  ${m}`);
 const rows: string[] = [];
 const t0 = Date.now();
 const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+/** One markdown table cell: collapse whitespace, escape backslashes then pipes (as probe.ts does). */
+const cell = (v: unknown, max = 200) =>
+	String(v).replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim().slice(0, max);
 
 let chr: Awaited<ReturnType<typeof QuickCHR.start>> | undefined;
 let failed = false;
@@ -41,17 +44,16 @@ try {
 	t = Date.now();
 	const res = (await chr.rest("/system/resource")) as Record<string, unknown>;
 	const what = ["version", "architecture-name", "board-name", "cpu-count"]
-		.map((k) => `${k}=${String(res[k] ?? "?")}`)
+		.map((k) => `${k}=${cell(res[k] ?? "?")}`)
 		.join(" ");
 	rows.push(`| REST /system/resource | ${what} | ${secs(t)} |`);
 	if (res["architecture-name"] !== "arm64") {
 		failed = true;
-		rows.push(`| architecture check | expected arm64, got ${String(res["architecture-name"])} | |`);
+		rows.push(`| architecture check | expected arm64, got ${cell(res["architecture-name"])} | |`);
 	}
 } catch (e) {
 	failed = true;
-	const msg = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).replace(/\s+/g, " ").replace(/\|/g, "\\|");
-	rows.push(`| **failed** | ${msg.slice(0, 400)} | ${secs(t0)} |`);
+	rows.push(`| **failed** | ${cell(e instanceof Error ? `${e.name}: ${e.message}` : e, 400)} | ${secs(t0)} |`);
 	console.error(e);
 } finally {
 	if (chr) {
@@ -59,7 +61,7 @@ try {
 			await chr.remove();
 		} catch (e) {
 			failed = true;
-			rows.push(`| remove | ${String(e).replace(/\|/g, "\\|").slice(0, 200)} | |`);
+			rows.push(`| remove | ${cell(e)} | |`);
 		}
 	}
 }
