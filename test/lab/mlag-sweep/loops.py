@@ -77,11 +77,11 @@ def run(path):
         caps.setdefault((m[1], m[2]), []).extend(frames(f))
     # A host's own MACs: the source of every IPv4 frame from its address. That is the bond MAC
     # and each member's port MAC, since RouterOS sends discovery (MNDP, CDP) on each member.
-    hostmac = {}
+    host_macs = {}
     for n in (1, 2):
         for t, fr in caps.get((f"host{n}", "ether2"), []) + caps.get((f"host{n}", "ether3"), []):
             if ethertype(fr) == 0x0800 and untag(fr)[26:30] == bytes([10, 0, 10, n]):
-                hostmac.setdefault(f"host{n}", set()).add(fr[6:12])
+                host_macs.setdefault(f"host{n}", set()).add(fr[6:12])
     # Which switch is at the far end of each host cable (examples/mlag CABLES).
     if record["options"].get("twoPair"):
         switch_of = {("host1", "ether2"): "switch-a1", ("host1", "ether3"): "switch-a2",
@@ -112,7 +112,7 @@ def run(path):
             for t2 in index[fr]:
                 if abs(t2 - t) <= WINDOW:
                     first, second = ("ether2", "ether3") if t <= t2 else ("ether3", "ether2")
-                    own = fr[6:12] in hostmac.get(host, set())
+                    own = fr[6:12] in host_macs.get(host, set())
                     events.append({
                         "t": min(t, t2),
                         "host": host,
@@ -141,7 +141,7 @@ def run(path):
     for host in ("host1", "host2"):
         for port in ("ether2", "ether3"):
             for t, fr in caps.get((host, port), []):
-                if fr[0] & 1 and fr[6:12] in hostmac.get(host, set()) and ethertype(fr) not in SKIP_TYPES:
+                if fr[0] & 1 and fr[6:12] in host_macs.get(host, set()) and ethertype(fr) not in SKIP_TYPES:
                     floods[step_at(t)] = floods.get(step_at(t), 0) + 1
     return record, events, floods, step_at
 

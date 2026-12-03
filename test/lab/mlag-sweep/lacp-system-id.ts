@@ -22,7 +22,7 @@
  * (`/system/package/update`, which needs internet through the management NIC), and host1 is
  * read again without touching the config; then the four cases run on the new build.
  *
- * Run:  bun run test/lab/mlag-sweep/sysid.ts --version 7.24.7 [--upgrade stable] [--json <file>]
+ * Run:  bun run test/lab/mlag-sweep/lacp-system-id.ts --version 7.24.7 [--upgrade stable] [--json <file>]
  */
 import { writeFileSync } from "node:fs";
 import { QuickCHR, type ChrInstance, type NetworkInput } from "../../../src/index.ts";
@@ -139,8 +139,7 @@ async function upgradeInPlace(chr: ChrInstance, to: string): Promise<void> {
 	const before = await uptime(chr);
 	await run(chr, `/system/package/update/set channel=${to}`);
 	await run(chr, "/system/package/update/check-for-updates once");
-	const latest = (await run(chr, ":put [/system/package/update/get latest-version]")).trim();
-	console.log(`  ${chr.name}: upgrading to ${latest} (${to})`);
+	console.log(`  ${chr.name}: upgrading to the ${to} channel's build`);
 	await run(chr, ":execute {/system/package/update/install}");
 	// Download, then reboot: wait for a lower uptime.
 	check(await until(`${chr.name} to come back upgraded`, async () => await uptime(chr) < before, 600_000), `${chr.name} did not come back`);
@@ -148,7 +147,7 @@ async function upgradeInPlace(chr: ChrInstance, to: string): Promise<void> {
 
 if (import.meta.main) {
 	await runExample(async track => {
-		const prefix = exampleMachineName("mlag-sysid");
+		const prefix = exampleMachineName("mlag-system-id");
 		const lab = {} as Record<Role, ChrInstance>;
 		const booted = await Promise.all((Object.keys(CABLES) as Role[]).map(role => QuickCHR.start({
 			name: `${prefix}-${role}`,

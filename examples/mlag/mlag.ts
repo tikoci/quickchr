@@ -1474,9 +1474,9 @@ function finishRun(prefix: string): void {
 	if (captureDir) {
 		// One file per cable NIC per QEMU start: one per cable NIC from boot, and in the single
 		// pair three more for each switch1 restart (--two-pair restarts no QEMU).
-		const nics = ROLES.reduce((n, role) => n + cablesOf(role).length, 0);
+		const nicCount = ROLES.reduce((n, role) => n + cablesOf(role).length, 0);
 		const files = readdirSync(captureDir).filter(f => f.startsWith(`${prefix}-`) && f.endsWith(".pcap"));
-		check(files.length >= nics, `expected a capture file per cable NIC in ${captureDir}, found ${files.length}`);
+		check(files.length >= nicCount, `expected a capture file per cable NIC in ${captureDir}, found ${files.length}`);
 		console.log(`\n  ${files.length} capture files in ${captureDir}, kept after the lab; each step's pcap window is above`);
 	}
 	console.log("\n✓ MLAG/LACP lab complete: LACP and MLAG work over quickchr socket links");
