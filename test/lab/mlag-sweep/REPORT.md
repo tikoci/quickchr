@@ -43,9 +43,10 @@ records are in [`runs/`](runs/). Written for the forum threads
 2. **sirbryan's question (a leg down about 90 s on 7.25.2, about 40 s on 7.24.7): not seen
    here.** When the pair came back whole, a reboot of the primary cost 2.4–3.2 s when the
    stream crossed it (7.25.2 and later; no 7.24.7 reboot that came back whole had the stream
-   through the primary) and 0–0.6 s when it did not. The lab was whole again 0–2 s
-   after the rebooted switch answered REST, and 3 s after a power-cycled one finished booting,
-   with the default `mlag-init-delay`, with 1m and with 5m alike (the option was accepted on
+   through the primary) and 0–0.6 s when it did not. The lab was whole again 0–1 s
+   after the rebooted switch answered REST (0–2 s with `mlag-lacp-fallback=no`), and 3 s after
+   a power-cycled one finished booting, with `mlag-init-delay` unset (1m, the default), set to
+   1m and set to 5m alike (the option was accepted on
    7.25.2 and later; 7.24.7 has no such option). The RouterOS 7.25 bridge reference says the
    delay ends early once the peers have synchronized system IDs, which fits. Two differences
    from sirbryan's case remain untested: hardware (see 1), and which device rebooted. This lab
