@@ -20,11 +20,14 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `get` (license/device-mode/admin) | ✅ device-mode, trial-license | |
 | `set --license` | ✅ trial-license | |
 | `set --link` | ✅ mlag CLI drivers | cable pulls (both ends) and one-sided silent members |
+| `set --fault` | ✅ mlag CLI drivers | one-way loss on a bond member, carrier kept |
+| `pause` / `continue` | ✅ mlag CLI drivers | a hung MLAG primary, carrier kept |
 | `snapshot` (save/load/list/delete) | ✅ rollback | |
 | `--forward` | ✅ service-forward | |
 | `--add-network` (socket:connect) | ✅ mndp `.sh` | |
 | `--add-network` (`socket::<name>`) | ✅ cmr, mlag CLI drivers | four-router topologies |
 | `--add-network` NIC options (`,speed=…,duplex=…`) | ✅ mlag CLI drivers | every cable reports 10 Gbit/s full duplex so LACP gives its port a key |
+| `--add-network` NIC options (`,capture=…,capture-dir=…`) | ✅ mlag CLI drivers (`--capture`) | a pcap of every cable from boot |
 | `--qemu-arg` | 🧪 | raw passthrough escape hatch; no example needs one since NIC options replaced mlag's `-global` |
 | `--add-package` | ✅ dude, version-matrix | |
 | `--device-mode-enable` | ✅ device-mode | |
@@ -69,6 +72,9 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `setDeviceMode()` (live) | 📘 | power-cycles the VM; `device-mode` at-start is the safe path |
 | `availablePackages()` | 📘 | listing only; `installPackage` is the action |
 | `link()` | ✅ mlag | cable pulls (both ends) and one-sided (silent) member failures |
+| `fault()` | ✅ mlag | one-way loss on a bond member, carrier kept |
+| `pause()` / `continue()` | ✅ mlag | a hung MLAG primary, carrier kept |
+| `StartOptions.networks` NIC `capture` | ✅ mlag (`--capture`) | a pcap of every cable from boot into one directory |
 | `monitor()` | 📘 | raw HMP escape hatch; `link()` and `snapshot` cover the typed uses |
 | `serial()` / `qga()` | 📘🧪 | interactive / KVM-gated |
 | `queryLoad()` | 📘 | monitor sampling; niche |

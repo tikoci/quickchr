@@ -47,11 +47,12 @@ const bootBudgetMs = defaultBootTimeout(guestArch, false, accel);
 // post-boot REST/exec headroom) so accelerated platforms are unaffected; TCG
 // platforms scale up with their own larger boot budget instead of undershooting it.
 const PER_TEST_TIMEOUT = Math.max(360_000, bootBudgetMs + 150_000);
-// Five boots (four, then the primary's restart) plus the lab's fault windows, capped under
+// Six boots (four, the primary's reboot, then its restart after the power cut) plus the
+// lab's fault windows (about 6 min under KVM since #346), capped under
 // integration.yml's 60 min job budget so a slow TCG leg fails as a test (with forensics)
 // instead of a killed runner. The cap binds once the boot budget passes ~350 s, i.e. on the
 // TCG legs; the slowest so far (windows-x86) finished the lab in 8.4 min.
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 5, extraMs: 900_000 }), 50 * 60_000);
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 }), 50 * 60_000);
 
 interface Runnable {
 	name: string;
@@ -155,7 +156,7 @@ const RUNNABLE: Runnable[] = [
 		timeoutMs: LAB_TIMEOUT,
 		// "booted RouterOS" carries the version read back over REST; the partner IDs
 		// are read from the hosts' LACP state.
-		expect: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		expect: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
 		removesLinks: "examples-mlag-",
 	},
 	{
@@ -166,7 +167,7 @@ const RUNNABLE: Runnable[] = [
 		os: ["win32"],
 		optIn: true,
 		timeoutMs: LAB_TIMEOUT,
-		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
 		removesLinks: "examples-mlag-",
 	},
 ];
