@@ -212,7 +212,7 @@ async function boot(prefix: string, role: Role): Promise<ChrInstance> {
 const SEQUENTIAL_ORDER: Role[] = ["switch2", "host1", "host2", "switch1"];
 
 /** RouterOS rejection text that /rest/execute returns with HTTP 200 (quickchr #142). */
-const REJECTED = /^(failure:|syntax error|bad command name|expected |input does not match|no such item|invalid value|value of \S+ (?:is )?out of range)/m;
+const REJECTED = /^(failure:|syntax error|bad command name|bad parameter|expected |input does not match|no such item|invalid value|value of \S+ (?:is )?out of range)/m;
 
 async function run(chr: ChrInstance, script: string, timeoutSeconds = 30): Promise<string> {
 	const output = cliMode
