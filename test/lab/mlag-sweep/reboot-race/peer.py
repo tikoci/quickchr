@@ -4,7 +4,8 @@
 import json, re, subprocess, sys, glob
 from datetime import datetime
 for run in sys.argv[1:]:
-    race = json.load(open(f"{run}/race.json"))
+    with open(f"{run}/race.json") as fh:
+        race = json.load(fh)
     owner = {v.lower(): r for r, d in race["base"]["macs"].items() for v in d.values()}
     pk = []
     for path in sorted(glob.glob(f"{run}/caps/*-switch1-ether2-*.pcap")):

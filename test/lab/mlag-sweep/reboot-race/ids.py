@@ -5,7 +5,8 @@
 import json, re, subprocess, sys, glob
 from datetime import datetime
 for run in sys.argv[1:]:
-    race = json.load(open(f"{run}/race.json"))
+    with open(f"{run}/race.json") as fh:
+        race = json.load(fh)
     m1 = {k: v.lower() for k, v in race["base"]["macs"]["switch1"].items()}
     real = {m1["host1"], m1["host2"]}
     def dump(port, expr, as_hex=False):
