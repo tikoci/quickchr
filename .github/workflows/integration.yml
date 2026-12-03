@@ -1659,6 +1659,7 @@ jobs:
       # EXAMPLE_OUTPUT_DIR is a step env, not a job env: the runner context isn't available
       # there. runner.temp is a native path on every OS, which bun on Windows needs.
       - name: Run examples smoke harness
+        id: smoke
         env:
           EXAMPLE_OUTPUT_DIR: ${{ runner.temp }}/example-output
         run: |
@@ -1688,6 +1689,13 @@ jobs:
               echo "### ❌ Failing examples"
               echo '```'
               grep -E '\(fail\)' "$HOME/smoke-output.txt" | head -40
+              echo '```'
+            elif [ "${{ steps.smoke.outcome }}" != "success" ]; then
+              # Red with no failing test: the harness stopped before or between tests, such as
+              # an EXAMPLE_ARGS or EXAMPLE_FILTER it refused when it loaded.
+              echo "### ❌ The harness failed outside a test (step outcome: ${{ steps.smoke.outcome }})"
+              echo '```'
+              tail -20 "$HOME/smoke-output.txt"
               echo '```'
             else
               echo "✅ examples smoke passed"

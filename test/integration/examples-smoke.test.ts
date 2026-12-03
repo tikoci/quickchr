@@ -80,13 +80,6 @@ const INIT_DELAY_EXTRA_MS = (() => {
 /** Under integration.yml's 60 min job budget, so a slow leg fails as a test with forensics. */
 const LAB_CAP_MS = 50 * 60_000;
 const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), LAB_CAP_MS);
-// A delay the cap would cut short fails here instead of as a killed lab with no power-back result:
-// the lab's fault windows (20 min of budget; about 6 min under KVM) plus what the delay adds must
-// fit, which allows up to 16m. The boots' share is the budget's pessimistic part (a KVM
-// boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so it is left to the cap.
-if (!SKIP && 1_200_000 + INIT_DELAY_EXTRA_MS > LAB_CAP_MS) {
-	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 16m or less`);
-}
 // mlag.ts takes the first occurrence of an option, so EXAMPLE_ARGS can't follow the harness's
 // own. The build is the matrix leg's (QUICKCHR_TEST_TARGET) and the results file is the
 // harness's, so those are refused; a default the harness only chose (--socket-mode) is replaced.
@@ -246,6 +239,17 @@ if (!SKIP && EXAMPLE_ARGS.length > 0 && !RUNNABLE.some((r) => r.takesArgs && wan
 		`EXAMPLE_ARGS is set (${EXAMPLE_ARGS.join(" ")}) but no selected example takes it. ` +
 			`Takes it: ${RUNNABLE.filter((r) => r.takesArgs).map((r) => r.name).join(", ")}`,
 	);
+}
+
+// A delay the cap would cut short fails here instead of as a killed lab with no power-back result:
+// each selected lab's fault windows (20 min of budget; about 6 min under KVM) plus what the delay
+// adds must fit in the cap, together, since they run one after another in one job (mlag and
+// mlag-ps1 on Windows). One lab allows up to 16m, two up to 3m. The boots' share is the budget's
+// pessimistic part (a KVM boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so
+// it is left to the cap.
+const labsWithArgs = RUNNABLE.filter((r) => r.takesArgs && want(r) && applies(r)).map((r) => r.name);
+if (!SKIP && labsWithArgs.length * (1_200_000 + INIT_DELAY_EXTRA_MS) > LAB_CAP_MS) {
+	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min to each of ${labsWithArgs.join(", ")}, more than the ${LAB_CAP_MS / 60_000} min cap holds; use a shorter delay${labsWithArgs.length > 1 ? " or select one lab" : ""}`);
 }
 
 /** The command line, with the lab options and the results file for an entry that takes them. */

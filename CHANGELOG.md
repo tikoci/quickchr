@@ -117,7 +117,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   time to first reply, time until the lab was whole again, and which cables the stream used
   (#380). The examples smoke harness passes `EXAMPLE_ARGS` to the lab and writes that record
   under `EXAMPLE_OUTPUT_DIR`; `integration.yml` has a matching `example-args` dispatch input and
-  uploads the record and any `--capture` pcaps as a `-results-` artifact.
+  uploads the record and any `--capture` pcaps as a `-results-` artifact. The lab now refuses
+  an unknown, repeated or `--name=value` option before it boots, instead of ignoring it.
 
 ### Changed
 

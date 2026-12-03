@@ -39,7 +39,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | One-way loss, switch → host1, and back | the same on the switch's end of the cable the replies come back on |
 | Peer link down, peer link back | `link(…, "down")` on both ends of the peer link; every host cable stays up. Back: probing goes on until MLAG has reconnected and both host bonds are whole, then 30 s |
 | Hung primary | `pause()` (`quickchr pause`) for 20 s, then `continue()`: the guest stops and every cable keeps carrier. Probing goes on until MLAG is connected and both bonds are whole, then 15 s |
-| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole (or a stream still down) after 4 min is reported and the run goes on (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
+| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole, or a stream still down, 4 min after switch1 answers again is reported and the run goes on (a lab whose state can't be read then fails as inconclusive) (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
 
@@ -134,6 +134,7 @@ bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2
 bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
 bun run mlag.ts --json run.json       # the run as JSON: options, build, one record per step
 bun run mlag.ts --keep                # leave the lab running after a successful run
+# Each option once, its value as the next argument; anything else is refused before boot.
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
 sh mlag.sh

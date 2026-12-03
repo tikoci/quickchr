@@ -45,6 +45,18 @@ import {
 import { check, exampleMachineName, runExample } from "../lib.ts";
 
 const argv = process.argv.slice(2);
+// Every argument is checked before anything boots: a misspelled or `--name=value` option would
+// otherwise be ignored, and the run would measure the defaults under the variant it was asked for.
+const FLAGS = ["--cli", "--keep", "--no-lacp-fallback", "--lacp-strict"];
+const OPERANDS = ["--version", "--channel", "--mlag-init-delay", "--capture", "--json", "--socket-mode"];
+for (let i = 0; i < argv.length; i++) {
+	const arg = argv[i] as string;
+	const [name] = arg.split("=");
+	check(!arg.includes("=") || !OPERANDS.includes(name as string), `${arg}: give the value as a separate argument (${name} <value>)`);
+	check(FLAGS.includes(arg) || OPERANDS.includes(arg), `unknown argument ${arg} (options: ${[...FLAGS, ...OPERANDS].join(" ")})`);
+	check(argv.indexOf(arg) === i, `${arg} is given more than once`);
+	if (OPERANDS.includes(arg)) i++;
+}
 const cliMode = argv.includes("--cli");
 const keep = argv.includes("--keep");
 const noLacpFallback = argv.includes("--no-lacp-fallback");
@@ -570,20 +582,28 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			// from when the fault returned, applies while readiness does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
 			const late = () => new Inconclusive(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s${window.explain ? `; last seen: ${window.explain()}` : ""}`);
+			/** The last readiness check threw: the lab's state was unreadable, not seen unready. */
+			let unreadable = false;
 			const poll = async () => {
 				if (pingerError) throw pingerError;
-				const ready = await window.until?.().catch(() => false) ?? false;
+				unreadable = false;
+				const ready = await window.until?.().catch(() => { unreadable = true; return false; }) ?? false;
 				if (pingerError) throw pingerError;
 				return ready;
 			};
-			// Past the deadline: fail as inconclusive, or end the window and report the state.
+			// Past the deadline: fail as inconclusive, or end the window and report the state. A
+			// state that could not be read at the end is never reported as "not whole".
 			const overdue = () => {
 				if (readyAt !== undefined || now() <= deadline) return false;
-				if (window.mustSettle !== false) throw late();
+				if (window.mustSettle !== false || unreadable) throw late();
 				unsettled = window.explain?.() ?? "not whole";
 				finishedAt = now();
 				return true;
 			};
+			// A step that reports a stream still down (mustRecover: false) keeps probing a whole
+			// lab until the stream is back or the deadline passes, so "still down" means down
+			// for as long as a lab that is not whole gets.
+			const streamDown = () => window.mustRecover === false && probes.at(-1)?.ok === false && now() <= deadline;
 			while (finishedAt === undefined) {
 				if (overdue()) break;
 				const ready = await poll();
@@ -592,7 +612,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 				if (!ready) readyAt = undefined;
 				else readyAt ??= now();
 				const at = now();
-				if (readyAt !== undefined && settled(readyAt, at) && settled(faultReturned, at) && at - started >= window.minSeconds * 1000) {
+				if (readyAt !== undefined && settled(readyAt, at) && settled(faultReturned, at) && at - started >= window.minSeconds * 1000 && !streamDown()) {
 					if (await poll()) {
 						finishedAt = now();
 						settledWhole = true;
@@ -778,7 +798,8 @@ const record: RunRecord = {
 function saveRecord(): void {
 	if (!jsonFile) return;
 	mkdirSync(dirname(jsonFile), { recursive: true });
-	const temporary = `${jsonFile}.tmp`;
+	// Per process: two runs given the same file must not rename each other's half-written one.
+	const temporary = `${jsonFile}.${process.pid}.tmp`;
 	writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`);
 	renameSync(temporary, jsonFile);
 }
