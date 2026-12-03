@@ -6,7 +6,8 @@
  *
  * Reads every `<run-id>/<build>.json` under the directory and prints markdown. Cells are
  * "median (min–max) n"; `k*` counts runs still down (gap) or still out (legs) when the step
- * ended, `k†` runs whose lab was not whole at the step's 4 min deadline.
+ * ended, `k†` runs whose lab was not whole at the step's 4 min deadline, `k‡` steps that could
+ * not be measured (`inconclusive` or `error` in the record), which give no number.
  *
  * Every fault is on pair A, and the lab aims the stream through the faulted switch first, so
  * both directions cross the inter-pair leg at that switch. Each step is classed by its path
@@ -28,6 +29,9 @@ interface Step {
 	longestGapMs: number;
 	recovered: boolean;
 	settled?: boolean | null;
+	/** Set when measure() could not measure the step (a probe gap over 1 s, say): no valid numbers. */
+	inconclusive?: string | null;
+	error?: string | null;
 	path: { txSwitch?: string; rxSwitch?: string; ageMs?: number; error?: string; legs?: { requests?: string; replies?: string; error?: string } } | null;
 	observed?: { legs?: Legs };
 }
@@ -115,15 +119,20 @@ const table = (title: string, value: (s: Step, faulted: string) => { ms: number 
 				const s = run.steps.find(x => x.name.startsWith(prefix));
 				const pathStep = prefix.startsWith("power back") ? run.steps.find(x => x.name.startsWith("power loss")) : s;
 				if (!s || !pathStep) continue;
+				const group = by[crossing(pathStep, faulted)];
+				// A step measure() could not measure has no numbers to aggregate, only its mark.
+				if (s.inconclusive || s.error) {
+					group.marks += "‡";
+					continue;
+				}
 				const got = value(s, faulted);
 				if (!got) continue;
-				const group = by[crossing(pathStep, faulted)];
 				if (got.ms !== null) group.values.push(got.ms);
 				group.marks += got.mark ?? "";
 			}
 			const part = ({ values, marks }: { values: number[]; marks: string }) => {
 				const counted = (ch: string) => [...marks].filter(c => c === ch).length;
-				const tail = `${counted("*") ? ` ${counted("*")}*` : ""}${counted("†") ? ` ${counted("†")}†` : ""}`;
+				const tail = ["*", "†", "‡"].map(ch => counted(ch) ? ` ${counted(ch)}${ch}` : "").join("");
 				return values.length ? cell(values, tail) : marks ? `—${tail}` : "—";
 			};
 			const empty = (g: { values: number[]; marks: string }) => g.values.length === 0 && !g.marks;
@@ -145,8 +154,9 @@ function legValue(s: Step, leg: Legs[string]): { ms: number | null; mark: string
 	const open = leg.out.some(([, end]) => end === null) ? "*" : "";
 	if (s.name.startsWith("power back")) {
 		const first = leg.out.find(([start]) => start <= 0);
-		// Never back by the end of the step: no return time was observed, so no value.
-		if (first) return first[1] === null ? { ms: null, mark: "*" } : { ms: Math.max(0, first[1]) * 1000, mark: open };
+		// Never back by the end of the step, or last read out and then unreadable: no return was
+		// observed, so no value. Older two-element entries end only on a reading back in.
+		if (first) return first[1] === null || first[2] === "unreadable" ? { ms: null, mark: "*" } : { ms: Math.max(0, first[1]) * 1000, mark: open };
 	}
 	return { ms: (leg.outSeconds ?? 0) * 1000, mark: open };
 }

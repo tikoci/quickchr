@@ -139,6 +139,21 @@ const uptime = async (chr: ChrInstance) => {
 	return s;
 };
 
+/**
+ * Wait for `chr` to come back from a restart begun after `before` (its uptime then, in s). Without
+ * a restart its uptime keeps growing from `before` with the wall clock; after one, it is at most
+ * the time since the wait began. So any reply more than 3 s below `before` plus the elapsed time
+ * is from the new boot, however small `before` was and whether or not a read failed first (one
+ * can fail during the download, before the reboot).
+ */
+async function restarted(chr: ChrInstance, before: number, what: string): Promise<void> {
+	const began = performance.now();
+	check(await until(what, async () => {
+		const now = await uptime(chr);
+		return now < before + (performance.now() - began) / 1000 - 3;
+	}, 600_000), `${chr.name} did not come back`);
+}
+
 async function upgradeInPlace(chr: ChrInstance, to: string): Promise<void> {
 	const before = await uptime(chr);
 	const from = rows(await chr.rest("/system/resource"))[0]?.version ?? "?";
@@ -147,7 +162,7 @@ async function upgradeInPlace(chr: ChrInstance, to: string): Promise<void> {
 	console.log(`  ${chr.name}: upgrading to the ${to} channel's build`);
 	await run(chr, ":execute {/system/package/update/install}");
 	// Download, then reboot: wait for a lower uptime.
-	check(await until(`${chr.name} to come back upgraded`, async () => await uptime(chr) < before, 600_000), `${chr.name} did not come back`);
+	await restarted(chr, before, `${chr.name} to come back upgraded`);
 	const now = rows(await chr.rest("/system/resource"))[0]?.version ?? "?";
 	check(now !== from, `${chr.name} came back on ${now}, not upgraded`);
 	console.log(`  ${chr.name}: ${from} → ${now}`);
@@ -192,7 +207,7 @@ if (import.meta.main) {
 			for (const role of ["switch2", "switch1"] as const) {
 				const t = await uptime(lab[role]);
 				await run(lab[role], ":execute {:delay 1s; /system/reboot}");
-				check(await until(`${role} to reboot`, async () => await uptime(lab[role]) < t, 600_000), `${role} did not come back`);
+				await restarted(lab[role], t, `${role} to reboot`);
 			}
 			await mlagConnected(lab);
 			await read(lab, "before, upgraded+reboot");

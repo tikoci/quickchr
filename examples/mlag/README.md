@@ -261,7 +261,7 @@ About 12 minutes with KVM; each CHR gets 256 MiB (1.5 GiB in all).
 
 ## Results
 
-**Two pairs (`--two-pair`, #345)**: 24 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
+**Two pairs (`--two-pair`, #345)**: 26 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
 3 December 2026. The full tables and the capture analysis are in
 [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#two-pairs-345). The table
 counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8.

@@ -1537,12 +1537,17 @@ interface LegSummary {
 function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promise<Partial<Record<Role, LegSummary>>> } {
 	let faultAt: number | undefined;
 	let running = true;
-	const traces = new Map<Role, { at: number; in: boolean | null; partner: string | null }[]>();
+	// Each reading: when it was asked (`started`), when it was answered (`at`), and what it said.
+	type Sample = { started: number; at: number; in: boolean | null; partner: string | null };
+	const traces = new Map<Role, Sample[]>();
+	// A read still waiting for its answer, per switch: when stop() comes, that time is unreadable too.
+	const pending = new Map<Role, number>();
 	const loops = ROLES.filter(role => role.startsWith("switch-")).map(async role => {
-		const samples: { at: number; in: boolean | null; partner: string | null }[] = [];
+		const samples: Sample[] = [];
 		traces.set(role, samples);
 		while (running) {
 			const started = performance.now();
+			pending.set(role, started);
 			let state: boolean | null = null;
 			let partner: string | null = null;
 			try {
@@ -1554,7 +1559,8 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 			}
 			// Stamped when the answer came: a read that retried through a reboot describes the
 			// member as it is now, not as it was when the read started.
-			samples.push({ at: performance.now(), in: state, partner });
+			samples.push({ started, at: performance.now(), in: state, partner });
+			pending.delete(role);
 			const wait = 1000 - (performance.now() - started);
 			if (wait > 0 && running) await Bun.sleep(wait);
 		}
@@ -1563,6 +1569,7 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 		onFault: (at: number) => { faultAt = at; },
 		stop: async () => {
 			running = false;
+			const stoppedAt = performance.now();
 			// A read stuck on a booting switch can take its full retry time; don't wait for it.
 			await Promise.race([Promise.all(loops), Bun.sleep(5000)]);
 			const start = faultAt ?? 0;
@@ -1573,10 +1580,16 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 				const out: LegSummary["out"] = [];
 				let unreadable = 0;
 				let seenOut = 0;
+				// Unreadable time: each reading owns the time from when it was asked to when the next
+				// one was (or the stop), so a read that blocked for 10 s before failing counts 10 s.
+				// A read still unanswered at the stop counts from when it was asked.
+				const stillPending = pending.get(role);
+				const until = (i: number) => samples[i + 1]?.started ?? Math.min(stillPending ?? stoppedAt, stoppedAt);
+				if (stillPending !== undefined && stillPending < stoppedAt) unreadable += (stoppedAt - stillPending) / 1000;
 				for (const [i, sample] of samples.entries()) {
 					const t = Math.round((sample.at - start) / 100) / 10;
 					const next = samples[i + 1];
-					if (sample.in === null) unreadable += next ? (next.at - sample.at) / 1000 : 0;
+					if (sample.in === null) unreadable += Math.max(0, until(i) - sample.started) / 1000;
 					// Out time counts only between two readings that both saw it.
 					if (sample.in === false && next && next.in !== null) seenOut += (next.at - sample.at) / 1000;
 					const open = out.at(-1);
@@ -1699,7 +1712,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 
 	// Where the stream goes: host1's cable into pair A, and the inter-pair leg each way.
 	const describePath = async () => {
-		let host = "host1's cables not determined";
+		let host: string;
 		try {
 			const p = await streamCables(lab);
 			host = `pings leave host1 toward ${switchOf(p.tx)}, replies reach it from ${switchOf(p.rx)}`;
@@ -1707,7 +1720,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 			if (interrupt.requested) throw error;
 			host = `host1's cables not determined (${error instanceof Error ? error.message : String(error)})`;
 		}
-		let across = "inter-pair legs not determined";
+		let across: string;
 		try {
 			const p = await interPairPath(lab);
 			if (lastPath) lastPath.legs = p;

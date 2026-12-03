@@ -84,7 +84,8 @@ def describe(frame):
 
 
 def run(path):
-    record = json.load(open(os.path.join(path, "mlag.json")))
+    with open(os.path.join(path, "mlag.json")) as fh:
+        record = json.load(fh)
     caps = {}
     for f in sorted(glob.glob(os.path.join(path, "pcap", "*.pcap"))):
         m = re.search(r"-(switch\d|switch-[ab]\d|host\d)-(ether\d)-\d{8}T\d{6}Z\.pcap$", f)

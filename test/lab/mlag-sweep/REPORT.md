@@ -457,7 +457,7 @@ out of the bond.
 | --- | --- |
 | Lab | `examples/mlag/mlag.ts --two-pair --flood --capture`, PR for #345 (rounds 1–3 at `72ae303`, rounds 4–5 at `e9f0d03`, which aims from three extra sources instead of one) |
 | Host | GitHub `ubuntu-latest`, KVM, as above |
-| Runs | 13 `integration.yml` dispatches on 2026-12-03 (`two-pair/dispatches.tsv`): 24 legs, all passed. Defaults on 7.24.7, 7.25.2 and 7.26beta8 (5 runs each); `--mlag-init-delay 1m` on 7.25.2 and 7.26beta8 (3 each); `--lacp-strict` on 7.26beta8 (5) |
+| Runs | 13 `integration.yml` dispatches on 2026-12-03 (`two-pair/dispatches.tsv`): 26 legs, all passed. Defaults on 7.24.7, 7.25.2 and 7.26beta8 (5 runs each); `--mlag-init-delay 1m` on 7.25.2 and 7.26beta8 (3 each); `--lacp-strict` on 7.26beta8 (5) |
 | Records | `two-pair/runs/<run-id>/<build>.json`; tables from `bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs` |
 
 In rounds 1–3 the single extra source missed the faulted switch in 5 runs: 19 "not crossed"
