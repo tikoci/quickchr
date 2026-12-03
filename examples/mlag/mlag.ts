@@ -474,6 +474,8 @@ interface Window {
 	mustRecover?: boolean;
 	/** false: the step undoes a fault that may still hold the stream down, so its lead-in need not be answered. */
 	baseline?: boolean;
+	/** What the step does, for the first-reply note of a step without a lead-in (default "the restore"). */
+	change?: string;
 	/** Keep probing until this holds (polled every second after the fault returns), then for
 	 *  `settleSeconds` more. Fails the step as inconclusive after `readyDeadlineSeconds`. */
 	until?: () => Promise<boolean>;
@@ -617,7 +619,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	const retried = retries > 0 ? `, ${retries} refused connection(s) retried` : "";
 	refusedRetries = 0;
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
-		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
+		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after ${window.change ?? "the restore"} was requested` : "";
 	const note = inconclusive ? " — inconclusive"
 		: unsettled !== undefined ? ` — the lab was not whole after ${window.readyDeadlineSeconds ?? 240} s`
 		: outage.recovered ? "" : " — still down at the end";
@@ -639,6 +641,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		longestGapMs: Math.round(outage.longestGapMs),
 		recovered: outage.recovered,
 		mustRecover: window.mustRecover !== false,
+		baseline: window.baseline !== false,
 		firstReplyAfterFaultMs: outage.firstReplyAfterFaultMs === undefined ? null : Math.round(outage.firstReplyAfterFaultMs),
 		readyAfterFaultMs: window.until && readyAt !== undefined ? Math.round(readyAt - faultStarted) : null,
 		refusedRetries: retries,
@@ -690,6 +693,8 @@ interface StepRecord {
 	recovered: boolean;
 	/** false: a stream still down at the end is reported, not failed. */
 	mustRecover: boolean;
+	/** false: the step's lead-in probes did not have to be answered (it may start down). */
+	baseline: boolean;
 	/** From the start of the fault to the first answered probe sent at or after it. */
 	firstReplyAfterFaultMs: number | null;
 	/** Steps that wait for the lab to be whole (MLAG connected, both bonds whole): from the start
@@ -1208,13 +1213,14 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// forum's CHR reports put its cost at 2 to 3 s. Probing goes on until MLAG has reconnected and
 	// both bonds are whole, then through the same 75 s observation period as power back, which
 	// covers mlag-init-delay.
-	// On 7.24.7 (two runs of two, #380) the rebooted primary rejoined MLAG but kept offering the
-	// hosts its own LACP system ID instead of the pair's, so their members to it never synced. That
-	// is RouterOS behavior, so the step reports a lab still not whole after 4 min and the run goes
-	// on to the power steps, whose power cycle has always restored the pair.
+	// On 7.24.7 (three runs of four, #380) the rebooted primary rejoined MLAG but kept offering
+	// the hosts its own LACP system ID instead of the pair's. Usually the hosts left their members
+	// to it out of the bond; once host2 bonded to that ID instead and the stream stayed down. That
+	// is RouterOS behavior, so the step reports a lab still not whole (and a stream still down)
+	// after 4 min, and the run goes on to the power steps, whose power cycle restores the pair.
 	console.log(`  (the reboot hits the primary, switch1: ${await crossing()})`);
 	const rebooted = await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
-		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false });
+		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false });
 	steps.push(rebooted);
 	const uptime = await uptimeOf(lab[primary]);
 	observe({ switch1UptimeAfter: uptime });
@@ -1230,10 +1236,12 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// hardware (on a socket link they would otherwise keep link-ok).
 	console.log(`  (power faults hit the primary, switch1: ${await crossing()})`);
 	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
+	// After a reboot that left the lab broken the stream may already be down, so the power cut
+	// then has no lead-in to check: it is measured as the way back.
 	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
 		await setLinks(lab, farEnds, false);
-	}, quick));
+	}, rebooted.settled ? quick : { ...quick, baseline: false, change: "the power cut" }));
 	const survivor = await mlagState(lab.switch2);
 	const peerState = survivor["mlag-state"];
 	observe({ switch2Mlag: survivor });
