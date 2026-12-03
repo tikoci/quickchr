@@ -257,7 +257,7 @@ bun run mlag.ts --two-pair --version 7.26beta8 --lacp-strict   # lacp-strict on 
 bun run mlag.ts --two-pair --flood --capture ./caps --json run.json
 ```
 
-About 12 minutes with KVM; each CHR gets 256 MiB (1.5 GiB in all).
+About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each CHR gets 256 MiB (1.5 GiB in all).
 
 ## Results
 
@@ -288,8 +288,8 @@ reboot: read that column as about 3 s.
 - On 7.24.7 every primary reboot (5 of 5) came back with a random LACP ID. At the 4 min deadline
   pair B's bond was split between it and the real one, and the stream was still down in 4 of 5
   runs.
-- `--flood`'s unknown-unicast stream reached the wire in only 12 of these 26 runs (it left
-  through an alt source with no ARP entry); the broadcast stream ran in all of them. The lab
+- `--flood`'s unknown-unicast stream ran in only 12 of these 26 runs (it left through an alt
+  source with no ARP entry, and at most 3 pings got out); the broadcast stream ran in all of them. The lab
   now pins both streams to host1's bond, and `loops.py` prints each stream's count per run.
 
 The rest of this section is the single pair.
