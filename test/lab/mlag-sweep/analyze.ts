@@ -37,7 +37,7 @@ interface Run {
 interface Loaded { id: string; group: "sweep" | "verification"; run: Run }
 
 function* walk(dir: string): Generator<string> {
-	for (const entry of readdirSync(dir)) {
+	for (const entry of readdirSync(dir).sort()) {
 		const path = join(dir, entry);
 		if (statSync(path).isDirectory()) yield* walk(path);
 		else if (entry.endsWith(".json")) yield path;
