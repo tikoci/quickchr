@@ -503,41 +503,72 @@ export interface QemuVersionProbe {
 	problem?: string;
 }
 
-/** Windows NTSTATUS exit codes a QEMU that cannot start reports, read back to the user. */
-const WINDOWS_EXIT_STATUS: Record<number, string> = {
-	0xc0000135: "STATUS_DLL_NOT_FOUND: a DLL it needs is missing",
-	0xc0000139: "STATUS_ENTRYPOINT_NOT_FOUND: a DLL it loads is the wrong version",
-	0xc000007b: "STATUS_INVALID_IMAGE_FORMAT: a DLL it loads is for another architecture",
+/** Bun on Windows reports only the low byte of a process's exit status: `0xC0000135`
+ *  arrives as 53 (ci.instructions.md, the windows-arm64 probe: `0xC00000FF` arrived as
+ *  255). These are the low bytes of the loader failures a broken QEMU build gives. A
+ *  low byte alone is ambiguous, so the hint says "possibly". */
+const WINDOWS_LOADER_LOW_BYTE: Record<number, string> = {
+	0x35: "0xC0000135 STATUS_DLL_NOT_FOUND: a DLL it needs is missing",
+	0x39: "0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND: a DLL it loads is the wrong version",
+	0x7b: "0xC000007B STATUS_INVALID_IMAGE_FORMAT: a DLL it loads is for another architecture",
 };
 
-function describeExitCode(code: number): string {
-	if (code <= 0xffff) return `exited ${code}`;
-	const hex = `0x${(code >>> 0).toString(16).toUpperCase()}`;
-	const known = WINDOWS_EXIT_STATUS[code >>> 0];
-	return known ? `exited ${hex} (${known})` : `exited ${hex}`;
+/** `exited <code>`, with the Windows loader status that code may be the low byte of. */
+export function describeExitCode(code: number, platform: NodeJS.Platform = process.platform): string {
+	const loader = platform === "win32" ? WINDOWS_LOADER_LOW_BYTE[code] : undefined;
+	return loader ? `exited ${code} (possibly the low byte of ${loader})` : `exited ${code}`;
+}
+
+/** One bounded `Bun.spawnSync`. `timedOut` is true only when the timeout fired AND the
+ *  time actually passed: on windows-x86 a `spawnSync` with `timeout` has returned
+ *  `exitCode: null` after ~400 ms with no output (test/integration/provisioning.test.ts),
+ *  which says nothing about the child. That case comes back as `exitCode: null`,
+ *  `timedOut: false`. `error` is set when the spawn itself threw. */
+export interface BoundedRun {
+	exitCode: number | null;
+	stdout: string;
+	stderr: string;
+	timedOut: boolean;
+	error?: string;
+}
+
+export function spawnSyncBounded(cmd: string[], timeoutMs: number): BoundedRun {
+	const started = performance.now();
+	let result: ReturnType<typeof Bun.spawnSync>;
+	try {
+		result = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
+	} catch (e) {
+		return { exitCode: null, stdout: "", stderr: "", timedOut: false, error: e instanceof Error ? e.message : String(e) };
+	}
+	const elapsed = performance.now() - started;
+	const decode = (b: unknown) => (b instanceof Uint8Array ? new TextDecoder().decode(b) : "");
+	return {
+		exitCode: typeof result.exitCode === "number" ? result.exitCode : null,
+		stdout: decode(result.stdout),
+		stderr: decode(result.stderr),
+		// 90 %: timer granularity, not a margin for the early-null case (~4 % of 10 s).
+		timedOut: result.exitedDueToTimeout === true && elapsed >= timeoutMs * 0.9,
+	};
 }
 
 /** Run `<qemu> --version`, bounded by a timeout. On 2026-12-02 Chocolatey's QEMU 11.2.0-rc1
  *  (installer 20261202) shipped without the OpenSSL 3 DLLs its spice and u2f libraries
- *  load; `--version` never returned on a headless Windows runner (#383). */
+ *  load; `--version` never returned on a headless Windows runner (#383).
+ *
+ *  `problem` only for evidence that the binary does not run: the spawn threw, the full
+ *  timeout passed, or it exited non-zero. A run that ended with no exit code before the
+ *  timeout (the Windows `spawnSync` anomaly above) reads as an unknown version, as it
+ *  did before this probe had a timeout, so a healthy QEMU is never reported broken. */
 export function probeQemuVersion(binaryPath: string, timeoutMs = QEMU_VERSION_TIMEOUT_MS): QemuVersionProbe {
-	let result: ReturnType<typeof Bun.spawnSync>;
-	try {
-		result = Bun.spawnSync([binaryPath, "--version"], { stdout: "pipe", stderr: "pipe", timeout: timeoutMs });
-	} catch (e) {
-		return { problem: `could not run it: ${e instanceof Error ? e.message : String(e)}` };
+	const run = spawnSyncBounded([binaryPath, "--version"], timeoutMs);
+	if (run.error !== undefined) return { problem: `could not run it: ${run.error}` };
+	if (run.timedOut) return { problem: `\`--version\` did not answer within ${timeoutMs / 1000} s` };
+	if (run.exitCode === null) return {};
+	if (run.exitCode !== 0) {
+		const stderr = run.stderr.trim().split(/\r?\n/)[0] ?? "";
+		return { problem: `\`--version\` ${describeExitCode(run.exitCode)}${stderr ? `: ${stderr}` : ""}` };
 	}
-	if (result.exitedDueToTimeout) {
-		return { problem: `\`--version\` did not answer within ${timeoutMs / 1000} s` };
-	}
-	if (result.exitCode !== 0) {
-		const stderr = result.stderr ? new TextDecoder().decode(result.stderr).trim().split(/\r?\n/)[0] : "";
-		const how = result.exitCode === null || result.exitCode === undefined
-			? `was killed${result.signalCode ? ` (${result.signalCode})` : ""}`
-			: describeExitCode(result.exitCode);
-		return { problem: `\`--version\` ${how}${stderr ? `: ${stderr}` : ""}` };
-	}
-	const version = parseQemuVersion(new TextDecoder().decode(result.stdout));
+	const version = parseQemuVersion(run.stdout);
 	return version ? { version } : {};
 }
 
