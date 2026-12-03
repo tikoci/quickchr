@@ -292,7 +292,9 @@ jobs:
           installer="$RUNNER_TEMP/qemu-arm-setup.exe"
           for attempt in 1 2 3; do
             # shellcheck disable=SC2016 # the JS template literal is for Bun, not bash
-            if bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
+            # Per-attempt cap: the ~150 MB download took under a minute in run 47219363625;
+            # a trickling server must not eat the whole step on attempt one.
+            if /usr/bin/timeout 240 bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
                 "$QEMU_ARM64_URL" "$installer" \
               && echo "$QEMU_ARM64_SHA256  $installer" | sha256sum -c -; then
               break
@@ -301,7 +303,11 @@ jobs:
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep "$((20 * attempt))"
           done
-          pwsh -NoProfile -Command "\$p = Start-Process -FilePath '$(cygpath -w "$installer")' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
+          # Resolve the path first so a cygpath failure stops the step (set -e), and make
+          # a Start-Process failure terminate pwsh non-zero instead of exiting 0 on an
+          # unset $p, which could pass the checks below against a QEMU already present.
+          installer_win=$(cygpath -w "$installer")
+          pwsh -NoProfile -Command "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$installer_win' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
           missing=()
           for bin in "${bins[@]}"; do [ -f "$bin" ] || missing+=("${bin##*/}"); done
           if [ "${#missing[@]}" -gt 0 ]; then

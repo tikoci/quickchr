@@ -774,15 +774,16 @@ exit status. The .NET helper captured the full status, **`0xC00000FF`**
 (`STATUS_BAD_FUNCTION_TABLE`), for all seven TCG cases. Both Chocolatey binaries
 were x64 PE files. A possible cause is the unwind information for TCG's
 runtime-generated code under x64 emulation. [Lab run 45269622496](https://github.com/tikoci/quickchr/actions/runs/45269622496).
-The id comes back when a native arm64 QEMU for Windows is available to install.
-Re-run the probe
+A native arm64 build is now available and its TCG machines start (below), so what remains
+before the id comes back is a CHR boot on it (#392). Re-run the probe
 (`gh workflow run lab.yml -f lab=windows-arm64-qemu`) before adding it.
 
 **A native arm64 QEMU exists, and its TCG machines start (#390).** qemu.weilnetz.de also
 publishes an arm64 build (`/aarch64/<year>/qemu-arm-setup-<date>.exe`). Choco never installs
 it, but winget's `SoftwareFreedomConservancy.QEMU` manifest maps `arm64` to it. With 11.1.0
-from that build (both binaries `PE32+ … ARM64`), all eight TCG cases in the probe were still
-running at the 8 s deadline, where the x64 build had exited with `0xC00000FF`
+from that build (both binaries `PE32+ … ARM64`), all seven TCG cases in the probe were still
+running at the 8 s deadline, where the x64 build had exited with `0xC00000FF` (the `-M none`
+control ran under both builds)
 ([lab run 47218219282](https://github.com/tikoci/quickchr/actions/runs/47218219282)).
 That shows the machines start, not that a CHR boots. Booting a CHR is the next step before
 a `windows-arm64` integration id returns. The lab job now installs this build:
