@@ -112,6 +112,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   cable end. On 7.25.2 a one-way drop kept the stream down for the whole 20 s step, in
   either direction, and it came back about 19 s after clearing was requested. The captures
   show the switch forwarding into a member it had already expired.
+  `--json <file>` writes the run as one record: the options, the build, each machine's
+  accelerator and boot time, and one entry per step with its gap, lost/sent probes, recovery,
+  time to first reply, time until the lab was whole again, and which cables the stream used
+  (#380). The examples smoke harness passes `EXAMPLE_ARGS` to the lab and writes that record
+  under `EXAMPLE_OUTPUT_DIR`; `integration.yml` has a matching `example-args` dispatch input and
+  uploads the record and any `--capture` pcaps as a `-results-` artifact.
 
 ### Changed
 

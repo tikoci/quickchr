@@ -131,6 +131,7 @@ bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (
 bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
 bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2: 1m to 1h, default 1m)
 bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
+bun run mlag.ts --json run.json       # the run as JSON: options, build, one record per step
 bun run mlag.ts --keep                # leave the lab running after a successful run
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
@@ -152,6 +153,18 @@ switch1's files run about 21 s behind until its QEMU restarts: align two ends on
 captured. Capture is from the guest's
 side of the NIC: with a one-way fault on the same NIC it shows what the guest sent, dropped or
 not, so read the far end to see what crossed.
+
+With `--json <file>`, the run is also written as one JSON document: the options, the build
+read back over REST, each machine's accelerator and boot time, and one record per step. A step
+record has the longest gap and the lost/sent probes, whether the stream recovered, the time
+from the fault to the first reply, how long the fault itself took (a reboot or power back is
+the boot), and, for steps that wait for MLAG and both bonds, the time from the fault until that
+held. It also has which of host1's cables the stream used at the last path probe before the
+step, with that probe's age, and what the lab reported after it (MLAG states, the bond member
+a switch saw, partner IDs, uptimes). The file is rewritten after every step and gets
+`"outcome": "passed"`, `"failed"` (with the error) or `"interrupted"` at the end, so a run that
+dies keeps what it measured. Times are milliseconds on the host's monotonic clock. A sweep
+across builds reads these files instead of the console text (#380).
 
 On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
 listens and its second connects. With QEMU 8.0 or newer the connecting end retries, so the

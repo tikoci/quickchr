@@ -22,6 +22,13 @@ import { imageTarget } from "./image-target.ts";
  * Opt-in entries (`optIn: true`) are labs too heavy for the curated subset — they run
  * only when EXAMPLE_FILTER names them, e.g. a branch dispatch of integration.yml with
  * `-f example-filter=mlag,mlag-ps1`.
+ *
+ * Lab options (#380): EXAMPLE_ARGS is split on whitespace and appended to the command line of
+ * every entry with `takesArgs` (the MLAG lab), e.g. `--lacp-strict --mlag-init-delay 2m`.
+ * EXAMPLE_OUTPUT_DIR is where such an entry writes its results: the lab gets
+ * `--json <dir>/<name>.json`, and `{output}` in EXAMPLE_ARGS stands for the directory, as in
+ * `--capture {output}/pcap`. integration.yml's `example-args` input sets the first and uploads
+ * the second.
  */
 
 // Double-gated: needs QEMU (QUICKCHR_INTEGRATION) AND an explicit opt-in
@@ -52,7 +59,24 @@ const PER_TEST_TIMEOUT = Math.max(360_000, bootBudgetMs + 150_000);
 // integration.yml's 60 min job budget so a slow TCG leg fails as a test (with forensics)
 // instead of a killed runner. The cap binds once the boot budget passes ~350 s, i.e. on the
 // TCG legs; the slowest so far (windows-x86) finished the lab in 8.4 min.
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 }), 50 * 60_000);
+const OUTPUT_DIR = process.env.EXAMPLE_OUTPUT_DIR?.trim() || undefined;
+const EXAMPLE_ARGS = (process.env.EXAMPLE_ARGS ?? "").split(/\s+/).filter(Boolean).map(arg => {
+	if (!arg.includes("{output}")) return arg;
+	if (!OUTPUT_DIR) throw new Error(`EXAMPLE_ARGS uses {output} (${arg}) but EXAMPLE_OUTPUT_DIR is not set`);
+	return arg.replaceAll("{output}", OUTPUT_DIR);
+});
+/**
+ * The lab's reboot and power-back steps each observe for mlag-init-delay plus 15 s, so a delay
+ * past the 1 min default lengthens the run by twice the difference.
+ */
+const INIT_DELAY_EXTRA_MS = (() => {
+	const value = EXAMPLE_ARGS[EXAMPLE_ARGS.indexOf("--mlag-init-delay") + 1];
+	if (!EXAMPLE_ARGS.includes("--mlag-init-delay") || !value) return 0;
+	const [, n, unit] = value.match(/^(\d+)(s|m|h)?$/) ?? [];
+	const seconds = Number(n) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
+	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 2000 : 0;
+})();
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), 50 * 60_000);
 
 interface Runnable {
 	name: string;
@@ -65,6 +89,8 @@ interface Runnable {
 	optIn?: boolean;
 	/** Per-test timeout override, for labs that boot several machines. */
 	timeoutMs?: number;
+	/** Append EXAMPLE_ARGS to the command line, and `--json <EXAMPLE_OUTPUT_DIR>/<name>.json` when set. */
+	takesArgs?: boolean;
 	/**
 	 * Substrings that must appear in stdout for the run to count as a pass.
 	 *
@@ -153,6 +179,7 @@ const RUNNABLE: Runnable[] = [
 		// and removed through the library (#336) instead of auto-created, on the same wire.
 		cmd: ["bun", "run", "examples/mlag/mlag.ts", ...LAB_TARGET, "--socket-mode", defaultSocketMode()],
 		optIn: true,
+		takesArgs: true,
 		timeoutMs: LAB_TIMEOUT,
 		// "booted RouterOS" carries the version read back over REST; the partner IDs
 		// are read from the hosts' LACP state.
@@ -166,6 +193,7 @@ const RUNNABLE: Runnable[] = [
 		env: QUICKCHR_ENV,
 		os: ["win32"],
 		optIn: true,
+		takesArgs: true,
 		timeoutMs: LAB_TIMEOUT,
 		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
 		removesLinks: "examples-mlag-",
@@ -191,6 +219,22 @@ if (!SKIP && unknownFilter.length > 0) {
 const want = (r: { name: string; optIn?: boolean }) =>
 	FILTER.length === 0 ? !r.optIn : FILTER.includes(r.name);
 const applies = (r: Runnable) => !r.os || r.os.includes(process.platform);
+
+// Lab options that no selected entry takes would be dropped without a word, and the run
+// would measure the defaults under a label that says otherwise.
+if (!SKIP && EXAMPLE_ARGS.length > 0 && !RUNNABLE.some((r) => r.takesArgs && want(r) && applies(r))) {
+	throw new Error(
+		`EXAMPLE_ARGS is set (${EXAMPLE_ARGS.join(" ")}) but no selected example takes it. ` +
+			`Takes it: ${RUNNABLE.filter((r) => r.takesArgs).map((r) => r.name).join(", ")}`,
+	);
+}
+
+/** The command line, with the lab options and the results file for an entry that takes them. */
+function commandOf(r: Runnable): string[] {
+	if (!r.takesArgs) return r.cmd;
+	const json = OUTPUT_DIR ? ["--json", resolve(OUTPUT_DIR, `${r.name}.json`)] : [];
+	return [...r.cmd, ...EXAMPLE_ARGS, ...json];
+}
 
 // Live-stream when running under CI (or on demand locally). `new Response(…).text()`
 // only yields once the child exits, so an example that *hangs* until bun's
@@ -270,7 +314,7 @@ describe.skipIf(SKIP)("examples smoke", () => {
 			`${r.name} (${r.lang}) runs clean`,
 			async () => {
 				const linksBefore = new Set(listNamedSockets().map((l) => l.name));
-				const { code, out, errOut } = await run(r.cmd, r.env, r.name);
+				const { code, out, errOut } = await run(commandOf(r), r.env, r.name);
 				// Replay both streams only when they were NOT already streamed —
 				// under STREAM (i.e. in CI) drain() has printed every line as it
 				// arrived, and repeating them here doubles the job log for no gain.

@@ -13,7 +13,7 @@
  * Larsa's "RouterOS MLAG: use cases, known issues and fixes" forum thread. See README.md.
  *
  * Run:  bun run mlag.ts [--version 7.25.2] [--cli] [--lacp-strict] [--no-lacp-fallback]
- *                      [--mlag-init-delay 2m] [--capture <dir>]
+ *                      [--mlag-init-delay 2m] [--capture <dir>] [--json <file>]
  *                      [--socket-mode dgram|listen-connect|mcast] [--keep]
  *   --version           pin a RouterOS build (default: the stable channel)
  *   --channel           boot the latest build of a channel instead (stable, long-term, …)
@@ -22,12 +22,14 @@
  *   --no-lacp-fallback  set mlag-lacp-fallback=no on both switches (RouterOS 7.25+)
  *   --mlag-init-delay   set mlag-init-delay on both switches' bridge (7.25.2 takes 1m to 1h; default 1m)
  *   --capture <dir>     record every cable NIC from boot into pcap files in <dir> (kept)
+ *   --json <file>       write the run as JSON: its options and builds, one record per step
+ *                       (rewritten after each step, so a run that dies keeps what it measured)
  *   --socket-mode       create the links in this mode (default: the platform's — dgram, or
  *                       listen-connect on Windows); listen-connect runs Windows' transport here
  *   --keep              leave the lab running after a successful run
  */
-import { readdirSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
 	createNamedSocket,
 	getNamedSocket,
@@ -77,6 +79,11 @@ const captureDir = (() => {
 	// The CLI's NIC options end a value at a comma, so capture-dir= can't carry one.
 	check(!cliMode || !dir.includes(","), `--capture: with --cli the directory path can't contain a comma (${dir})`);
 	return dir;
+})();
+/** Where the run's JSON record goes (see RunRecord). */
+const jsonFile = (() => {
+	const given = operand("json");
+	return given ? (isAbsolute(given) ? given : resolve(given)) : undefined;
 })();
 const requestedSocketMode = operand("socket-mode") as SocketMode | undefined;
 check(!requestedSocketMode || ["dgram", "listen-connect", "mcast"].includes(requestedSocketMode), `--socket-mode must be dgram, listen-connect or mcast`);
@@ -575,7 +582,8 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		check(blind <= MAX_BLIND_MS, `${name}: inconclusive — ${Math.round(blind)} ms passed between two probes' request and response`);
 	}
 	const outage = outageOf(probes, faultStarted);
-	const retried = refusedRetries > 0 ? `, ${refusedRetries} refused connection(s) retried` : "";
+	const retries = refusedRetries;
+	const retried = retries > 0 ? `, ${retries} refused connection(s) retried` : "";
 	refusedRetries = 0;
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
 		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
@@ -584,8 +592,142 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	// Host UTC. A capture's timestamps follow its VM's clock, which stops while that VM is paused,
 	// so after the hung-primary step switch1's files run behind: align on frames both ends saw.
 	if (captureDir) console.log(`    pcap window (host UTC) ${wallStarted.toISOString()} → ${new Date().toISOString()}`);
+	// Kept before the recovery check, so a step that fails it is in the record too.
+	const first = probes[0];
+	const last = probes.at(-1);
+	record.steps.push({
+		name,
+		reference,
+		startedAt: wallStarted.toISOString(),
+		windowMs: first && last ? Math.round(last.returned - first.sent) : 0,
+		faultMs: Math.round((faultReturned ?? faultStarted) - faultStarted),
+		sent: outage.sent,
+		lost: outage.lost,
+		longestGapMs: Math.round(outage.longestGapMs),
+		recovered: outage.recovered,
+		mustRecover: window.mustRecover !== false,
+		firstReplyAfterFaultMs: outage.firstReplyAfterFaultMs === undefined ? null : Math.round(outage.firstReplyAfterFaultMs),
+		readyAfterFaultMs: window.until && readyAt !== undefined ? Math.round(readyAt - faultStarted) : null,
+		refusedRetries: retries,
+		path: pathAt(faultStarted),
+	});
+	saveRecord();
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage };
+}
+
+// ── The run record (--json) ───────────────────────────────────────────────────
+
+/**
+ * Which of host1's cables carried the stream at the last path probe before a step: tx is the
+ * cable its pings leave on, rx the one the replies come back on. Any fault since that probe may
+ * have moved the stream, so the record keeps the probe's age.
+ */
+interface PathRecord {
+	tx?: string | undefined;
+	txSwitch?: Role | undefined;
+	rx?: string | undefined;
+	rxSwitch?: Role | undefined;
+	/** Why the probe named no cable: a ping lost in its burst, or counters too close to call. */
+	error?: string | undefined;
+	/** From the end of the probe to the start of the fault. */
+	ageMs: number;
+}
+
+/** One step, as measure() saw it. Times are ms on this process's monotonic clock. */
+interface StepRecord {
+	name: string;
+	/** narrowin's Small limit for the step, or "—". */
+	reference: string;
+	/** Host UTC when the step's probing began. */
+	startedAt: string;
+	/** From the step's first probe sent to its last one answered. */
+	windowMs: number;
+	/** How long the fault itself took: milliseconds for a cable, the boot for a reboot or power back. */
+	faultMs: number;
+	sent: number;
+	lost: number;
+	/** The longest time without a reply (see outageOf); 0 when no probe was lost. */
+	longestGapMs: number;
+	/** The last probes came back (see outageOf). */
+	recovered: boolean;
+	/** false: a stream still down at the end is reported, not failed. */
+	mustRecover: boolean;
+	/** From the start of the fault to the first answered probe sent at or after it. */
+	firstReplyAfterFaultMs: number | null;
+	/** Steps that wait for the lab to be whole (MLAG connected, both bonds whole): from the start
+	 *  of the fault until that held for good. null for the other steps. */
+	readyAfterFaultMs: number | null;
+	/** Probes whose REST connection was refused and sent again (see probe()). */
+	refusedRetries: number;
+	path: PathRecord | null;
+	/** What the lab reported after the step: MLAG states, bond members, partner IDs, uptimes. */
+	observed?: Record<string, unknown>;
+}
+
+/** The whole run, written by --json: what was booted with which options, and every step. */
+interface RunRecord {
+	schema: 1;
+	example: "mlag";
+	/** "running" until the run ends: a run killed from outside keeps that, with the steps so far. */
+	outcome: "running" | "passed" | "failed" | "interrupted";
+	error?: string | undefined;
+	startedAt: string;
+	finishedAt?: string | undefined;
+	options: {
+		version: string | null;
+		channel: string | null;
+		cli: boolean;
+		lacpStrict: boolean;
+		noLacpFallback: boolean;
+		mlagInitDelaySeconds: number | null;
+		socketMode: SocketMode;
+		capture: boolean;
+	};
+	host: { platform: string; arch: string };
+	/** The build read back over REST, such as "7.25.2 (stable)". */
+	routeros: string | null;
+	/** Each machine's accelerator and its first boot's time from QEMU start to REST. */
+	machines: Partial<Record<Role, { accel: string | null; bootMs: number | null }>>;
+	steps: StepRecord[];
+}
+
+const record: RunRecord = {
+	schema: 1,
+	example: "mlag",
+	outcome: "running",
+	startedAt: new Date().toISOString(),
+	options: {
+		version: version ?? null,
+		channel: version ? null : (channel ?? "stable"),
+		cli: cliMode,
+		lacpStrict,
+		noLacpFallback,
+		mlagInitDelaySeconds: mlagInitDelay ?? null,
+		socketMode,
+		capture: captureDir !== undefined,
+	},
+	host: { platform: process.platform, arch: process.arch },
+	routeros: null,
+	machines: {},
+	steps: [],
+};
+
+/** Rewrite the JSON file, through a temporary file so a reader never sees half of one. */
+function saveRecord(): void {
+	if (!jsonFile) return;
+	mkdirSync(dirname(jsonFile), { recursive: true });
+	const temporary = `${jsonFile}.tmp`;
+	writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`);
+	renameSync(temporary, jsonFile);
+}
+
+/** Add what the lab reported after the last step to that step's record. */
+function observe(fields: Record<string, unknown>): void {
+	const step = record.steps.at(-1);
+	if (!step) return;
+	step.observed = { ...step.observed, ...fields };
+	saveRecord();
 }
 
 // ── State checks ──────────────────────────────────────────────────────────────
@@ -712,6 +854,26 @@ function compareIds(label: string, before: string[], after: string[]): void {
  * burst must arrive whole and one port must carry clearly more, or the answer is a guess.
  */
 async function streamCables(lab: Lab): Promise<{ tx: string; rx: string }> {
+	try {
+		const path = await probeStreamCables(lab);
+		lastPath = { at: performance.now(), tx: path.tx, txSwitch: switchOf(path.tx), rx: path.rx, rxSwitch: switchOf(path.rx) };
+		return path;
+	} catch (error) {
+		lastPath = { at: performance.now(), error: error instanceof Error ? error.message : String(error) };
+		throw error;
+	}
+}
+
+/** The last path probe, kept for the step records. */
+let lastPath: (Omit<PathRecord, "ageMs"> & { at: number }) | undefined;
+
+function pathAt(faultStarted: number): PathRecord | null {
+	if (!lastPath) return null;
+	const { at, ...path } = lastPath;
+	return { ...path, ageMs: Math.round(Math.max(0, faultStarted - at)) };
+}
+
+async function probeStreamCables(lab: Lab): Promise<{ tx: string; rx: string }> {
 	const counters = async () => Object.fromEntries(rows(await lab.host1.rest("/interface")).map(r => [r.name, r]));
 	const before = await counters();
 	const burst = await pingChunk(lab, 4);
@@ -811,6 +973,9 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	const routeros = rows(await lab.switch1.rest("/system/resource"))[0]?.version;
 	if (version) check(routeros?.split(" ")[0] === version, `expected RouterOS ${version}, booted ${routeros}`);
 	console.log(`✓ booted RouterOS ${routeros}`);
+	record.routeros = routeros ?? null;
+	for (const role of ROLES) record.machines[role] = { accel: lab[role].state.lastAccel ?? null, bootMs: lab[role].state.lastBootMs ?? null };
+	saveRecord();
 
 	for (const role of ROLES) for (const line of CONFIG[role]) await run(lab[role], line);
 	console.log("✓ configured: MLAG pair with STP off, an LACP bond on each host");
@@ -833,10 +998,23 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// switch1 is the primary (mlag-priority), so the steps name it.
 	const primary: Role = "switch1";
 
+	// Which cables the stream uses, for the record and the log. Informational: streamCables()
+	// fails on a single lost ping, and a busy TCG runner must not fail the run for that.
+	const describePath = async () => {
+		try {
+			const p = await streamCables(lab);
+			return `pings leave toward ${switchOf(p.tx)}, replies come from ${switchOf(p.rx)}`;
+		} catch (error) {
+			if (interrupt.requested) throw error;
+			return `path not determined (${error instanceof Error ? error.message : String(error)})`;
+		}
+	};
+
 	console.log("\nFaults, with host1 pinging host2 every 100 ms:");
 	const steps: Step[] = [];
 	const quick: Window = { minSeconds: 8, settleSeconds: 5 };
 	for (const [name, label] of [["h1-s1", "primary"], ["h1-s2", "secondary"]] as const) {
+		console.log(`  (${await describePath()})`);
 		steps.push(await measure(lab, `cable host1–${label} down`, "≤ 1 s", () => cable(lab, name, false), quick));
 		steps.push(await measure(lab, `cable host1–${label} back`, "≤ 4 s", () => cable(lab, name, true), quick));
 		await checkBonds(lab);
@@ -865,9 +1043,11 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// What that switch thinks of the member while host1's end is still silent.
 	const member = (await monitor(lab[rxSwitch], "/interface/bonding/monitor-slaves", { bond: "host1" }))[0] ?? {};
 	console.log(`    ${rxSwitch}'s host1 bond member: flags ${member.flags ?? "?"}, key ${member.key ?? "?"}, partner ${member["partner-sys-id"] ?? "none"}`);
+	observe({ [`${rxSwitch}Member`]: { flags: member.flags ?? null, key: member.key ?? null, partner: member["partner-sys-id"] ?? null } });
 	steps.push(await measure(lab, `silent member at host1 (${rxSwitch}), back`, "≤ 4 s",
 		() => cable(lab, path.rx, true, "host1"), { ...quick, baseline: false }));
 	const partnerIds = await checkBonds(lab);
+	observe({ partnerIds });
 
 	// MLAG connected on both switches and both host bonds whole: the lab is back to normal.
 	const labWhole = async () => {
@@ -910,10 +1090,12 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// Peer-link loss: the peer link is pulled at both ends while every host cable stays up. Each
 	// switch loses its MLAG peer; what the pair does next (both acting alone, or one standing down)
 	// is RouterOS behavior, so the step reports rather than fails.
+	console.log(`  (${await describePath()})`);
 	steps.push(await measure(lab, "peer link down", "—", () => cable(lab, "peer", false), { minSeconds: 15, settleSeconds: 5, mustRecover: false }));
 	const split = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
 	const described = (s: Row | undefined) => [s?.["mlag-state"] ?? "no state", s?.["mlag-active-role"]].filter(Boolean).join(", ");
 	console.log(`    MLAG with the peer link down: switch1 "${described(split[0])}", switch2 "${described(split[1])}"`);
+	observe({ switch1Mlag: split[0] ?? null, switch2Mlag: split[1] ?? null });
 	steps.push(await measure(lab, "peer link back", "—", () => cable(lab, "peer", true),
 		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, until: labWhole, baseline: false }));
 	await connected();
@@ -966,6 +1148,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// 5 s for uptime's whole seconds and pause/continue latency. A reboot leaves uptime at most
 	// `ranSeconds`, far below this: the lab has been up for minutes by now.
 	const expectedUptime = uptimeBeforeHang + ranSeconds - 5;
+	observe({ switch1UptimeBefore: uptimeBeforeHang, switch1UptimeAfter: uptimeAfterHang, switch1RanSeconds: Math.round(ranSeconds) });
 	check(uptimeAfterHang >= expectedUptime,
 		`switch1 rebooted during the hang (uptime ${uptimeBeforeHang} s before, ${uptimeAfterHang} s after; without a reboot at least ${expectedUptime.toFixed(0)} s): the step measured a reboot`);
 	await connected();
@@ -979,6 +1162,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	steps.push(await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
 		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
 	const uptime = await uptimeOf(lab[primary]);
+	observe({ switch1UptimeAfter: uptime });
 	await connected();
 	await checkBonds(lab);
 	console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s); MLAG reconnected and both host bonds whole`);
@@ -993,6 +1177,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	}, quick));
 	const survivor = await mlagState(lab.switch2);
 	const peerState = survivor["mlag-state"];
+	observe({ switch2Mlag: survivor });
 	check(peerState && peerState !== "connected", `switch2 does not report its MLAG peer gone: ${JSON.stringify(survivor)}`);
 	const expected = [hostPortTo("switch2", "host1"), hostPortTo("switch2", "host2")];
 	let left: Row[][] = [];
@@ -1005,7 +1190,9 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	}, 30_000).catch(error => { throw new Error(`${error.message}: ${JSON.stringify(left)}`); });
 	console.log(`✓ switch2 MLAG state "${peerState}"; each host bond runs on its cable to switch2`);
 	// Not asserted: which LACP system ID the survivor presents is RouterOS behavior.
-	compareIds("after power loss", partnerIds, await partnerIdsNow(lab));
+	const idsAfterLoss = await partnerIdsNow(lab);
+	observe({ partnerIds: idsAfterLoss });
+	compareIds("after power loss", partnerIds, idsAfterLoss);
 
 	// Power back: boot the primary again and give its neighbors carrier. The probing goes on until
 	// MLAG has reconnected and both host bonds are whole again, then a 75 s observation period
@@ -1026,7 +1213,14 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	await checkBonds(lab);
 	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
 	console.log(`✓ MLAG reconnected (switch1 ${r1?.["mlag-active-role"]}, switch2 ${r2?.["mlag-active-role"]}); both host bonds whole, host1 reaches host2`);
-	compareIds("after power back", partnerIds, await partnerIdsNow(lab));
+	const idsAfterBack = await partnerIdsNow(lab);
+	observe({
+		switch1Mlag: r1 ?? null,
+		switch2Mlag: r2 ?? null,
+		partnerIds: idsAfterBack,
+		switch1BootMs: lab[primary].state.lastBootMs ?? null,
+	});
+	compareIds("after power back", partnerIds, idsAfterBack);
 
 	console.log("\n  step                                     gap     narrowin Small limit");
 	for (const step of steps) {
@@ -1060,25 +1254,40 @@ if (import.meta.main) {
 			return teardown;
 		};
 		// A repeated signal waits on the same teardown instead of cutting it short.
+		const finish = (outcome: RunRecord["outcome"], error?: unknown) => {
+			record.outcome = interrupt.requested ? "interrupted" : outcome;
+			if (error !== undefined) record.error ??= error instanceof Error ? error.message : String(error);
+			record.finishedAt = new Date().toISOString();
+			saveRecord();
+		};
 		const onSignal = async (signal: string) => {
 			console.error(interrupt.requested ? `\n${signal}: still removing the lab…` : `\n${signal}: removing the lab…`);
 			interrupt.requested = true;
 			await tearDown();
+			finish("interrupted", signal);
 			process.exit(130);
 		};
 		process.on("SIGINT", () => void onSignal("SIGINT"));
 		process.on("SIGTERM", () => void onSignal("SIGTERM"));
 
 		let passed = false;
+		let failure: unknown;
 		try {
 			await exercise(prefix, createdLinks);
 			passed = true;
+		} catch (error) {
+			failure = error;
+			throw error;
 		} finally {
 			if (keep && passed && !interrupt.requested) {
 				console.log(`  --keep: the lab stays up; remove it with: quickchr remove ${prefix}-<role>`);
 				if (createdLinks.length > 0) console.log(`  …then its links: ${createdLinks.map(l => `quickchr networks sockets remove ${l}`).join("; ")}`);
 			}
 			else await tearDown();
+			// removeLab() sets exitCode when a removal failed; the body's own error comes later.
+			if (passed && process.exitCode === 1) finish("failed", "teardown failed");
+			else finish(passed ? "passed" : "failed", failure);
+			if (jsonFile) console.log(`  run record: ${jsonFile}`);
 		}
 	});
 }
