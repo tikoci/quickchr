@@ -267,7 +267,7 @@ jobs:
   windows-arm64-qemu:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.lab == 'all' || inputs.lab == 'windows-arm64-qemu' }}
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # no-cache: this pool hands out runners with the workspace on C: or D:, and a
@@ -320,6 +320,13 @@ jobs:
       - name: Probe
         shell: bash
         run: bun run test/lab/windows-arm64-qemu/probe.ts
+      # quickchr end to end at the most basic level (#392): cache a stable arm64 image,
+      # QuickCHR.start() to REST, read /system/resource, remove.
+      - run: bun install --frozen-lockfile
+      - name: Boot an arm64 CHR with quickchr
+        timeout-minutes: 25
+        shell: bash
+        run: bun run test/lab/windows-arm64-qemu/boot.ts
 
   # test/lab/windows-pipe-chardev — can monitor/serial/QGA run on QEMU's Win32
   # `-chardev pipe` and survive repeated reconnects? (issue #57). If yes, Windows
