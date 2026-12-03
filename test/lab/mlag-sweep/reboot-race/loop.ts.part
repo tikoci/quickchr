@@ -1,0 +1,143 @@
+	// ── #380 follow-up: why the 7.24.7 primary reboot breaks only sometimes ──────
+	// N reboots of switch1 in one lab. Odd iterations run host1's 100 ms ping stream through the
+	// reboot, even ones run nothing, so traffic is the only thing that differs between them.
+	// Each reboot is watched for OBSERVE_S; a pair still not whole then is recorded as broken and
+	// restored with a power cycle, as the lab's power steps do.
+	const primary: Role = "switch1";
+	const ITERATIONS = Number(operand("iterations") ?? 10);
+	const OBSERVE_S = Number(operand("observe") ?? 120);
+	const hangFirst = argv.includes("--hang-first");
+	// --shield host|peer: switch1 drops every frame arriving on its host ports (or its peer port)
+	// from the reboot request until it answers REST again, so nothing queued reaches it at boot.
+	const shield = operand("shield");
+	const shieldPorts = shield === "host" ? ["ether3", "ether4"] : shield === "peer" ? ["ether2"] : [];
+	const t0 = performance.now();
+	const at = () => Math.round(performance.now() - t0);
+	const races: Record<string, unknown>[] = [];
+	const raceFile = operand("race-json");
+
+	const ifaces = async (chr: ChrInstance) => Object.fromEntries(rows(await chr.rest("/interface"))
+		.filter(r => /^(bridge|bond0|host1|host2|ether[234])$/.test(r.name ?? "")).map(r => [r.name, r["mac-address"]]));
+	const bondsOf = async (chr: ChrInstance) => rows(await chr.rest("/interface/bonding")).map(r => ({ name: r.name, "mac-address": r["mac-address"], "slaves": r.slaves }));
+	const members = (ms: Row[]) => ms.map(r => `${r.port} ${r.flags ?? ""} key ${r.key} partner ${r["partner-sys-id"]}`);
+	const read = async () => {
+		const [h1, h2, m1, m2] = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2),
+			mlagState(lab.switch1).catch(() => ({} as Row)), mlagState(lab.switch2).catch(() => ({} as Row))]);
+		return { h1, h2, m1, m2 };
+	};
+	const wholeOf = (s: Awaited<ReturnType<typeof read>>) =>
+		s.m1["mlag-state"] === "connected" && s.m2["mlag-state"] === "connected" && bondWhole(s.h1) && bondWhole(s.h2);
+	const settleWhole = async (what: string, ms = 180_000) => {
+		await until(what, async () => wholeOf(await read()) && await reachable(lab), ms);
+	};
+	const farEnds = CABLES[primary].flatMap(name => endsOf(name).filter(end => end.role !== primary));
+	const powerCycle = async () => {
+		await lab[primary].stop();
+		await setLinks(lab, farEnds, false);
+		await Bun.sleep(3000);
+		await QuickCHR.start({ name: lab[primary].name });
+		const restarted = QuickCHR.get(lab[primary].name);
+		check(restarted, "switch1 is gone after its restart");
+		lab[primary] = restarted;
+		await setLinks(lab, farEnds, true);
+	};
+
+	const lacpIds = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
+	const base = {
+		macs: { switch1: await ifaces(lab.switch1), switch2: await ifaces(lab.switch2), host1: await ifaces(lab.host1), host2: await ifaces(lab.host2) },
+		switch1Bonds: await bondsOf(lab.switch1), switch2Bonds: await bondsOf(lab.switch2),
+		sharedIds: lacpIds.map(ms => ms[0]?.["partner-sys-id"]),
+	};
+	console.log(`switch1 bonds: ${JSON.stringify(base.switch1Bonds)}\nswitch2 bonds: ${JSON.stringify(base.switch2Bonds)}`);
+	console.log(`MACs: ${JSON.stringify(base.macs)}\nshared IDs: ${base.sharedIds.join(", ")}`);
+	const save = () => { if (raceFile) writeFileSync(raceFile, `${JSON.stringify({ routeros: record.routeros, base, races }, null, 2)}\n`); };
+
+	for (let i = 1; i <= ITERATIONS; i++) {
+		checkInterrupted();
+		await settleWhole(`the lab to be whole before reboot ${i}`);
+		let path = "unknown";
+		try {
+			const p = await streamCables(lab);
+			path = `tx ${switchOf(p.tx)}, rx ${switchOf(p.rx)}`;
+		} catch (error) { path = `not determined: ${error instanceof Error ? error.message : String(error)}`; }
+		const stream = i % 2 === 1;
+		if (hangFirst) {
+			await hang(lab, primary); await Bun.sleep(20_000); await resume(lab, primary);
+			await settleWhole(`the lab to be whole after the hang before reboot ${i}`);
+		}
+		// The stream: back-to-back 5 s ping bursts from host1 until the observation ends.
+		let streaming = stream;
+		let sent = 0;
+		let lost = 0;
+		const pinger = (async () => {
+			while (streaming) {
+				const burst = await pingChunk(lab, 5).catch(() => [] as boolean[]);
+				sent += burst.length; lost += burst.filter(ok => !ok).length;
+				if (burst.length === 0) await Bun.sleep(500);
+			}
+		})();
+		const startedAt = new Date().toISOString();
+		const rebootAt = at();
+		for (const port of shieldPorts) await drop(lab, primary, port, "ingress");
+		await reboot(lab, primary);
+		const backAt = at();
+		for (const port of shieldPorts) await drop(lab, primary, port, null);
+		const uptimeBack = await uptimeOf(lab[primary]);
+		// switch1's MACs as soon as it answers again, before MLAG has had time to settle.
+		const macsBack = { ifaces: await ifaces(lab.switch1).catch(e => String(e)), bonds: await bondsOf(lab.switch1).catch(e => String(e)) };
+		const timeline: { t: number; whole: boolean; m1: string; m2: string; h1: string[]; h2: string[] }[] = [];
+		let firstConnected: number | null = null;
+		let firstWhole: number | null = null;
+		let last = "";
+		const deadline = performance.now() + OBSERVE_S * 1000;
+		let s1Bonds: unknown = null;
+		while (performance.now() < deadline) {
+			const s = await read().catch(() => null);
+			if (s) {
+				const t = at() - rebootAt;
+				const connected = s.m1["mlag-state"] === "connected" && s.m2["mlag-state"] === "connected";
+				if (connected && firstConnected === null) {
+					firstConnected = t;
+					// switch1's own view of its host bonds, once, right after MLAG reconnects.
+					s1Bonds = await Promise.all(["host1", "host2"].map(b => monitor(lab.switch1, "/interface/bonding/monitor-slaves", { bond: b }).catch(e => String(e))));
+				}
+				if (wholeOf(s) && firstWhole === null) firstWhole = t;
+				const entry = { t, whole: wholeOf(s), m1: `${s.m1["mlag-active-role"] ?? "-"}/${s.m1["mlag-state"] ?? "-"}`, m2: `${s.m2["mlag-active-role"] ?? "-"}/${s.m2["mlag-state"] ?? "-"}`, h1: members(s.h1), h2: members(s.h2) };
+				const key = JSON.stringify({ ...entry, t: 0 });
+				if (key !== last) { timeline.push(entry); last = key; }
+				if (firstWhole !== null && t - firstWhole > 20_000) break;
+			}
+			await Bun.sleep(500);
+		}
+		streaming = false;
+		await pinger;
+		const final = await read();
+		const macsEnd = { ifaces: await ifaces(lab.switch1).catch(e => String(e)), bonds: await bondsOf(lab.switch1).catch(e => String(e)), switch2: await bondsOf(lab.switch2).catch(e => String(e)) };
+		const broken = !wholeOf(final);
+		const race = {
+			i, stream, path, startedAt, rebootAt, backMs: backAt - rebootAt, uptimeBack, firstConnectedMs: firstConnected, firstWholeMs: firstWhole,
+			broken, sent, lost, s1Bonds, macsBack, macsEnd, final: { m1: final.m1, m2: final.m2, h1: members(final.h1), h2: members(final.h2) }, timeline,
+		};
+		races.push(race);
+		save();
+		console.log(`reboot ${i} (${stream ? "stream" : "no stream"}, ${path}): back ${((backAt - rebootAt) / 1000).toFixed(1)} s, MLAG connected ${firstConnected === null ? "never" : `${(firstConnected / 1000).toFixed(1)} s`}, whole ${firstWhole === null ? "never" : `${(firstWhole / 1000).toFixed(1)} s`}${broken ? `  BROKEN: ${race.final.h1.join("; ")} | ${race.final.h2.join("; ")}` : ""}${stream ? ` (lost ${lost}/${sent})` : ""}`);
+		console.log(`  switch1 bonds after the reboot: ${JSON.stringify(macsBack.bonds)}`);
+		if (broken) {
+			console.log("  power-cycling switch1 to restore the pair");
+			const cutAt = at();
+			await powerCycle();
+			await settleWhole("the lab to be whole after the power cycle", 240_000);
+			const ids = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
+			race.restoredAfterMs = at() - cutAt;
+			race.idsAfterPower = ids.map(ms => ms[0]?.["partner-sys-id"]);
+			race.bondsAfterPower = await bondsOf(lab.switch1);
+			console.log(`  after the power cycle: partner IDs ${race.idsAfterPower.join(", ")}; switch1 bonds ${JSON.stringify(race.bondsAfterPower)}`);
+			save();
+		}
+	}
+	const n = races.length;
+	const brokenWith = races.filter(r => r.broken && r.stream).length;
+	const brokenWithout = races.filter(r => r.broken && !r.stream).length;
+	console.log(`\nbroken: ${brokenWith}/${races.filter(r => r.stream).length} with the stream, ${brokenWithout}/${races.filter(r => !r.stream).length} without (${n} reboots)`);
+}
+
