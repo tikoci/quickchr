@@ -457,7 +457,13 @@ function outageOf(probes: Probe[], faultStarted: number): Outage {
 	};
 }
 
-interface Step { name: string; reference: string; outage: Outage }
+interface Step {
+	name: string;
+	reference: string;
+	outage: Outage;
+	/** A window with `until`: whether the lab got whole before the deadline. */
+	settled?: boolean;
+}
 
 interface Window {
 	/** Probe for at least this long from the start of the step. */
@@ -472,7 +478,15 @@ interface Window {
 	 *  `settleSeconds` more. Fails the step as inconclusive after `readyDeadlineSeconds`. */
 	until?: () => Promise<boolean>;
 	readyDeadlineSeconds?: number;
+	/** What `until` last saw, for the message when the deadline passes. */
+	explain?: () => string;
+	/** false: a lab still not whole at the deadline is reported and the window ends there,
+	 *  instead of failing the step as inconclusive. */
+	mustSettle?: boolean;
 }
+
+/** A step that could not be measured: recorded with what it did see, then the run fails. */
+class Inconclusive extends Error {}
 
 /**
  * The longest interval two adjacent probes may leave unobserved: from the first one's request to
@@ -506,6 +520,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let finishedAt: number | undefined;
 	let stop = false;
 	let pingerError: unknown;
+	let inconclusive: Inconclusive | undefined;
+	/** The deadline passed with the lab not whole, on a window that reports it (`mustSettle: false`). */
+	let unsettled: string | undefined;
 	const now = () => performance.now();
 	const started = now();
 	const wallStarted = new Date();
@@ -546,18 +563,26 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			// before the window may end, and the pinger then stops at its next probe. The deadline,
 			// from when the fault returned, applies while readiness does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
-			const late = () => new Error(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s`);
+			const late = () => new Inconclusive(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s${window.explain ? `; last seen: ${window.explain()}` : ""}`);
 			const poll = async () => {
 				if (pingerError) throw pingerError;
 				const ready = await window.until?.().catch(() => false) ?? false;
 				if (pingerError) throw pingerError;
 				return ready;
 			};
+			// Past the deadline: fail as inconclusive, or end the window and report the state.
+			const overdue = () => {
+				if (readyAt !== undefined || now() <= deadline) return false;
+				if (window.mustSettle !== false) throw late();
+				unsettled = window.explain?.() ?? "not whole";
+				finishedAt = now();
+				return true;
+			};
 			while (finishedAt === undefined) {
-				if (readyAt === undefined && now() > deadline) throw late();
+				if (overdue()) break;
 				const ready = await poll();
 				// A poll that started in time but answered after the deadline does not count.
-				if (readyAt === undefined && now() > deadline) throw late();
+				if (overdue()) break;
 				if (!ready) readyAt = undefined;
 				else readyAt ??= now();
 				const at = now();
@@ -570,6 +595,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			}
 		}
 		await pinger;
+	} catch (error) {
+		if (!(error instanceof Inconclusive)) throw error;
+		inconclusive = error;
 	} finally {
 		// Every exit stops and joins the pinger, so no probe outlives the step.
 		stop = true;
@@ -579,7 +607,10 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	for (const [i, p] of probes.entries()) {
 		const previous = probes[i - 1];
 		const blind = previous ? p.returned - previous.sent : p.returned - p.sent;
-		check(blind <= MAX_BLIND_MS, `${name}: inconclusive — ${Math.round(blind)} ms passed between two probes' request and response`);
+		if (blind > MAX_BLIND_MS) {
+			inconclusive ??= new Inconclusive(`${name}: inconclusive — ${Math.round(blind)} ms passed between two probes' request and response`);
+			break;
+		}
 	}
 	const outage = outageOf(probes, faultStarted);
 	const retries = refusedRetries;
@@ -587,7 +618,9 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	refusedRetries = 0;
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
 		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after the restore was requested` : "";
-	const note = outage.recovered ? "" : " — still down at the end";
+	const note = inconclusive ? " — inconclusive"
+		: unsettled !== undefined ? ` — the lab was not whole after ${window.readyDeadlineSeconds ?? 240} s`
+		: outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after}${retried})${note}`);
 	// Host UTC. A capture's timestamps follow its VM's clock, which stops while that VM is paused,
 	// so after the hung-primary step switch1's files run behind: align on frames both ends saw.
@@ -610,10 +643,14 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		readyAfterFaultMs: window.until && readyAt !== undefined ? Math.round(readyAt - faultStarted) : null,
 		refusedRetries: retries,
 		path: pathAt(faultStarted),
+		inconclusive: inconclusive?.message ?? null,
+		settled: window.until ? unsettled === undefined : null,
+		...(unsettled !== undefined ? { observed: { notWhole: unsettled } } : {}),
 	});
 	saveRecord();
+	if (inconclusive) throw inconclusive;
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
-	return { name, reference, outage };
+	return { name, reference, outage, ...(window.until ? { settled: unsettled === undefined } : {}) };
 }
 
 // ── The run record (--json) ───────────────────────────────────────────────────
@@ -661,6 +698,12 @@ interface StepRecord {
 	/** Probes whose REST connection was refused and sent again (see probe()). */
 	refusedRetries: number;
 	path: PathRecord | null;
+	/** Windows that wait for the lab to be whole: whether it was by the deadline. A step that
+	 *  reports instead of failing (the reboot) keeps what it last saw in `observed.notWhole`. */
+	settled: boolean | null;
+	/** Why the step could not be measured (the run then fails): a probe gap over 1 s, or a lab
+	 *  that did not settle in time, with what it last looked like. null for a measured step. */
+	inconclusive: string | null;
 	/** What the lab reported after the step: MLAG states, bond members, partner IDs, uptimes. */
 	observed?: Record<string, unknown>;
 }
@@ -1050,12 +1093,19 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	observe({ partnerIds });
 
 	// MLAG connected on both switches and both host bonds whole: the lab is back to normal.
+	// labSeen keeps what the last check read, for a step that times out waiting on it.
+	let labSeen = "nothing read yet";
 	const labWhole = async () => {
+		labSeen = "MLAG state unreadable";
 		const states = await Promise.all([mlagState(lab.switch1), mlagState(lab.switch2)]);
+		labSeen = `MLAG ${states.map((s, i) => `switch${i + 1} ${JSON.stringify(s)}`).join(", ")}`;
 		if (!states.every(s => s["mlag-state"] === "connected")) return false;
 		const members = await Promise.all([bondMembers(lab.host1), bondMembers(lab.host2)]);
+		const bond = (rows: Row[]) => rows.map(m => `${m.port} ${m.flags ?? "?"} key ${m.key ?? "?"} partner ${m["partner-sys-id"] ?? "none"}`).join("; ");
+		labSeen += `; host1 bond ${bond(members[0] ?? [])}; host2 bond ${bond(members[1] ?? [])}`;
 		return members.every(bondWhole);
 	};
+	const untilWhole = { until: labWhole, explain: () => labSeen };
 
 	// One-way loss: one direction of the stream's cable drops every frame and both ends keep
 	// carrier (narrowin's cable-packet-loss at 100 %). Only LACP can notice. #339 measured
@@ -1069,7 +1119,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// (802.1AX sends at the slow 30 s rate to a defaulted partner; that this is the cause is
 	// inferred from the timing). Probing goes on until both bonds are whole and MLAG is
 	// connected, then 10 s more, with a 90 s deadline.
-	const oneWayCleared: Window = { minSeconds: 0, settleSeconds: 10, readyDeadlineSeconds: 90, until: labWhole, baseline: false };
+	const oneWayCleared: Window = { minSeconds: 0, settleSeconds: 10, readyDeadlineSeconds: 90, ...untilWhole, baseline: false };
 	path = await streamCables(lab);
 	const owTx = switchOf(path.tx);
 	const hostEnd = endsOf(path.tx).find(end => end.role === "host1");
@@ -1097,7 +1147,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	console.log(`    MLAG with the peer link down: switch1 "${described(split[0])}", switch2 "${described(split[1])}"`);
 	observe({ switch1Mlag: split[0] ?? null, switch2Mlag: split[1] ?? null });
 	steps.push(await measure(lab, "peer link back", "—", () => cable(lab, "peer", true),
-		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, until: labWhole, baseline: false }));
+		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, ...untilWhole, baseline: false }));
 	await connected();
 	await checkBonds(lab);
 
@@ -1140,7 +1190,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	await until("the lab to settle after a 1 s pause of switch1", labWhole, 120_000);
 	console.log(`  (the hang hits the primary, switch1: ${await crossing()})`);
 	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", () => timedHang(HANG_SECONDS * 1000),
-		{ minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, until: labWhole }));
+		{ minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, ...untilWhole }));
 	// The clock is read before the request: RouterOS samples its uptime after this point, so
 	// a slow reply cannot add its transit time to the time the guest is credited with running.
 	const ranSeconds = (performance.now() - hangClockStarted - pausedMs) / 1000;
@@ -1158,14 +1208,23 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// forum's CHR reports put its cost at 2 to 3 s. Probing goes on until MLAG has reconnected and
 	// both bonds are whole, then through the same 75 s observation period as power back, which
 	// covers mlag-init-delay.
+	// On 7.24.7 (two runs of two, #380) the rebooted primary rejoined MLAG but kept offering the
+	// hosts its own LACP system ID instead of the pair's, so their members to it never synced. That
+	// is RouterOS behavior, so the step reports a lab still not whole after 4 min and the run goes
+	// on to the power steps, whose power cycle has always restored the pair.
 	console.log(`  (the reboot hits the primary, switch1: ${await crossing()})`);
-	steps.push(await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
-		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
+	const rebooted = await measure(lab, "reboot of the primary", "≤ 4 s", () => reboot(lab, primary),
+		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false });
+	steps.push(rebooted);
 	const uptime = await uptimeOf(lab[primary]);
 	observe({ switch1UptimeAfter: uptime });
-	await connected();
-	await checkBonds(lab);
-	console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s); MLAG reconnected and both host bonds whole`);
+	if (rebooted.settled) {
+		await connected();
+		await checkBonds(lab);
+		console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s); MLAG reconnected and both host bonds whole`);
+	} else {
+		console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s), but the lab was not whole 4 min later: ${labSeen}`);
+	}
 
 	// Power loss: a power cut stops QEMU, and the far ends of its cables lose carrier, as on
 	// hardware (on a socket link they would otherwise keep link-ok).
@@ -1208,7 +1267,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		check(restarted, "switch1 is gone after its restart");
 		lab[primary] = restarted;
 		await setLinks(lab, farEnds, true);
-	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, until: labWhole }));
+	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole }));
 	const [r1, r2] = await connected();
 	await checkBonds(lab);
 	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
@@ -1227,7 +1286,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		const gap = `${(step.outage.longestGapMs / 1000).toFixed(1)} s`;
 		const limit = /\d/.test(step.reference) ? Number(step.reference.replace(/[^\d.]/g, "")) * 1000 : Number.POSITIVE_INFINITY;
 		const over = step.outage.longestGapMs > limit ? "  (over)" : "";
-		console.log(`  ${step.name.padEnd(40)} ${gap.padEnd(7)} ${step.reference}${over}${step.outage.recovered ? "" : "  (still down)"}`);
+		console.log(`  ${step.name.padEnd(40)} ${gap.padEnd(7)} ${step.reference}${over}${step.outage.recovered ? "" : "  (still down)"}${step.settled === false ? "  (lab not whole)" : ""}`);
 	}
 	if (captureDir) {
 		// One file per cable NIC per QEMU start: ten from boot, three more for each switch1 restart.

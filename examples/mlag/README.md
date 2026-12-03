@@ -39,7 +39,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | One-way loss, switch → host1, and back | the same on the switch's end of the cable the replies come back on |
 | Peer link down, peer link back | `link(…, "down")` on both ends of the peer link; every host cable stays up. Back: probing goes on until MLAG has reconnected and both host bonds are whole, then 30 s |
 | Hung primary | `pause()` (`quickchr pause`) for 20 s, then `continue()`: the guest stops and every cable keeps carrier. Probing goes on until MLAG is connected and both bonds are whole, then 15 s |
-| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back |
+| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole after 4 min is reported and the run goes on (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID, #380) |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
 
@@ -61,7 +61,8 @@ How each step is measured:
   over, and it must still hold when probing ends. 75 s is longer than the default
   `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 bridge reference, ending early
   once the peers have synchronized system IDs). No rejoin within 4 min of the restart and
-  carrier returning fails the step as inconclusive.
+  carrier returning fails the step as inconclusive. The reboot step reports that instead,
+  with the MLAG and bond state it last read, and the run goes on to the power steps.
 - **Coverage.** From one probe's request to the next probe's response may take at most 1 s
   (normally ~110 ms), on a monotonic clock. Otherwise an outage could have fit between them
   unseen, and the step is inconclusive and fails.
