@@ -525,6 +525,10 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let inconclusive: Inconclusive | undefined;
 	/** The deadline passed with the lab not whole, on a window that reports it (`mustSettle: false`). */
 	let unsettled: string | undefined;
+	/** The readiness wait ended with the lab whole (an `until` window only). */
+	let settledWhole = false;
+	/** Anything else that ended the step early (a fault or a probe that threw): recorded, then rethrown. */
+	let failure: unknown;
 	const now = () => performance.now();
 	const started = now();
 	const wallStarted = new Date();
@@ -589,7 +593,10 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 				else readyAt ??= now();
 				const at = now();
 				if (readyAt !== undefined && settled(readyAt, at) && settled(faultReturned, at) && at - started >= window.minSeconds * 1000) {
-					if (await poll()) finishedAt = now();
+					if (await poll()) {
+						finishedAt = now();
+						settledWhole = true;
+					}
 					else readyAt = undefined;
 				} else {
 					await Bun.sleep(1000);
@@ -598,8 +605,8 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		}
 		await pinger;
 	} catch (error) {
-		if (!(error instanceof Inconclusive)) throw error;
-		inconclusive = error;
+		if (error instanceof Inconclusive) inconclusive = error;
+		else failure = error;
 	} finally {
 		// Every exit stops and joins the pinger, so no probe outlives the step.
 		stop = true;
@@ -620,7 +627,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	refusedRetries = 0;
 	const after = window.baseline === false && outage.firstReplyAfterFaultMs !== undefined
 		? `, first reply ${(outage.firstReplyAfterFaultMs / 1000).toFixed(1)} s after ${window.change ?? "the restore"} was requested` : "";
-	const note = inconclusive ? " — inconclusive"
+	const note = failure !== undefined ? " — failed" : inconclusive ? " — inconclusive"
 		: unsettled !== undefined ? ` — the lab was not whole after ${window.readyDeadlineSeconds ?? 240} s`
 		: outage.recovered ? "" : " — still down at the end";
 	console.log(`  ${name.padEnd(40)} longest gap ${(outage.longestGapMs / 1000).toFixed(1)} s (${outage.lost}/${outage.sent} lost${after}${retried})${note}`);
@@ -635,7 +642,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		reference,
 		startedAt: wallStarted.toISOString(),
 		windowMs: first && last ? Math.round(last.returned - first.sent) : 0,
-		faultMs: Math.round((faultReturned ?? faultStarted) - faultStarted),
+		faultMs: Number.isFinite(faultStarted) ? Math.round((faultReturned ?? now()) - faultStarted) : 0,
 		sent: outage.sent,
 		lost: outage.lost,
 		longestGapMs: Math.round(outage.longestGapMs),
@@ -645,15 +652,17 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		firstReplyAfterFaultMs: outage.firstReplyAfterFaultMs === undefined ? null : Math.round(outage.firstReplyAfterFaultMs),
 		readyAfterFaultMs: window.until && readyAt !== undefined ? Math.round(readyAt - faultStarted) : null,
 		refusedRetries: retries,
-		path: pathAt(faultStarted),
+		path: pathAt(Number.isFinite(faultStarted) ? faultStarted : now()),
 		inconclusive: inconclusive?.message ?? null,
-		settled: window.until ? unsettled === undefined : null,
+		settled: window.until ? settledWhole : null,
+		error: failure === undefined ? null : failure instanceof Error ? failure.message : String(failure),
 		...(unsettled !== undefined ? { observed: { notWhole: unsettled } } : {}),
 	});
 	saveRecord();
+	if (failure !== undefined) throw failure;
 	if (inconclusive) throw inconclusive;
 	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
-	return { name, reference, outage, ...(window.until ? { settled: unsettled === undefined } : {}) };
+	return { name, reference, outage, ...(window.until ? { settled: settledWhole } : {}) };
 }
 
 // ── The run record (--json) ───────────────────────────────────────────────────
@@ -710,6 +719,9 @@ interface StepRecord {
 	/** Why the step could not be measured (the run then fails): a probe gap over 1 s, or a lab
 	 *  that did not settle in time, with what it last looked like. null for a measured step. */
 	inconclusive: string | null;
+	/** What ended the step early when it was not a measurement problem: a fault call or a probe
+	 *  that threw, or an interrupt. The run then fails with it. null for a step that finished. */
+	error: string | null;
 	/** What the lab reported after the step: MLAG states, bond members, partner IDs, uptimes. */
 	observed?: Record<string, unknown>;
 }

@@ -87,10 +87,15 @@ const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + IN
 if (!SKIP && 1_200_000 + INIT_DELAY_EXTRA_MS > LAB_CAP_MS) {
 	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 16m or less`);
 }
-// The harness owns the results file; mlag.ts takes the first --json, so a second one would win.
-if (!SKIP && OUTPUT_DIR && EXAMPLE_ARGS.includes("--json")) {
-	throw new Error("EXAMPLE_ARGS must not set --json: the harness writes the record to EXAMPLE_OUTPUT_DIR");
+// mlag.ts takes the first occurrence of an option, so EXAMPLE_ARGS can't follow the harness's
+// own. The build is the matrix leg's (QUICKCHR_TEST_TARGET) and the results file is the
+// harness's, so those are refused; a default the harness only chose (--socket-mode) is replaced.
+const RESERVED = ["--version", "--channel", ...(OUTPUT_DIR ? ["--json"] : [])];
+const reserved = !SKIP ? EXAMPLE_ARGS.filter(arg => RESERVED.includes(arg)) : [];
+if (reserved.length > 0) {
+	throw new Error(`EXAMPLE_ARGS must not set ${reserved.join(", ")}: the build comes from the leg's target and the record goes to EXAMPLE_OUTPUT_DIR`);
 }
+const OVERRIDABLE = ["--socket-mode"];
 
 interface Runnable {
 	name: string;
@@ -246,8 +251,14 @@ if (!SKIP && EXAMPLE_ARGS.length > 0 && !RUNNABLE.some((r) => r.takesArgs && wan
 /** The command line, with the lab options and the results file for an entry that takes them. */
 function commandOf(r: Runnable): string[] {
 	if (!r.takesArgs) return r.cmd;
+	// Drop a default option (and its value) that EXAMPLE_ARGS sets itself.
+	const cmd = [...r.cmd];
+	for (const option of OVERRIDABLE.filter(o => EXAMPLE_ARGS.includes(o))) {
+		const at = cmd.indexOf(option);
+		if (at >= 0) cmd.splice(at, 2);
+	}
 	const json = OUTPUT_DIR ? ["--json", resolve(OUTPUT_DIR, `${r.name}.json`)] : [];
-	return [...r.cmd, ...EXAMPLE_ARGS, ...json];
+	return [...cmd, ...EXAMPLE_ARGS, ...json];
 }
 
 // Live-stream when running under CI (or on demand locally). `new Response(…).text()`
