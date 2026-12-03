@@ -735,6 +735,7 @@ Inputs split into **platforms** (where), **targets** (which RouterOS), **modes**
 | `test-filter` | string | "" | Integration: comma-separated test file names — e.g. `"exec.test.ts,anchor.test.ts"`; empty = all files |
 | `tcg-smoke` | boolean | false | Bound the extended-budget platforms (macos-x86, windows-x86) to the smoke subset (`anchor.test.ts`, `receive-ports.test.ts`, `forward-cli.test.ts`) when `test-filter` is empty. Off = full suite everywhere. |
 | `example-filter` | string | "" | Examples: comma-separated example names — e.g. `"quickstart,rollback"`; empty = curated subset. A typo fails fast (the harness validates against known names). |
+| `example-args` | string | "" | Examples: options appended to the MLAG lab's command line (`mlag`, `mlag-ps1`; `EXAMPLE_ARGS` in the harness), split on whitespace. `{output}` stands for the leg's results directory, e.g. `--lacp-strict --capture {output}/pcap`. The lab writes its `--json` record there too; both go up as the `-results-` artifact. Set with no lab selected, the harness fails. See "MLAG sweep dispatches" below. |
 | `routeros-targets` | string | "" | Comma-separated RouterOS targets — channels (`stable`/`long-term`/`testing`/`development`) and/or pinned versions (`7.22.1`, `7.24beta2`). **Each target crosses with each platform** (matrix legs). Empty = stable. Feeds both integration and examples. |
 | `collect-metrics` | boolean | **true** (dispatch) | Push this run's boot/test timing to the `ci-data` branch. Default ON for dispatches — a run without recorded results is a wasted run. (`workflow_call` default is false; wrappers opt in explicitly.) |
 | `qemu-version` | string | "" | **Experiment lever, Linux only.** Build that upstream QEMU from source and put it first on `PATH` instead of the distro package. Empty = distro. See "Experiment levers" below. |
@@ -847,6 +848,30 @@ take hours. Red legs are the answer, not a problem with the run.
 
 **The examples smoke harness** (`test/integration/examples-smoke.test.ts`) runs a curated subset of runnable examples end-to-end — one representative per language *for the current OS* (`.ts` everywhere; `.sh`/`.py`-via-`uv` on POSIX; `.ps1` on Windows) — plus an intentional failure-path case that asserts teardown fires on error. `trial-license` is excluded (MikroTik rate-limits). Double-gated by `QUICKCHR_INTEGRATION` + `EXAMPLES_SMOKE` so the integration jobs don't pay for example boots; the `examples-smoke` job sets both via `bun run smoke:examples`.
 
+**MLAG sweep dispatches (#380).** One dispatch is one option variant across builds, and each
+target is a parallel KVM leg of about 10 minutes:
+
+```bash
+gh workflow run integration.yml --ref main -f platforms=linux-x86 \
+  -f run-integration=false -f example-filter=mlag \
+  -f routeros-targets=7.26beta7,7.26beta8 \
+  -f example-args="--lacp-strict"   # lacp-strict needs 7.26beta4+; --no-lacp-fallback 7.25+
+gh run download <run-id> -p 'integration-results-*'   # one mlag.json per leg
+```
+
+The harness gives the lab `--json $EXAMPLE_OUTPUT_DIR/mlag.json` (a step env set to
+`$RUNNER_TEMP/example-output`). Repeats are more dispatches; the record's `outcome` says
+whether a leg's lab finished, and a leg killed mid-run keeps the steps it measured.
+`--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by twice the
+difference, since the reboot and power-back steps each wait it out. Each selected lab's fault
+windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 16m; with
+both mlag and mlag-ps1 selected (one Windows job) it refuses any delay above the 1m default. `--version`,
+`--channel` (the leg's target) and `--json` (the harness's record) are refused in
+`example-args`; `--socket-mode` there replaces the harness's default transport. mlag.ts itself
+refuses an unknown, repeated or `--name=value` option before it boots, so a typo fails the leg
+instead of running the defaults; the smoke summary reports a harness that failed outside a test. A passing lab must leave a record with `outcome: "passed"` and no inconclusive
+step, or the smoke test fails.
+
 **Each matrix leg's planned pin** (`matrix.resolved`) is exported as
 `QUICKCHR_TEST_TARGET` and consumed by integration tests via
 `test/integration/image-target.ts` as `{ version }`. `matrix.target` remains the
@@ -952,6 +977,12 @@ a new tracked issue.
 - **Annotations**: `::warning title=Coverage::` annotations appear inline on the commit/PR
 - The `Enforce coverage thresholds` step has `continue-on-error: true` — it warns but
   never blocks merges.  To silence temporarily: dispatch with `min-funcs=0 min-lines=0`.
+
+### Example results (MLAG lab)
+- **Artifact** `<prefix>-results-<platform>-<target>` (30-day retention), only when the MLAG
+  lab ran: its `mlag.json` run record and any `--capture` pcaps (`example-args`). A separate
+  upload from the smoke logs, because on Windows `runner.temp` (D:) and the home directory (C:)
+  have no common ancestor.
 
 ### Integration test failures
 - **Artifact** (7-day retention) — one per job:

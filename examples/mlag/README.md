@@ -39,7 +39,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | One-way loss, switch → host1, and back | the same on the switch's end of the cable the replies come back on |
 | Peer link down, peer link back | `link(…, "down")` on both ends of the peer link; every host cable stays up. Back: probing goes on until MLAG has reconnected and both host bonds are whole, then 30 s |
 | Hung primary | `pause()` (`quickchr pause`) for 20 s, then `continue()`: the guest stops and every cable keeps carrier. Probing goes on until MLAG is connected and both bonds are whole, then 15 s |
-| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back |
+| Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole, or a stream still down, 4 min after switch1 answers again is reported and the run goes on (a lab whose state can't be read then fails as inconclusive) (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
 
@@ -61,7 +61,8 @@ How each step is measured:
   over, and it must still hold when probing ends. 75 s is longer than the default
   `mlag-init-delay` (1 min from reboot, per the RouterOS 7.25 bridge reference, ending early
   once the peers have synchronized system IDs). No rejoin within 4 min of the restart and
-  carrier returning fails the step as inconclusive.
+  carrier returning fails the step as inconclusive. The reboot step reports that instead,
+  with the MLAG and bond state it last read, and the run goes on to the power steps.
 - **Coverage.** From one probe's request to the next probe's response may take at most 1 s
   (normally ~110 ms), on a monotonic clock. Otherwise an outage could have fit between them
   unseen, and the step is inconclusive and fails.
@@ -131,7 +132,9 @@ bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (
 bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
 bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2: 1m to 1h, default 1m)
 bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
+bun run mlag.ts --json run.json       # the run as JSON: options, build, one record per step
 bun run mlag.ts --keep                # leave the lab running after a successful run
+# Each option once, its value as the next argument; anything else is refused before boot.
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
 sh mlag.sh
@@ -152,6 +155,18 @@ switch1's files run about 21 s behind until its QEMU restarts: align two ends on
 captured. Capture is from the guest's
 side of the NIC: with a one-way fault on the same NIC it shows what the guest sent, dropped or
 not, so read the far end to see what crossed.
+
+With `--json <file>`, the run is also written as one JSON document: the options, the build
+read back over REST, each machine's accelerator and boot time, and one record per step. A step
+record has the longest gap and the lost/sent probes, whether the stream recovered, the time
+from the fault to the first reply, how long the fault itself took (a reboot or power back is
+the boot), and, for steps that wait for MLAG and both bonds, the time from the fault until that
+held. It also has which of host1's cables the stream used at the last path probe before the
+step, with that probe's age, and what the lab reported after it (MLAG states, the bond member
+a switch saw, partner IDs, uptimes). The file is rewritten after every step and gets
+`"outcome": "passed"`, `"failed"` (with the error) or `"interrupted"` at the end, so a run that
+dies keeps what it measured. Times are milliseconds on the host's monotonic clock. A sweep
+across builds reads these files instead of the console text (#380).
 
 On Windows quickchr's named links are TCP pairs (`listen-connect`): a link's first machine
 listens and its second connects. With QEMU 8.0 or newer the connecting end retries, so the

@@ -120,6 +120,10 @@ on:
         type: string
         description: "Examples: comma-separated example names for the smoke harness (e.g. 'quickstart,rollback'). Empty = the curated subset."
         default: ""
+      example-args:
+        type: string
+        description: "Examples: options appended to the MLAG lab's command line (mlag, mlag-ps1), e.g. '--lacp-strict --capture {output}/pcap'. {output} is the results directory uploaded as the -results- artifact. Empty = the lab's defaults."
+        default: ""
       routeros-targets:
         type: string
         description: "Comma-separated RouterOS targets — channels (stable/long-term/testing/development) and/or pinned versions (7.22.1, 7.24beta2). Each combines with each platform. Empty = stable."
@@ -162,6 +166,9 @@ on:
         type: boolean
         default: false
       example-filter:
+        type: string
+        default: ""
+      example-args:
         type: string
         default: ""
       routeros-targets:
@@ -1457,6 +1464,8 @@ jobs:
     env:
       QUICKCHR_TEST_TARGET: ${{ matrix.resolved }}
       EXAMPLE_FILTER: ${{ inputs.example-filter }}
+      # Appended to the MLAG lab's command line by the harness (#380).
+      EXAMPLE_ARGS: ${{ inputs.example-args }}
       # See the integration job's env for why serial logging is on and
       # QUICKCHR_PRESERVE_ON_FAILURE is not.
       QUICKCHR_SERIAL_LOG: "1"
@@ -1625,12 +1634,20 @@ jobs:
 
       - name: Log platform
         run: |
+          set -eo pipefail
+          # The sweep's results are compared across runs, so each leg names its emulator. A
+          # missing binary is reported as such, not as an empty version.
+          qemu_bin=qemu-system-x86_64
+          [ "${{ matrix.arch }}" = "arm64" ] && qemu_bin=qemu-system-aarch64
+          qemu_version=$("$qemu_bin" --version | head -1) || qemu_version="$qemu_bin not found"
           {
             echo "### Examples smoke: ${{ matrix.label }} — target ${{ matrix.target }}"
             echo "- OS: $(uname -s 2>/dev/null || echo Windows) / ${{ runner.arch }}"
             echo "- Bun: $(bun --version)"
             echo "- RouterOS target: \`${QUICKCHR_TEST_TARGET:-stable (default)}\`"
             echo "- Example filter: \`${EXAMPLE_FILTER:-curated subset}\`"
+            echo "- Example args: \`${EXAMPLE_ARGS:-none}\`"
+            echo "- QEMU: $qemu_version"
             # This job can have its system emulator replaced by the qemu-version
             # lever too, so it has to state which QEMU it ran. Without this the
             # env marker set by the build step is invisible on this leg and a
@@ -1642,7 +1659,12 @@ jobs:
       # The harness (test/integration/examples-smoke.test.ts) picks the right
       # representatives for the current OS (.ts everywhere; .sh/.py on POSIX; .ps1
       # on Windows). `bun run` evaluates the VAR=val script prefix cross-platform.
+      # EXAMPLE_OUTPUT_DIR is a step env, not a job env: the runner context isn't available
+      # there. runner.temp is a native path on every OS, which bun on Windows needs.
       - name: Run examples smoke harness
+        id: smoke
+        env:
+          EXAMPLE_OUTPUT_DIR: ${{ runner.temp }}/example-output
         run: |
           set -eo pipefail
           bun run smoke:examples 2>&1 | tee "$HOME/smoke-output.txt"
@@ -1670,6 +1692,13 @@ jobs:
               echo "### ❌ Failing examples"
               echo '```'
               grep -E '\(fail\)' "$HOME/smoke-output.txt" | head -40
+              echo '```'
+            elif [ "${{ steps.smoke.outcome }}" != "success" ]; then
+              # Red with no failing test: the harness stopped before or between tests, such as
+              # an EXAMPLE_ARGS or EXAMPLE_FILTER it refused when it loaded.
+              echo "### ❌ The harness failed outside a test (step outcome: ${{ steps.smoke.outcome }})"
+              echo '```'
+              tail -20 "$HOME/smoke-output.txt"
               echo '```'
             else
               echo "✅ examples smoke passed"
@@ -1706,6 +1735,18 @@ jobs:
             ~/AppData/Local/quickchr/boot-log.ndjson
             ~/AppData/Local/quickchr/failures/*.json
           retention-days: 7
+
+      # The MLAG lab's run record (--json) and any --capture pcaps (#380). A separate artifact:
+      # on Windows runner.temp is on D: and the home directory on C:, and upload-artifact needs
+      # one common ancestor. Nothing is written there unless the lab ran, hence `ignore`.
+      - name: Upload example results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-prefix || 'integration' }}-results-${{ matrix.id }}-${{ matrix.target }}
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/example-output/
+          retention-days: 30
 
   # ── PowerShell lint ──────────────────────────────────────────────────────────
   # Static-analyze the example .ps1 mirrors whenever examples run. Reuses the
