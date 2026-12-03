@@ -13,6 +13,7 @@
 		".claude/**",
 		"**/*.svg",
 		"test/lab/download-origin/results/*.json",
+		"test/lab/mlag-sweep/runs/**",
 		"examples/*/evidence/**"
 	],
 	"useGitignore": true,

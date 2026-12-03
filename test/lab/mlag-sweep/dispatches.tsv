@@ -1,0 +1,16 @@
+round	variant	targets	example_args	run_url
+1	defaults	7.24.7,7.25.2,7.26beta7,7.26beta8	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036863539
+1	lacp-strict	7.26beta7,7.26beta8	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036872830
+1	no-lacp-fallback	7.25.2,7.26beta7,7.26beta8	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036881360
+1	init-delay-1m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036890058
+1	init-delay-5m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 5m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036899391
+2	defaults	7.24.7,7.25.2,7.26beta7,7.26beta8	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036908514
+2	lacp-strict	7.26beta7,7.26beta8	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036918242
+2	no-lacp-fallback	7.25.2,7.26beta7,7.26beta8	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036928760
+2	init-delay-1m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036938522
+2	init-delay-5m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 5m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036949168
+3	defaults	7.24.7,7.25.2,7.26beta7,7.26beta8	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036960466
+3	lacp-strict	7.26beta7,7.26beta8	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036970231
+3	no-lacp-fallback	7.25.2,7.26beta7,7.26beta8	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036980688
+3	init-delay-1m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 1m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47036990466
+3	init-delay-5m	7.25.2,7.26beta7,7.26beta8	--mlag-init-delay 5m --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47037000728

@@ -360,6 +360,9 @@ As an external consumer:
 - [`test/lab/mlag-approaches/REPORT.md`](../../test/lab/mlag-approaches/REPORT.md) — this lab
   on 7.24.7 through 7.26beta8, compared with the containerlab suite and the forum's MLAG
   research (#343).
+- [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md) — three runs per
+  cell on the same builds and four option variants, from CI (#380): on 7.24.7 a reboot of the
+  primary left the pair broken in 5 of 8 runs.
 - [`../cmr/`](../cmr/) — another four-CHR socket-link lab (OSPF and CMR).
 - [`../COVERAGE.md`](../COVERAGE.md) — which capability each example grounds.
 - [MikroTik MLAG manual](https://manual.mikrotik.com/docs/high-availability-solutions/multi-chassis-link-aggregation-group/)
