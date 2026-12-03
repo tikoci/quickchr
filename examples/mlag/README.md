@@ -221,7 +221,7 @@ The faults are all on pair A, with host1 pinging host2 every 100 ms as in the si
 | Reboot of pair A's primary | `/system/reboot` of switch-a1: carrier kept on every cable (Finding 2's case) |
 | Power loss on pair A's primary | `pause()` switch-a1, then `link(…, "down")` on the far end of each of its cables; held 15 s |
 | Power back on pair A's primary | `reset()` switch-a1 (an in-place cold boot, #375), then the far ends get carrier back |
-| Reboot of pair A's secondary | `/system/reboot` of switch-a2 |
+| Reboot of pair A's secondary | `/system/reboot` of switch-a2. The last fault: the run fails unless the lab is whole and host1 reaches host2 again |
 
 **The power cut is different from the single pair's.** The four-CHR lab cuts power with
 `stop()` and restores it with `start()`: a new QEMU process. Here the guest is paused and
@@ -235,9 +235,9 @@ it doesn't cross costs it nothing. So host1 gets three more sources, `alt1` to `
 macvlan interfaces on its bond whose MACs differ from the bond's in the last byte, with `10.0.10.4` to
 `10.0.10.6`. Pinging host2 from one changes the hash at host1 (requests) and at host2
 (replies). Before each fault the script probes the sources in turn (host1's and the four
-switches' byte counters across a 1400-byte ping burst) and pings from the first whose requests
-and replies both cross the switch it is about to fault, and so cross that switch's inter-pair
-leg. One extra source was not enough: RouterOS's hash is not a plain XOR of the MACs' last
+switches' byte counters across a 1400-byte ping burst). It pings from the first source whose
+requests and replies both cross the switch it is about to fault, and both cross that switch's
+inter-pair leg. One extra source was not enough: RouterOS's hash is not a plain XOR of the MACs' last
 bytes, and in about a third of the first CI runs both sources took the same switch. The step's
 record has the path; when no source crosses it, the step says so.
 
@@ -245,7 +245,7 @@ record has the path; when no source crosses it, the step says so.
 `inter-pair` bond is read once a second, and the step reports when it was out of the bond (not
 collecting and distributing), from the start of the fault: sirbryan's "each core leg of bond
 109 was down about 90 s per office-switch reboot" (274744 #32), seen from the far pair. A
-switch that is rebooting or paused can't be read; that time is reported as unreadable.
+switch that is rebooting or paused can't be read; that time is reported as unreadable and never counted as out.
 
 The `--json` record keeps, per step, the stream's path including the inter-pair leg each way
 (`path.legs`), and each switch's leg in `observed.legs`. `--flood` and `--capture` work as in
@@ -272,7 +272,7 @@ counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8.
 | Reboot of the primary | **6.8–17.2 s** | 2.1–2.9 s | 2.4–3.2 s |
 | Reboot of the secondary | **6.8–11.5 s** | 2.3–3.1 s | not run |
 | Power loss on the primary | 0.0–0.5 s | 0.0–0.5 s | 0.0–0.5 s |
-| Power back | 2.5–2.7 s | 0.0–0.4 s | 0.0–0.5 s |
+| Power back | 2.5–2.7 s | 0.2–0.4 s | 0.0–0.5 s |
 
 - In the hang, the far pair's switch-b1 kept sending host2's replies down its leg into the
   paused switch-a1, though it showed that leg out of its bond. That is narrowin's Finding 2.

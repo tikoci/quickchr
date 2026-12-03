@@ -67,24 +67,33 @@ const EXAMPLE_ARGS = (process.env.EXAMPLE_ARGS ?? "").split(/\s+/).filter(Boolea
 	return arg.replaceAll("{output}", OUTPUT_DIR);
 });
 /**
- * The lab's reboot and power-back steps each observe for mlag-init-delay plus 15 s, so a delay
- * past the 1 min default lengthens the run by twice the difference.
+ * `--two-pair` (#345) runs the lab's six-CHR layout: nine boots (six, two reboots and an in-place
+ * power cycle) instead of six, three observation windows instead of two, and its own progress
+ * lines.
+ */
+const TWO_PAIR = EXAMPLE_ARGS.includes("--two-pair");
+/**
+ * The lab's observation windows (single pair: the reboot and power back; two pairs: both
+ * reboots and power back) each last mlag-init-delay plus 15 s, so a delay past the 1 min
+ * default lengthens the run by that many times the difference.
  */
 const INIT_DELAY_EXTRA_MS = (() => {
 	const value = EXAMPLE_ARGS[EXAMPLE_ARGS.indexOf("--mlag-init-delay") + 1];
 	if (!EXAMPLE_ARGS.includes("--mlag-init-delay") || !value) return 0;
 	const [, n, unit] = value.match(/^(\d+)(s|m|h)?$/) ?? [];
 	const seconds = Number(n) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
-	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 2000 : 0;
+	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 1000 * (TWO_PAIR ? 3 : 2) : 0;
 })();
 /** Under integration.yml's 60 min job budget, so a slow leg fails as a test with forensics. */
 const LAB_CAP_MS = 50 * 60_000;
-/**
- * `--two-pair` (#345) runs the lab's six-CHR layout: nine boots (six, two reboots and an in-place
- * power cycle) instead of six, and its own progress lines.
- */
-const TWO_PAIR = EXAMPLE_ARGS.includes("--two-pair");
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: TWO_PAIR ? 9 : 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), LAB_CAP_MS);
+/** The lab's own steps without boots: about 20 min at the default delay, plus a longer delay's windows. */
+const LAB_WORK_MS = 1_200_000 + INIT_DELAY_EXTRA_MS;
+// A delay whose windows alone outlast the cap can't finish on any platform: refuse it up front
+// instead of timing out 50 minutes in.
+if (!SKIP && LAB_WORK_MS > LAB_CAP_MS) {
+	throw new Error(`EXAMPLE_ARGS ${EXAMPLE_ARGS.join(" ")}: the lab's steps alone need about ${Math.ceil(LAB_WORK_MS / 60_000)} min, past the ${LAB_CAP_MS / 60_000} min cap under integration.yml's job budget; use a shorter --mlag-init-delay`);
+}
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: TWO_PAIR ? 9 : 6, extraMs: LAB_WORK_MS }), LAB_CAP_MS);
 /** Lines only a working run prints, in the order the lab prints them. */
 const LAB_MARKERS = TWO_PAIR
 	? ["✓ booted RouterOS ", "MLAG connected on both pairs", "✓ switch-a1 rebooted", "LACP partner ID after power back", "✓ switch-a2 rebooted", "✓ MLAG/LACP lab complete"]

@@ -5,23 +5,30 @@
  *   bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs
  *
  * Reads every `<run-id>/<build>.json` under the directory and prints markdown. Cells are
- * "median (min–max) n"; `k*` counts runs still down when the step ended, `k†` runs whose lab
- * was not whole at the step's 4 min deadline.
+ * "median (min–max) n"; `k*` counts runs still down (gap) or still out (legs) when the step
+ * ended, `k†` runs whose lab was not whole at the step's 4 min deadline.
  *
- * Every fault is on pair A, and the lab aims the stream through the faulted switch first (from
- * host1's bond or from its second source), so both directions cross the inter-pair leg at that
- * switch. A step whose stream did not cross it is counted apart.
+ * Every fault is on pair A, and the lab aims the stream through the faulted switch first, so
+ * both directions cross the inter-pair leg at that switch. Each step is classed by its path
+ * record: "crossed" when host1's cables and both inter-pair legs put the stream through the
+ * faulted switch; "not crossed" when the record says otherwise; "unknown" when a probe failed
+ * or the record is stale (older than 60 s: after a broken reboot the path is not probed again).
+ * Power back reuses the power cut's path (nothing can be probed while the switch is off).
+ *
+ * Only the far pair's legs are tabulated: they were readable throughout. The faulted switch's
+ * own leg can't be read while it reboots or is paused, so its out time is not measured.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-interface Legs { [role: string]: { to: string; out: [number, number | null][]; outSeconds: number | null; unreadableSeconds: number; partners: string[] } }
+/** `out` entries: [start, end or null, what ended it] (the third element since PR #389's review). */
+interface Legs { [role: string]: { to: string; out: [number, number | null, string?][]; outSeconds: number | null; unreadableSeconds: number; partners: string[] } }
 interface Step {
 	name: string;
 	longestGapMs: number;
 	recovered: boolean;
 	settled?: boolean | null;
-	path: { txSwitch?: string; rxSwitch?: string } | null;
+	path: { txSwitch?: string; rxSwitch?: string; ageMs?: number; error?: string; legs?: { requests?: string; replies?: string; error?: string } } | null;
 	observed?: { legs?: Legs };
 }
 interface Run {
@@ -67,8 +74,18 @@ const STEPS: [prefix: string, label: string, faulted: string][] = [
 	["power back on pair A's primary", "power back on the primary", "switch-a1"],
 	["reboot of pair A's secondary", "reboot of the secondary", "switch-a2"],
 ];
-/** The far pair's end of the leg at the faulted switch, and that switch's own end. */
+/** The far pair's end of the leg at the faulted switch, and the leg itself. */
 const FAR: Record<string, string> = { "switch-a1": "switch-b1", "switch-a2": "switch-b2" };
+const LEG: Record<string, string> = { "switch-a1": "ab1", "switch-a2": "ab2" };
+const STALE_MS = 60_000;
+
+type Crossing = "crossed" | "not crossed" | "unknown";
+function crossing(s: Step, faulted: string): Crossing {
+	const p = s.path;
+	if (!p || p.error || !p.txSwitch || !p.rxSwitch || !p.legs || p.legs.error || (p.ageMs ?? 0) > STALE_MS) return "unknown";
+	const leg = LEG[faulted];
+	return p.txSwitch === faulted && p.rxSwitch === faulted && p.legs.requests === leg && p.legs.replies === leg ? "crossed" : "not crossed";
+}
 
 const groups = new Map<string, Run[]>();
 for (const { run } of runs) {
@@ -90,20 +107,30 @@ const table = (title: string, value: (s: Step, faulted: string) => { ms: number 
 	for (const key of keys) {
 		const [v, b] = key.split("|");
 		const cells = STEPS.map(([prefix, , faulted]) => {
-			const crossed: number[] = [], other: number[] = [];
-			let marks = "";
+			const by: Record<Crossing, { values: number[]; marks: string }> = {
+				crossed: { values: [], marks: "" }, "not crossed": { values: [], marks: "" }, unknown: { values: [], marks: "" },
+			};
 			for (const run of groups.get(key) ?? []) {
+				// Power back has no path of its own: the power cut's, which aimed at the same switch.
 				const s = run.steps.find(x => x.name.startsWith(prefix));
-				if (!s) continue;
+				const pathStep = prefix.startsWith("power back") ? run.steps.find(x => x.name.startsWith("power loss")) : s;
+				if (!s || !pathStep) continue;
 				const got = value(s, faulted);
-				if (!got || got.ms === null) continue;
-				const through = s.path?.txSwitch === faulted && s.path?.rxSwitch === faulted;
-				(through || prefix.startsWith("power back") ? crossed : other).push(got.ms);
-				marks += got.mark ?? "";
+				if (!got) continue;
+				const group = by[crossing(pathStep, faulted)];
+				if (got.ms !== null) group.values.push(got.ms);
+				group.marks += got.mark ?? "";
 			}
-			const counted = (ch: string) => [...marks].filter(c => c === ch).length;
-			const tail = `${counted("*") ? ` ${counted("*")}*` : ""}${counted("†") ? ` ${counted("†")}†` : ""}`;
-			return cell(crossed, tail) + (other.length ? `; not crossed ${cell(other)}` : "");
+			const part = ({ values, marks }: { values: number[]; marks: string }) => {
+				const counted = (ch: string) => [...marks].filter(c => c === ch).length;
+				const tail = `${counted("*") ? ` ${counted("*")}*` : ""}${counted("†") ? ` ${counted("†")}†` : ""}`;
+				return values.length ? cell(values, tail) : marks ? `—${tail}` : "—";
+			};
+			const empty = (g: { values: number[]; marks: string }) => g.values.length === 0 && !g.marks;
+			return [
+				part(by.crossed),
+				...(["not crossed", "unknown"] as const).filter(k => !empty(by[k])).map(k => `${k} ${part(by[k])}`),
+			].join("; ");
 		});
 		console.log(`| ${v} | ${b} | ${cells.join(" | ")} |`);
 	}
@@ -114,11 +141,12 @@ const table = (title: string, value: (s: Step, faulted: string) => { ms: number 
  * power cut, so it counts from the reset to the leg's return instead: the end of the interval
  * that was open at the start.
  */
-function legValue(s: Step, leg: Legs[string]): { ms: number; mark: string } {
+function legValue(s: Step, leg: Legs[string]): { ms: number | null; mark: string } {
 	const open = leg.out.some(([, end]) => end === null) ? "*" : "";
 	if (s.name.startsWith("power back")) {
 		const first = leg.out.find(([start]) => start <= 0);
-		if (first) return { ms: Math.max(0, first[1] ?? 0) * 1000, mark: open };
+		// Never back by the end of the step: no return time was observed, so no value.
+		if (first) return first[1] === null ? { ms: null, mark: "*" } : { ms: Math.max(0, first[1]) * 1000, mark: open };
 	}
 	return { ms: (leg.outSeconds ?? 0) * 1000, mark: open };
 }
@@ -131,8 +159,4 @@ table("The far pair's leg out of its inter-pair bond, s (switch-b1 for primary f
 	const leg = s.observed?.legs?.[FAR[faulted] as string];
 	return leg ? legValue(s, leg) : null;
 });
-table("The faulted switch's own leg out of its inter-pair bond, s (while readable)", (s, faulted) => {
-	const leg = s.observed?.legs?.[faulted];
-	return leg ? legValue(s, leg) : null;
-});
-console.log("\n`*` in the leg tables: still out when the step ended. Power back counts from the reset to the leg's return (the leg was already out since the power cut).");
+console.log("\n`*` in the leg table: still out when the step ended (power loss: the switch is still off). Power back counts from the reset to the leg's return (the leg was already out since the power cut); a leg not back by the end has no value, only its `*`.");

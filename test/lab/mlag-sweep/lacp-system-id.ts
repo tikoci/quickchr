@@ -85,7 +85,8 @@ const CASES: Record<string, (n: number) => string[]> = {
 	],
 };
 
-interface Reading { case: string; build: string; partners: string[]; flags: string[]; whole: boolean; staticOnWire: boolean; switchBonds: Row[] }
+/** `staticOnWire` is null when host1's bond never aggregated: no verdict, not a "no". */
+interface Reading { case: string; build: string; switch2Build: string; partners: string[]; flags: string[]; whole: boolean; staticOnWire: boolean | null; switchBonds: Row[] }
 const readings: Reading[] = [];
 
 async function read(lab: Record<Role, ChrInstance>, label: string): Promise<void> {
@@ -97,19 +98,22 @@ async function read(lab: Record<Role, ChrInstance>, label: string): Promise<void
 		const inBond = (m: Row) => (m.flags ?? "").includes("C") && (m.flags ?? "").includes("D");
 		return members.length === 2 && members.every(inBond) && members[0]?.["partner-sys-id"] === members[1]?.["partner-sys-id"];
 	}, 60_000);
-	const build = rows(await lab.switch1.rest("/system/resource"))[0]?.version ?? "?";
+	const [build = "?", switch2Build = "?"] = await Promise.all((["switch1", "switch2"] as const).map(async r =>
+		rows(await lab[r].rest("/system/resource"))[0]?.version ?? "?"));
 	const switchBonds = await Promise.all((["switch1", "switch2"] as const).map(async r =>
 		rows(await lab[r].rest("/interface/bonding"))[0] ?? {}));
 	const partners = members.map(m => m["partner-sys-id"] ?? "none");
 	const reading: Reading = {
-		case: label, build, partners, flags: members.map(m => m.flags ?? "?"), whole,
-		staticOnWire: partners.length === 2 && partners.every(p => p.toUpperCase() === STATIC_ID),
+		case: label, build, switch2Build, partners, flags: members.map(m => m.flags ?? "?"), whole,
+		staticOnWire: whole ? partners.every(p => p.toUpperCase() === STATIC_ID) : null,
 		switchBonds: switchBonds.map(b => ({ name: b.name ?? "", "mac-address": b["mac-address"] ?? "", "lacp-system-id": b["lacp-system-id"] ?? "" })),
 	};
 	readings.push(reading);
-	console.log(`  ${label.padEnd(24)} ${build.padEnd(20)} host1 sees ${partners.join(" / ")}${whole ? "" : " (bond not whole)"} → static ID on the wire: ${reading.staticOnWire ? "yes" : "no"}`
+	console.log(`  ${label.padEnd(24)} ${build.padEnd(20)} host1 sees ${partners.join(" / ")}${whole ? "" : " (bond not whole)"} → static ID on the wire: ${reading.staticOnWire === null ? "no verdict" : reading.staticOnWire ? "yes" : "no"}`
 		+ `   [switch bond MACs ${reading.switchBonds.map(b => b["mac-address"]).join(", ")}; lacp-system-id ${reading.switchBonds.map(b => b["lacp-system-id"] || "-").join(", ")}]`);
 	if (jsonFile) writeFileSync(jsonFile, `${JSON.stringify({ version, upgrade: upgrade ?? null, staticId: STATIC_ID, readings }, null, 2)}\n`);
+	check(build === switch2Build, `${label}: the switches run different builds (${build}, ${switch2Build})`);
+	check(whole, `${label}: host1's bond did not aggregate within 60 s, so the case has no verdict`);
 }
 
 async function configure(lab: Record<Role, ChrInstance>, name: string): Promise<void> {
@@ -120,12 +124,12 @@ async function configure(lab: Record<Role, ChrInstance>, name: string): Promise<
 	}
 }
 
-async function mlagConnected(lab: Record<Role, ChrInstance>): Promise<boolean> {
-	return until("MLAG to connect", async () => {
+async function mlagConnected(lab: Record<Role, ChrInstance>): Promise<void> {
+	check(await until("MLAG to connect", async () => {
 		const s = await Promise.all((["switch1", "switch2"] as const).map(async r =>
 			rows(await lab[r].rest("/interface/bridge/monitor", { method: "POST", body: JSON.stringify({ numbers: "bridge", once: "yes" }) }))[0]?.["mlag-state"]));
 		return s.every(x => x === "connected");
-	}, 120_000);
+	}, 120_000), "MLAG did not connect within 120 s");
 }
 
 const uptime = async (chr: ChrInstance) => {
@@ -137,19 +141,33 @@ const uptime = async (chr: ChrInstance) => {
 
 async function upgradeInPlace(chr: ChrInstance, to: string): Promise<void> {
 	const before = await uptime(chr);
+	const from = rows(await chr.rest("/system/resource"))[0]?.version ?? "?";
 	await run(chr, `/system/package/update/set channel=${to}`);
 	await run(chr, "/system/package/update/check-for-updates once");
 	console.log(`  ${chr.name}: upgrading to the ${to} channel's build`);
 	await run(chr, ":execute {/system/package/update/install}");
 	// Download, then reboot: wait for a lower uptime.
 	check(await until(`${chr.name} to come back upgraded`, async () => await uptime(chr) < before, 600_000), `${chr.name} did not come back`);
+	const now = rows(await chr.rest("/system/resource"))[0]?.version ?? "?";
+	check(now !== from, `${chr.name} came back on ${now}, not upgraded`);
+	console.log(`  ${chr.name}: ${from} → ${now}`);
 }
 
 if (import.meta.main) {
 	await runExample(async track => {
 		const prefix = exampleMachineName("mlag-system-id");
 		const lab = {} as Record<Role, ChrInstance>;
-		const booted = await Promise.all((Object.keys(CABLES) as Role[]).map(role => QuickCHR.start({
+		// An interrupt removes what has booted by name; runExample's teardown covers the rest.
+		const names = (Object.keys(CABLES) as Role[]).map(role => `${prefix}-${role}`);
+		for (const signal of ["SIGINT", "SIGTERM"] as const) {
+			process.once(signal, async () => {
+				for (const name of names) await QuickCHR.get(name)?.remove().catch(() => undefined);
+				process.exit(130);
+			});
+		}
+		// allSettled: a failed boot must not end the run while another is still booting, or that
+		// one would register after the teardown and be left behind.
+		const booted = await Promise.allSettled((Object.keys(CABLES) as Role[]).map(role => QuickCHR.start({
 			name: `${prefix}-${role}`,
 			version,
 			secureLogin: true,
@@ -157,7 +175,8 @@ if (import.meta.main) {
 			mem: 256,
 			networks: ["user", ...CABLES[role].map(c => ({ type: "socket", name: `${prefix}-${c}`, speed: 10000, duplex: "full" }) as NetworkInput)],
 		}).then(chr => { track(chr); lab[role] = chr; return chr; })));
-		check(booted.length === 3, "boot failed");
+		const failed = booted.filter(b => b.status === "rejected");
+		check(failed.length === 0, `boot failed: ${failed.map(b => String((b as PromiseRejectedResult).reason)).join("; ")}`);
 		await run(lab.host1, "/interface/bonding/add name=bond0 mode=802.3ad slaves=ether2,ether3 lacp-rate=1sec");
 		console.log(`static ID ${STATIC_ID}; booted ${version}`);
 		if (upgrade) {

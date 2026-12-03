@@ -1514,9 +1514,13 @@ function legsWhole(members: (Row | undefined)[]): boolean {
 interface LegSummary {
 	/** The far switch on that leg (the cable's other end). */
 	to: Role;
-	/** Each stretch the member was seen out of the bond: [first sample out, first sample back in, or null]. */
-	out: [number, number | null][];
-	/** Seconds out in all, to the 1 s sampling; null when it was never out. */
+	/**
+	 * Each stretch the member was seen out of the bond: [first reading out, the reading that ended
+	 * it, or null if none did, and what that reading was]. A stretch that ends "unreadable" says
+	 * only that the member was out when last read: what it did after that wasn't seen.
+	 */
+	out: [number, number | null, "in" | "unreadable" | null][];
+	/** Seconds seen out, to the 1 s sampling: only between two readings, never across an unreadable one; null when it was never out. */
 	outSeconds: number | null;
 	/** Seconds the member could not be read (that switch rebooting, paused or busy). */
 	unreadableSeconds: number;
@@ -1538,7 +1542,7 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 		const samples: { at: number; in: boolean | null; partner: string | null }[] = [];
 		traces.set(role, samples);
 		while (running) {
-			const at = performance.now();
+			const started = performance.now();
 			let state: boolean | null = null;
 			let partner: string | null = null;
 			try {
@@ -1548,8 +1552,10 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 			} catch {
 				state = null;
 			}
-			samples.push({ at, in: state, partner });
-			const wait = 1000 - (performance.now() - at);
+			// Stamped when the answer came: a read that retried through a reboot describes the
+			// member as it is now, not as it was when the read started.
+			samples.push({ at: performance.now(), in: state, partner });
+			const wait = 1000 - (performance.now() - started);
 			if (wait > 0 && running) await Bun.sleep(wait);
 		}
 	});
@@ -1564,22 +1570,26 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 			for (const [role, samples] of traces) {
 				const leg = cablesOf(role)[1] as string;
 				const to = endsOf(leg).find(end => end.role !== role)?.role ?? role;
-				const out: [number, number | null][] = [];
+				const out: LegSummary["out"] = [];
 				let unreadable = 0;
+				let seenOut = 0;
 				for (const [i, sample] of samples.entries()) {
 					const t = Math.round((sample.at - start) / 100) / 10;
 					const next = samples[i + 1];
 					if (sample.in === null) unreadable += next ? (next.at - sample.at) / 1000 : 0;
+					// Out time counts only between two readings that both saw it.
+					if (sample.in === false && next && next.in !== null) seenOut += (next.at - sample.at) / 1000;
 					const open = out.at(-1);
-					if (sample.in === false && (!open || open[1] !== null)) out.push([t, null]);
-					if (sample.in === true && open && open[1] === null) open[1] = t;
+					if (sample.in === false && (!open || open[1] !== null)) out.push([t, null, null]);
+					if (sample.in !== false && open && open[1] === null) {
+						open[1] = t;
+						open[2] = sample.in === null ? "unreadable" : "in";
+					}
 				}
-				const last = samples.at(-1);
-				const end = last ? Math.round((last.at - start) / 100) / 10 : 0;
 				summaries[role] = {
 					to,
 					out,
-					outSeconds: out.length === 0 ? null : Math.round(out.reduce((sum, [a, b]) => sum + ((b ?? end) - a), 0) * 10) / 10,
+					outSeconds: out.length === 0 ? null : Math.round(seenOut * 10) / 10,
 					unreadableSeconds: Math.round(unreadable * 10) / 10,
 					partners: [...new Set(samples.filter(s => s.in && s.partner).map(s => s.partner as string))],
 				};
@@ -1592,7 +1602,7 @@ function watchLegs(lab: Lab): { onFault: (at: number) => void; stop: () => Promi
 /** One line per switch: when its inter-pair member was out of the bond. */
 function describeLegs(legs: Partial<Record<Role, LegSummary>>): string[] {
 	return Object.entries(legs).map(([role, leg]) => {
-		const stretches = leg.out.map(([a, b]) => `${a.toFixed(1)}–${b === null ? "end" : `${b.toFixed(1)} s`}`).join(", ");
+		const stretches = leg.out.map(([a, b, how]) => `${a.toFixed(1)}–${b === null ? "end" : `${b.toFixed(1)} s${how === "unreadable" ? " (then unreadable)" : ""}`}`).join(", ");
 		const unreadable = leg.unreadableSeconds > 0 ? ` (unreadable ${leg.unreadableSeconds.toFixed(0)} s)` : "";
 		return `${role}'s leg to ${leg.to}: ${leg.outSeconds === null ? "stayed in the bond" : `out ${stretches} (${leg.outSeconds.toFixed(1)} s)`}${unreadable}`;
 	});
@@ -1713,16 +1723,19 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 
 	/**
 	 * Aim the stream at `role`: ping host2 from host1's bond or from an `altN`, whichever sends the
-	 * requests toward `role` and gets the replies back from it, so the fault is on the stream's
-	 * path (both directions then cross the inter-pair leg at `role`). When none does, the
+	 * requests toward `role`, gets the replies back from it, and crosses the inter-pair leg at
+	 * `role` both ways, as both probes measured them. When none does (or a probe failed), the
 	 * stream stays on the last source tried and the step's path record says where it went.
 	 */
 	const aimAt = async (role: Role): Promise<string> => {
 		const tried: string[] = [];
+		const leg = cablesOf(role)[1];
 		for (const [label, from] of [["host1's bond", ""], ...ALTS.map(alt => [alt.name, alt.ping] as const)]) {
 			PING_FROM = from;
 			const description = await describePath();
-			if (lastPath?.txSwitch === role && lastPath.rxSwitch === role) return `pinging from ${label}, through ${role}: ${description}`;
+			const legs = lastPath?.legs;
+			const crossesLeg = !!legs && !("error" in legs) && legs.requests === leg && legs.replies === leg;
+			if (lastPath?.txSwitch === role && lastPath.rxSwitch === role && crossesLeg) return `pinging from ${label}, through ${role}: ${description}`;
 			tried.push(`${label}: ${description}`);
 		}
 		return `no source takes the stream through ${role} (${tried.join("; ")})`;
@@ -1779,10 +1792,11 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 	console.log(`  (${primaryBroken ? "after a broken reboot the path is not probed" : await aimAt(primary)})`);
 	const farEnds = cablesOf(primary).flatMap(name => endsOf(name).filter(end => end.role !== primary));
 	const idsBeforeLoss = { hosts: await partnerIdsNow(lab), pairs: await interPairIds() };
-	steps.push(await watched("power loss on pair A's primary", async () => {
+	const powerLoss = await watched("power loss on pair A's primary", async () => {
 		await hang(lab, primary);
 		await setLinks(lab, farEnds, false);
-	}, { minSeconds: 15, settleSeconds: 5, mustRecover: false, ...(primaryBroken ? { baseline: false, change: "the power cut" } : {}) }));
+	}, { minSeconds: 15, settleSeconds: 5, mustRecover: false, ...(primaryBroken ? { baseline: false, change: "the power cut" } : {}) });
+	steps.push(powerLoss);
 	const survivor = await mlagState(lab[secondary]);
 	observe({ survivorMlag: survivor });
 	const idsAfterLoss = { hosts: await partnerIdsNow(lab), pairs: await interPairIds() };
@@ -1793,11 +1807,14 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 	// Power back: reset() cold-boots RouterOS in the same QEMU (its sockets stay up) and returns
 	// once it answers REST; then the far ends get carrier back, as when the single pair's restart
 	// returns. Probed until the lab is whole, then through the init-delay observation period.
+	// The power cut may have left the stream down (it is reported, not failed), and then the
+	// reset that can restore it must not wait for a lead-in the stream can't answer.
 	steps.push(await watched("power back on pair A's primary", async () => {
 		checkInterrupted();
 		await tracked<unknown>(cliMode ? cli(["reset", lab[primary].name]) : lab[primary].reset());
 		await setLinks(lab, farEnds, true);
-	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole }));
+	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole,
+		...(powerLoss.outage.recovered ? {} : { baseline: false, change: "the reset" }) }));
 	await connected();
 	await checkBonds(lab);
 	const idsAfterBack = await partnerIdsNow(lab);
@@ -1811,9 +1828,15 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false });
 	steps.push(rebootedSecondary);
 	observe({ uptimeAfter: await uptimeOf(lab[secondary]) });
-	console.log(!rebootedSecondary.settled || !rebootedSecondary.outage.recovered
-		? `✓ switch-a2 rebooted, but ${rebootedSecondary.settled ? "host1 could not reach host2 at the end of the step" : `the lab was not whole 4 min later: ${labSeen}`}`
-		: "✓ switch-a2 rebooted; both pairs connected and every bond whole");
+	// The last fault: nothing after it would restore a lab it left broken, so the run ends
+	// only once the lab is whole and host1 reaches host2 again, or fails.
+	if (!rebootedSecondary.settled || !rebootedSecondary.outage.recovered) {
+		throw new Error(`switch-a2 rebooted, but ${rebootedSecondary.settled ? "host1 could not reach host2 at the end of the step" : `the lab was not whole 4 min later: ${labSeen}`}`);
+	}
+	await connected();
+	await checkBonds(lab);
+	await until("host1 to reach host2 with switch-a2 back", () => reachable(lab), 30_000);
+	console.log("✓ switch-a2 rebooted; both pairs connected, every bond whole, host1 reaches host2");
 
 	console.log("\n  step                                     gap");
 	for (const step of steps) {
