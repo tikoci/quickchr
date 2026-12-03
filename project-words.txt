@@ -379,6 +379,7 @@ nowait
 npk
 nsec
 nsh
+nsis
 ntstatus
 nul
 nullglob
