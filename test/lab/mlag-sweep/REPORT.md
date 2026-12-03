@@ -75,17 +75,21 @@ records are in [`runs/`](runs/). Written for the forum threads
 7. **(#345) Two pairs (UC3): a primary reboot cost 6.8–17.2 s and a hung primary the whole hang**
    on 7.25.2 and 7.26beta8. The captures show narrowin's Finding 2 mechanism: the far pair
    keeps sending into the hung switch's leg. `lacp-strict` on the inter-pair bond cut every
-   fault to 3.1 s or less. A power cut cost 0.5 s at most. The far pair's leg was out 4–14 s
-   per reboot, nowhere near sirbryan's 90 s. 7.24.7 broke on every primary reboot.
-   [Two pairs](#two-pairs-345).
+   fault to about 3 s or less (7.26beta8, 4–5 aimed runs per fault, 2.0–3.1 s; a validation
+   run later measured 3.2 s and 3.3 s). A power cut cost 0.5 s at
+   most. The far end of the faulted switch's leg was out of its bond 4–14 s per reboot; the
+   other leg never left. That is nowhere near sirbryan's 90 s. 7.24.7 broke on every primary
+   reboot. [Two pairs](#two-pairs-345).
 8. **(#345) Looped-back frames:**
    - **7.24.7:** a reboot loops broadcasts back to the hosts (single pair) and floods (two pairs).
-   - **7.25.2 and later:** nothing looped in 44 single-pair runs. Two pairs looped a frame or two
-     at the moment a peer rejoined.
+   - **7.25.2 and later:** nothing looped in 44 single-pair runs, which had only the hosts'
+     discovery broadcasts every 30 s to loop. With a flood stream (two pairs), a frame or two
+     came back on the other member during recovery from a reboot or power back, in 8 of 21 runs.
 
    [Looped-back frames](#looped-back-frames-in-the-sweeps-captures-345).
-9. **(#345) A static `lacp-system-id` never reaches the wire on an MLAG bond**, on any build, in any
-   creation order, or across a 7.24.7 → 7.25.2 upgrade. Without MLAG it does.
+9. **(#345) A static `lacp-system-id` never reached the wire on an MLAG bond**, on 7.24.7, 7.25.2
+   or 7.26beta8: bonds created before or after MLAG during setup, bonds created or the ID set
+   on a pair already connected, and across a 7.24.7 → 7.25.2 upgrade. Without MLAG it does.
    [Static ID](#a-static-lacp-system-id-on-both-peers-345).
 
 ## Setup
@@ -372,7 +376,7 @@ second copy some switch delivered. It counts two kinds:
 
 The sweep ran no flood stream: the ping stream is unicast to a learned MAC. So the frames
 that could loop were the hosts' own MNDP and CDP broadcasts, every 30 s. A loop shorter than
-30 s can be missed.
+30 s can be missed, and so can a second copy more than 50 ms after the first.
 
 | Build | Runs with captures | Runs with looped frames | Where |
 | --- | --- | --- | --- |
@@ -397,10 +401,10 @@ That is 24 events per run, 8 per 30 s cycle, and none in any other step. In the 
 that came back with a random LACP ID (finding 1), no frame looped. So on 7.24.7 a reboot of
 the primary either breaks the LACP ID or loops the broadcasts.
 
-**7.25.2, 7.26beta7 and 7.26beta8 looped nothing in 44 runs, in every variant.** For
-broadcasts in a single pair on CHR, the fix holds. The two-pair runs add a flood stream (10
-broadcast and 10 unknown-unicast pings a second), which catches short loops. Their results
-are in [Two pairs](#two-pairs-345).
+**7.25.2, 7.26beta7 and 7.26beta8 looped nothing in 44 runs, in every variant.** That covers
+the hosts' discovery broadcasts every 30 s, matched within 50 ms: no loop that lasted 30 s,
+like 7.24.7's. A shorter one could fall between them. The two-pair runs add a flood stream
+(10 pings a second), which catches short loops. Their results are in [Two pairs](#two-pairs-345).
 
 ```sh
 python3 -I test/lab/mlag-sweep/loops.py <run dir>...   # a dir with mlag.json and pcap/
@@ -415,28 +419,39 @@ host1, bonded to both. For each case it sets `02:00:00:00:AA:01` on both switche
 and reads the partner system ID on host1's two members. That ID is the actor system ID in the
 switches' LACPDUs.
 
-| Case | 7.24.7 | 7.24.7 → 7.25.2 upgrade | 7.25.2 | 7.26beta8 |
+| Case | 7.24.7 (3 runs) | 7.24.7 → 7.25.2 upgrade | 7.25.2 | 7.26beta8 |
 | --- | --- | --- | --- | --- |
 | `before`: bonds with the ID, then MLAG on the bridge (this lab's order) | switch1's bond MAC | switch1's bond MAC, after the upgrade and after a further reboot | switch1's bond MAC | switch1's bond MAC |
-| `after`: MLAG bridge first, then the bonds with the ID | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
-| `set-later`: `set` the ID on both bonds once MLAG runs | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
-| `none`: no ID (control) | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
-| `no-mlag`: the ID, no `mlag-id`, no MLAG on the bridge | **the static ID** | **the static ID** | **the static ID** | **the static ID** |
+| `after`: MLAG bridge first, then the bonds with the ID, during setup | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `after-connected`: peer link only; once MLAG is connected, the bonds with the ID | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `set-later`: bonds without the ID; once MLAG is connected, `set` it on both | switch1's bond MAC in 2 runs; **in 1, no verdict** (below) | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `none`: no ID (control) | switch1's bond MAC (2 runs) | switch1's bond MAC | switch1's bond MAC | switch1's bond MAC |
+| `no-mlag`: the ID, no `mlag-id`, no MLAG on the bridge | **the static ID** (2 runs) | **the static ID** | **the static ID** | **the static ID** |
 
-**With MLAG on the bridge the static ID never reached the wire**: in any creation order, on
-each build tested (7.24.7, 7.25.2, 7.26beta8), and across the upgrade. RouterOS kept the setting on both bonds (`print` shows it)
-and offered the primary's bond MAC instead, the same as with no ID. Without MLAG the same
-setting is used. So the 7.25.2 fix for bonds created before MLAG doesn't change this:
-RouterOS ignores a static `lacp-system-id` on an MLAG bond. That matches sirbryan, and the
-7.24.7 → 7.25.2 upgrade didn't change it either.
+**With MLAG on the bridge the static ID never reached the wire**: on each build tested
+(7.24.7, 7.25.2, 7.26beta8) and across the upgrade, whether the bonds and ID were set during
+setup, before or after MLAG, or on a pair already connected. RouterOS kept the setting on
+both bonds (`print` shows it) and offered the primary's bond MAC instead, the same as with no
+ID. Without MLAG the same setting is used. So the 7.25.2 fix for bonds created before MLAG
+doesn't change this: RouterOS ignores a static `lacp-system-id` on an MLAG bond. That matches
+sirbryan, and the 7.24.7 → 7.25.2 upgrade didn't change it either. Each reading is host1's
+view once its bond is whole, at least 5 s after the change; what the switches sent in
+between isn't read.
+
+**On 7.24.7, setting the ID on a running pair once split host1's bond** (1 of 3 runs): host1's
+member to switch1 saw a random system ID (`DE:35:0B:AA:BC:A4`), the other member the pair's
+real one, and the bond was still split 60 s later, so the case has no verdict. That run
+stopped there (the probe now records such a case and goes on), so its `none` and `no-mlag`
+come from the other two runs. It looks like the 7.24.7 reboot race (finding 1); the other
+builds, 2 runs each (one plain, one in the upgrade's second half on 7.25.2), stayed whole.
 
 The upgrade column configures `before` on 7.24.7, upgrades both switches in place with
 `/system/package/update` (which needs internet through the management NIC), reads host1
 again, reboots and reads again, then runs the other cases on the upgraded install. Records:
-`runs/lacp-system-id/<build>.json`. The 7.25.2 and upgrade records are reruns made after
-PR #389's review. The probe now reads both switches' builds and fails a case whose host bond
-never aggregates, instead of recording it as "no". The 7.24.7 and 7.26beta8 records come from
-the earlier version, and every reading in them had host1's bond whole on both members.
+`runs/lacp-system-id/<build>.json` (7.24.7: `7.24.7.json`, `-run2`, `-run3`), all from
+the probe as of PR #389's final review: it checks both switches' builds and gives a case
+whose host bond never aggregates no verdict instead of "no". Every other reading had host1's
+bond whole on both members.
 
 ```sh
 bun run test/lab/mlag-sweep/lacp-system-id.ts --version 7.25.2 [--upgrade stable] [--json <file>]
@@ -459,11 +474,14 @@ out of the bond.
 | Host | GitHub `ubuntu-latest`, KVM, as above |
 | Runs | 13 `integration.yml` dispatches on 2026-12-03 (`two-pair/dispatches.tsv`): 26 legs, all passed. Defaults on 7.24.7, 7.25.2 and 7.26beta8 (5 runs each); `--mlag-init-delay 1m` on 7.25.2 and 7.26beta8 (3 each); `--lacp-strict` on 7.26beta8 (5) |
 | Records | `two-pair/runs/<run-id>/<build>.json`; tables from `bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs` |
+| Validation | PR #389's reviewed code (`e6404e1`), one run each, not in the tables: runs 47215039496 (defaults on 7.24.7, 7.25.2, 7.26beta8) and 47215054579 (`--lacp-strict`, 7.26beta8), all passed and aimed. Gaps, hang / primary reboot / power loss / power back / secondary reboot: 7.25.2 20.3 / 9.6 / 0.5 / 2.5 / 9.5 s, 7.26beta8 20.7 / 7.1 / 0.2 / 2.6 / 7.1 s, `lacp-strict` 3.2 / 3.3 / 0.0 / 0.2 / 3.0 s; 7.24.7's primary reboot broke again. Far legs out 4–7 s per reboot. Unknown-unicast stream: none on the wire in any of the four (the fix pinning it to the bond came after). Run 47215070237 checked the single pair on 7.25.2 and 7.26beta8 |
 
-In rounds 1–3 the single extra source missed the faulted switch in 5 runs: 19 "not crossed"
-entries, counting power back, which shares the power cut's path. With three extra sources
-(rounds 4–5) no step missed. 10 entries on 7.24.7 are "unknown": the power cut and power back
-after a broken reboot, whose path record is minutes old.
+In rounds 1–3 (18 legs) the single extra source missed the faulted switch in 7 legs: 19 "not
+crossed" entries. 5 of those legs are on 7.25.2 or 7.26beta8 (the primary's four steps each),
+2 on 7.24.7 (a secondary reboot each). Power back is classed by the power cut's path, taken
+before the cut. With three extra sources (rounds 4–5, 8 legs) no step missed. 10 entries on
+7.24.7 are "unknown": the power cut and power back after a broken reboot, whose path record is
+minutes old.
 
 PR #389's review changed the lab after these runs, without touching what a step measures:
 
@@ -471,7 +489,11 @@ PR #389's review changed the lab after these runs, without touching what a step 
 - The leg watcher stamps a reading when it is answered, and no longer counts unreadable time as out.
 - A secondary reboot that leaves the lab broken now fails the run.
 
-The far pair's legs, the only ones tabulated, were readable in every step of every run.
+The far pair's legs, the only ones tabulated, were readable in every step of every run. These
+runs' watcher stamped each reading when its request went out, a second at most from when it
+was answered, so leg times are to about 1 s. Every number in this section comes from these
+26 runs on Linux x86 with KVM. The runs on PR #389's final code are validation only (see
+Runs).
 
 ### What it found
 
@@ -488,52 +510,78 @@ The far pair's legs, the only ones tabulated, were readable in every step of eve
    still reached switch-b1, and switch-b1 kept sending them down `ab1` into the paused switch
    for the whole hang. Its own `monitor-slaves` had shown that leg out of the bond since about 3
    s. That is narrowin's "MLAG bond without an LACP partner keeps forwarding".
-3. **`lacp-strict=yes min-links=1` on the inter-pair bond fixes it here** (7.26beta8, 5 runs).
+3. **`lacp-strict=yes min-links=1` on the inter-pair bond fixes it here** (7.26beta8, 5 runs;
+   aimed at the faulted switch in 4 for the primary's faults and 5 for the secondary reboot).
    Hang 2.0–3.1 s, primary reboot 2.1–2.9 s, secondary reboot 2.3–3.1 s, power loss
-   0.0–0.5 s, power back 0.2–0.4 s. During the hang the captures show switch-b1 sending nothing
-   on `ab1` and the replies crossing on `ab2`. This disagrees with narrowin's two-pair strict
-   lab, which still measured 19.2–19.4 s.
+   0.0–0.5 s, power back 0.2–0.4 s. The validation run on the reviewed code measured 3.2 s
+   and 3.3 s for the first two, so "about 3 s" is the safer summary. During the hang the captures show switch-b1 still sending
+   replies down `ab1` for the first ~3 s (LACP's timeout), then the replies crossing on `ab2`.
+   This disagrees with narrowin's two-pair strict lab, which measured 19.2–19.4 s for a primary
+   reboot (its 28 November run, 7.26beta7). The build, the harness (containerlab), the hosts
+   (Linux) and the platform all differ from this lab, so this doesn't say which is right.
 4. **Power loss avoids it.** A power cut (guest paused, the far ends' carrier dropped) cost
    0.0–0.5 s on 7.25.2 and 7.26beta8 in every variant (0.2–1.4 s on 7.24.7), and power back 2.5–2.7 s when the stream crossed the
    switch (0.2–0.4 s with `lacp-strict`). narrowin lists power loss on two pairs as not
    verified. Power back costs more than in the single pair (0.0–0.5 s). These runs don't
    separate two causes: the second pair, and the way power returns (an in-place `reset()`
    here, a QEMU restart there).
-5. **sirbryan's 90 s vs 40 s per leg is not reproduced.** After a primary reboot the far pair's
-   leg (switch-b1's member) was out of the bond 4–14 s, and 4–9 s after a secondary reboot, on
-   7.25.2 and 7.26beta8. With `mlag-init-delay` 1m it was 4–9 s. After power back the far leg
-   returned 12–20 s after the reset. None of these come near 40 or 90 s. The rebooted switch's
-   own leg isn't measured: it can't be read while that switch reboots.
-6. **`mlag-init-delay` 1m changed nothing measurable against the default** (7.25.2 and
-   7.26beta8, 3 runs each), as in the single pair.
+5. **sirbryan's 90 s vs 40 s per leg is not reproduced.** After a primary reboot the far end of
+   the rebooted switch's leg (switch-b1's member) was out of its bond 4–14 s, and switch-b2's
+   member after a secondary reboot 4–9 s, on 7.25.2 and 7.26beta8 (21 runs each). The far
+   end of the other leg never left the bond. With `mlag-init-delay` 1m it was 4–9 s. After
+   power back the far leg returned 12–20 s after the reset. None of these come near 40 or
+   90 s. This is LACP's view, read about once a second (collecting and distributing), not
+   forwarding: the stream's gaps are in finding 1. The rebooted switch's own leg isn't
+   measured: it can't be read while that switch reboots.
+6. **`mlag-init-delay` 1m measured the same as leaving it unset** (7.25.2 and 7.26beta8, 3
+   runs each). 1m is RouterOS's default, so these runs repeat the default with the setting
+   explicit; they compare no two delays. The single pair's 5m runs are the comparison, and
+   they measured no difference either.
 7. **On 7.24.7 a primary reboot broke the lab in 5 of 5 runs** (single pair: 5 of 8). Each
    time switch-a1 came back offering a random LACP system ID. In 4 runs host1 left its member to
    switch-a1 out of the bond. In the fifth (the 14.5 s one) host1 bonded to the random ID and
-   left its member to switch-a2 out. Pair B did worse: switch-b1 bonded to the random ID while switch-b2 stayed on
-   pair A's real one, so pair B's `inter-pair` bond had two partners. The stream stayed down to
+   left its member to switch-a2 out. Pair B did worse: at the deadline switch-b1 was bonded to
+   the random ID while switch-b2 was on pair A's real one, so pair B's `inter-pair` bond had two
+   partners (in one run switch-b2 saw a different ID for a while first). The stream stayed down to
    the 4 min deadline in 4 of 5 runs (14.5 s in the fifth), and the flood stream looped (see 8).
    The power cycle that follows restored the lab every time. A secondary reboot on 7.24.7 cost
    20.4–53.2 s when the stream crossed it and 30.0–37.1 s when it didn't. The race doesn't block
    the run, but every 7.24.7 cell after a reboot is about the race, not about two pairs.
-8. **Looped-back frames, with a flood stream** (10 broadcast and 10 unknown-unicast pings a
-   second from host1):
-   - **7.24.7:** every run looped, 1,762–5,222 events, during both reboots and for as long as
-     the step lasted.
+8. **Looped-back frames, with a flood stream from host1.** `--flood` meant two streams of 10
+   pings a second, broadcast and unknown unicast, but the unknown-unicast one reached the wire
+   in only 12 of the 26 runs (7.24.7 1 of 5, 7.25.2 3 of 8, 7.26beta8 8 of 13). In the others
+   it left through one of host1's alt sources, which had no ARP entry for its target, and went
+   out as about one ARP request a second instead (also broadcast). The broadcast stream ran in
+   all 26. `loops.py` now prints both streams' counts per run, and the lab pins both to the
+   bond. An "event" below is one second copy at one host; a frame that comes back to its sender
+   and reaches the other host twice is two.
+   - **7.24.7:** every run looped, 1,762–5,222 events, mostly host1's flood frames. In 4 runs
+     the primary reboot looped from 7–20 s after the reboot to the end of the 4 min step; in
+     the fifth it looped only the hosts' discovery frames (16 events), and the secondary
+     reboot looped the flood (1,746). Every secondary reboot looped (90–1,752 events), ending
+     0–27 s before its step did.
    - **7.25.2:** 1 event in 8 runs.
-   - **7.26beta8:** events in 7 of 13 runs, 1–6 each, every one at a single instant (one or two
-     flood frames, plus MNDP and CDP if one was due). They came at a rebooted or reset switch's
-     return (power back, a reboot). The second copy came 0.3–2.2 ms after the first, and the
-     flood frames, whose content is unique, also appear in the peer-link captures. None fell
-     within 1.5 s of a step boundary.
+   - **7.26beta8:** events in 7 of 13 runs, 1–6 each, in one step per run except one
+     `lacp-strict` run (power back and the secondary reboot). They came as the faulted switch
+     came back: 6.5–8.8 s into a reboot step, 12.8–13.5 s into power back (7.25.2's one event
+     too). Six runs looped one or both flood frames due at that
+     instant, a broadcast and an unknown unicast; one looped only host2's discovery frames
+     (IPv6, MNDP, CDP: six events from three frames). The second copy came 0.3–2.2 ms after the
+     first, and the flood frames, whose content is unique, also appear in the peer-link
+     captures. None fell within 1.5 s of a step boundary.
 
-   So the 7.25.2/7.26beta7 fix holds, except for a frame or two at the moment a peer rejoins.
+   Events came in 7 of the 11 newer-build runs where both streams reached the wire, and in 1
+   of the 10 where only the broadcast one did. So the 7.25.2/7.26beta7 fix holds, except for a
+   frame or two during a peer's recovery, and the count depends on how much was flooding.
 
 ### Tables
 
 Cells are "median (min–max) n" for the runs whose stream crossed the faulted switch (host1's
 cables and both inter-pair legs). "not crossed" lists the runs whose path record says
 otherwise, "unknown" those whose record is missing or stale. `k*`: still down (gap) or still
-out (legs) when the step ended. `k†`: lab not whole at the 4 min deadline.
+out (legs) when the step ended. `k†`: lab not whole at the 4 min deadline. `k‡`: steps the
+lab could not measure (`inconclusive` or `error` in the record), which give no number; none
+of these runs has one.
 
 #### Runs
 
@@ -614,6 +662,12 @@ that:
 - Two pairs: five runs per default cell and five with `lacp-strict`, three with
   `mlag-init-delay` 1m. `lacp-strict` ran on 7.26beta8 only. The two-pair power cut pauses the
   guest instead of stopping QEMU; the far ends lose carrier the same way.
+- Two pairs' loop counts: the unknown-unicast flood stream reached the wire in 12 of the 26
+  runs, the broadcast stream in all (finding 8 of [Two pairs](#two-pairs-345)). A run with
+  fewer flooded frames has fewer chances to show a loop, so the counts are what was observed,
+  not rates. Copies more than 50 ms apart are not matched.
+- Leg times are LACP's state read about once a second, and stream gaps are from 100 ms
+  probes; neither is the switch's own forwarding table.
 
 ## Reproduce
 

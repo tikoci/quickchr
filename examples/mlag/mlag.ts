@@ -1487,13 +1487,16 @@ function finishRun(prefix: string): void {
  * runs: a ping to the subnet broadcast address and a ping to 10.0.10.99, whose static ARP entry
  * names a MAC no port has, so every switch floods it as unknown unicast (narrowin's flood
  * streams). Each frame carries its own ICMP sequence number, so a copy that comes back is the
- * same bytes; test/lab/mlag-sweep/loops.py finds them in the --capture files. The pings run as
- * background jobs and end with the lab.
+ * same bytes; test/lab/mlag-sweep/loops.py finds them in the --capture files, and reports how
+ * many of each stream it saw on host1's cables. The pings run as background jobs and end with
+ * the lab. They are pinned to bond0: in --two-pair, host1's macvlan sources (addAlts()) add connected
+ * routes to the same subnet, and a ping that left through one had no ARP entry for 10.0.10.99
+ * and sent ARP requests instead of the unknown-unicast stream (14 of the first 26 CI runs).
  */
 async function startFlood(lab: Lab): Promise<void> {
 	await run(lab.host1, "/ip/arp/add address=10.0.10.99 mac-address=02:00:00:00:10:99 interface=bond0");
-	await run(lab.host1, ":execute {/ping 10.0.10.255 interval=100ms count=1000000}");
-	await run(lab.host1, ":execute {/ping 10.0.10.99 interval=100ms count=1000000}");
+	await run(lab.host1, ":execute {/ping 10.0.10.255 interval=100ms count=1000000 src-address=10.0.10.1 interface=bond0}");
+	await run(lab.host1, ":execute {/ping 10.0.10.99 interval=100ms count=1000000 src-address=10.0.10.1 interface=bond0}");
 	console.log("✓ host1 floods a broadcast and an unknown-unicast ping stream, 10 per second each");
 }
 

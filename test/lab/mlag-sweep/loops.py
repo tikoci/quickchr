@@ -188,14 +188,21 @@ def run(path):
                 counted.add((host, u))
                 step = re.sub(r" \(within .*\)$", "", step_at(t))
                 floods[step] = floods.get(step, 0) + 1
-    return record, events, floods, step_at
+    # --flood's two streams as they reached the wire: distinct ICMP echo requests from host1 to
+    # each flood address. A stream that never got out (a ping sent through an interface with no
+    # ARP entry for .99 sends ARP requests instead) shows as 0, and the run had one stream only.
+    streams = {".255": 0, ".99": 0}
+    for u in {untag(fr) for _, fr in caps.get(("host1", "ether2"), []) + caps.get(("host1", "ether3"), [])}:
+        if ethertype(u) == 0x0800 and len(u) >= 35 and u[23] == 1 and u[34] == 8 and u[30:34] in FLOOD_DST:
+            streams["." + str(u[33])] += 1
+    return record, events, floods, step_at, streams
 
 
 def main():
     total = {}
     flood_total = {}
     for path in sys.argv[1:]:
-        record, events, floods, step_at = run(path)
+        record, events, floods, step_at, streams = run(path)
         opts = record["options"]
         variant = " ".join(filter(None, [
             "--two-pair" if opts.get("twoPair") else "",
@@ -212,7 +219,8 @@ def main():
         total.setdefault((build, variant), []).append(len(events))
         for step, n in floods.items():
             flood_total.setdefault(build, {}).setdefault(re.sub(r"\b(switch\d|primary|secondary)\b", "X", step), []).append(n)
-        print(f"## {path}: {build} {variant}, reboot {'BROKEN' if broken else 'whole'}, {len(events)} event(s)")
+        wire = f", flood on the wire: {streams['.255']} broadcast, {streams['.99']} unknown-unicast" if opts.get("flood") else ""
+        print(f"## {path}: {build} {variant}, reboot {'BROKEN' if broken else 'whole'}, {len(events)} event(s){wire}")
         for e in sorted(events, key=lambda e: e["t"]):
             print(f"  {datetime.fromtimestamp(e['t'], timezone.utc).strftime('%H:%M:%S.%f')[:-3]} {e['host']} {e['kind']:15} {e['what']:34} "
                   f"src {e['src']} via {e['returnedVia'] or '-':7} +{e['lagMs']} ms peer link {'+'.join(e['peerLink']) or 'not seen'}  [{step_at(e['t'])}]")

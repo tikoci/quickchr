@@ -12,15 +12,19 @@
  * passes when host1's two members both report the static ID as their partner's system ID (the
  * actor system ID in the LACPDUs the switches send). Cases:
  *   before     bonds made with lacp-system-id, then MLAG set on the bridge (examples/mlag's order)
- *   after      MLAG bridge first, then the bonds with lacp-system-id
- *   set-later  bonds and MLAG without it (bonds first), then `set` lacp-system-id on both bonds
+ *   after      MLAG bridge first, then the bonds with lacp-system-id, during setup (switch2's
+ *              peer link may not be up yet when switch1's bond is made)
+ *   after-connected  MLAG bridge and peer link only; once MLAG is connected, the bonds with
+ *              lacp-system-id on both switches
+ *   set-later  bonds and MLAG without it (bonds first); once MLAG is connected, `set`
+ *              lacp-system-id on both bonds
  *   none       no lacp-system-id: what the pair offers by itself (the control)
  *   no-mlag    each switch's bond with lacp-system-id but no mlag-id, and no MLAG on the bridge:
  *              whether the setting reaches the wire at all (host1 then sees two partners
  *              that agree only when the static ID is used; its bond never aggregates otherwise)
  * With --upgrade <channel>, "before" is configured, then both switches are upgraded in place
  * (`/system/package/update`, which needs internet through the management NIC), and host1 is
- * read again without touching the config; then the four cases run on the new build.
+ * read again without touching the config; then every case runs on the new build.
  *
  * Run:  bun run test/lab/mlag-sweep/lacp-system-id.ts --version 7.24.7 [--upgrade stable] [--json <file>]
  */
@@ -73,16 +77,26 @@ const ports = [
 	"/interface/bridge/port/add bridge=bridge interface=host1 pvid=10",
 	"/interface/bridge/vlan/add bridge=bridge tagged=ether2 vlan-ids=10",
 ];
+// Each case's commands, run on switch1 then switch2. A case in CONNECTED then waits for MLAG to
+// connect and runs its second list on both switches: an operation on a pair already running.
 const CASES: Record<string, (n: number) => string[]> = {
 	before: n => [bond(true), bridge(n), ...ports],
 	after: n => [bridge(n), bond(true), ...ports],
-	"set-later": n => [bond(false), bridge(n), ...ports, `/interface/bonding/set host1 lacp-system-id=${STATIC_ID}`],
+	"after-connected": n => [bridge(n), ports[0] as string, ports[2] as string],
+	"set-later": n => [bond(false), bridge(n), ...ports],
 	none: n => [bond(false), bridge(n), ...ports],
 	"no-mlag": () => [
 		`/interface/bonding/add name=host1 mode=802.3ad slaves=ether3 lacp-rate=1sec lacp-system-id=${STATIC_ID}`,
 		"/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=none",
 		"/interface/bridge/port/add bridge=bridge interface=host1 pvid=10",
 	],
+};
+
+const CONNECTED: Record<string, string[]> = {
+	// The peer link only, connected; then the host bond with the ID on both.
+	"after-connected": [bond(true), ports[1] as string],
+	// The bonds without an ID, connected; then the ID set on both.
+	"set-later": [`/interface/bonding/set host1 lacp-system-id=${STATIC_ID}`],
 };
 
 /** `staticOnWire` is null when host1's bond never aggregated: no verdict, not a "no". */
@@ -113,7 +127,8 @@ async function read(lab: Record<Role, ChrInstance>, label: string): Promise<void
 		+ `   [switch bond MACs ${reading.switchBonds.map(b => b["mac-address"]).join(", ")}; lacp-system-id ${reading.switchBonds.map(b => b["lacp-system-id"] || "-").join(", ")}]`);
 	if (jsonFile) writeFileSync(jsonFile, `${JSON.stringify({ version, upgrade: upgrade ?? null, staticId: STATIC_ID, readings }, null, 2)}\n`);
 	check(build === switch2Build, `${label}: the switches run different builds (${build}, ${switch2Build})`);
-	check(whole, `${label}: host1's bond did not aggregate within 60 s, so the case has no verdict`);
+	// Not fatal: the next case rebuilds the bonds, so the rest still run. The run fails at the end.
+	if (!whole) console.log(`  ✗ ${label}: host1's bond did not aggregate within 60 s, so the case has no verdict`);
 }
 
 async function configure(lab: Record<Role, ChrInstance>, name: string): Promise<void> {
@@ -215,7 +230,14 @@ if (import.meta.main) {
 		for (const name of Object.keys(CASES)) {
 			await configure(lab, name);
 			if (name !== "no-mlag") await mlagConnected(lab);
+			const then = CONNECTED[name];
+			if (then) {
+				for (const role of ["switch1", "switch2"] as const) for (const line of then) await run(lab[role], line);
+				await mlagConnected(lab);
+			}
 			await read(lab, name);
 		}
+		const open = readings.filter(r => !r.whole).map(r => r.case);
+		check(open.length === 0, `no verdict (host1's bond never whole) for: ${open.join(", ")}`);
 	});
 }

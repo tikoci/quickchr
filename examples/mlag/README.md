@@ -264,7 +264,11 @@ About 12 minutes with KVM; each CHR gets 256 MiB (1.5 GiB in all).
 **Two pairs (`--two-pair`, #345)**: 26 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
 3 December 2026. The full tables and the capture analysis are in
 [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#two-pairs-345). The table
-counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8.
+counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8, all on Linux
+x86 with KVM; `--lacp-strict` has 4 such runs per primary fault and 5 for the secondary reboot.
+A 0.0 s gap means no 100 ms probe went unanswered. One later validation run with
+`--lacp-strict`, on the reviewed code, measured 3.2 s for the hang and 3.3 s for the primary
+reboot: read that column as about 3 s.
 
 | Fault on pair A | Two pairs | With `--lacp-strict` (7.26beta8) | Single pair (#380) |
 |---|---|---|---|
@@ -276,11 +280,17 @@ counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8.
 
 - In the hang, the far pair's switch-b1 kept sending host2's replies down its leg into the
   paused switch-a1, though it showed that leg out of its bond. That is narrowin's Finding 2.
-  `lacp-strict` on the inter-pair bond withdraws the leg, and the replies cross on the other one.
-- After a reboot, the far pair's leg was out of its bond for 4–14 s, with the default and with a 1m
-  `mlag-init-delay` alike.
-- On 7.24.7 every primary reboot (5 of 5) came back with a random LACP ID. Pair B's bond split
-  between it and the real one, and the stream stayed down to the 4 min deadline in 4 of 5 runs.
+  `lacp-strict` on the inter-pair bond withdraws the leg after LACP's ~3 s timeout, and the
+  replies cross on the other one.
+- After a reboot, the far end of the rebooted switch's leg was out of its bond for 4–14 s (LACP
+  state read about once a second); the other leg stayed in. That held with `mlag-init-delay`
+  unset and set to 1m, which is its default.
+- On 7.24.7 every primary reboot (5 of 5) came back with a random LACP ID. At the 4 min deadline
+  pair B's bond was split between it and the real one, and the stream was still down in 4 of 5
+  runs.
+- `--flood`'s unknown-unicast stream reached the wire in only 12 of these 26 runs (it left
+  through an alt source with no ARP entry); the broadcast stream ran in all of them. The lab
+  now pins both streams to host1's bond, and `loops.py` prints each stream's count per run.
 
 The rest of this section is the single pair.
 

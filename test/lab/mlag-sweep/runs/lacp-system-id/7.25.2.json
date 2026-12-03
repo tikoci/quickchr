@@ -8,8 +8,8 @@
       "build": "7.25.2",
       "switch2Build": "7.25.2",
       "partners": [
-        "02:77:15:DE:A9:AC",
-        "02:77:15:DE:A9:AC"
+        "02:47:88:E0:C5:EB",
+        "02:47:88:E0:C5:EB"
       ],
       "flags": [
         "ATGSCD--",
@@ -20,12 +20,12 @@
       "switchBonds": [
         {
           "name": "host1",
-          "mac-address": "02:77:15:DE:A9:AC",
+          "mac-address": "02:47:88:E0:C5:EB",
           "lacp-system-id": "02:00:00:00:AA:01"
         },
         {
           "name": "host1",
-          "mac-address": "02:54:41:72:11:26",
+          "mac-address": "02:B9:9E:3C:89:AE",
           "lacp-system-id": "02:00:00:00:AA:01"
         }
       ]
@@ -35,8 +35,8 @@
       "build": "7.25.2",
       "switch2Build": "7.25.2",
       "partners": [
-        "02:77:15:DE:A9:AC",
-        "02:77:15:DE:A9:AC"
+        "02:47:88:E0:C5:EB",
+        "02:47:88:E0:C5:EB"
       ],
       "flags": [
         "ATGSCD--",
@@ -47,12 +47,39 @@
       "switchBonds": [
         {
           "name": "host1",
-          "mac-address": "02:77:15:DE:A9:AC",
+          "mac-address": "02:47:88:E0:C5:EB",
           "lacp-system-id": "02:00:00:00:AA:01"
         },
         {
           "name": "host1",
-          "mac-address": "02:54:41:72:11:26",
+          "mac-address": "02:B9:9E:3C:89:AE",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after-connected",
+      "build": "7.25.2",
+      "switch2Build": "7.25.2",
+      "partners": [
+        "02:47:88:E0:C5:EB",
+        "02:47:88:E0:C5:EB"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:47:88:E0:C5:EB",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:B9:9E:3C:89:AE",
           "lacp-system-id": "02:00:00:00:AA:01"
         }
       ]
@@ -62,8 +89,8 @@
       "build": "7.25.2",
       "switch2Build": "7.25.2",
       "partners": [
-        "02:77:15:DE:A9:AC",
-        "02:77:15:DE:A9:AC"
+        "02:47:88:E0:C5:EB",
+        "02:47:88:E0:C5:EB"
       ],
       "flags": [
         "ATGSCD--",
@@ -74,12 +101,12 @@
       "switchBonds": [
         {
           "name": "host1",
-          "mac-address": "02:77:15:DE:A9:AC",
+          "mac-address": "02:47:88:E0:C5:EB",
           "lacp-system-id": "02:00:00:00:AA:01"
         },
         {
           "name": "host1",
-          "mac-address": "02:54:41:72:11:26",
+          "mac-address": "02:B9:9E:3C:89:AE",
           "lacp-system-id": "02:00:00:00:AA:01"
         }
       ]
@@ -89,8 +116,8 @@
       "build": "7.25.2",
       "switch2Build": "7.25.2",
       "partners": [
-        "02:77:15:DE:A9:AC",
-        "02:77:15:DE:A9:AC"
+        "02:47:88:E0:C5:EB",
+        "02:47:88:E0:C5:EB"
       ],
       "flags": [
         "ATGSCD--",
@@ -101,12 +128,12 @@
       "switchBonds": [
         {
           "name": "host1",
-          "mac-address": "02:77:15:DE:A9:AC",
+          "mac-address": "02:47:88:E0:C5:EB",
           "lacp-system-id": ""
         },
         {
           "name": "host1",
-          "mac-address": "02:54:41:72:11:26",
+          "mac-address": "02:B9:9E:3C:89:AE",
           "lacp-system-id": ""
         }
       ]
@@ -128,12 +155,12 @@
       "switchBonds": [
         {
           "name": "host1",
-          "mac-address": "02:77:15:DE:A9:AC",
+          "mac-address": "02:47:88:E0:C5:EB",
           "lacp-system-id": "02:00:00:00:AA:01"
         },
         {
           "name": "host1",
-          "mac-address": "02:54:41:72:11:26",
+          "mac-address": "02:B9:9E:3C:89:AE",
           "lacp-system-id": "02:00:00:00:AA:01"
         }
       ]
