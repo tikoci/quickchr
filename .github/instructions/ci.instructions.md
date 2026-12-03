@@ -677,6 +677,27 @@ branch then.
 QEMU is installed with `choco install qemu` and runs under TCG (no HVF/WHPX on GitHub
 Windows runners).
 
+**Windows QEMU is pinned (`CHOCO_QEMU_VERSION`, #383) — review the pin when a QEMU
+release ships.** Pins are a choice made reluctantly: they let CI test stale code, and
+the package users install is the unpinned one. It is pinned anyway because Chocolatey's
+`qemu` package republishes every [qemu.weilnetz.de](https://qemu.weilnetz.de/w64/) build,
+release candidates included, as an approved non-prerelease `latest` (choco version = the
+installer date). Unpinned CI therefore tested whatever QEMU snapshot was newest, and the
+Windows legs were early testers of QEMU release candidates — not what they are for. On 2026-12-02,
+2026.12.2 (QEMU 11.2.0-rc1) shipped without `libcrypto-3-x64.dll`/`libssl-3-x64.dll`.
+MSYS2 had moved to OpenSSL 4, but `libspice-server-1.dll` and `libu2f-emu-0.dll`, which
+`qemu-system-*.exe` imports directly, still link OpenSSL 3. `qemu-system-x86_64.exe --version`
+then never returned on the runner, and every Windows leg ran to its 60-minute limit
+(run 46973245579). The pin is in one top-level `env:` per workflow (`integration.yml`,
+`lab.yml`). Move it to a **release** build (choco version → QEMU version: unpack the
+installer and read `strings qemu-system-x86_64.exe | grep 'QEMU emulator version'`, or
+read the weilnetz.de changelog), never to an `-rc`. 2026.8.11 is QEMU 11.1.0. Each
+install step also has `timeout-minutes: 20`, and the final `--version` runs under
+`/usr/bin/timeout 120`. Use that path: in Git Bash a bare `timeout` can resolve to
+Windows' own `timeout.exe`. A QEMU that cannot start fails there as infrastructure instead of
+hanging the leg. quickchr's own `--version` probe is bounded too (`probeQemuVersion`,
+10 s), and `doctor` reports a found-but-not-running binary as an error.
+
 **`choco install` exits 0 when it installs nothing, so the step must verify, not trust.**
 On 2026-08-03 (run [30798858483](https://github.com/tikoci/quickchr/actions/runs/30798858483))
 a 504 from `community.chocolatey.org` produced `Chocolatey installed 0/0 packages` and a

@@ -16,6 +16,10 @@ import {
 	findQemuImg,
 	getQemuInstallHint,
 	getQemuVersion,
+	probeQemuVersion,
+	QEMU_VERSION_TIMEOUT_MS,
+	describeExitCode,
+	spawnSyncBounded,
 	parseQemuVersion,
 	isAppleSiliconHost,
 	resetAppleSiliconHostCache,
@@ -64,14 +68,18 @@ function stdout(text: string): Uint8Array {
 }
 
 function mockSpawnSync(
-	impl: (cmd: string[]) => { exitCode: number; stdout?: string; stderr?: string },
+	impl: (cmd: string[], opts?: { timeout?: number }) => {
+		exitCode: number | null; stdout?: string; stderr?: string; exitedDueToTimeout?: boolean; signalCode?: string;
+	},
 ) {
-	const spawn = mock((cmd: string[]) => {
-		const result = impl(cmd);
+	const spawn = mock((cmd: string[], opts?: { timeout?: number }) => {
+		const result = impl(cmd, opts);
 		return {
 			exitCode: result.exitCode,
 			stdout: stdout(result.stdout ?? ""),
 			stderr: stdout(result.stderr ?? ""),
+			exitedDueToTimeout: result.exitedDueToTimeout,
+			signalCode: result.signalCode,
 		} as unknown as ReturnType<typeof Bun.spawnSync>;
 	});
 	(Bun as unknown as { spawnSync: typeof Bun.spawnSync }).spawnSync = spawn as unknown as typeof Bun.spawnSync;
@@ -390,6 +398,90 @@ describe("getQemuVersion", () => {
 		mockSpawnSync(() => ({ exitCode: 0, stdout: "not qemu output" }));
 
 		expect(getQemuVersion("/mock/bin/qemu-system-x86_64")).toBeUndefined();
+	});
+});
+
+describe("probeQemuVersion (#383)", () => {
+	test("bounds --version with a timeout", () => {
+		let timeout: number | undefined;
+		mockSpawnSync((_cmd, opts) => {
+			timeout = opts?.timeout;
+			return { exitCode: 0, stdout: "QEMU emulator version 11.1.0\n" };
+		});
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64")).toEqual({ version: "11.1.0" });
+		expect(timeout).toBe(QEMU_VERSION_TIMEOUT_MS);
+	});
+
+	test("an early null exit is an unknown version, not a problem (Windows spawnSync anomaly)", () => {
+		// windows-x86 has returned exitCode null ~400 ms into a spawnSync with `timeout`
+		// (provisioning.test.ts). Even flagged as a timeout, it ended long before one.
+		mockSpawnSync(() => ({ exitCode: null, exitedDueToTimeout: true, signalCode: "SIGTERM" }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64.exe")).toEqual({});
+		mockSpawnSync(() => ({ exitCode: null }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64.exe")).toEqual({});
+	});
+
+	test("a non-zero exit carries the first stderr line", () => {
+		mockSpawnSync(() => ({ exitCode: 1, stderr: "qemu: fatal: something\nmore\n" }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64").problem)
+			.toBe("`--version` exited 1: qemu: fatal: something");
+	});
+
+	test("ran, but the output format changed: unknown version, no problem", () => {
+		mockSpawnSync(() => ({ exitCode: 0, stdout: "QEMU 12 says hello\n" }));
+		expect(probeQemuVersion("/mock/bin/qemu-system-x86_64")).toEqual({});
+	});
+
+	test("a binary that cannot be spawned is a problem", () => {
+		const probe = probeQemuVersion("/nonexistent/path/to/qemu-binary");
+		expect(probe.version).toBeUndefined();
+		expect(probe.problem).toBeDefined();
+	});
+
+	test.skipIf(process.platform === "win32")("a real hung --version is reported after the full timeout", () => {
+		// The 20261202 build never answered; a script that sleeps stands in for it.
+		const dir = mkdtempSync(join(tmpdir(), "quickchr-hung-qemu-"));
+		try {
+			const bin = join(dir, "qemu-system-x86_64");
+			writeFileSync(bin, "#!/bin/sh\nsleep 30\n", { mode: 0o755 });
+			const started = performance.now();
+			expect(probeQemuVersion(bin, 1500).problem).toBe("`--version` did not answer within 1.5 s");
+			expect(performance.now() - started).toBeLessThan(10_000);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("describeExitCode (#383)", () => {
+	test("on Windows, names the loader status a low byte may come from", () => {
+		// Bun on Windows reports 0xC0000135 as 53, its low byte.
+		expect(describeExitCode(53, "win32"))
+			.toBe("exited 53 (possibly the low byte of 0xC0000135 STATUS_DLL_NOT_FOUND: a DLL it needs is missing)");
+		expect(describeExitCode(1, "win32")).toBe("exited 1");
+	});
+
+	test("elsewhere, 53 is just 53", () => {
+		expect(describeExitCode(53, "linux")).toBe("exited 53");
+	});
+});
+
+// Real processes, so the required Windows unit-test job checks the bound on the pinned
+// Windows Bun: the timeout must fire, and only after the time has passed.
+describe("spawnSyncBounded (#383)", () => {
+	test("a process that outlives the timeout is killed and reported as timed out", () => {
+		const started = performance.now();
+		const run = spawnSyncBounded([process.execPath, "-e", "setTimeout(() => {}, 30000)"], 1500);
+		const elapsed = performance.now() - started;
+		expect(run.timedOut).toBe(true);
+		expect(elapsed).toBeGreaterThanOrEqual(1350);
+		expect(elapsed).toBeLessThan(15_000);
+	});
+
+	test("a process that finishes in time returns its exit code and output", () => {
+		const run = spawnSyncBounded([process.execPath, "-e", "console.log('QEMU emulator version 11.1.0')"], 10_000);
+		expect(run).toMatchObject({ exitCode: 0, timedOut: false });
+		expect(parseQemuVersion(run.stdout)).toBe("11.1.0");
 	});
 });
 
