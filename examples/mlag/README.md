@@ -182,21 +182,23 @@ silent member's return, which cost 4.5 s in the CLI run.
 
 **CI, the #346 steps** (integration.yml on the branch at `263baa8`, RouterOS 7.25.2, library
 driver, default options; linux-x86 under KVM, the arm64 legs under TCG). All three passed, in
-8.8, 10.0 and 10.3 min. The windows-x86 leg (`mlag.ps1`) didn't run: its QEMU install step
-hung twice ([#383](https://github.com/tikoci/quickchr/issues/383)).
+8.8, 10.0 and 10.3 min. The windows-x86 leg (`mlag.ps1`, `listen-connect` links, TCG) first
+hung in its QEMU install step ([#383](https://github.com/tikoci/quickchr/issues/383)); after the
+Chocolatey QEMU pin it passed at `c1174ba` in a 14.3 min job
+([run 47008256205](https://github.com/tikoci/quickchr/actions/runs/47008256205)).
 
-| Fault | linux-x86 | linux-arm64 | macos-arm64 |
-|---|---|---|---|
-| One-way loss, host1 → switch (still down at the end) | 20.1 s | 20.2 s | 20.3 s |
-| …cleared | 19.6 s | 19.8 s | 22.6 s |
-| One-way loss, switch → host1 (still down at the end) | 20.1 s | 20.2 s | 20.3 s |
-| …cleared | 19.4 s | 19.8 s | 20.6 s |
-| Peer link down / back | 0 / 0 s | 0 / 0.4 s | 0.4 / 0.4 s |
-| Hung primary, 20 s | 3.2 s | 0 s | 0 s |
-| Reboot of the primary | 3.1 s | 0.7 s | 0.7 s |
+| Fault | linux-x86 | linux-arm64 | macos-arm64 | windows-x86 |
+|---|---|---|---|---|
+| One-way loss, host1 → switch (still down at the end) | 20.1 s | 20.2 s | 20.3 s | 20.1 s |
+| …cleared | 19.6 s | 19.8 s | 22.6 s | 19.9 s |
+| One-way loss, switch → host1 (still down at the end) | 20.1 s | 20.2 s | 20.3 s | 20.2 s |
+| …cleared | 19.4 s | 19.8 s | 20.6 s | 19.6 s |
+| Peer link down / back | 0 / 0 s | 0 / 0.4 s | 0.4 / 0.4 s | 0 / 0 s |
+| Hung primary, 20 s | 3.2 s | 0 s | 0 s | 3.2 s |
+| Reboot of the primary | 3.1 s | 0.7 s | 0.7 s | 3.2 s |
 
-On linux-x86 the stream crossed switch1; on both arm64 legs it ran through switch2, and the
-hang and the reboot cost little or nothing there. The script now prints which way the stream
+On linux-x86 and windows-x86 the stream crossed switch1; on both arm64 legs it ran through
+switch2, and the hang and the reboot cost little or nothing there. The script now prints which way the stream
 went before each of those steps, as it does for the power faults.
 
 What the captures (`--capture`) showed for the one-way loss, host1 → switch1 (a run on
