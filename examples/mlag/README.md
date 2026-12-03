@@ -197,8 +197,12 @@ Chocolatey QEMU pin it passed at `c1174ba` in a 14.3 min job
 | Hung primary, 20 s | 3.2 s | 0 s | 0 s | 3.2 s |
 | Reboot of the primary | 3.1 s | 0.7 s | 0.7 s | 3.2 s |
 
-On linux-x86 and windows-x86 the stream crossed switch1; on both arm64 legs it ran through
-switch2, and the hang and the reboot cost little or nothing there. The script now prints which way the stream
+On windows-x86 the script printed, right before the hang and the reboot, that the stream
+crossed switch1. The other three legs ran at `263baa8`, before the script printed that: they
+sampled the path only before the one-way faults and before power loss. There, linux-x86's
+stream crossed switch1 and both arm64 legs' ran through switch2, which fits the hang and the
+reboot costing little or nothing on arm64, but a path change between those samples would not
+show. The script now prints which way the stream
 went before each of those steps, as it does for the power faults.
 
 What the captures (`--capture`) showed for the one-way loss, host1 → switch1 (a run on
@@ -290,8 +294,10 @@ What the runs showed, local and CI together (RouterOS behavior in a VM, not on s
   port-channel over it.
 - **Power back cost at most 0.9 s,** where the thread's CHR report has 2 to 3 s for a peer
   *reboot* with spanning tree off. A reboot keeps carrier up through the restart; this power
-  cycle does not, so the two are not the same fault. The reboot step (#346) cost 2.9–3.2 s,
-  close to the thread's 2 to 3 s.
+  cycle does not, so the two are not the same fault. The reboot step (#346) cost 0.7–3.2 s:
+  2.9–3.2 s where the stream crossed the primary (the local runs, linux-x86 and windows-x86
+  CI), close to the thread's 2 to 3 s, and 0.7 s on both arm64 CI legs, whose stream was last
+  seen on switch2.
 
 Not covered, from the thread: spanning tree (RSTP/MSTP with the pair as root is where its
 10 to 23 s outages are), access switches or a second MLAG pair below the pair, VRRP on or

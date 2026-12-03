@@ -229,8 +229,9 @@ async function monitor(chr: ChrInstance, path: string, args: Row): Promise<Row[]
 async function until(what: string, predicate: () => Promise<boolean>, timeoutMs = 180_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		// A wait ends within about a second of Ctrl-C, so teardown waiting on a tracked
-		// operation (the reboot's 10 min poll) is not held up. Teardown itself never waits here.
+		// A wait ends at its next check after Ctrl-C (one predicate call, at most one REST
+		// request with its retries, plus 1 s), so teardown waiting on a tracked operation (the
+		// reboot's 10 min poll) is not held up for the whole wait. Teardown never waits here.
 		checkInterrupted();
 		if (await predicate().catch(() => false)) return;
 		await Bun.sleep(1000);
@@ -321,6 +322,8 @@ async function reboot(lab: Lab, role: Role): Promise<void> {
 	// the reboot request and its poll instead of removing the machine under them.
 	await tracked((async () => {
 		const before = await uptimeOf(lab[role]);
+		// An interrupt during that read must not still send the reboot.
+		checkInterrupted();
 		await run(lab[role], ":execute {:delay 1s; /system/reboot}");
 		// 10 min: a same-arch TCG boot is budgeted at 8 (quickchr's defaultBootTimeout).
 		await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
@@ -516,11 +519,16 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	})();
 	pinger.catch((error: unknown) => { pingerError = error; });
 	try {
-		while (probes.length < 10) {
-			if (pingerError) throw pingerError;
-			await Bun.sleep(20);
+		// Ten lead-in probes, for the baseline check. A step without one (a restore) applies its
+		// change at once, so the fault before it lasts as long as documented (the 20 s one-way
+		// drop) rather than another ten probes; the pinger is already running and covers it.
+		if (window.baseline !== false) {
+			while (probes.length < 10) {
+				if (pingerError) throw pingerError;
+				await Bun.sleep(20);
+			}
+			check(probes.slice(0, 10).every(p => p.ok), `${name}: host1 could not reach host2 before the fault`);
 		}
-		if (window.baseline !== false) check(probes.slice(0, 10).every(p => p.ok), `${name}: host1 could not reach host2 before the fault`);
 		faultStarted = now();
 		await fault();
 		faultReturned = now();
@@ -921,23 +929,43 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// uptime afterwards means RouterOS rebooted (the HVF failure ends that way, and
 	// continue() still succeeds), and the step would be measuring a reboot.
 	// Whether a fault on switch1 can cost anything depends on whether the stream crosses it.
+	// Informational only: streamCables() fails on a single lost ping, and a busy TCG runner
+	// must not skip the fault for that.
 	const crossing = async () => {
-		const p = await streamCables(lab);
-		return [switchOf(p.tx), switchOf(p.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
+		try {
+			const p = await streamCables(lab);
+			return [switchOf(p.tx), switchOf(p.rx)].includes(primary) ? "the stream crossed it" : "the stream did not cross it";
+		} catch (error) {
+			if (interrupt.requested) throw error;
+			return `path not determined (${error instanceof Error ? error.message : String(error)})`;
+		}
 	};
+	// Uptime keeps growing through the recovery and observation after the pause, so a reboot
+	// early in it could still end above the starting uptime. Compare against the time the guest
+	// ran instead: the wall time since the first read, less every pause (measured from before
+	// pause() to after continue(), so the guest's running time is underestimated, never over).
 	const uptimeBeforeHang = await uptimeOf(lab[primary]);
-	await hang(lab, primary);
-	await Bun.sleep(1000);
-	await resume(lab, primary);
+	const hangClockStarted = performance.now();
+	let pausedMs = 0;
+	const timedHang = async (holdMs: number) => {
+		const t = performance.now();
+		await hang(lab, primary);
+		await Bun.sleep(holdMs);
+		await resume(lab, primary);
+		pausedMs += performance.now() - t;
+	};
+	await timedHang(1000);
 	await until("the lab to settle after a 1 s pause of switch1", labWhole, 120_000);
 	console.log(`  (the hang hits the primary, switch1: ${await crossing()})`);
-	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", async () => {
-		await hang(lab, primary);
-		await Bun.sleep(HANG_SECONDS * 1000);
-		await resume(lab, primary);
-	}, { minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, until: labWhole }));
+	steps.push(await measure(lab, `hung primary (${HANG_SECONDS} s)`, "—", () => timedHang(HANG_SECONDS * 1000),
+		{ minSeconds: 0, settleSeconds: 15, readyDeadlineSeconds: 180, until: labWhole }));
 	const uptimeAfterHang = await uptimeOf(lab[primary]);
-	check(uptimeAfterHang >= uptimeBeforeHang, `switch1 rebooted during the hang (uptime ${uptimeBeforeHang} s before, ${uptimeAfterHang} s after): the step measured a reboot`);
+	const ranSeconds = (performance.now() - hangClockStarted - pausedMs) / 1000;
+	// 5 s for uptime's whole seconds and pause/continue latency. A reboot leaves uptime at most
+	// `ranSeconds`, far below this: the lab has been up for minutes by now.
+	const expectedUptime = uptimeBeforeHang + ranSeconds - 5;
+	check(uptimeAfterHang >= expectedUptime,
+		`switch1 rebooted during the hang (uptime ${uptimeBeforeHang} s before, ${uptimeAfterHang} s after; without a reboot at least ${expectedUptime.toFixed(0)} s): the step measured a reboot`);
 	await connected();
 	await checkBonds(lab);
 
