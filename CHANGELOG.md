@@ -13,6 +13,18 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Added
 
+- `examples/mlag --two-pair` (#345): six CHRs, two MLAG pairs joined by one LACP bond with
+  a host on each, after narrowin's two-pair lab and the forum's UC3. Faults on pair A: a
+  hang, a reboot of the primary and of the secondary, and an in-place power cycle with
+  `pause()` and `reset()` (no QEMU restart, so no link reconnects). Each step times how long
+  every leg of the inter-pair bond was out of its bond, and aims the ping stream at the
+  faulted switch. `--flood` adds a broadcast and an unknown-unicast stream from host1, and
+  `test/lab/mlag-sweep/loops.py` finds frames looped back to a bond in the `--capture`
+  files and counts each flood stream it saw. The single-pair path probe now counts bytes of a 1400-byte burst. Results from 26
+  CI runs (7.24.7, 7.25.2, 7.26beta8), the looped-frame check of #380's captures and a
+  static `lacp-system-id` probe (`test/lab/mlag-sweep/lacp-system-id.ts`) are in
+  `test/lab/mlag-sweep/REPORT.md`.
+
 - Pause and in-place reset (#375): `chr.pause()` / `quickchr pause <name>` holds the
   guest (QEMU monitor `stop`) while QEMU, its sockets and every NIC's carrier stay up —
   a hung switch, not a pulled cable. The guest clock stops too, so RouterOS never sees

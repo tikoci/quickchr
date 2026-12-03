@@ -1,0 +1,169 @@
+{
+  "version": "7.26beta8",
+  "upgrade": null,
+  "staticId": "02:00:00:00:AA:01",
+  "readings": [
+    {
+      "case": "before",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:5B:08:02:7C:84",
+        "02:5B:08:02:7C:84"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:5B:08:02:7C:84",
+        "02:5B:08:02:7C:84"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after-connected",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:5B:08:02:7C:84",
+        "02:5B:08:02:7C:84"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "set-later",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:5B:08:02:7C:84",
+        "02:5B:08:02:7C:84"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "none",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:5B:08:02:7C:84",
+        "02:5B:08:02:7C:84"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": ""
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": ""
+        }
+      ]
+    },
+    {
+      "case": "no-mlag",
+      "build": "7.26beta8",
+      "switch2Build": "7.26beta8",
+      "partners": [
+        "02:00:00:00:AA:01",
+        "02:00:00:00:AA:01"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": true,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:5B:08:02:7C:84",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:F3:66:26:63:08",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    }
+  ]
+}

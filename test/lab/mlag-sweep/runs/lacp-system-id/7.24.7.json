@@ -1,0 +1,115 @@
+{
+  "version": "7.24.7",
+  "upgrade": null,
+  "staticId": "02:00:00:00:AA:01",
+  "readings": [
+    {
+      "case": "before",
+      "build": "7.24.7 (long-term)",
+      "switch2Build": "7.24.7 (long-term)",
+      "partners": [
+        "02:06:D5:BD:90:33",
+        "02:06:D5:BD:90:33"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:06:D5:BD:90:33",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:4A:F3:88:95:87",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after",
+      "build": "7.24.7 (long-term)",
+      "switch2Build": "7.24.7 (long-term)",
+      "partners": [
+        "02:06:D5:BD:90:33",
+        "02:06:D5:BD:90:33"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:06:D5:BD:90:33",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:4A:F3:88:95:87",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "after-connected",
+      "build": "7.24.7 (long-term)",
+      "switch2Build": "7.24.7 (long-term)",
+      "partners": [
+        "02:06:D5:BD:90:33",
+        "02:06:D5:BD:90:33"
+      ],
+      "flags": [
+        "ATGSCD--",
+        "ATGSCD--"
+      ],
+      "whole": true,
+      "staticOnWire": false,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:06:D5:BD:90:33",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:4A:F3:88:95:87",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    },
+    {
+      "case": "set-later",
+      "build": "7.24.7 (long-term)",
+      "switch2Build": "7.24.7 (long-term)",
+      "partners": [
+        "DE:35:0B:AA:BC:A4",
+        "02:06:D5:BD:90:33"
+      ],
+      "flags": [
+        "ATG-----",
+        "ATGSCD--"
+      ],
+      "whole": false,
+      "staticOnWire": null,
+      "switchBonds": [
+        {
+          "name": "host1",
+          "mac-address": "02:06:D5:BD:90:33",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        },
+        {
+          "name": "host1",
+          "mac-address": "02:4A:F3:88:95:87",
+          "lacp-system-id": "02:00:00:00:AA:01"
+        }
+      ]
+    }
+  ]
+}

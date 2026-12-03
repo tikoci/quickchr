@@ -46,10 +46,14 @@ function* walk(dir: string): Generator<string> {
 
 const root = process.argv[2];
 if (!root) throw new Error("usage: analyze.ts <runs dir>");
-const all: Loaded[] = [...walk(root)].map(file => {
-	const parts = relative(root, file).split(sep);
-	const group = parts[0] === "verification" ? "verification" : "sweep";
-	return { id: group === "sweep" ? (parts[1] ?? "?") : basename(file, ".json"), group, run: JSON.parse(readFileSync(file, "utf8")) as Run };
+// Only runs/sweep and runs/verification: runs/ also holds other probes' records (lacp-system-id/).
+const all: Loaded[] = (["sweep", "verification"] as const).flatMap(group => {
+	const dir = join(root, group);
+	return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? [...walk(dir)].map(file => ({
+		id: group === "sweep" ? (relative(dir, file).split(sep)[0] ?? "?") : basename(file, ".json"),
+		group,
+		run: JSON.parse(readFileSync(file, "utf8")) as Run,
+	})) : [];
 });
 const sweep = all.filter(l => l.group === "sweep");
 

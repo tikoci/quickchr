@@ -1,6 +1,6 @@
 # `mlag` — an MLAG switch pair and LACP-bonded hosts on socket links
 
-**Status:** ⚠ Lab · four CHRs · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
+**Status:** ⚠ Lab · four CHRs, six with `--two-pair` · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
 **Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7 and 7.26beta8, x86 CHR under KVM
 ([version sweep](../../test/lab/mlag-approaches/REPORT.md)); 7.25.2 in CI on
@@ -134,6 +134,8 @@ bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2
 bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
 bun run mlag.ts --json run.json       # the run as JSON: options, build, one record per step
 bun run mlag.ts --keep                # leave the lab running after a successful run
+bun run mlag.ts --two-pair            # two MLAG pairs joined by one bond, six CHRs (see "Two pairs")
+bun run mlag.ts --flood --capture ./caps   # plus a broadcast and an unknown-unicast stream from host1
 # Each option once, its value as the next argument; anything else is refused before boot.
 
 # CLI (boots, configures and power-cycles through `quickchr start` / `exec` / `stop`):
@@ -162,6 +164,14 @@ captured. Capture is from the guest's
 side of the NIC: with a one-way fault on the same NIC it shows what the guest sent, dropped or
 not, so read the far end to see what crossed.
 
+With `--flood`, host1 also sends two streams the switches must flood, 10 frames a second each,
+for the whole run: a ping to the subnet broadcast address, and a ping to `10.0.10.99`, whose
+static ARP entry names a MAC no port has (unknown unicast). They are narrowin's flood streams.
+Without them the only flooded frames are discovery (MNDP, CDP) every 30 s, too sparse to show
+a copy looped back for a second or two. `test/lab/mlag-sweep/loops.py` reads the captures of
+such a run and lists every frame a host got twice, or got back after sending it (#345). The
+path probes count bytes of a 1400-byte burst, so the streams don't confuse them.
+
 With `--json <file>`, the run is also written as one JSON document: the options, the build
 read back over REST, each machine's accelerator and boot time, and one record per step. A step
 record has the longest gap and the lost/sent probes, whether the stream recovered, the time
@@ -182,7 +192,107 @@ boots one machine at a time, switch1 last, which makes switch1 (the machine the 
 restart) the connector on every link and keeps the lab working on QEMU 7.2.
 `--socket-mode listen-connect` runs the same transport on Linux or macOS.
 
+## Two pairs (`--two-pair`)
+
+`--two-pair` boots six CHRs instead of four: two MLAG pairs joined by one LACP bond, after
+narrowin's two-pair lab (its Finding 2) and the forum thread's UC3 ("stacked or interconnected
+pairs"). It is the same script, the same README and the same `example-filter=mlag` in CI.
+
+| Cable | One end | Other end |
+|---|---|---|
+| pair A's peer link | switch-a1 `ether2` | switch-a2 `ether2` |
+| pair B's peer link | switch-b1 `ether2` | switch-b2 `ether2` |
+| inter-pair leg `ab1` | switch-a1 `ether3` | switch-b1 `ether3` |
+| inter-pair leg `ab2` | switch-a2 `ether3` | switch-b2 `ether3` |
+| host1 → pair A | host1 `ether2`, `ether3` | switch-a1 `ether4`, switch-a2 `ether4` |
+| host2 → pair B | host2 `ether2`, `ether3` | switch-b1 `ether4`, switch-b2 `ether4` |
+
+Each pair is configured like the single pair (STP off, the `1` switch primary by
+`mlag-priority=64`). Its two legs form one MLAG bond, `inter-pair` (`mlag-id` 10 on pair A, 20
+on pair B, untagged in VLAN 10), so each pair is one LACP partner to the other. The bonds are
+created before MLAG is set on the bridge, as in the single pair. `--lacp-strict` goes on the
+inter-pair bond here, as in narrowin's two-pair-strict lab, not on the host bonds.
+
+The faults are all on pair A, with host1 pinging host2 every 100 ms as in the single pair:
+
+| Fault | How the lab makes it |
+|---|---|
+| Hung primary of pair A | `pause()` switch-a1 for 20 s, then `continue()`; every cable keeps carrier |
+| Reboot of pair A's primary | `/system/reboot` of switch-a1: carrier kept on every cable (Finding 2's case) |
+| Power loss on pair A's primary | `pause()` switch-a1, then `link(…, "down")` on the far end of each of its cables; held 15 s |
+| Power back on pair A's primary | `reset()` switch-a1 (an in-place cold boot, #375), then the far ends get carrier back |
+| Reboot of pair A's secondary | `/system/reboot` of switch-a2. The last fault: the run fails unless the lab is whole and host1 reaches host2 again |
+
+**The power cut is different from the single pair's.** The four-CHR lab cuts power with
+`stop()` and restores it with `start()`: a new QEMU process. Here the guest is paused and
+cold-booted in place with `reset()`, so QEMU and every socket stay up and no link has to
+reconnect, on any transport and in any boot order. The far ends' carrier is dropped around it
+in both. Between them the lab covers both ways of making a power cut.
+
+**The stream is aimed at the faulted switch.** Every bond hashes on MACs (layer 2, the
+default), so the stream takes one member at each end for the whole run, and a fault on a switch
+it doesn't cross costs it nothing. So host1 gets three more sources, `alt1` to `alt3`:
+macvlan interfaces on its bond whose MACs differ from the bond's in the last byte, with `10.0.10.4` to
+`10.0.10.6`. Pinging host2 from one changes the hash at host1 (requests) and at host2
+(replies). Before each fault the script probes the sources in turn (host1's and the four
+switches' byte counters across a 1400-byte ping burst). It pings from the first source whose
+requests and replies both cross the switch it is about to fault, and both cross that switch's
+inter-pair leg. One extra source was not enough: RouterOS's hash is not a plain XOR of the MACs' last
+bytes, and in about a third of the first CI runs both sources took the same switch. The step's
+record has the path; when no source crosses it, the step says so.
+
+**Each leg of the inter-pair bond is timed.** While a step runs, every switch's member of the
+`inter-pair` bond is read once a second, and the step reports when it was out of the bond (not
+collecting and distributing), from the start of the fault: sirbryan's "each core leg of bond
+109 was down about 90 s per office-switch reboot" (274744 #32), seen from the far pair. A
+switch that is rebooting or paused can't be read; that time is reported as unreadable and never counted as out.
+
+The `--json` record keeps, per step, the stream's path including the inter-pair leg each way
+(`path.legs`), and each switch's leg in `observed.legs`. `--flood` and `--capture` work as in
+the single pair: sixteen capture files, none added by the power cycle.
+
+```sh
+bun run mlag.ts --two-pair --version 7.25.2
+bun run mlag.ts --two-pair --version 7.26beta8 --lacp-strict   # lacp-strict on the inter-pair bond
+bun run mlag.ts --two-pair --flood --capture ./caps --json run.json
+```
+
+About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each CHR gets 256 MiB (1.5 GiB in all).
+
 ## Results
+
+**Two pairs (`--two-pair`, #345)**: 26 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
+3 December 2026. The full tables and the capture analysis are in
+[`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#two-pairs-345). The table
+counts runs whose stream crossed the faulted switch, on 7.25.2 and 7.26beta8, all on Linux
+x86 with KVM; `--lacp-strict` has 4 such runs per primary fault and 5 for the secondary reboot.
+A 0.0 s gap means no 100 ms probe went unanswered. Later validation runs on the reviewed code
+stayed in these ranges except 3.2 s (hang) and 3.3 s (primary reboot) with `--lacp-strict`,
+so read that column as about 3 s, and 6.7 s for one secondary reboot.
+
+| Fault on pair A | Two pairs | With `--lacp-strict` (7.26beta8) | Single pair (#380) |
+|---|---|---|---|
+| Hung primary, 20 s | **20.1–21.1 s**, the whole hang | 2.0–3.1 s | 2.3–3.4 s |
+| Reboot of the primary | **6.8–17.2 s** | 2.1–2.9 s | 2.4–3.2 s |
+| Reboot of the secondary | **6.8–11.5 s** | 2.3–3.1 s | not run |
+| Power loss on the primary | 0.0–0.5 s | 0.0–0.5 s | 0.0–0.5 s |
+| Power back | 2.5–2.7 s | 0.2–0.4 s | 0.0–0.5 s |
+
+- In the hang, the far pair's switch-b1 kept sending host2's replies down its leg into the
+  paused switch-a1, though it showed that leg out of its bond. That is narrowin's Finding 2.
+  `lacp-strict` on the inter-pair bond withdraws the leg after LACP's ~3 s timeout, and the
+  replies cross on the other one.
+- After a reboot, the far end of the rebooted switch's leg was out of its bond for 4–14 s (LACP
+  state read about once a second); the other leg stayed in. That held with `mlag-init-delay`
+  unset and set to 1m, which is its default.
+- On 7.24.7 every primary reboot (5 of 5) came back with a random LACP ID. At the 4 min deadline
+  pair B's bond was split between it and the real one, and the stream was still down in 4 of 5
+  runs.
+- `--flood`'s unknown-unicast stream ran in only 12 of these 26 runs (it left through an alt
+  source with no ARP entry, and at most 3 pings got out); the broadcast stream ran in all of them. The lab
+  now pins both streams to host1's bond, and `loops.py` prints each stream's count per run.
+
+The rest of this section is the single pair.
 
 **Local, the steps added in #346** (one x86 Linux host under KVM, RouterOS 7.25.2, 2 December
 2026; five runs: four library runs on `dgram` links with default options, three of them
