@@ -79,7 +79,16 @@ const INIT_DELAY_EXTRA_MS = (() => {
 })();
 /** Under integration.yml's 60 min job budget, so a slow leg fails as a test with forensics. */
 const LAB_CAP_MS = 50 * 60_000;
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), LAB_CAP_MS);
+/**
+ * `--two-pair` (#345) runs the lab's six-CHR layout: nine boots (six, two reboots and an in-place
+ * power cycle) instead of six, and its own progress lines.
+ */
+const TWO_PAIR = EXAMPLE_ARGS.includes("--two-pair");
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: TWO_PAIR ? 9 : 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), LAB_CAP_MS);
+/** Lines only a working run prints, in the order the lab prints them. */
+const LAB_MARKERS = TWO_PAIR
+	? ["✓ booted RouterOS ", "MLAG connected on both pairs", "✓ switch-a1 rebooted", "LACP partner ID after power back", "✓ switch-a2 rebooted", "✓ MLAG/LACP lab complete"]
+	: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"];
 // mlag.ts takes the first occurrence of an option, so EXAMPLE_ARGS can't follow the harness's
 // own. The build is the matrix leg's (QUICKCHR_TEST_TARGET) and the results file is the
 // harness's, so those are refused; a default the harness only chose (--socket-mode) is replaced.
@@ -200,7 +209,7 @@ const RUNNABLE: Runnable[] = [
 		timeoutMs: LAB_TIMEOUT,
 		// "booted RouterOS" carries the version read back over REST; the partner IDs
 		// are read from the hosts' LACP state.
-		expect: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		expect: LAB_MARKERS,
 		removesLinks: "examples-mlag-",
 	},
 	{
@@ -213,7 +222,7 @@ const RUNNABLE: Runnable[] = [
 		takesArgs: true,
 		timeoutMs: LAB_TIMEOUT,
 		// The transport line follows an EXAMPLE_ARGS --socket-mode, which replaces the default.
-		expect: ["✓ booted RouterOS ", `${argValue("--socket-mode") ?? "listen-connect"} links, CLI`, "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		expect: [...LAB_MARKERS.slice(0, 1), `${argValue("--socket-mode") ?? "listen-connect"} links, CLI`, ...LAB_MARKERS.slice(2)],
 		removesLinks: "examples-mlag-",
 	},
 ];

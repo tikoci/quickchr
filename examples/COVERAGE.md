@@ -22,6 +22,7 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `set --link` | ✅ mlag CLI drivers | cable pulls (both ends) and one-sided silent members |
 | `set --fault` | ✅ mlag CLI drivers | one-way loss on a bond member, carrier kept |
 | `pause` / `continue` | ✅ mlag CLI drivers | a hung MLAG primary, carrier kept |
+| `reset` | ✅ mlag CLI drivers (`--two-pair`) | in-place power cycle of an MLAG primary, the far ends' carrier dropped around it |
 | `snapshot` (save/load/list/delete) | ✅ rollback | |
 | `--forward` | ✅ service-forward | |
 | `--add-network` (socket:connect) | ✅ mndp `.sh` | |
@@ -74,6 +75,7 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `link()` | ✅ mlag | cable pulls (both ends) and one-sided (silent) member failures |
 | `fault()` | ✅ mlag | one-way loss on a bond member, carrier kept |
 | `pause()` / `continue()` | ✅ mlag | a hung MLAG primary, carrier kept |
+| `reset()` | ✅ mlag (`--two-pair`) | in-place power cycle of an MLAG primary: no QEMU restart, so no link reconnects |
 | `StartOptions.networks` NIC `capture` | ✅ mlag (`--capture`) | a pcap of every cable from boot into one directory |
 | `monitor()` | 📘 | raw HMP escape hatch; `link()` and `snapshot` cover the typed uses |
 | `serial()` / `qga()` | 📘🧪 | interactive / KVM-gated |
