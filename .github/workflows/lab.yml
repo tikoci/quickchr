@@ -77,10 +77,9 @@ on:
 # Review this pin when a QEMU release ships (ci.instructions.md, "Windows QEMU is pinned").
 env:
   CHOCO_QEMU_VERSION: "2026.8.11"
-  # windows-arm64-qemu installs the native arm64 build instead (#390): winget's
-  # SoftwareFreedomConservancy.QEMU manifest pins it by QEMU version; the URL and
-  # SHA-256 are that manifest's arm64 entry, used when winget isn't available.
-  WINGET_QEMU_VERSION: "11.1.0"
+  # windows-arm64-qemu installs the native arm64 build instead (#390). URL and
+  # SHA-256 are the arm64 entry of winget's SoftwareFreedomConservancy.QEMU 11.1.0
+  # manifest (microsoft/winget-pkgs); move them together with CHOCO_QEMU_VERSION.
   QEMU_ARM64_URL: "https://qemu.weilnetz.de/aarch64/2026/qemu-arm-setup-20260811.exe"
   QEMU_ARM64_SHA256: "58bf65887e4d3af1eef705bdecdcb1fa25dead950fc970c20e6094662afc957f"
 
@@ -260,10 +259,11 @@ jobs:
           path: doctor-timing.json
           if-no-files-found: warn
 
-  # test/lab/windows-arm64-qemu — does choco's QEMU run on a Windows ARM64 runner?
-  # (issue #305). The first windows-arm64 integration dispatch saw every boot exit
-  # immediately with no error text; this records full exit codes for growing argv
-  # (through a pwsh/.NET helper: Bun keeps only the low byte of a Windows status).
+  # test/lab/windows-arm64-qemu — does a Windows QEMU run on a Windows ARM64 runner?
+  # (issues #305, #390). Choco's x64 build under x64 emulation crashed every TCG
+  # machine (0xC00000FF); the native arm64 build keeps them running. This records
+  # full exit codes for growing argv (through a pwsh/.NET helper: Bun keeps only
+  # the low byte of a Windows status).
   windows-arm64-qemu:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.lab == 'all' || inputs.lab == 'windows-arm64-qemu' }}
     runs-on: windows-11-arm
@@ -277,72 +277,39 @@ jobs:
         with:
           bun-version-file: .bun-version
           no-cache: true
-      # EXPERIMENT (#390): what can this runner trust, and is winget usable here?
-      - name: Diagnose TLS trust and winget (#390)
-        continue-on-error: true
-        shell: bash
-        run: |
-          {
-            echo "### TLS / winget diagnostics"
-            echo '```'
-            echo "-- ISRG roots in LocalMachine\\Root:"
-            certutil -store Root 2>/dev/null | grep -i -E "ISRG|Root YE" || echo "(none)"
-            echo "-- Windows PowerShell 5.1 (choco's downloader) HEAD $QEMU_ARM64_URL:"
-            powershell -NoProfile -Command "try { (Invoke-WebRequest -UseBasicParsing -Method Head '$QEMU_ARM64_URL').StatusCode } catch { \$_.Exception.Message }" || true
-            echo "-- pwsh 7 HEAD:"
-            pwsh -NoProfile -Command "try { (Invoke-WebRequest -Method Head '$QEMU_ARM64_URL').StatusCode } catch { \$_.Exception.Message }" || true
-            echo "-- winget:"
-            (command -v winget && winget --version) 2>&1 || echo "winget not on PATH"
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-      # Native arm64 QEMU, pinned. winget first (quickchr's own install hint for
-      # Windows users); if winget is missing or fails, fetch the same installer
-      # with Bun, which carries its own root store, check the manifest's SHA-256,
-      # and run it silently.
-      - name: Install QEMU (winget, native arm64)
+      # Native arm64 QEMU, pinned to the winget manifest's arm64 entry (#390).
+      # winget itself is not on PATH on windows-11-arm, so fetch the installer with
+      # Bun (its own root store: the runner's Windows TLS stack intermittently
+      # rejects weilnetz.de's Let's Encrypt Gen Y chain), check the SHA-256, and
+      # run the NSIS installer silently.
+      - name: Install QEMU (native arm64)
         timeout-minutes: 20
         shell: bash
         run: |
           set -eo pipefail
           qemu_dir="/c/Program Files/qemu"
           bins=("$qemu_dir/qemu-system-x86_64.exe" "$qemu_dir/qemu-system-aarch64.exe")
-          have_bins() {
-            missing=()
-            for bin in "${bins[@]}"; do [ -f "$bin" ] || missing+=("${bin##*/}"); done
-            [ "${#missing[@]}" -eq 0 ]
-          }
-          how=""
-          if command -v winget >/dev/null 2>&1; then
-            winget install --id SoftwareFreedomConservancy.QEMU --exact \
-              --version "$WINGET_QEMU_VERSION" --architecture arm64 --scope machine \
-              --silent --disable-interactivity \
-              --accept-package-agreements --accept-source-agreements \
-              || echo "::warning::winget install exited $?"
-            if have_bins; then how="winget"; else echo "::warning::winget left out: ${missing[*]}"; fi
-          else
-            echo "::warning::winget not on PATH on this runner"
-          fi
-          if [ -z "$how" ]; then
-            installer="$RUNNER_TEMP/qemu-arm-setup.exe"
+          installer="$RUNNER_TEMP/qemu-arm-setup.exe"
+          for attempt in 1 2 3; do
             # shellcheck disable=SC2016 # the JS template literal is for Bun, not bash
-            bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
-              "$QEMU_ARM64_URL" "$installer"
-            echo "$QEMU_ARM64_SHA256  $installer" | sha256sum -c -
-            pwsh -NoProfile -Command "\$p = Start-Process -FilePath '$(cygpath -w "$installer")' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
-            if have_bins; then how="bun download + NSIS /S"; fi
-          fi
-          if [ -z "$how" ]; then
+            if bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
+                "$QEMU_ARM64_URL" "$installer" \
+              && echo "$QEMU_ARM64_SHA256  $installer" | sha256sum -c -; then
+              break
+            fi
+            echo "::warning::QEMU arm64 installer download failed (attempt $attempt/3)"
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((20 * attempt))"
+          done
+          pwsh -NoProfile -Command "\$p = Start-Process -FilePath '$(cygpath -w "$installer")' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
+          missing=()
+          for bin in "${bins[@]}"; do [ -f "$bin" ] || missing+=("${bin##*/}"); done
+          if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::QEMU install failed: missing ${missing[*]} in $qemu_dir"
-            find "$qemu_dir" -maxdepth 1 2>&1 | head -20 || true
             exit 1
           fi
-          {
-            echo "QEMU installed via: **$how**"
-            echo '```'
-            file -- "${bins[@]}"
-            "${bins[1]}" --version | head -1
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          file -- "${bins[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/timeout 120 "${bins[1]}" --version | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
           pwsh --version
       - name: Probe
         shell: bash

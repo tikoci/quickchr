@@ -1,5 +1,5 @@
 /**
- * windows-arm64-qemu probe — does choco's QEMU run on a Windows ARM64 runner? (#305)
+ * windows-arm64-qemu probe — does a Windows QEMU run on a Windows ARM64 runner? (#305, #390)
  *
  * The first `platforms=windows-arm64` dispatch (run 45220931492) installed choco's
  * QEMU 11.1.0 (an x64 build, run under Windows' x64 emulation) and every boot failed
@@ -8,6 +8,8 @@
  * (killed by the helper), or its full 32-bit exit status. Each case goes through
  * run-case.ps1 (.NET Process) because Bun reports only the low byte of a Windows
  * exit status: an NTSTATUS like 0xC000001D reads as 29, and 0xC0000005 as 5.
+ * The lab job now installs the native arm64 build (#390), under which every TCG
+ * case is still running at the deadline.
  *
  * Run (Windows, pwsh on PATH, QEMU in C:\Program Files\qemu):
  *   bun run test/lab/windows-arm64-qemu/probe.ts
