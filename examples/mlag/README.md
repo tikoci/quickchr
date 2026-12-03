@@ -231,13 +231,15 @@ in both. Between them the lab covers both ways of making a power cut.
 
 **The stream is aimed at the faulted switch.** Every bond hashes on MACs (layer 2, the
 default), so the stream takes one member at each end for the whole run, and a fault on a switch
-it doesn't cross costs it nothing. So host1 gets a second source, `alt`: a macvlan on its bond
-whose MAC differs from the bond's in the last bit, with `10.0.10.4`. Pinging host2 from it flips
-the hash at host1 (requests) and at host2 (replies). Before each fault the script probes both
-sources (host1's and the four switches' byte counters across a 1400-byte ping burst) and pings
-from the one whose requests and replies both cross the switch it is about to fault, and so
-cross that switch's inter-pair leg. The step's record has the path; when neither source crosses
-it, the step says so.
+it doesn't cross costs it nothing. So host1 gets three more sources, `alt1` to `alt3`:
+macvlans on its bond whose MACs differ from the bond's in the last byte, with `10.0.10.4` to
+`10.0.10.6`. Pinging host2 from one changes the hash at host1 (requests) and at host2
+(replies). Before each fault the script probes the sources in turn (host1's and the four
+switches' byte counters across a 1400-byte ping burst) and pings from the first whose requests
+and replies both cross the switch it is about to fault, and so cross that switch's inter-pair
+leg. One extra source was not enough: RouterOS's hash is not a plain XOR of the MACs' last
+bytes, and in about a third of the first CI runs both sources took the same switch. The step's
+record has the path; when no source crosses it, the step says so.
 
 **Each leg of the inter-pair bond is timed.** While a step runs, every switch's member of the
 `inter-pair` bond is read once a second, and the step reports when it was out of the bond (not

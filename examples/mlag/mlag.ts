@@ -1611,27 +1611,36 @@ async function interPairPath(lab: Lab): Promise<{ requests: string; replies: str
 	};
 }
 
-/** The probes' options when they go out through host1's macvlan `alt` (see addAlt()). */
-const ALT_PING = " src-address=10.0.10.4 interface=alt";
+/**
+ * host1's extra sources (see addAlts()): a macvlan each, with its own MAC and address, and the
+ * probes' options to ping from it.
+ */
+const ALTS = [1, 2, 3].map(n => ({ name: `alt${n}`, address: `10.0.10.${n + 3}`, xor: n, ping: ` src-address=10.0.10.${n + 3} interface=alt${n}` }));
 
 /**
- * A second source on host1 with its own MAC, so the stream can be aimed. Every bond hashes on
+ * More sources on host1, each with its own MAC, so the stream can be aimed. Every bond hashes on
  * MACs (layer-2, the default), so host1 → host2 takes one member at each end for the whole run.
- * `alt` is a macvlan on host1's bond whose MAC differs from the bond's in the last bit, with
- * 10.0.10.4: pinging from it flips that hash at host1 (requests) and at host2 (replies to it),
- * so one of the two sources crosses each of pair A's switches. aimAt() checks which.
+ * Each `altN` is a macvlan on host1's bond whose MAC differs from the bond's in the last byte
+ * (XOR N), with 10.0.10.(N+3). Pinging from one changes that hash at host1 (requests) and at
+ * host2 (replies to it). RouterOS's hash is not a plain XOR of the last bytes: in the CI runs
+ * one flipped bit left both directions on the same switch about a third of the time, so there
+ * are three. aimAt() checks which source crosses the switch it is about to fault.
  */
-async function addAlt(lab: Lab): Promise<void> {
+async function addAlts(lab: Lab): Promise<void> {
 	const mac = rows(await lab.host1.rest("/interface/bonding"))[0]?.["mac-address"];
 	check(mac && /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/i.test(mac), `host1's bond has no MAC: ${mac}`);
-	const flipped = `${mac.slice(0, 15)}${(Number.parseInt(mac.slice(15), 16) ^ 1).toString(16).padStart(2, "0").toUpperCase()}`;
-	await run(lab.host1, `/interface/macvlan/add name=alt interface=bond0 mac-address=${flipped}`);
-	await run(lab.host1, "/ip/address/add address=10.0.10.4/24 interface=alt");
-	console.log(`✓ host1 has a second source, alt (${flipped}, 10.0.10.4), to aim the stream`);
+	const macs: string[] = [];
+	for (const alt of ALTS) {
+		const altMac = `${mac.slice(0, 15)}${(Number.parseInt(mac.slice(15), 16) ^ alt.xor).toString(16).padStart(2, "0").toUpperCase()}`;
+		await run(lab.host1, `/interface/macvlan/add name=${alt.name} interface=bond0 mac-address=${altMac}`);
+		await run(lab.host1, `/ip/address/add address=${alt.address}/24 interface=${alt.name}`);
+		macs.push(`${alt.name} ${altMac} ${alt.address}`);
+	}
+	console.log(`✓ host1 has more sources to aim the stream: ${macs.join(", ")}`);
 }
 
 async function exerciseTwoPair(lab: Lab): Promise<void> {
-	await addAlt(lab);
+	await addAlts(lab);
 	const switches = ROLES.filter(role => role.startsWith("switch-"));
 	const [primary, secondary] = PAIRS.A;
 	const connected = async () => {
@@ -1703,20 +1712,20 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 	};
 
 	/**
-	 * Aim the stream at `role`: ping host2 from host1's bond or from `alt`, whichever sends the
+	 * Aim the stream at `role`: ping host2 from host1's bond or from an `altN`, whichever sends the
 	 * requests toward `role` and gets the replies back from it, so the fault is on the stream's
-	 * path (both directions then cross the inter-pair leg at `role`). When neither does, the
+	 * path (both directions then cross the inter-pair leg at `role`). When none does, the
 	 * stream stays on the last source tried and the step's path record says where it went.
 	 */
 	const aimAt = async (role: Role): Promise<string> => {
 		const tried: string[] = [];
-		for (const [label, from] of [["host1's bond", ""], ["alt", ALT_PING]] as const) {
+		for (const [label, from] of [["host1's bond", ""], ...ALTS.map(alt => [alt.name, alt.ping] as const)]) {
 			PING_FROM = from;
 			const description = await describePath();
 			if (lastPath?.txSwitch === role && lastPath.rxSwitch === role) return `pinging from ${label}, through ${role}: ${description}`;
 			tried.push(`${label}: ${description}`);
 		}
-		return `neither source takes the stream through ${role} (${tried.join("; ")})`;
+		return `no source takes the stream through ${role} (${tried.join("; ")})`;
 	};
 
 	/** Run one step with the legs watched, and keep what they did in the step's record. */
