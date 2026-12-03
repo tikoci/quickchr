@@ -698,7 +698,8 @@ interface StepRecord {
 	/** From the start of the fault to the first answered probe sent at or after it. */
 	firstReplyAfterFaultMs: number | null;
 	/** Steps that wait for the lab to be whole (MLAG connected, both bonds whole): from the start
-	 *  of the fault until that held for good. null for the other steps. */
+	 *  of the fault to the first check of the run of checks that then held through the settle
+	 *  period (the window ends that period later). null for the other steps. */
 	readyAfterFaultMs: number | null;
 	/** Probes whose REST connection was refused and sent again (see probe()). */
 	refusedRetries: number;
@@ -1224,12 +1225,15 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	steps.push(rebooted);
 	const uptime = await uptimeOf(lab[primary]);
 	observe({ switch1UptimeAfter: uptime });
-	if (rebooted.settled) {
+	// Whole bonds with the stream still down count as broken too: the power cut then has no
+	// lead-in to check either.
+	const rebootBroken = !rebooted.settled || !rebooted.outage.recovered;
+	if (!rebootBroken) {
 		await connected();
 		await checkBonds(lab);
 		console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s); MLAG reconnected and both host bonds whole`);
 	} else {
-		console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s), but the lab was not whole 4 min later: ${labSeen}`);
+		console.log(`✓ switch1 rebooted (uptime ${uptime.toFixed(0)} s), but ${rebooted.settled ? "host1 could not reach host2 at the end of the step" : `the lab was not whole 4 min later: ${labSeen}`}`);
 	}
 
 	// Power loss: a power cut stops QEMU, and the far ends of its cables lose carrier, as on
@@ -1241,7 +1245,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	steps.push(await measure(lab, "power loss on the primary", "≤ 4 s", async () => {
 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
 		await setLinks(lab, farEnds, false);
-	}, rebooted.settled ? quick : { ...quick, baseline: false, change: "the power cut" }));
+	}, rebootBroken ? { ...quick, baseline: false, change: "the power cut" } : quick));
 	const survivor = await mlagState(lab.switch2);
 	const peerState = survivor["mlag-state"];
 	observe({ switch2Mlag: survivor });

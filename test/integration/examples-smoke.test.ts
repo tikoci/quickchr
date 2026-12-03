@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { listNamedSockets, QuickCHR, removeNamedSocket } from "../../src/index.ts";
 import { defaultSocketMode } from "../../src/lib/socket-registry.ts";
@@ -76,7 +77,20 @@ const INIT_DELAY_EXTRA_MS = (() => {
 	const seconds = Number(n) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
 	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 2000 : 0;
 })();
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), 50 * 60_000);
+/** Under integration.yml's 60 min job budget, so a slow leg fails as a test with forensics. */
+const LAB_CAP_MS = 50 * 60_000;
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: 6, extraMs: 1_200_000 + INIT_DELAY_EXTRA_MS }), LAB_CAP_MS);
+// A delay the cap would cut short fails here instead of as a killed lab with no power-back result:
+// the lab's fault windows (20 min of budget; about 6 min under KVM) plus what the delay adds must
+// fit, which allows up to 16m. The boots' share is the budget's pessimistic part (a KVM
+// boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so it is left to the cap.
+if (!SKIP && 1_200_000 + INIT_DELAY_EXTRA_MS > LAB_CAP_MS) {
+	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 16m or less`);
+}
+// The harness owns the results file; mlag.ts takes the first --json, so a second one would win.
+if (!SKIP && OUTPUT_DIR && EXAMPLE_ARGS.includes("--json")) {
+	throw new Error("EXAMPLE_ARGS must not set --json: the harness writes the record to EXAMPLE_OUTPUT_DIR");
+}
 
 interface Runnable {
 	name: string;
@@ -330,6 +344,19 @@ describe.skipIf(SKIP)("examples smoke", () => {
 				// which is what distinguishes "wrong result" from "did nothing at all".
 				// Subsumes the old `out.length > 0` check, which #102 sailed through.
 				expect(r.expect.filter((marker) => !out.includes(marker))).toEqual([]);
+				// The run record is a contract the sweep reads (#380): it must exist and say what ran.
+				if (r.takesArgs && OUTPUT_DIR) {
+					const record = JSON.parse(readFileSync(resolve(OUTPUT_DIR, `${r.name}.json`), "utf8"));
+					expect(record.schema).toBe(1);
+					expect(record.outcome).toBe("passed");
+					expect(out).toContain(`✓ booted RouterOS ${record.routeros}`);
+					expect(record.steps.length).toBeGreaterThan(0);
+					for (const step of record.steps) {
+						expect(typeof step.name).toBe("string");
+						expect(typeof step.longestGapMs).toBe("number");
+						expect(step.inconclusive).toBeNull();
+					}
+				}
 				if (r.removesLinks) {
 					const prefix = r.removesLinks;
 					const left = listNamedSockets()

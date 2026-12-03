@@ -863,7 +863,10 @@ The harness gives the lab `--json $EXAMPLE_OUTPUT_DIR/mlag.json` (a step env set
 `$RUNNER_TEMP/example-output`). Repeats are more dispatches; the record's `outcome` says
 whether a leg's lab finished, and a leg killed mid-run keeps the steps it measured.
 `--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by twice the
-difference, since the reboot and power-back steps each wait it out.
+difference, since the reboot and power-back steps each wait it out; above 16m it no longer fits
+the 50 min lab cap and the harness refuses it. `--json` is the harness's own and refused in
+`example-args`. A passing lab must leave a record with `outcome: "passed"` and no inconclusive
+step, or the smoke test fails.
 
 **Each matrix leg's planned pin** (`matrix.resolved`) is exported as
 `QUICKCHR_TEST_TARGET` and consumed by integration tests via
