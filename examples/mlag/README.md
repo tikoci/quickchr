@@ -146,6 +146,12 @@ Expected time: about 9 minutes with KVM (library, `dgram` links), most of it the
 power-back windows; each minute of `--mlag-init-delay` over the default adds two. Each
 CHR gets 256 MiB. Ctrl-C removes the lab.
 
+Keep `--mlag-init-delay` at 3m or less. Above that, the reboot step's observation period (the
+delay plus 15 s) runs past its 4 min deadline, and the step's end is no longer measured
+reliably: a single lost ping or failed REST read at the end can record a stream that came back
+as not recovered, or a whole lab as not whole. The outage gaps themselves are still measured.
+The sweep's 5m runs (#380) passed, but read such results against the step's probes.
+
 With `--capture <dir>`, every cable NIC is created with `capture=on` and a `capture-dir`, so
 QEMU's `filter-dump` writes a pcap of each cable end from boot: ten files, and three more each
 time switch1's QEMU restarts. They stay in `<dir>` after the lab is removed, and each step

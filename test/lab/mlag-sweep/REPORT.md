@@ -369,6 +369,10 @@ that:
 - Each step's gap comes from single REST pings timed on the host, so a step can only show
   outages longer than the probe cadence (100 ms) and fails as inconclusive if two probes are
   more than 1 s apart (none was in this sweep).
+- `--mlag-init-delay` above 3m makes the reboot step's observation period outlast its 4 min
+  deadline, where the lab can't measure the step's end reliably (examples/mlag/README.md).
+  In all 9 of the 5m runs here the reboot and power-back steps recovered with the lab whole, so
+  their results stand, but a delay above 3m is not a supported variant.
 - The reboot table's 7.24.7 count mixes the sweep (3 runs) with the PR's verification runs
   (5): the same lab, with the record changes above made between them.
 
