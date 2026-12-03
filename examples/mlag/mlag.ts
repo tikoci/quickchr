@@ -229,6 +229,9 @@ async function monitor(chr: ChrInstance, path: string, args: Row): Promise<Row[]
 async function until(what: string, predicate: () => Promise<boolean>, timeoutMs = 180_000): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
+		// A wait ends within about a second of Ctrl-C, so teardown waiting on a tracked
+		// operation (the reboot's 10 min poll) is not held up. Teardown itself never waits here.
+		checkInterrupted();
 		if (await predicate().catch(() => false)) return;
 		await Bun.sleep(1000);
 	}
@@ -313,10 +316,15 @@ async function uptimeOf(chr: ChrInstance): Promise<number> {
  * only a few seconds under KVM.)
  */
 async function reboot(lab: Lab, role: Role): Promise<void> {
-	const before = await uptimeOf(lab[role]);
-	await run(lab[role], ":execute {:delay 1s; /system/reboot}");
-	// 10 min: a same-arch TCG boot is budgeted at 8 (quickchr's defaultBootTimeout).
-	await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
+	checkInterrupted();
+	// Tracked as a whole, like the other lifecycle calls, so an interrupt's teardown waits for
+	// the reboot request and its poll instead of removing the machine under them.
+	await tracked((async () => {
+		const before = await uptimeOf(lab[role]);
+		await run(lab[role], ":execute {:delay 1s; /system/reboot}");
+		// 10 min: a same-arch TCG boot is budgeted at 8 (quickchr's defaultBootTimeout).
+		await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
+	})());
 }
 
 // ── Measurement ───────────────────────────────────────────────────────────────
@@ -730,7 +738,7 @@ function hostPortTo(role: Role, host: Role): string {
 	return end.ether;
 }
 
-/** In-flight lifecycle work (boots, the restart) that an interrupt must wait for. */
+/** In-flight lifecycle work (boots, the restart, the reboot) that an interrupt must wait for. */
 const inFlight = new Set<Promise<unknown>>();
 /** Set by Ctrl-C/TERM: no new boot or restart starts after it, so none can outlive teardown. */
 const interrupt = { requested: false };
