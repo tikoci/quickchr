@@ -34,7 +34,9 @@ records are in [`runs/`](runs/). Written for the forum threads
    in switch1's boot as it can. In the broken reboots switch1's MLAG bonds already carry a
    temporary random system ID at that moment, and switch1 announces it to switch2 in its first
    message of the new session; from then on it offers that ID to the hosts. In the reboots that
-   came back whole, it announced its real bond MAC instead. Holding switch1 off the peer link
+   came back whole, it announced its real bond MAC instead. 7.25.2 and 7.26beta8 announce the
+   random IDs too, in about half their reboots, but follow with the real ones and never send the
+   random IDs to the hosts. Holding switch1 off the peer link
    until it answered REST prevented it in 10 of 10 reboots, against 12 of 20 broken without.
    A power cut avoids it the same way: the cables are down while switch1 boots. A hardware
    switch usually drops its ports when it reboots, so this may not show on hardware.
@@ -322,17 +324,25 @@ What the captures show:
   in the socket while switch1 boots and arrive in one burst when its NIC comes back. Shielding the
   host ports removed that burst and changed nothing (6 of 10).
 
+- **The newer builds have the same race but recover.** The same 10 plain reboots on 7.25.2 and
+  7.26beta8 never broke, yet switch1 announced random IDs on the peer link in 5 of 10 and 6 of 10
+  of them. Each time it announced its real bond MACs 30–60 ms later, and every LACP message
+  it sent the hosts carried the real MAC. On 7.24.7 the order on the peer link is the same
+  (random IDs, then the real ones 20 ms later), but its LACP keeps the random one.
+
 So the outcome depends on which comes first in switch1's boot: the MLAG peer session, or the
-bonds getting their final system ID. Holding the session back until the boot has finished (the
+bonds getting their final system ID. On 7.24.7, LACP keeps the ID that was announced first;
+7.25.2 and later follow the correction. Holding the session back until the boot has finished (the
 peer shield here, or a power cut, where the cables are down) always gave the right ID. The
 reboots with the ping stream broke more often (8 of 10, against 4 of 10 without), and with the
 stream switch1 took longer to answer REST; that fits a timing race, but 20 reboots don't
-establish it. 7.25.2 and later never broke in the sweep (0 of 45).
+establish it. 7.25.2 and later never broke in the sweep (0 of 45) or in these runs (0 of 20).
 
 The harness is `reboot-race/loop.ts.part`, spliced into mlag.ts by `reboot-race/build.ts`; the
-three runs' records are `reboot-race/{plain,shield-host,shield-peer}.json`, and
-`reboot-race/peer.py` lists each reboot's peer-link exchange from a run directory with its
-captures (the captures themselves are not committed).
+runs' records are `reboot-race/{plain,shield-host,shield-peer}.json` (7.24.7) and
+`reboot-race/plain-{7.25.2,7.26beta8}.json`. From a run directory with its captures (the
+captures themselves are not committed), `reboot-race/peer.py` lists each reboot's peer-link
+exchange and `reboot-race/ids.py` lists the IDs switch1 announced and sent, flagging random ones.
 
 ## The lab changes the sweep needed
 
@@ -381,7 +391,7 @@ bun run test/lab/mlag-sweep/analyze.ts test/lab/mlag-sweep/runs
 bun run test/lab/mlag-sweep/reboot-race/build.ts
 bun run .scratch/mlag-reboot-race/race.ts --version 7.24.7 --iterations 10 \
   [--shield host|peer] --capture <dir>/caps --race-json <dir>/race.json
-python3 -I test/lab/mlag-sweep/reboot-race/peer.py <dir>
+python3 -I test/lab/mlag-sweep/reboot-race/ids.py <dir>
 ```
 
 The downloaded artifacts hold `integration-results-linux-x86-<build>/mlag.json`; the records in
