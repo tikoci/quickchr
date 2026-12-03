@@ -89,6 +89,11 @@ if (reserved.length > 0) {
 	throw new Error(`EXAMPLE_ARGS must not set ${reserved.join(", ")}: the build comes from the leg's target and the record goes to EXAMPLE_OUTPUT_DIR`);
 }
 const OVERRIDABLE = ["--socket-mode"];
+/** The value EXAMPLE_ARGS gives an option, or undefined. */
+function argValue(option: string): string | undefined {
+	const at = EXAMPLE_ARGS.indexOf(option);
+	return at >= 0 ? EXAMPLE_ARGS[at + 1] : undefined;
+}
 
 interface Runnable {
 	name: string;
@@ -207,7 +212,8 @@ const RUNNABLE: Runnable[] = [
 		optIn: true,
 		takesArgs: true,
 		timeoutMs: LAB_TIMEOUT,
-		expect: ["✓ booted RouterOS ", "listen-connect links, CLI", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
+		// The transport line follows an EXAMPLE_ARGS --socket-mode, which replaces the default.
+		expect: ["✓ booted RouterOS ", `${argValue("--socket-mode") ?? "listen-connect"} links, CLI`, "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"],
 		removesLinks: "examples-mlag-",
 	},
 ];

@@ -1634,6 +1634,12 @@ jobs:
 
       - name: Log platform
         run: |
+          set -eo pipefail
+          # The sweep's results are compared across runs, so each leg names its emulator. A
+          # missing binary is reported as such, not as an empty version.
+          qemu_bin=qemu-system-x86_64
+          [ "${{ matrix.arch }}" = "arm64" ] && qemu_bin=qemu-system-aarch64
+          qemu_version=$("$qemu_bin" --version | head -1) || qemu_version="$qemu_bin not found"
           {
             echo "### Examples smoke: ${{ matrix.label }} — target ${{ matrix.target }}"
             echo "- OS: $(uname -s 2>/dev/null || echo Windows) / ${{ runner.arch }}"
@@ -1641,10 +1647,7 @@ jobs:
             echo "- RouterOS target: \`${QUICKCHR_TEST_TARGET:-stable (default)}\`"
             echo "- Example filter: \`${EXAMPLE_FILTER:-curated subset}\`"
             echo "- Example args: \`${EXAMPLE_ARGS:-none}\`"
-            # The sweep's results are compared across runs, so each leg names its emulator.
-            qemu_bin=qemu-system-x86_64
-            [ "${{ matrix.arch }}" = "arm64" ] && qemu_bin=qemu-system-aarch64
-            echo "- QEMU: $("$qemu_bin" --version 2>/dev/null | head -1)"
+            echo "- QEMU: $qemu_version"
             # This job can have its system emulator replaced by the qemu-version
             # lever too, so it has to state which QEMU it ran. Without this the
             # env marker set by the build step is invisible on this leg and a

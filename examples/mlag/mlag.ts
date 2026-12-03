@@ -556,11 +556,14 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	const doneAt = (at: number) => window.until
 		? finishedAt !== undefined && at >= finishedAt
 		: faultReturned !== undefined && at - started >= window.minSeconds * 1000 && settled(faultReturned, at);
+	/** A window that reports a stream still down (until, mustRecover: false) keeps probing past
+	 *  its end while the stream fails recoveredAt(), up to this time (its readiness deadline). */
+	let probeUntil: number | undefined;
 	const pinger = (async () => {
 		while (!stop) {
 			const p = await probe(lab);
 			probes.push(p);
-			if (doneAt(p.sent)) break;
+			if (doneAt(p.sent) && !(probeUntil !== undefined && p.sent <= probeUntil && !recoveredAt(probes))) break;
 			const wait = INTERVAL_MS - (p.returned - p.sent);
 			if (wait > 0) await Bun.sleep(wait);
 		}
@@ -587,30 +590,34 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			// before the window may end, and the pinger then stops at its next probe. The deadline,
 			// from when the fault returned, applies while readiness does not hold.
 			const deadline = faultReturned + (window.readyDeadlineSeconds ?? 240) * 1000;
-			const late = () => new Inconclusive(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s${window.explain ? `; last seen: ${window.explain()}` : ""}`);
-			/** The last readiness check that answered by the deadline threw: the lab's state was
-			 *  unreadable then, not seen unready. A check answering later doesn't count. */
-			let unreadable = false;
+			if (window.mustRecover === false) probeUntil = deadline;
+			/** The last readiness check that answered by the deadline: whether it could read the
+			 *  lab, and what it saw. The verdict at the deadline and its description both come
+			 *  from it; a check answering later doesn't count. */
+			let timely: { unreadable: boolean; seen: string | undefined } | undefined;
+			const seen = () => timely?.seen ?? window.explain?.();
+			const late = () => new Inconclusive(`${name}: inconclusive — the lab did not settle within ${window.readyDeadlineSeconds ?? 240} s${seen() ? `; last seen: ${seen()}` : ""}`);
 			const poll = async () => {
 				if (pingerError) throw pingerError;
 				let threw = false;
 				const ready = await window.until?.().catch(() => { threw = true; return false; }) ?? false;
 				if (pingerError) throw pingerError;
-				if (now() <= deadline) unreadable = threw;
+				if (now() <= deadline) timely = { unreadable: threw, seen: window.explain?.() };
 				return ready;
 			};
 			// Past the deadline: fail as inconclusive, or end the window and report the state. A
 			// state that could not be read at the end is never reported as "not whole".
 			const overdue = () => {
 				if (readyAt !== undefined || now() <= deadline) return false;
-				if (window.mustSettle !== false || unreadable) throw late();
-				unsettled = window.explain?.() ?? "not whole";
+				if (window.mustSettle !== false || timely?.unreadable !== false) throw late();
+				unsettled = timely.seen ?? "not whole";
 				finishedAt = now();
 				return true;
 			};
 			// A step that reports a stream still down (mustRecover: false) keeps probing a whole
 			// lab until the stream is back or the deadline passes, so "still down" means down
-			// for as long as a lab that is not whole gets.
+			// for as long as a lab that is not whole gets. The pinger applies the same rule to
+			// the probe that would close the window (probeUntil).
 			const streamDown = () => window.mustRecover === false && !recoveredAt(probes) && now() <= deadline;
 			while (finishedAt === undefined) {
 				if (overdue()) break;
