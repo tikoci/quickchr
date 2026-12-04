@@ -20,6 +20,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `MIKROTIK_WEB_*_FILE` env vars. `quickchr license` examples now use
   `quickchr set <name> --license`, the "Use in Tests" snippet type-checks, and the examples
   list includes `mlag/`, `cmr/` and `trial-license/`.
+- README corrections: the named-socket examples add the `user` NIC that `start`'s boot
+  wait needs (without it they fail with `INVALID_NETWORK`), the `qga` example notes it
+  is x86-under-KVM only, `--mem` notes its 1024 MiB cross-arch default, and the agent
+  skill is now named `routeros-tikoci-quickchr` (also in MANUAL.md).
 
 ## [0.8.0] — 2026-12-04
 
