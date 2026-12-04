@@ -184,6 +184,14 @@ function hasProvisioningMutations(opts: {
  *  - `noAuth: true` → `secureLogin: false` (only when secureLogin is not explicitly set).
  *  Returns a shallow copy so the caller's input object is not mutated. */
 function normalizeStartOptions(opts: StartOptions): StartOptions {
+	// The call's own copies of the device lists: they are checked against the PCI layout
+	// (#257) before the first await, and a caller that appended to its array while the
+	// call was pending would otherwise get a record that was never checked.
+	opts = {
+		...opts,
+		networks: opts.networks ? [...opts.networks] : opts.networks,
+		extraDisks: opts.extraDisks ? [...opts.extraDisks] : opts.extraDisks,
+	};
 	if (opts.noAuth === true && opts.secureLogin === undefined) {
 		opts = { ...opts, secureLogin: false };
 	}
@@ -3264,8 +3272,9 @@ function receiveCheckMachines(name: string): ReceiveCheckMachine[] {
 async function changeReceivePorts(
 	state: MachineState,
 	change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined },
+	guard?: (current: MachineState) => void,
 ): Promise<ReceivePort[]> {
-	return (await changeReceivePortsDetailed(state, change)).after;
+	return (await changeReceivePortsDetailed(state, change, guard)).after;
 }
 
 /** {@link changeReceivePorts}, also returning the slots the locked record held before
@@ -3274,6 +3283,8 @@ async function changeReceivePorts(
 export async function changeReceivePortsDetailed(
 	state: MachineState,
 	change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined },
+	/** Runs on the locked, re-read record before anything is saved; a throw saves nothing. */
+	guard?: (current: MachineState) => void,
 ): Promise<{ before: ReceivePort[]; after: ReceivePort[] }> {
 	const add = (change.add ?? []).map(normalizeReceivePort);
 	const remove = change.remove ?? [];
@@ -3292,6 +3303,7 @@ export async function changeReceivePortsDetailed(
 			// field another writer saved meanwhile is kept, not overwritten from this
 			// handle's snapshot (#303 review).
 			const current = loadMachine(state.name) ?? state;
+			guard?.(current);
 			const before = current.receivePorts ?? [];
 			const next = planReceiveChange(current, add, remove, receiveCheckMachines(state.name));
 			if (JSON.stringify(next) !== JSON.stringify(before)) {
@@ -3698,7 +3710,11 @@ export class QuickCHR {
 			// Receive slots are not provisioning — no guest I/O, no QEMU change — so an
 			// existing machine takes them now instead of refusing them (#299).
 			if ((opts.receivePorts?.length ?? 0) > 0) {
-				await changeReceivePorts(existing, { add: opts.receivePorts });
+				// This start goes on to launch a stopped machine, so a record its PCI layout
+				// can't hold is refused before the receive change is saved (#257).
+				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
+					if (!isMachineRunning(current)) assertMachineFitsPciLayout(current);
+				});
 			}
 			if (isMachineRunning(existing)) {
 				return createInstance(existing);

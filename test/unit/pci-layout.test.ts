@@ -210,6 +210,16 @@ describe("new machines record the layout (#257)", () => {
 	const overNicLimit: NetworkInput[] = ["user", ...Array.from({ length: MAX_NIC_COUNT }, (_, i): NetworkInput => ({ type: "socket-listen", port: 47100 + i }))];
 	const refusal = { code: "INVALID_ARGUMENT", message: expect.stringContaining(`at most ${MAX_NIC_COUNT} NICs`) };
 
+	test("the call checks and uses its own copy of the NIC list (#313 final review)", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const networks: NetworkInput[] = overNicLimit.slice(0, MAX_NIC_COUNT);
+		const pending = QuickCHR.start({ name: "grown", version: "7.22.1", arch: "x86", dryRun: true, networks });
+		// Appended after the call began: it must neither be checked late nor persisted.
+		networks.push({ type: "socket-listen", port: 47999 });
+		const instance = await pending;
+		expect(instance.state.networks).toHaveLength(MAX_NIC_COUNT);
+	});
+
 	test("more NICs than the table holds is refused by a dry run", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 		await expect(QuickCHR.start({ name: "wide", version: "7.22.1", arch: "x86", dryRun: true, networks: overNicLimit }))
@@ -271,10 +281,20 @@ describe("a stored record the layout can't launch (#257)", () => {
 		await expect(QuickCHR.start({ name: "edited", dryRun: true })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
 	});
 
-	test("an unknown layout version is refused as STATE_ERROR", async () => {
+	test("an unknown layout version is refused as STATE_ERROR before any disk file is created", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-		writeRecord({ pciLayout: PCI_LAYOUT_VERSION + 1 });
+		const state = writeRecord({ pciLayout: PCI_LAYOUT_VERSION + 1, extraDisks: ["4M"] });
 		await expect(QuickCHR.start({ name: "edited" })).rejects.toMatchObject({ code: "STATE_ERROR" });
+		expect(readdirSync(state.machineDir).filter((f) => f.endsWith(".qcow2"))).toEqual([]);
+	});
+
+	test("a refused start saves no receive slot (#313 final review)", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const { loadMachine } = await import("../../src/lib/state.ts");
+		writeRecord({ pciLayout: PCI_LAYOUT_VERSION + 1 });
+		await expect(QuickCHR.start({ name: "edited", receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] }))
+			.rejects.toMatchObject({ code: "STATE_ERROR" });
+		expect(loadMachine("edited")?.receivePorts).toBeUndefined();
 	});
 
 	test("assertMachineFitsPciLayout ignores a machine with no layout", () => {

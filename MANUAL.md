@@ -2490,7 +2490,7 @@ the disk's PCI address, so quickchr puts every disk and NIC at a fixed PCI slot:
 adding or removing a NIC keeps the disk names, and adding a disk keeps the
 interface names and MACs (#257). Under this layout (`pciLayout: 1` in
 `machine.json`) a machine can have at most 8 extra disks and 16 NICs, checked
-when it is created and at every start. PCI slot `0x1e` is left free for a bridge
+when it is created and whenever a stopped machine is started. PCI slot `0x1e` is left free for a bridge
 added with `--qemu-arg`. Machines created by an earlier quickchr have no
 `pciLayout`: they keep their old placement and no limit, and adding a NIC on x86
 still renumbers their extra disks (`pcie1` becomes `pcie2`); recreate such a

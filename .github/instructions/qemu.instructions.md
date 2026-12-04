@@ -74,8 +74,11 @@ Every device quickchr adds has a fixed `addr=` on the root bus. QEMU picks no sl
 
 - The NIC `addr=` is appended in `buildNetworkArgs()` (`pinNicSlot`), not in
   `deviceArgs()`, because resolved netdev args don't know their NIC's position.
-- The counts are checked at create (`pickNewMachineResources`) and again at launch,
-  which catches a hand-edited machine.json.
+- The counts are checked before any side effect: on creation, before storage admission
+  (`assertStartOptionsFitPciLayout`, on the call's own copy of the device lists); before
+  a stopped machine is launched, under the lock and before disks, endpoints or a receive
+  change are saved (`assertMachineFitsPciLayout`, which catches a hand-edited
+  machine.json); and in both dry runs. A running machine is returned as it is, unchecked.
 - **Machines with no `pciLayout`** keep QEMU's placement (`pushLegacyDiskArgs`, no
   `addr=` on NICs or QGA) for their lifetime, with no count limit. Moving them would
   rename their extra disks once, and VM snapshots taken under the old addresses would

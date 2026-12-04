@@ -178,6 +178,8 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(back.disks).toEqual(withDisk.disks);
 			expect(back.ethers).toEqual(base.ethers);
 			const backSlots = await pciSlots(instance);
+			// Names and MACs alone would not catch the remaining NIC moving.
+			expect(backSlots).toEqual({ disks: [0x04, 0x05, 0x06], net: [0x0d] });
 
 			// 5. Snapshot, change the guest, restart QEMU, load: the snapshot's devices are
 			// where the new process puts them, and the guest change is undone.
@@ -193,6 +195,9 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(await identity("/system/identity/set name=after-snapshot")).toBe("after-snapshot");
 			await instance.shutdown();
 			instance = await QuickCHR.start({ name: NAME });
+			// The change survived the restart, so the identity check below proves the load.
+			await layout(instance, 2);
+			expect(await identity("shutdown and restart, before snapshot.load")).toBe("after-snapshot");
 			await instance.snapshot.load(SNAPSHOT);
 			expect(await pciSlots(instance)).toEqual(backSlots);
 			expect(await layout(instance, 2)).toEqual(back);
