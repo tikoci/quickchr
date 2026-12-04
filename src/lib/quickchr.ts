@@ -76,6 +76,7 @@ import { autoPruneIfOverCap } from "./cache.ts";
 import { resolveSetting } from "./settings.ts";
 import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, QemuEarlyExitError, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig, type QemuSpawn } from "./qemu.ts";
+import { PCI_LAYOUT_VERSION, assertMachineFitsPciLayout, assertStartOptionsFitPciLayout } from "./pci-layout.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
@@ -183,6 +184,14 @@ function hasProvisioningMutations(opts: {
  *  - `noAuth: true` → `secureLogin: false` (only when secureLogin is not explicitly set).
  *  Returns a shallow copy so the caller's input object is not mutated. */
 function normalizeStartOptions(opts: StartOptions): StartOptions {
+	// The call's own copies of the device lists: they are checked against the PCI layout
+	// (#257) before the first await, and a caller that appended to its array while the
+	// call was pending would otherwise get a record that was never checked.
+	opts = {
+		...opts,
+		networks: opts.networks ? [...opts.networks] : opts.networks,
+		extraDisks: opts.extraDisks ? [...opts.extraDisks] : opts.extraDisks,
+	};
 	if (opts.noAuth === true && opts.secureLogin === undefined) {
 		opts = { ...opts, secureLogin: false };
 	}
@@ -2691,6 +2700,8 @@ async function hardRebootMachine(
  *  Mirrors the logic in _launchExisting so setDeviceMode() can power-cycle
  *  a running instance without re-running the full start flow. */
 async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaunchConfig> {
+	// Before disks are prepared, and before a power cycle touches the running guest (#257).
+	assertMachineFitsPciLayout(state);
 	const diskArtifacts = await ensureConfiguredDisks(
 		state.machineDir,
 		state.bootSize,
@@ -2717,6 +2728,7 @@ async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaun
 		background: true,
 		portBase: state.portBase,
 		qemuArgs: state.qemuArgs,
+		pciLayout: state.pciLayout,
 	};
 }
 
@@ -3260,8 +3272,9 @@ function receiveCheckMachines(name: string): ReceiveCheckMachine[] {
 async function changeReceivePorts(
 	state: MachineState,
 	change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined },
+	guard?: (current: MachineState) => void,
 ): Promise<ReceivePort[]> {
-	return (await changeReceivePortsDetailed(state, change)).after;
+	return (await changeReceivePortsDetailed(state, change, guard)).after;
 }
 
 /** {@link changeReceivePorts}, also returning the slots the locked record held before
@@ -3270,6 +3283,8 @@ async function changeReceivePorts(
 export async function changeReceivePortsDetailed(
 	state: MachineState,
 	change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined },
+	/** Runs on the locked, re-read record before anything is saved; a throw saves nothing. */
+	guard?: (current: MachineState) => void,
 ): Promise<{ before: ReceivePort[]; after: ReceivePort[] }> {
 	const add = (change.add ?? []).map(normalizeReceivePort);
 	const remove = change.remove ?? [];
@@ -3288,6 +3303,7 @@ export async function changeReceivePortsDetailed(
 			// field another writer saved meanwhile is kept, not overwritten from this
 			// handle's snapshot (#303 review).
 			const current = loadMachine(state.name) ?? state;
+			guard?.(current);
 			const before = current.receivePorts ?? [];
 			const next = planReceiveChange(current, add, remove, receiveCheckMachines(state.name));
 			if (JSON.stringify(next) !== JSON.stringify(before)) {
@@ -3431,6 +3447,9 @@ export class QuickCHR {
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
+		// New machines get fixed PCI slots (#257). Before storage admission, which can
+		// evict cached images to make room for a create that would then be refused.
+		assertStartOptionsFitPciLayout(opts);
 		if (opts.license !== undefined) warnLicenseIntent(opts.license, logger);
 
 		const existingNames = listMachineNames();
@@ -3496,6 +3515,7 @@ export class QuickCHR {
 				extraDisks: diskOpts.extraDisks,
 				bootDiskFormat: diskArtifacts.bootDisk.format,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+				pciLayout: PCI_LAYOUT_VERSION,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3677,6 +3697,9 @@ export class QuickCHR {
 			}
 			// A dry run never launches: preview the receive change without saving it.
 			if (opts.dryRun) {
+				// A real start would launch a stopped machine, and refuse a record its PCI
+				// layout can't hold (#257); a running one is returned as it is.
+				if (!isMachineRunning(existing)) assertMachineFitsPciLayout(existing);
 				const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 				if (wantsReceive) assertReceiveReachable(existing.networks, existing.name);
 				const receivePorts = wantsReceive
@@ -3687,7 +3710,11 @@ export class QuickCHR {
 			// Receive slots are not provisioning — no guest I/O, no QEMU change — so an
 			// existing machine takes them now instead of refusing them (#299).
 			if ((opts.receivePorts?.length ?? 0) > 0) {
-				await changeReceivePorts(existing, { add: opts.receivePorts });
+				// This start goes on to launch a stopped machine, so a record its PCI layout
+				// can't hold is refused before the receive change is saved (#257).
+				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
+					if (!isMachineRunning(current)) assertMachineFitsPciLayout(current);
+				});
 			}
 			if (isMachineRunning(existing)) {
 				return createInstance(existing);
@@ -3736,6 +3763,8 @@ export class QuickCHR {
 
 		assertRouterOs6Arch(version, arch);
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
+		// Fixed PCI slots (#257): before storage admission, as in add().
+		assertStartOptionsFitPciLayout(opts);
 		if (!opts.dryRun) {
 			opts = { ...opts, license: await resolveLicenseForBoot(opts.license) };
 			requireHostFor(arch);
@@ -3770,6 +3799,7 @@ export class QuickCHR {
 				extraDisks: diskOpts.extraDisks,
 				bootDiskFormat: diskOpts.bootDiskFormat,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+				pciLayout: PCI_LAYOUT_VERSION,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3858,6 +3888,7 @@ export class QuickCHR {
 			extraDisks: diskOpts.extraDisks,
 			bootDiskFormat: bootDisk.format,
 			qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+			pciLayout: PCI_LAYOUT_VERSION,
 			createdAt: new Date().toISOString(),
 			status: "running",
 			machineDir,
@@ -3892,6 +3923,7 @@ export class QuickCHR {
 			accel,
 			qemuArgs: state.qemuArgs,
 			frozen: opts.frozen,
+			pciLayout: state.pciLayout,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
@@ -4283,6 +4315,9 @@ export class QuickCHR {
 		// An omitted identity means the stored intent as it is now, under the lock;
 		// start() leaves it unresolved for that reason (#265).
 		if (provisioningOpts) provisioningOpts = withStoredIdentity(provisioningOpts, state);
+		// The record as it is now, under the lock: refuse a layout it can't launch before
+		// any disk file or network endpoint is created for it (#257).
+		assertMachineFitsPciLayout(state);
 
 		// Checks the disk this machine boots from — a qcow2 machine needs only boot.qcow2
 		// (#200) — and refuses, rather than rebuilds, a booted machine's missing disk.
@@ -4349,6 +4384,7 @@ export class QuickCHR {
 			accel,
 			qemuArgs: effectiveQemuArgs,
 			frozen: launch?.frozen,
+			pciLayout: state.pciLayout,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);

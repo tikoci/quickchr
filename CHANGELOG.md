@@ -176,6 +176,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- **Adding a NIC no longer renames a machine's extra disks** (#257). RouterOS names a disk
+  by its PCI address, and on x86 quickchr's `-drive if=virtio` disks landed after every
+  NIC, so each added NIC moved them and RouterOS gave the data disk a new `pcieN` name.
+  That broke `/app` and container settings that named the disk. New machines now put
+  every disk, NIC and the QGA channel at a fixed PCI slot, recorded as `pciLayout: 1` in
+  `machine.json`: adding or removing a NIC leaves disk names alone, and adding a disk
+  leaves interface names and MACs alone. Such a machine can have at most 8 extra disks
+  and 16 NICs, and slot `0x1e` is kept free for a PCI bridge added with `--qemu-arg`.
+  Machines created before this keep their old placement, and the old behavior with it;
+  recreate one to get fixed slots.
+
 - quickchr's `qemu-system-* --version` probe now times out after 10 s (#383). It had no
   limit, so a QEMU that cannot start could hang `doctor` and every command that reads the
   version. That happened with Chocolatey's QEMU 2026.12.2 (11.2.0-rc1), which was built

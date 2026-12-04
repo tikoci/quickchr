@@ -2485,9 +2485,16 @@ also needs `qemu-img` for its writable UEFI firmware disk.
 them as additional virtio-blk-pci devices. RouterOS lists them in `/disk` as
 slots `pcie1`, `pcie2`, … (serial `vdb`, `vdc`, …; grounded on 7.25.1 x86).
 They arrive unformatted (`fs=-`): run `/disk format pcie1 file-system=ext4`
-first, after which the disk is mounted at `pcie1/`. The slot number follows
-PCI order, and on x86 adding a NIC to a machine that has extra disks currently
-renumbers them (`pcie1` becomes `pcie2`; tracked in #257).
+first, after which the disk is mounted at `pcie1/`. RouterOS ties each name to
+the disk's PCI address, so quickchr puts every disk and NIC at a fixed PCI slot:
+adding or removing a NIC keeps the disk names, and adding a disk keeps the
+interface names and MACs (#257). Under this layout (`pciLayout: 1` in
+`machine.json`) a machine can have at most 8 extra disks and 16 NICs, checked
+when it is created and whenever a stopped machine is started. PCI slot `0x1e` is left free for a bridge
+added with `--qemu-arg`. Machines created by an earlier quickchr have no
+`pciLayout`: they keep their old placement and no limit, and adding a NIC on x86
+still renumbers their extra disks (`pcie1` becomes `pcie2`); recreate such a
+machine to get fixed slots.
 `quickchr disk <name>` shows the layout; with `qemu-img` it also reports
 virtual + actual sizes.
 

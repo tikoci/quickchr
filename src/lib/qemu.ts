@@ -12,6 +12,7 @@ import { QuickCHRError } from "./types.ts";
 import { detectAccel, requireQemu, requireFirmware, requireQemuImg } from "./platform.ts";
 import { buildHostfwdString, deviceArgs } from "./network.ts";
 import { captureArgs } from "./capture.ts";
+import { PCI_LAYOUT_VERSION, PCI_SLOT_BOOT_DISK, PCI_SLOT_QGA, assertFitsPciLayout, extraDiskSlot, nicSlot, pciAddr } from "./pci-layout.ts";
 import { ensureDir, getDataDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
 import { shellQuote } from "./names.ts";
@@ -48,6 +49,10 @@ export interface QemuLaunchConfig {
 	 *  (`start --frozen`). Unix socket, `server=on,wait=off` so the spawn never
 	 *  blocks waiting for a client. */
 	frozen?: boolean | undefined;
+	/** The machine's `pciLayout` (#257). `undefined`: QEMU's own placement, for machines
+	 *  created before fixed slots. Required, so every launch path has to pass the
+	 *  machine's value: one that left it out would silently boot the old layout. */
+	pciLayout: number | undefined;
 }
 
 /** Build the full QEMU command-line arguments array. */
@@ -109,6 +114,54 @@ export async function buildQemuArgs(config: QemuLaunchConfig): Promise<string[]>
 		);
 	}
 
+	// Disks. A machine with a PCI layout (#257) has every disk at a fixed slot;
+	// one created before it keeps QEMU's own placement (see pci-layout.ts).
+	const layout = config.pciLayout;
+	if (layout !== undefined) {
+		if (layout !== PCI_LAYOUT_VERSION) {
+			throw new QuickCHRError("STATE_ERROR", `PCI layout ${layout} is unknown to this quickchr (it knows ${PCI_LAYOUT_VERSION}).`);
+		}
+		// Callers check the machine record before preparing anything; this is the last line.
+		assertFitsPciLayout({ extraDisks: extraDisks?.length ?? 0, nicCount: networks.length });
+		args.push(...diskDeviceArgs(bootDisk, 0, PCI_SLOT_BOOT_DISK));
+		(extraDisks ?? []).forEach((disk, i) => {
+			args.push(...diskDeviceArgs(disk, i + 1, extraDiskSlot(i)));
+		});
+	} else {
+		pushLegacyDiskArgs(args, arch, bootDisk, extraDisks);
+	}
+
+	// Networking
+	buildNetworkArgs(args, ports, networks, layout !== undefined ? nicSlot : undefined);
+
+	// Display
+	args.push("-display", "none");
+
+	// Serial, monitor, QGA channels
+	buildChannelArgs(args, arch, machineDir, background, portBase, layout !== undefined);
+
+	// Frozen boot (#214): hold at reset with a gdbstub. Before the passthrough
+	// below, which is always last.
+	if (config.frozen) {
+		args.push("-S", "-gdb", `unix:${join(machineDir, "gdb.sock")},server=on,wait=off`);
+	}
+
+	// Lab escape hatch (#213): verbatim passthrough, always last so it wins conflicts.
+	if (config.qemuArgs) args.push(...config.qemuArgs);
+
+	return args;
+}
+
+/** Disk argv for a machine created before fixed PCI slots (no `pciLayout`, #257).
+ *  Kept as it was: x86 `-drive if=virtio` lands after every `-device`, so NICs move
+ *  these disks, but changing the argv would rename the disks of a machine whose guest
+ *  config names them, and break VM snapshots taken under the old addresses. */
+function pushLegacyDiskArgs(
+	args: string[],
+	arch: Arch,
+	bootDisk: QemuLaunchConfig["bootDisk"],
+	extraDisks: QemuLaunchConfig["extraDisks"],
+): void {
 	// Boot disk drive
 	if (arch === "arm64") {
 		// ARM64: MUST use explicit virtio-blk-pci (not if=virtio which maps to MMIO)
@@ -136,26 +189,17 @@ export async function buildQemuArgs(config: QemuLaunchConfig): Promise<string[]>
 			}
 		}
 	}
+}
 
-	// Networking
-	buildNetworkArgs(args, ports, networks);
-
-	// Display
-	args.push("-display", "none");
-
-	// Serial, monitor, QGA channels
-	buildChannelArgs(args, arch, machineDir, background, portBase);
-
-	// Frozen boot (#214): hold at reset with a gdbstub. Before the passthrough
-	// below, which is always last.
-	if (config.frozen) {
-		args.push("-S", "-gdb", `unix:${join(machineDir, "gdb.sock")},server=on,wait=off`);
-	}
-
-	// Lab escape hatch (#213): verbatim passthrough, always last so it wins conflicts.
-	if (config.qemuArgs) args.push(...config.qemuArgs);
-
-	return args;
+/** `-drive` + `-device` for one disk at a fixed PCI slot (#257). `virtio-blk-pci`, never
+ *  `if=virtio`: on arm64 `virt` that maps to MMIO, and on x86 `pc` QEMU places it after
+ *  every explicit `-device`. */
+export function diskDeviceArgs(disk: { path: string; format: string }, index: number, slot: number): string[] {
+	const id = `drive${index}`;
+	return [
+		"-drive", `file=${disk.path},format=${disk.format},if=none,id=${id}`,
+		"-device", `virtio-blk-pci,drive=${id},addr=${pciAddr(slot)}`,
+	];
 }
 
 /** Build networking arguments from a `NetworkConfig` array.
@@ -170,6 +214,7 @@ export function buildNetworkArgs(
 	args: string[],
 	ports: Record<string, PortMapping>,
 	networks: NetworkConfig[],
+	slotOf?: (index: number) => number,
 ): void {
 	// With no network option at all, QEMU adds its own default NIC on a user-mode
 	// backend (e1000e on q35, virtio-net-pci on virt), so "no NICs" has to say so
@@ -178,11 +223,29 @@ export function buildNetworkArgs(
 		args.push("-nic", "none");
 		return;
 	}
-	for (const net of networks) {
-		pushNicArgs(args, ports, net);
+	networks.forEach((net, index) => {
+		const nic: string[] = [];
+		pushNicArgs(nic, ports, net);
+		if (slotOf) pinNicSlot(nic, net.id, slotOf(index));
+		args.push(...nic);
 		// The NIC's capture filter (#338), when this launch reserved a file for it.
 		args.push(...captureArgs(net));
+	});
+}
+
+/** Give a NIC's one `virtio-net-pci` device a fixed PCI address (#257). The address is
+ *  added here, not in `deviceArgs()`, because the resolved netdev args are computed per
+ *  NIC without knowing its position; `deviceArgs()` stays the only emitter. */
+function pinNicSlot(nicArgs: string[], id: string, slot: number): void {
+	const devices = nicArgs.flatMap((a, i) => (a.startsWith("virtio-net-pci,") && nicArgs[i - 1] === "-device" ? [i] : []));
+	if (devices.length !== 1) {
+		throw new QuickCHRError("STATE_ERROR", `NIC ${id} resolved to ${devices.length} virtio-net-pci devices; expected exactly one.`);
 	}
+	const at = devices[0] as number;
+	if (/(^|,)addr=/.test(nicArgs[at] as string)) {
+		throw new QuickCHRError("STATE_ERROR", `NIC ${id} already carries a PCI address; under a PCI layout quickchr assigns it.`);
+	}
+	nicArgs[at] = `${nicArgs[at]},addr=${pciAddr(slot)}`;
 }
 
 function pushNicArgs(args: string[], ports: Record<string, PortMapping>, net: NetworkConfig): void {
@@ -243,6 +306,7 @@ function buildChannelArgs(
 	machineDir: string,
 	background: boolean,
 	portBase: number,
+	fixedSlots: boolean,
 ): void {
 	const isWin = process.platform === "win32";
 
@@ -294,7 +358,7 @@ function buildChannelArgs(
 	// QGA channel — x86 only. RouterOS QGA requires KVM; arm64 CHR does not implement QGA.
 	if (arch === "x86") {
 		args.push(
-			"-device", "virtio-serial-pci,id=virtio-serial-qga",
+			"-device", `virtio-serial-pci,id=virtio-serial-qga${fixedSlots ? `,addr=${pciAddr(PCI_SLOT_QGA)}` : ""}`,
 			"-chardev", `socket,id=qga0,${qgaSock},server=on,wait=off`,
 			"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0,id=qga-port0",
 		);

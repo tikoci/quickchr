@@ -366,6 +366,7 @@ describe("a new QEMU spawn starts with fresh run markers", () => {
 		state.networks = networks;
 		const err = await buildAndSpawnQemu(state, {
 			arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+			pciLayout: undefined,
 			ports: {}, networks: networks.map((n) => ({ ...n })), background: false, portBase: state.portBase, accel: "tcg",
 		}).then(() => undefined, (e: unknown) => e);
 		expect((err as { code?: string }).code).toBe("INVALID_NETWORK");
@@ -379,6 +380,7 @@ describe("a new QEMU spawn starts with fresh run markers", () => {
 		state.networks = networks;
 		await buildAndSpawnQemu(state, {
 			arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
+			pciLayout: undefined,
 			ports: {}, networks: networks.map((n) => ({ ...n })), background: true, portBase: state.portBase, accel: "tcg", frozen: true,
 		}).catch(() => undefined);
 		expect(state.paused).toBeUndefined();
