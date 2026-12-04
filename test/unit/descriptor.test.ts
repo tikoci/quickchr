@@ -478,7 +478,7 @@ describe("receive slots — Codex re-review fixes (#303)", () => {
 		writeMachine(baseState("rx", { status: "stopped", pid: undefined, portBase: 19410, receivePorts: [{ name: "app", port: 19406, proto: "tcp" }] }));
 		await expect(
 			QuickCHR.start({ name: "fresh", version: "7.22.1", arch: "x86", dryRun: true, portBase: 19400 }),
-		).rejects.toThrow(/19406 \(port block offset \+6\)/);
+		).rejects.toThrow(/19406 \(port block 19400 offset \+6\)/);
 	});
 
 	test("a replacement save keeps machine.json's mode", async () => {
@@ -523,13 +523,18 @@ describe("receive slots — Codex re-review fixes (#303)", () => {
 });
 
 describe("receive slots — final Codex review fixes (#303)", () => {
-	test("an explicit portBase whose auto extras run into another machine's block is refused", async () => {
+	test("an explicit portBase's auto extras get their own block, clear of the next machine's (#407)", async () => {
 		writeMachine(baseState("other", { status: "stopped", pid: undefined, portBase: 41110, ports: {} }));
-		// Eleven auto extras take +6..+16, so 41110–41116 fall in the other machine's block.
+		// Eleven auto extras: one at +9, ten in a second block. Before #407 they ran on
+		// from +6 into 41110–41116, the other machine's block.
 		const extraPorts = Array.from({ length: 11 }, (_, i) => ({ name: `x${i}`, host: 0, guest: 1000 + i, proto: "tcp" as const }));
-		await expect(
-			QuickCHR.start({ name: "fresh", version: "7.22.1", arch: "x86", dryRun: true, portBase: 41100, extraPorts }),
-		).rejects.toThrow(/41110 .*machine "other" \(port block offset \+0\)/);
+		const chr = await QuickCHR.start({ name: "fresh", version: "7.22.1", arch: "x86", dryRun: true, portBase: 41100, extraPorts });
+		const [extraBase = 0] = chr.state.extraPortBases ?? [];
+		expect(chr.state.extraPortBases).toHaveLength(1);
+		expect(Math.abs(extraBase - 41110)).toBeGreaterThanOrEqual(10);
+		const hosts = Object.values(chr.state.ports).map((p) => p.host);
+		expect(hosts).toContain(41109);
+		for (const host of hosts) expect(host < 41110 || host > 41119).toBe(true);
 	});
 
 	test("a replacement save sets the old mode even under a restrictive umask", async () => {

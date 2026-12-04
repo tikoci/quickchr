@@ -252,7 +252,7 @@ the exact semantics.
 | `--device-mode-enable <f>` | Set one or more device-mode flags to yes | |
 | `--device-mode-disable <f>` | Set one or more device-mode flags to no | |
 | `--no-device-mode` | Skip device-mode provisioning entirely | |
-| `--port-base <port>` | Starting port number | Auto (9100+) |
+| `--port-base <port>` | Starting port number | Auto (8810+) |
 | `--accel <mode>` | Force the QEMU accelerator: auto\|tcg\|hvf\|kvm | auto |
 | `--qemu-arg <arg>` | Extra QEMU argv element, appended verbatim (repeatable). Use `--qemu-arg=<arg>` for values starting with `--` | |
 | `--timeout-extra <s>` | Add extra seconds to the auto-computed boot timeout | |
@@ -347,19 +347,24 @@ mechanism" decision table. The CLI flags map 1:1 to the library:
 
 ### Port Layout
 
-Each instance gets a block of 10 ports. With the default base of 9100, the first instance maps:
+Each instance gets a block of 10 ports. On an empty host the first instance maps:
 
 | Offset | Service | Default port |
 |--------|---------|-------------|
-| +0 | HTTP / REST / WebFig | 9100 |
-| +1 | HTTPS | 9101 |
-| +2 | SSH | 9102 |
-| +3 | RouterOS API | 9103 |
-| +4 | RouterOS API-SSL | 9104 |
-| +5 | WinBox | 9105 |
-| +6–+9 | Reserved (spare; on Windows +6–+8 carry the QEMU monitor, serial console and QGA) | 9106–9109 |
+| +0 | HTTP / REST / WebFig | 8810 |
+| +1 | HTTPS | 8811 |
+| +2 | SSH | 8812 |
+| +3 | RouterOS API | 8813 |
+| +4 | RouterOS API-SSL | 8814 |
+| +5 | WinBox | 8815 |
+| +6–+8 | Reserved on every OS: on Windows they carry the QEMU monitor, serial console and QGA; elsewhere they are never bound | 8816–8818 |
+| +9 | First `--forward` without a host port | 8819 |
 
-The second instance gets 9110–9119, and so on.
+The second instance gets 8820–8829, and so on. Further `--forward`s without a host
+port go in a second whole block the machine also takes. Blocks come from a fixed list
+of IANA-unregistered ranges, then 10000 and up. See MANUAL.md §9. Machines created
+before 0.9 keep their 9100-range ports. Read ports from `quickchr list` or
+`ChrInstance.ports` rather than hard-coding them.
 
 ### Custom Port Forwards and Fixed WinBox
 

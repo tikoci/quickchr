@@ -331,7 +331,36 @@ export const SERVICE_NAMES = Object.keys(SERVICE_PORTS) as ServiceName[];
 
 /** Ports per instance block for allocation. */
 export const PORTS_PER_BLOCK = 10;
-export const DEFAULT_PORT_BASE = 9100;
+
+/** IANA-unregistered ranges a new machine's port block is taken from, in order, whole
+ *  10-port blocks only (#56). 5915–5962 (QEMU's `-vnc :N`) and 98xx (tikoci `/app`
+ *  container ports) are left out on purpose. Machines created before 0.9 keep their
+ *  saved 9100-range blocks. */
+export const PORT_BLOCK_RANGES: ReadonlyArray<readonly [first: number, last: number]> = [
+	[8810, 8872],
+	[8504, 8553],
+	[8616, 8664],
+	[9451, 9499],
+	[9763, 9799],
+	[9701, 9746],
+	[6717, 6766],
+];
+
+/** Scanned upward in 10-port blocks once {@link PORT_BLOCK_RANGES} is used up. */
+export const OVERFLOW_PORT_RANGE: readonly [first: number, last: number] = [10000, 32759];
+
+/** The first block a new machine gets on an empty host. */
+export const DEFAULT_PORT_BASE = 8810;
+
+/** Offsets of every port block kept for QEMU's monitor, serial and QGA (#57). On Windows
+ *  they carry those channels over TCP; elsewhere they are never bound — reserved on every
+ *  OS so a machine's layout does not depend on the host it was made on. Never handed out
+ *  as an extra. */
+export const IPC_BLOCK_OFFSETS = { monitor: 6, serial: 7, qga: 8 } as const;
+
+/** Where the first auto-placed extra forward goes. Later ones fill a second whole block
+ *  (and a third, …) from its +0. */
+export const FIRST_EXTRA_OFFSET = 9;
 
 /** QEMU user-mode (SLIRP) gateway — the host's address as seen from inside a guest.
  *  Fixed by QEMU's built-in 10.0.2.0/24 user network; surfaced on a running instance
@@ -399,6 +428,10 @@ export interface MachineConfig {
 	 *  rule as {@link StartOptions.identity}: only an explicit `false` has an effect. */
 	identity?: boolean | undefined;
 	portBase: number;
+	/** Further whole blocks this machine owns, for auto-placed extra forwards past the
+	 *  one at `portBase + 9` (#407). Absent when it has none, and in machine.json written
+	 *  before 0.9. */
+	extraPortBases?: number[] | undefined;
 	excludePorts: ServiceName[];
 	extraPorts: PortMapping[];
 	/** Guest→host receive slots (#299): reserved, never bound by quickchr and never a

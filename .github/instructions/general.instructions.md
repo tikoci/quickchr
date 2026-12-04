@@ -27,7 +27,7 @@ applyTo: "src/**"
 
 - `QuickCHR.start(opts)` returns `ChrInstance` — the runtime handle.
 - `ChrInstance` has: `.stop()`, `.remove()`, `.rest()`, `.monitor()`, `.serial()`, `.qga()`, `.ports`, `.state`.
-- Port blocks: 10 ports per instance, base 9100. Offsets: +0=HTTP, +1=HTTPS, +2=SSH, +3=API, +4=API-SSL, +5=WinBox.
+- Port blocks: 10 ports per instance from `PORT_BLOCK_RANGES` (first 8810; pre-0.9 machines keep 9100-range blocks). Offsets: +0=HTTP, +1=HTTPS, +2=SSH, +3=API, +4=API-SSL, +5=WinBox, +6..+8 reserved on every OS (Windows QEMU IPC, `IPC_BLOCK_OFFSETS`), +9 first auto extra; more extras take further whole blocks (`extraPortBases`). Never hand out +6..+8 as a forward. See DESIGN.md "Port Layout".
 
 ## CLI Conventions
 

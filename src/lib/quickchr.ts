@@ -48,7 +48,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, buildPortMappings, findAvailablePortBlock, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -3145,17 +3145,15 @@ function assertPortBaseFree(
 	portBase: number,
 	name: string,
 	machines: MachineState[],
-	reserved: Array<{ name: string; portBase: number }>,
+	reserved: Array<{ name: string; portBase: number; extraPortBases?: number[] | undefined }>,
 ): void {
-	const others = [
-		...machines.filter((m) => m.name !== name).map((m) => ({ name: m.name, portBase: m.portBase })),
-		...reserved,
-	];
-	const clash = others.find((o) => Math.abs(o.portBase - portBase) < PORTS_PER_BLOCK);
-	if (clash) {
+	const others = [...machines.filter((m) => m.name !== name), ...reserved];
+	for (const other of others) {
+		const clash = blockBasesOf(other).find((base) => Math.abs(base - portBase) < PORTS_PER_BLOCK);
+		if (clash === undefined) continue;
 		throw new QuickCHRError(
 			"PORT_CONFLICT",
-			`portBase ${portBase} overlaps machine "${clash.name}" (portBase ${clash.portBase}) — each machine takes a block of ${PORTS_PER_BLOCK} ports. Pick a base at least ${PORTS_PER_BLOCK} away, or omit portBase to have one allocated.`,
+			`portBase ${portBase} overlaps machine "${other.name}" (port block ${clash}) — each machine takes a block of ${PORTS_PER_BLOCK} ports. Pick a base at least ${PORTS_PER_BLOCK} away, or omit portBase to have one allocated.`,
 		);
 	}
 }
@@ -3166,7 +3164,7 @@ function assertPortBaseFree(
 async function pickNewMachineResources(
 	name: string,
 	opts: StartOptions,
-): Promise<{ portBase: number; ports: Record<string, PortMapping>; networks: NetworkConfig[]; receivePorts: ReceivePort[] }> {
+): Promise<{ portBase: number; extraPortBases: number[]; ports: Record<string, PortMapping>; networks: NetworkConfig[]; receivePorts: ReceivePort[] }> {
 	// Reservations before machine.json: a creation saves its machine.json before it
 	// releases its reservation, so reading in this order cannot miss it in both places.
 	const reserved = listReservations(name);
@@ -3180,14 +3178,22 @@ async function pickNewMachineResources(
 	// in its block either.
 	const reservedHosts = new Set(held.keys());
 	for (const r of receivePorts) reservedHosts.add(r.port);
-	const usedBases = [...getUsedPortBases(), ...reserved.map((r) => r.portBase)];
-	const portBase = opts.portBase || await findAvailablePortBlock(usedBases, opts.excludePorts, opts.extraPorts, undefined, reservedHosts);
-	validateExplicitExtraPorts(opts.extraPorts, portBase, opts.excludePorts, others, name);
-	const ports = buildPortMappings(portBase, opts.excludePorts, opts.extraPorts);
-	// Every offset of the block, mapped or not (an unmapped one is an auto extra's slot,
-	// or QEMU's IPC socket on Windows), plus any explicit forward outside it.
+	const usedBases = [...getUsedPortBases(), ...reserved.flatMap(blockBasesOf)];
+	const { portBase, extraPortBases } = await findAvailablePortBlocks({
+		usedBases,
+		excludePorts: opts.excludePorts,
+		extraPorts: opts.extraPorts,
+		reservedHosts,
+		portBase: opts.portBase || undefined,
+	});
+	validateExplicitExtraPorts(opts.extraPorts, portBase, opts.excludePorts, others, name, extraPortBases);
+	const ports = buildPortMappings(portBase, opts.excludePorts, opts.extraPorts, extraPortBases);
+	// Every offset of every block, mapped or not (an unmapped one is an auto extra's slot,
+	// or QEMU's IPC socket on Windows), plus any explicit forward outside them.
 	const ownHosts = new Map<number, string>();
-	for (let i = 0; i < PORTS_PER_BLOCK; i++) ownHosts.set(portBase + i, `port block offset +${i}`);
+	for (const base of [portBase, ...extraPortBases]) {
+		for (let i = 0; i < PORTS_PER_BLOCK; i++) ownHosts.set(base + i, `port block ${base} offset +${i}`);
+	}
 	for (const p of Object.values(ports)) ownHosts.set(p.host, `"${p.name}"`);
 	for (const [host, label] of ownHosts) {
 		const owner = held.get(host);
@@ -3207,9 +3213,9 @@ async function pickNewMachineResources(
 	assertCaptureDirsOutside(networks, getDataDir());
 	if (receivePorts.length > 0) {
 		assertReceiveReachable(networks, name);
-		validateReceivePorts(receivePorts, name, ports, [], others, portBase);
+		validateReceivePorts(receivePorts, name, ports, [], others, portBase, extraPortBases);
 	}
-	return { portBase, ports, networks, receivePorts };
+	return { portBase, extraPortBases, ports, networks, receivePorts };
 }
 
 /** Every host port the given machines hold — each whole port block (an unmapped offset
@@ -3219,8 +3225,8 @@ async function pickNewMachineResources(
 function hostsHeldBy(machines: ReceiveCheckMachine[]): Map<number, string> {
 	const held = new Map<number, string>();
 	for (const m of machines) {
-		if (m.portBase) {
-			for (let i = 0; i < PORTS_PER_BLOCK; i++) held.set(m.portBase + i, `machine "${m.name}" (port block offset +${i})`);
+		for (const base of blockBasesOf(m)) {
+			for (let i = 0; i < PORTS_PER_BLOCK; i++) held.set(base + i, `machine "${m.name}" (port block ${base} offset +${i})`);
 		}
 		for (const p of Object.values(m.ports ?? {})) held.set(p.host, `machine "${m.name}" (forward "${p.name}")`);
 		for (const r of m.receivePorts ?? []) held.set(r.port, `machine "${m.name}" (receive "${r.name}")`);
@@ -3234,6 +3240,7 @@ function reservationsAsMachines(reserved: ReturnType<typeof listReservations>): 
 	return reserved.map((r) => ({
 		name: r.name,
 		portBase: r.portBase,
+		extraPortBases: r.extraPortBases,
 		ports: Object.fromEntries((r.hosts ?? []).map((host, i) => [`pending-${i}`, { name: `pending-${i}`, host, guest: 0, proto: "tcp" as const }])),
 		receivePorts: (r.receivePorts ?? []).map((port) => ({ name: "pending", port, proto: "udp" as const })),
 	}));
@@ -3337,7 +3344,7 @@ export async function claimNewMachine(
 	name: string,
 	op: Extract<LockOperation, "add" | "start" | "foreground">,
 	opts: StartOptions,
-): Promise<{ lock: HeldLock; portBase: number; ports: Record<string, PortMapping>; networks: NetworkConfig[]; receivePorts: ReceivePort[] }> {
+): Promise<{ lock: HeldLock; portBase: number; extraPortBases: number[]; ports: Record<string, PortMapping>; networks: NetworkConfig[]; receivePorts: ReceivePort[] }> {
 	ensureDir(getDataDir());
 	const allocation = await acquireLock(allocationLockPath(), "allocate", {
 		waitMs: ALLOCATION_LOCK_WAIT_MS,
@@ -3350,6 +3357,7 @@ export async function claimNewMachine(
 			...machineLockOptions(name, machineDir),
 			reserve: {
 				portBase: picked.portBase,
+				...(picked.extraPortBases.length > 0 ? { extraPortBases: picked.extraPortBases } : {}),
 				macs: picked.networks.flatMap((n) => (n.mac ? [n.mac] : [])),
 				hosts: Object.values(picked.ports).map((p) => p.host),
 				...(picked.receivePorts.length > 0 ? { receivePorts: picked.receivePorts.map((r) => r.port) } : {}),
@@ -3480,7 +3488,7 @@ export class QuickCHR {
 			storageLease.release();
 			throw err;
 		}
-		const { lock, portBase, ports, networks, receivePorts } = claimed;
+		const { lock, portBase, extraPortBases, ports, networks, receivePorts } = claimed;
 		try {
 			const cachedImg = await ensureCachedImage(version, arch, undefined, logger);
 			const diskArtifacts = await ensureConfiguredDisks(
@@ -3508,6 +3516,7 @@ export class QuickCHR {
 				identity: opts.identity,
 				license: opts.license === undefined ? undefined : licenseLevelOf(opts.license),
 				portBase,
+				extraPortBases: extraPortBases.length > 0 ? extraPortBases : undefined,
 				excludePorts: opts.excludePorts ?? [],
 				extraPorts: opts.extraPorts ?? [],
 				receivePorts: receivePorts.length > 0 ? receivePorts : undefined,
@@ -3774,7 +3783,7 @@ export class QuickCHR {
 		// claimed: a dry run persists nothing for another create to collide with.
 		if (opts.dryRun) {
 			const machineDir = getMachineDir(name);
-			const { portBase, ports, networks, receivePorts } = await pickNewMachineResources(name, opts);
+			const { portBase, extraPortBases, ports, networks, receivePorts } = await pickNewMachineResources(name, opts);
 			const state: MachineState = {
 				name,
 				version,
@@ -3792,6 +3801,7 @@ export class QuickCHR {
 				identity: opts.identity,
 				license: opts.license === undefined ? undefined : licenseLevelOf(opts.license),
 				portBase,
+				extraPortBases: extraPortBases.length > 0 ? extraPortBases : undefined,
 				excludePorts: opts.excludePorts ?? [],
 				extraPorts: opts.extraPorts ?? [],
 				receivePorts: receivePorts.length > 0 ? receivePorts : undefined,
@@ -3840,7 +3850,7 @@ export class QuickCHR {
 			storageLease.release();
 			throw err;
 		}
-		const { lock, portBase, ports, networks: networkConfigs, receivePorts } = claimed;
+		const { lock, portBase, extraPortBases, ports, networks: networkConfigs, receivePorts } = claimed;
 		// Endpoints are claimed before QEMU is spawned, because resolution needs to know
 		// which end this machine holds. A launch that fails before its state is persisted
 		// has no instance lifecycle to release them later, so a failed start would leave a
@@ -3881,6 +3891,7 @@ export class QuickCHR {
 			identity: opts.identity,
 			license: opts.license === undefined ? undefined : licenseLevelOf(opts.license),
 			portBase,
+			extraPortBases: extraPortBases.length > 0 ? extraPortBases : undefined,
 			excludePorts: opts.excludePorts ?? [],
 			extraPorts: opts.extraPorts ?? [],
 			receivePorts: receivePorts.length > 0 ? receivePorts : undefined,

@@ -5,7 +5,10 @@
 
 import { createConnection } from "node:net";
 import {
-	DEFAULT_PORT_BASE,
+	FIRST_EXTRA_OFFSET,
+	IPC_BLOCK_OFFSETS,
+	OVERFLOW_PORT_RANGE,
+	PORT_BLOCK_RANGES,
 	PORTS_PER_BLOCK,
 	type ChrPorts,
 	type MachineState,
@@ -35,32 +38,70 @@ import { assertValidResourceName } from "./names.ts";
 import { describeCapture, normalizeCaptureOption, sameCapture } from "./capture.ts";
 import { managedSocketSpecifier, resolveInterfaceAlias } from "./platform.ts";
 
-/** Allocate a port block for a new instance, avoiding conflicts with existing machines. */
+/** Every block a machine holds: its own and any it took for extra forwards (#407). */
+export function blockBasesOf(m: { portBase?: number | undefined; extraPortBases?: readonly number[] | undefined }): number[] {
+	return [...(m.portBase ? [m.portBase] : []), ...(m.extraPortBases ?? [])];
+}
+
+/** Bases need not be aligned: a legacy 9100-range block or an explicit `portBase` can
+ *  sit anywhere. */
+function overlapsUsed(base: number, usedBases: readonly number[]): boolean {
+	return usedBases.some((used) => Math.abs(base - used) < PORTS_PER_BLOCK);
+}
+
+/** Block bases in allocation order: the whole blocks of each {@link PORT_BLOCK_RANGES}
+ *  entry, then {@link OVERFLOW_PORT_RANGE} upward (#56). */
+export function* candidatePortBases(): Generator<number> {
+	for (const [first, last] of [...PORT_BLOCK_RANGES, OVERFLOW_PORT_RANGE]) {
+		for (let base = first; base + PORTS_PER_BLOCK - 1 <= last; base += PORTS_PER_BLOCK) yield base;
+	}
+}
+
+function rangesText(): string {
+	return [...PORT_BLOCK_RANGES, OVERFLOW_PORT_RANGE].map(([first, last]) => `${first}–${last}`).join(", ");
+}
+
+/** The first candidate block that overlaps no used block, without a live probe. */
 export function allocatePortBlock(
 	usedBases: number[],
 	requestedBase?: number,
 ): number {
-	if (requestedBase !== undefined) {
-		return requestedBase;
+	if (requestedBase !== undefined) return requestedBase;
+	for (const base of candidatePortBases()) {
+		if (!overlapsUsed(base, usedBases)) return base;
 	}
-
-	return nextUnusedBase(DEFAULT_PORT_BASE, usedBases);
+	throw new QuickCHRError(
+		"PORT_CONFLICT",
+		`Every port block in ${rangesText()} is taken. Pass an explicit portBase (--port-base).`,
+	);
 }
 
-/** The lowest base at or above `from` whose block overlaps no used block. */
-function nextUnusedBase(from: number, usedBases: number[]): number {
-	let base = from;
-	for (const used of [...usedBases].sort((a, b) => a - b)) {
-		if (Math.abs(base - used) < PORTS_PER_BLOCK) base = used + PORTS_PER_BLOCK;
-	}
-	return base;
+function countAutoExtras(extraPorts: readonly (PortMapping | undefined)[]): number {
+	return extraPorts.filter((e) => e && !e.host).length;
 }
 
-/** Build port mappings for an instance given a base port. */
+/** Blocks beyond its own that a machine needs for `autoExtras` auto-placed forwards:
+ *  the first sits at +9 of its own block, the rest fill whole blocks from +0. */
+export function extraBlocksNeeded(autoExtras: number): number {
+	return Math.ceil(Math.max(0, autoExtras - 1) / PORTS_PER_BLOCK);
+}
+
+/** Host ports auto-placed extras take, in order: +9, then each extra block's +0..+9.
+ *  +6..+8 are never among them, on any OS (#57). */
+export function autoExtraHosts(portBase: number, extraPortBases: readonly number[] = []): number[] {
+	const hosts = [portBase + FIRST_EXTRA_OFFSET];
+	for (const base of extraPortBases) {
+		for (let i = 0; i < PORTS_PER_BLOCK; i++) hosts.push(base + i);
+	}
+	return hosts;
+}
+
+/** Build port mappings for an instance given its block and any extra blocks. */
 export function buildPortMappings(
 	portBase: number,
 	excludePorts: ServiceName[] = [],
 	extraPorts: PortMapping[] = [],
+	extraPortBases: readonly number[] = [],
 ): Record<string, PortMapping> {
 	const mappings: Record<string, PortMapping> = {};
 
@@ -74,14 +115,26 @@ export function buildPortMappings(
 		};
 	}
 
-	// Add custom port mappings at offset 6+
+	const slots = autoExtraHosts(portBase, extraPortBases);
+	let nextSlot = 0;
 	for (let i = 0; i < extraPorts.length; i++) {
 		const extra = extraPorts[i];
 		if (!extra) continue;
 		const name = extra.name || `custom-${i}`;
+		let host: number | undefined = extra.host;
+		if (!host) {
+			host = slots[nextSlot++];
+			if (host === undefined) {
+				const auto = countAutoExtras(extraPorts);
+				throw new QuickCHRError(
+					"PORT_CONFLICT",
+					`${auto} auto-placed forwards need ${extraBlocksNeeded(auto)} extra port block(s), but ${extraPortBases.length} were given.`,
+				);
+			}
+		}
 		mappings[name] = {
 			name,
-			host: extra.host || portBase + 6 + i,
+			host,
 			guest: extra.guest,
 			proto: extra.proto,
 		};
@@ -108,24 +161,31 @@ export function validateExplicitExtraPorts(
 	extraPorts: PortMapping[] | undefined,
 	portBase: number,
 	excludePorts: ServiceName[] = [],
-	existingMachines: Array<Pick<MachineState, "name" | "ports" | "receivePorts"> & { portBase?: number | undefined }> = [],
+	existingMachines: Array<Pick<MachineState, "name" | "ports" | "receivePorts"> & { portBase?: number | undefined; extraPortBases?: number[] | undefined }> = [],
 	ownMachineName?: string,
+	extraPortBases: readonly number[] = [],
 ): void {
 	if (!extraPorts || extraPorts.length === 0) return;
 
-	const serviceHosts = new Map<number, string>();
+	const ownHosts = new Map<number, string>();
 	for (const [name, spec] of Object.entries(SERVICE_PORTS)) {
 		if (excludePorts.includes(name as ServiceName)) continue;
-		serviceHosts.set(portBase + spec.offset, name);
+		ownHosts.set(portBase + spec.offset, `built-in service "${name}"`);
+	}
+	for (const [channel, offset] of Object.entries(IPC_BLOCK_OFFSETS)) {
+		ownHosts.set(portBase + offset, `+${offset}, reserved for QEMU's ${channel} channel on every OS`);
+	}
+	for (const host of autoExtraHosts(portBase, extraPortBases).slice(0, countAutoExtras(extraPorts))) {
+		ownHosts.set(host, "an auto-placed extra forward");
 	}
 
 	const otherHosts = new Map<number, { machine: string; service: string }>();
 	for (const m of existingMachines) {
 		if (ownMachineName && m.name === ownMachineName) continue;
-		// The whole block, not just its mapped ports: unmapped offsets are where auto
+		// Whole blocks, not just their mapped ports: unmapped offsets are where auto
 		// extras land, and on Windows +6..+8 are QEMU's own IPC sockets.
-		if (m.portBase) {
-			for (let i = 0; i < PORTS_PER_BLOCK; i++) otherHosts.set(m.portBase + i, { machine: m.name, service: `port block ${m.portBase}` });
+		for (const base of blockBasesOf(m)) {
+			for (let i = 0; i < PORTS_PER_BLOCK; i++) otherHosts.set(base + i, { machine: m.name, service: `port block ${base}` });
 		}
 		for (const mapping of Object.values(m.ports ?? {})) {
 			otherHosts.set(mapping.host, { machine: m.name, service: mapping.name });
@@ -138,16 +198,16 @@ export function validateExplicitExtraPorts(
 	const seenInExtras = new Map<number, string>();
 
 	for (let i = 0; i < extraPorts.length; i++) {
-			const extra = extraPorts[i];
-			if (!extra?.host) continue;
+		const extra = extraPorts[i];
+		if (!extra?.host) continue;
 
 		const label = extra.name || `custom-${i}`;
 
-		const svc = serviceHosts.get(extra.host);
-		if (svc) {
+		const own = ownHosts.get(extra.host);
+		if (own) {
 			throw new QuickCHRError(
 				"PORT_CONFLICT",
-				`Explicit extra port "${label}" host=${extra.host} collides with built-in service "${svc}" (portBase=${portBase}). Pick a different host port or exclude the service.`,
+				`Explicit extra port "${label}" host=${extra.host} collides with ${own} (portBase=${portBase}). Pick a different host port${own.startsWith("built-in") ? " or exclude the service" : ""}.`,
 			);
 		}
 
@@ -221,51 +281,109 @@ export async function checkPortConflicts(
 	return conflicts;
 }
 
-/** Find the next available port block that has no conflicts.
- *  `isFree` is the live probe; tests pass a stub so they don't depend on which host
- *  ports happen to be in use (#332). */
-export async function findAvailablePortBlock(
-	usedBases: number[],
-	excludePorts: ServiceName[] = [],
-	extraPorts: PortMapping[] = [],
-	startBase?: number,
-	reservedHosts: ReadonlySet<number> = new Set(),
-	isFree: PortProbe = isPortAvailable,
-): Promise<number> {
-	let base = startBase ?? allocatePortBlock(usedBases);
-	const maxAttempts = 20;
+/** Live block probes one allocation may spend. A block ruled out by a known machine or
+ *  reservation costs none. Windows reserves ports in ~100-port chunks — ten blocks — so
+ *  two busy chunks still leave half the budget (#56). */
+export const PORT_PROBE_BUDGET = 40;
 
-	// `maxAttempts` bounds the live probes; a block ruled out by a known reservation costs
-	// no probe, so it is not charged against the budget (#303 review).
-	for (let attempt = 0; attempt < maxAttempts && base + PORTS_PER_BLOCK - 1 <= 65535;) {
-		// `reservedHosts` are ports nothing may be listening on yet — receive slots and
-		// stopped machines' forwards (#299) — so the live probe cannot see them. Any of
-		// them inside the candidate block rules it out, mapped or not (an unmapped offset
-		// is still an auto extra's slot, or QEMU IPC on Windows). A fixed explicit forward
-		// outside the block that clashes is the caller's to fix, and
-		// validateExplicitExtraPorts() says so.
-		let reserved = false;
-		for (let i = 0; i < PORTS_PER_BLOCK && !reserved; i++) reserved = reservedHosts.has(base + i);
-		// Auto extras sit at +6+i (buildPortMappings), so a fifth one is already past the
-		// block — check every host they would take, not just the block (#303 review).
-		for (let i = 0; i < extraPorts.length && !reserved; i++) {
-			const extra = extraPorts[i];
-			if (extra && !extra.host) reserved = reservedHosts.has(base + 6 + i);
-		}
-		if (!reserved) {
-			attempt++;
-			const conflicts = await checkPortConflicts(buildPortMappings(base, excludePorts, extraPorts), isFree);
-			if (conflicts.length === 0) return base;
-		}
-		// Step past the probed conflict without stepping onto a used block: a block
-		// that is free on the wire can still belong to a stopped machine or to a
-		// creation that has not bound its ports yet (#140).
-		base = nextUnusedBase(base + PORTS_PER_BLOCK, usedBases);
+export interface PortBlockAllocation {
+	portBase: number;
+	/** Further blocks for auto extras past the one at +9; empty for most machines. */
+	extraPortBases: number[];
+}
+
+export interface FindPortBlocksOptions {
+	/** Bases of blocks persisted machines and in-flight creations hold. */
+	usedBases?: readonly number[] | undefined;
+	excludePorts?: ServiceName[] | undefined;
+	extraPorts?: PortMapping[] | undefined;
+	/** Ports nothing may be listening on yet — receive slots and stopped machines'
+	 *  forwards (#299) — so the live probe cannot see them. Any of them inside a block
+	 *  rules the whole block out. */
+	reservedHosts?: ReadonlySet<number> | undefined;
+	/** The live probe; tests pass a stub so they don't depend on the host (#332). */
+	isFree?: PortProbe | undefined;
+	/** An explicit base: kept as is without a probe, and only extra blocks are searched. */
+	portBase?: number | undefined;
+	/** Candidate order; {@link candidatePortBases} unless a test narrows it. */
+	candidates?: (() => Iterable<number>) | undefined;
+}
+
+/** Choose a new machine's port block, and a further block per ten auto extras past the
+ *  first (#407). Blocks come from {@link PORT_BLOCK_RANGES} in order, then the overflow
+ *  range; a block overlapping a used one or holding a reserved port is skipped without a
+ *  probe. `PORT_CONFLICT` once the ranges or the probe budget run out. */
+export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}): Promise<PortBlockAllocation> {
+	const excludePorts = opts.excludePorts ?? [];
+	const autoExtras = countAutoExtras(opts.extraPorts ?? []);
+	const search: BlockSearch = {
+		used: [...(opts.usedBases ?? [])],
+		reservedHosts: opts.reservedHosts ?? new Set(),
+		isFree: opts.isFree ?? isPortAvailable,
+		candidates: opts.candidates ?? candidatePortBases,
+		probes: 0,
+	};
+
+	const serviceOffsets = Object.entries(SERVICE_PORTS)
+		.filter(([name]) => !excludePorts.includes(name as ServiceName))
+		.map(([, spec]) => spec.offset);
+	const portBase = opts.portBase ?? await findFreeBlock(
+		autoExtras > 0 ? [...serviceOffsets, FIRST_EXTRA_OFFSET] : serviceOffsets,
+		search,
+	);
+	search.used.push(portBase);
+
+	const extraPortBases: number[] = [];
+	for (let left = autoExtras - 1; left > 0; left -= PORTS_PER_BLOCK) {
+		const offsets = Array.from({ length: Math.min(left, PORTS_PER_BLOCK) }, (_, i) => i);
+		const base = await findFreeBlock(offsets, search);
+		extraPortBases.push(base);
+		search.used.push(base);
 	}
+	return { portBase, extraPortBases };
+}
 
+interface BlockSearch {
+	used: number[];
+	reservedHosts: ReadonlySet<number>;
+	isFree: PortProbe;
+	candidates: () => Iterable<number>;
+	/** Shared by every block one allocation searches for. */
+	probes: number;
+}
+
+/** The first candidate block clear of used blocks and reserved ports whose `offsets`
+ *  are free on the live probe. */
+async function findFreeBlock(offsets: number[], search: BlockSearch): Promise<number> {
+	for (const base of search.candidates()) {
+		if (base + PORTS_PER_BLOCK - 1 > 65535) break;
+		// A block free on the wire can still belong to a stopped machine or to a creation
+		// that has not bound its ports yet (#140).
+		if (overlapsUsed(base, search.used)) continue;
+		// Mapped or not: an unmapped offset is an auto extra's slot, or QEMU IPC on Windows.
+		// A fixed explicit forward elsewhere that clashes is validateExplicitExtraPorts()'s.
+		let reserved = false;
+		for (let i = 0; i < PORTS_PER_BLOCK && !reserved; i++) reserved = search.reservedHosts.has(base + i);
+		if (reserved) continue;
+		if (search.probes >= PORT_PROBE_BUDGET) {
+			throw new QuickCHRError(
+				"PORT_CONFLICT",
+				`No free port block after probing ${PORT_PROBE_BUDGET} blocks (last tried ${base}). Pass an explicit portBase (--port-base) for a block you know is free.`,
+			);
+		}
+		search.probes++;
+		let free = true;
+		for (const offset of offsets) {
+			if (!(await search.isFree(base + offset))) {
+				free = false;
+				break;
+			}
+		}
+		if (free) return base;
+	}
 	throw new QuickCHRError(
 		"PORT_CONFLICT",
-		`Could not find available port block after ${maxAttempts} attempts (tried ${startBase ?? DEFAULT_PORT_BASE}–${base})`,
+		`Every port block in ${rangesText()} is taken or in use. Pass an explicit portBase (--port-base).`,
 	);
 }
 

@@ -8,7 +8,7 @@
 import { existsSync, writeFileSync, readFileSync, readdirSync, copyFileSync, statSync, openSync, closeSync, unlinkSync, truncateSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Arch, BootDiskFormat, MachineState, NetworkMode, NetworkConfig, PortMapping } from "./types.ts";
-import { QuickCHRError } from "./types.ts";
+import { IPC_BLOCK_OFFSETS, QuickCHRError } from "./types.ts";
 import { detectAccel, requireQemu, requireFirmware, requireQemuImg } from "./platform.ts";
 import { buildHostfwdString, deviceArgs } from "./network.ts";
 import { captureArgs } from "./capture.ts";
@@ -318,9 +318,9 @@ function buildChannelArgs(
 		// QEMU on Windows: chardev socket bind() cannot handle \\.\pipe\ paths
 		// on all builds. Use TCP localhost instead; the port block reserves +6/+7/+8
 		// for monitor/serial/qga IPC.
-		monitorSock = `host=127.0.0.1,port=${portBase + 6}`;
-		serialSock = `host=127.0.0.1,port=${portBase + 7}`;
-		qgaSock = `host=127.0.0.1,port=${portBase + 8}`;
+		monitorSock = `host=127.0.0.1,port=${portBase + IPC_BLOCK_OFFSETS.monitor}`;
+		serialSock = `host=127.0.0.1,port=${portBase + IPC_BLOCK_OFFSETS.serial}`;
+		qgaSock = `host=127.0.0.1,port=${portBase + IPC_BLOCK_OFFSETS.qga}`;
 	} else {
 		monitorSock = `path=${join(machineDir, "monitor.sock")}`;
 		serialSock = `path=${join(machineDir, "serial.sock")}`;

@@ -85,6 +85,8 @@ export type LockOperation =
  *  does and dies with a crashed creator's pid (#140). */
 export interface ResourceReservation {
 	portBase: number;
+	/** The creation's further blocks for auto extras (#407). */
+	extraPortBases?: number[];
 	macs: string[];
 	/** Every forward host port the creation resolved — its block and any explicit
 	 *  `--forward` outside it — so a concurrent receive slot or explicit forward cannot

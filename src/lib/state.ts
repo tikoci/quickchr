@@ -414,9 +414,9 @@ function isReadableMachine(name: string): boolean {
 	return tryLoadMachine(name).status === "ok";
 }
 
-/** Get all port bases currently in use by existing machines. */
+/** Every port block existing machines hold: each one's own and its extra blocks (#407). */
 export function getUsedPortBases(): number[] {
-	return loadAllMachines().map((m) => m.portBase);
+	return loadAllMachines().flatMap((m) => [m.portBase, ...(m.extraPortBases ?? [])]);
 }
 
 /** Every NIC MAC currently assigned across all machines.

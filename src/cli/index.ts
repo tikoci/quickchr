@@ -4189,7 +4189,7 @@ Options:
   --no-identity         Leave /system/identity as it is. By default, when quickchr
                         provisions (packages, device-mode, license, users or
                         secure-login), it also sets the identity to the machine name
-  --port-base <port>    Starting port number (default: auto-allocated from 9100)
+  --port-base <port>    Starting port number (default: auto-allocated from 8810)
   --no-winbox           Exclude WinBox port mapping
   --no-api-ssl          Exclude API-SSL port mapping
   --device-mode <m>     Set device-mode on first boot: rose|advanced|basic|home|auto|skip
@@ -4324,7 +4324,7 @@ Options:
   --no-identity         Leave /system/identity as it is. By default, when quickchr
                         provisions (packages, device-mode, license, users or
                         secure-login), it also sets the identity to the machine name
-  --port-base <port>    Starting port number (default: auto-allocated from 9100)
+  --port-base <port>    Starting port number (default: auto-allocated from 8810)
   --no-winbox           Exclude WinBox port mapping
   --no-api-ssl          Exclude API-SSL port mapping
   --add-network <spec>  Add a network NIC (repeatable). Specs: user, shared, bridged:<if>,

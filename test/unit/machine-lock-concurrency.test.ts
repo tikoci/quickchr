@@ -139,6 +139,37 @@ describe("concurrent creation claims (#140)", () => {
 		}
 	});
 
+	test("a second block for auto extras is reserved in flight and avoided by the next claim (#407)", async () => {
+		const extras = ["a", "b", "c"].map((name, i) => ({ name, host: 0, guest: 7000 + i, proto: "tcp" as const }));
+		const first = await claimNewMachine("spill", "start", { extraPorts: extras });
+		try {
+			expect(first.extraPortBases).toHaveLength(1);
+			const [second = 0] = first.extraPortBases;
+			expect(first.ports.a?.host).toBe(first.portBase + 9);
+			expect([first.ports.b?.host, first.ports.c?.host]).toEqual([second, second + 1]);
+			expect(listReservations()[0]?.extraPortBases).toEqual(first.extraPortBases);
+			const next = await claimNewMachine("after-spill", "start", {});
+			try {
+				for (const base of [first.portBase, second]) expect(Math.abs(next.portBase - base)).toBeGreaterThanOrEqual(10);
+			} finally {
+				next.lock.release();
+			}
+		} finally {
+			first.lock.release();
+		}
+	});
+
+	test("a persisted machine's extra block is taken: explicit overlap is PORT_CONFLICT (#407)", async () => {
+		seed(machine("spilled", { portBase: 9100, extraPortBases: [9300] }));
+		try {
+			await claimNewMachine("onto-extra", "start", { portBase: 9305 });
+			expect.unreachable("should have thrown");
+		} catch (e) {
+			expectErrorCode(e, "PORT_CONFLICT");
+			expect((e as Error).message).toContain("port block 9300");
+		}
+	});
+
 	test("a second creation of the same name fails fast with MACHINE_LOCKED", async () => {
 		const first = await claimNewMachine("same", "start", {});
 		try {

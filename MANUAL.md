@@ -258,7 +258,7 @@ directory, downloads the RouterOS image (cached), and writes
 | `--no-network` | false | Headless, no NICs |
 | `--no-winbox` | false | Exclude WinBox port |
 | `--no-api-ssl` | false | Exclude API-SSL port |
-| `--port-base <n>` | auto from 9100 | First port of the 10-port block |
+| `--port-base <n>` | auto from 8810 | First port of the 10-port block |
 | `--qemu-arg <arg>` | — | Extra QEMU argv element, repeatable. Recorded and reused every boot. See Extra QEMU arguments below. |
 
 `--vmnet-shared` and `--vmnet-bridge <iface>` have been removed. Use
@@ -1785,8 +1785,8 @@ quickchr start lab && quickchr inspect lab | jq .receive   # running only: { "tz
 - quickchr **reserves** the port and never binds it — no `hostfwd`. Bind the listener
   on `127.0.0.1:<port>`, **unconnected**.
 - A port another machine forwards or receives on, one this machine forwards, or one
-  inside any machine's 10-port block (Windows puts QEMU's monitor/serial/QGA TCP
-  sockets at +6..+8) is `PORT_CONFLICT`, and the message names the next free port.
+  inside any machine's 10-port blocks (including +6..+8, reserved for QEMU's
+  monitor/serial/QGA) is `PORT_CONFLICT`, and the message names the next free port.
   The same name with a different port is `INVALID_RECEIVE_SPEC` unless the same call
   removes it: `set lab --no-receive syslog --receive syslog:5515` moves it as one
   change (library: `changeReceivePorts({ remove, add })`), and a refused move keeps
@@ -2187,8 +2187,8 @@ has no file form; it normally uses the stored instance login.
 ## 9. Port layout
 
 Each instance reserves a contiguous **block of 10 ports** starting at
-`portBase`. Default base is `9100`; auto-allocator scans existing
-machines and TCP-probes for a free block.
+`portBase`. On an empty host the first machine gets `8810`; the allocator
+scans existing machines and TCP-probes for a free block.
 
 | Offset | Service | Guest port |
 |---|---|---|
@@ -2198,10 +2198,15 @@ machines and TCP-probes for a free block.
 | +3 | API | 8728 |
 | +4 | API-SSL | 8729 |
 | +5 | WinBox | 8291 |
-| +6 | (reserved — QEMU monitor TCP, when used) | — |
-| +7 | (reserved — serial TCP, when used) | — |
-| +8 | (reserved — QGA TCP, when used) | — |
-| +9 | (spare — `extraPorts`) | — |
+| +6 | reserved — QEMU monitor (TCP on Windows) | — |
+| +7 | reserved — QEMU serial console (TCP on Windows) | — |
+| +8 | reserved — QEMU guest agent (TCP on Windows) | — |
+| +9 | first auto-placed `--forward` / `extraPorts` | as given |
+
++6..+8 are reserved on every OS. Windows uses them for QEMU's monitor, serial and
+guest-agent connections; Linux and macOS use Unix sockets and leave them unbound.
+They are never given to a forward, so a machine's ports don't depend on the host it
+was made on.
 
 Receive slots (§7) are not part of the block: their ports are explicit or registry
 defaults, outside the block allocator, and never a `hostfwd`. The allocator still
@@ -2209,15 +2214,27 @@ steps past a block that holds another machine's receive port.
 
 Defaults map the first six offsets. `--no-winbox`, `--no-api-ssl`, and
 `excludePorts: ["…"]` skip individual mappings. `extraPorts:
-[{name,host,guest,proto}]` adds custom forwards in offsets 6–9.
+[{name,host,guest,proto}]` (CLI `--forward`) adds custom forwards. One with
+no host port is placed automatically: the first at +9, the rest in a **second
+whole block** the machine also takes, from its +0 (and a third after ten more).
+The extra blocks are recorded as `extraPortBases` in `machine.json` and freed by
+`remove`. An explicit host port on the machine's own +6..+8 is a `PORT_CONFLICT`.
 If an extra mapping reuses a built-in service name such as `winbox`, it
 pins/replaces that service's host port rather than creating a second
 `ports.winbox` entry.
 
-If port `9100` is in use, the next instance gets `9110`, etc. Concurrent
-creations get distinct blocks (see **Concurrency** under [Static methods on `QuickCHR`](#static-methods-on-quickchr)).
-Manual override via `--port-base`, which is never remapped: a base that
-overlaps another machine's block is a `PORT_CONFLICT`.
+Blocks come from these IANA-unregistered ranges, in order, whole blocks only:
+8810–8872, 8504–8553, 8616–8664, 9451–9499, 9763–9799, 9701–9746, 6717–6766. After
+those, the allocator scans 10000–32759 upward. If `8810` is in use, the next instance
+gets `8820`, and so on. Don't hard-code a port: read it from `quickchr list`,
+`quickchr list <name> --json`, `quickchr inspect <name>` or `ChrInstance.ports`.
+
+Machines created before 0.9 keep their 9100-range blocks and their extras at +6
+onward; those blocks still count as taken. Concurrent creations get distinct blocks
+(see **Concurrency** under [Static methods on `QuickCHR`](#static-methods-on-quickchr)).
+Manual override via `--port-base`, which is never remapped: a base that overlaps
+another machine's block is a `PORT_CONFLICT`. `PORT_CONFLICT` also comes when every
+range is taken or the allocator has probed 40 busy blocks; pass `--port-base` then.
 
 ---
 
