@@ -223,7 +223,8 @@ suite): every file came in **at or below** the window above — `provisioning` 5
 363 s, `device-mode` 283 s, `exec` 136 s, `anchor` 127 s, `disk` 75–80 s, `license` 63 s,
 `settings-secure-login-cli` 52 s, `forward-cli` 38 s, `file-transfer` 34 s, `library-api` 1 s.
 Do **not** fold these into `OBSERVED_MAX_S` as a `macos-x86` row: they are group runs, and the
-caps are meant to stay generous on this platform while #76 is open. They are cited here because
+caps are meant to stay generous on this platform. #76 was closed unexplained once #305 took
+`macos-x86` off the default path; an explicit dispatch should keep that headroom. They are cited here because
 they answer a different question — the suite's own cost is **~30 min**, not the 62–65 min that
 `completed_at` reports, which is what made a mid-suite wedge the leading hypothesis.
 
