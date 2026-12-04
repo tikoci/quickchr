@@ -329,9 +329,13 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 	const excludePorts = opts.excludePorts ?? [];
 	const autoExtras = countAutoExtras(opts.extraPorts ?? []);
 	const isFree = opts.isFree ?? isPortAvailable;
+	// Only the mappings buildPortMappings() keeps: a repeated name replaces the earlier one.
+	const fixed = [...new Map((opts.extraPorts ?? []).flatMap((e, i) => (e ? [[e.name || `custom-${i}`, e] as const] : []))).values()]
+		.filter((e) => e.host);
 	const search: BlockSearch = {
 		used: [...(opts.usedBases ?? [])],
-		reservedHosts: opts.reservedHosts ?? new Set(),
+		// A block holding a fixed forward's host would collide with it, auto-placed or not.
+		reservedHosts: new Set([...(opts.reservedHosts ?? []), ...fixed.map((e) => e.host)]),
 		isFree,
 		candidates: opts.candidates ?? candidatePortBases,
 		probedBases: new Set(),
@@ -341,8 +345,8 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 	if (opts.portBase === undefined) {
 		// A busy fixed forward is the same on every candidate block, so it is checked once
 		// and named, rather than failing every block until the budget runs out.
-		for (const extra of opts.extraPorts ?? []) {
-			if (!extra?.host || extra.proto !== "tcp") continue;
+		for (const extra of fixed) {
+			if (extra.proto !== "tcp") continue;
 			if (!(await isFree(extra.host))) {
 				throw new QuickCHRError(
 					"PORT_CONFLICT",

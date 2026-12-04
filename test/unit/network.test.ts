@@ -229,6 +229,24 @@ describe("findAvailablePortBlocks", () => {
 		expect(probes).toBe(1);
 	});
 
+	test("only the surviving mapping of a repeated name is probed", async () => {
+		const extras = [
+			{ name: "smb", host: 47999, guest: 445, proto: "tcp" as const },
+			{ name: "smb", host: 48000, guest: 445, proto: "tcp" as const },
+		];
+		expect((await findAvailablePortBlocks({ extraPorts: extras, isFree: probeWith([47999]) })).portBase).toBe(8810);
+		const err = await findAvailablePortBlocks({ extraPorts: extras, isFree: probeWith([48000]) }).catch((e) => e);
+		expect((err as QuickCHRError).code).toBe("PORT_CONFLICT");
+	});
+
+	test("no block, primary or extra, is chosen over a fixed forward's host", async () => {
+		const fixed = { name: "app", host: 8810, guest: 80, proto: "tcp" as const };
+		const explicit = await findAvailablePortBlocks({ portBase: 9000, extraPorts: [auto("a"), auto("b"), fixed], isFree: allFree });
+		expect(explicit.extraPortBases).toEqual([8820]);
+		expect(() => validateExplicitExtraPorts([auto("a"), auto("b"), fixed], 9000, [], [], undefined, explicit.extraPortBases)).not.toThrow();
+		expect((await findAvailablePortBlocks({ extraPorts: [fixed], isFree: allFree })).portBase).toBe(8820);
+	});
+
 	test("an explicit portBase skips the fixed-forward check, as before", async () => {
 		const fixed = { name: "app", host: 47999, guest: 80, proto: "tcp" as const };
 		expect((await findAvailablePortBlocks({ portBase: 9000, extraPorts: [fixed], isFree: probeWith([47999]) })).portBase).toBe(9000);
