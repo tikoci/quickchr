@@ -11,6 +11,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Documentation
+
+- README caught up with 0.8.0: a "Lab Controls" section (`pause` / `continue` / `reset`,
+  `set --link` / `--fault` / `--capture`), NIC options on `--add-network`
+  (`speed`, `duplex`, `capture`), the missing start flags (`--receive`, `--frozen`,
+  `--accel`, `--qemu-arg`, `--no-identity`, credential `--…-file` flags) and
+  `MIKROTIK_WEB_*_FILE` env vars. `quickchr license` examples now use
+  `quickchr set <name> --license`, the "Use in Tests" snippet type-checks, and the examples
+  list includes `mlag/`, `cmr/` and `trial-license/`.
+
 ## [0.8.0] — 2026-12-04
 
 ### Breaking (0.8.0)
