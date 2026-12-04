@@ -7,13 +7,16 @@ Published as `@tikoci/quickchr` on npm.
 
 ## Paired skills
 
-quickchr is the reference implementation for two public `tikoci/routeros-skills` skills:
+quickchr is the reference implementation for three public `tikoci/routeros-skills` skills:
 
 - **`routeros-qemu-chr`** — generic QEMU/CHR behavior: virtio rules, boot tracks,
   acceleration detection, UEFI pflash, boot-wait pitfalls.
-- **`routeros-quickchr`** — using quickchr itself to boot disposable CHR VMs and
-  ground RouterOS config/scripts/API behavior. Keep `SKILL.md` and
-  `references/quickchr-api.md` aligned with this repo.
+- **`routeros-tikoci-quickchr`** (formerly `routeros-quickchr`) — using quickchr
+  itself to boot disposable CHR VMs and ground RouterOS config/scripts/API behavior.
+  Keep `SKILL.md` and `references/quickchr-api.md` aligned with this repo.
+- **`routeros-tikoci-quickchr-cli`** — the shell-first half: driving quickchr from
+  the terminal (lifecycle, endpoints and credentials, L2 links, first-boot-only
+  provisioning). Keep it aligned with the CLI help and MANUAL.md §3.
 
 When changing QEMU/CHR behavior, update the relevant shared skill in
 `tikoci/routeros-skills`; quickchr remains the source of truth for runtime behavior.
