@@ -120,7 +120,7 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 		const stale = await cleanup();
 		if (stale) throw stale;
 		let instance: Instance | undefined;
-		let failed = false;
+		let leak: Error | undefined;
 		try {
 			// 1. One 64M extra disk, one NIC. qcow2 boot disk, for the snapshot in step 5.
 			instance = await QuickCHR.start({ ...imageTarget(), arch: TEST_ARCH, name: NAME, bootDiskFormat: "qcow2", extraDisks: ["64M"], networks: ["user"] });
@@ -185,16 +185,13 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(await pciSlots(instance)).toEqual(backSlots);
 			expect(await layout(instance, 2)).toEqual(back);
 			expect(await identity()).toBe(before);
-		} catch (error) {
-			failed = true;
-			throw error;
 		} finally {
 			if (instance) {
 				try { await instance.stop(); } catch { /* already stopped */ }
 			}
-			const leak = await cleanup();
-			// Never replace a failure from the body: `throw` in `finally` would.
-			if (leak && !failed) throw leak;
+			leak = await cleanup();
 		}
+		// Reached only when the body passed, so a leak never replaces an assertion failure.
+		if (leak) throw leak;
 	}, bootTestTimeout() * 5);
 });
