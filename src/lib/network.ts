@@ -201,14 +201,18 @@ export async function isPortAvailable(port: number): Promise<boolean> {
 	});
 }
 
+/** A live port check: true when nothing is listening on the port. */
+export type PortProbe = (port: number) => Promise<boolean>;
+
 /** Check all ports in a mapping for availability. Returns conflicting ports. */
 export async function checkPortConflicts(
 	ports: Record<string, PortMapping>,
+	isFree: PortProbe = isPortAvailable,
 ): Promise<PortMapping[]> {
 	const conflicts: PortMapping[] = [];
 
 	for (const mapping of Object.values(ports)) {
-		const available = await isPortAvailable(mapping.host);
+		const available = await isFree(mapping.host);
 		if (!available) {
 			conflicts.push(mapping);
 		}
@@ -217,13 +221,16 @@ export async function checkPortConflicts(
 	return conflicts;
 }
 
-/** Find the next available port block that has no conflicts. */
+/** Find the next available port block that has no conflicts.
+ *  `isFree` is the live probe; tests pass a stub so they don't depend on which host
+ *  ports happen to be in use (#332). */
 export async function findAvailablePortBlock(
 	usedBases: number[],
 	excludePorts: ServiceName[] = [],
 	extraPorts: PortMapping[] = [],
 	startBase?: number,
 	reservedHosts: ReadonlySet<number> = new Set(),
+	isFree: PortProbe = isPortAvailable,
 ): Promise<number> {
 	let base = startBase ?? allocatePortBlock(usedBases);
 	const maxAttempts = 20;
@@ -247,7 +254,7 @@ export async function findAvailablePortBlock(
 		}
 		if (!reserved) {
 			attempt++;
-			const conflicts = await checkPortConflicts(buildPortMappings(base, excludePorts, extraPorts));
+			const conflicts = await checkPortConflicts(buildPortMappings(base, excludePorts, extraPorts), isFree);
 			if (conflicts.length === 0) return base;
 		}
 		// Step past the probed conflict without stepping onto a used block: a block

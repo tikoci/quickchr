@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import {
 	allocatePortBlock,
 	buildPortMappings,
+	checkPortConflicts,
 	findAvailablePortBlock,
 	buildHostfwdString,
 	toChrPorts,
@@ -9,6 +10,14 @@ import {
 } from "../../src/lib/network.ts";
 import { parseForwardSpec } from "../../src/lib/forward-spec.ts";
 import { DEFAULT_PORT_BASE, PORTS_PER_BLOCK, QuickCHRError, type MachineState } from "../../src/lib/types.ts";
+
+/** A port probe that never touches the host: only `busy` ports are in use. Keeps the
+ *  allocator tests independent of the runner's ephemeral ports (#332). */
+function probeWith(busy: Iterable<number> = []): (port: number) => Promise<boolean> {
+	const inUse = new Set(busy);
+	return async (port) => !inUse.has(port);
+}
+const allFree = probeWith();
 
 function fakeMachine(name: string, ports: Record<string, { name: string; host: number; guest: number; proto: "tcp" | "udp" }>): MachineState {
 	return {
@@ -56,9 +65,23 @@ describe("findAvailablePortBlock", () => {
 	// concurrent creation has reserved but not yet bound.
 	test("stepping past a busy block does not land on a used one", async () => {
 		const base = 47100;
-		const busy = Bun.listen({ hostname: "127.0.0.1", port: base, socket: { data() {} } });
+		expect(await findAvailablePortBlock([base + PORTS_PER_BLOCK], [], [], base, new Set(), probeWith([base]))).toBe(
+			base + 2 * PORTS_PER_BLOCK,
+		);
+	});
+
+	test("a port in use on the live probe moves the allocator one block on", async () => {
+		const base = 47120;
+		expect(await findAvailablePortBlock([], [], [], base, new Set(), probeWith([base + 3]))).toBe(base + PORTS_PER_BLOCK);
+	});
+
+	test("the default probe sees a real listener", async () => {
+		// One mapping on the OS-assigned port, not a block: a block starting near 65535
+		// would overflow and throw PORT_CONFLICT (#394 review).
+		const busy = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 		try {
-			expect(await findAvailablePortBlock([base + PORTS_PER_BLOCK], [], [], base)).toBe(base + 2 * PORTS_PER_BLOCK);
+			const mapping = { name: "http", host: busy.port, guest: 80, proto: "tcp" as const };
+			expect(await checkPortConflicts({ http: mapping })).toEqual([mapping]);
 		} finally {
 			busy.stop(true);
 		}
@@ -68,32 +91,45 @@ describe("findAvailablePortBlock", () => {
 describe("receive slots in the port checks (#299)", () => {
 	test("findAvailablePortBlock skips a block holding a reserved receive port", async () => {
 		const base = 47300;
-		expect(await findAvailablePortBlock([], [], [], base, new Set([base + 2]))).toBe(base + PORTS_PER_BLOCK);
+		expect(await findAvailablePortBlock([], [], [], base, new Set([base + 2]), allFree)).toBe(base + PORTS_PER_BLOCK);
 	});
 
 	test("a reserved port on a fixed explicit forward does not walk the allocator", async () => {
 		const base = 47320;
 		const fixed = [{ name: "app", host: 47999, guest: 80, proto: "tcp" as const }];
-		expect(await findAvailablePortBlock([], [], fixed, base, new Set([47999]))).toBe(base);
+		expect(await findAvailablePortBlock([], [], fixed, base, new Set([47999]), allFree)).toBe(base);
 	});
 
 	test("a reserved port on an unmapped offset of the candidate block rules the block out", async () => {
 		const base = 47340;
-		expect(await findAvailablePortBlock([], [], [], base, new Set([base + 6]))).toBe(base + PORTS_PER_BLOCK);
+		expect(await findAvailablePortBlock([], [], [], base, new Set([base + 6]), allFree)).toBe(base + PORTS_PER_BLOCK);
 	});
 
 	test("a reserved port where a fifth auto extra lands (+10, past the block) rules the block out", async () => {
 		const base = 47360;
 		const extras = Array.from({ length: 5 }, (_, i) => ({ name: `x${i}`, host: 0, guest: 1000 + i, proto: "tcp" as const }));
 		// Without the extras check this returned `base`. The next block holds +10 itself.
-		expect(await findAvailablePortBlock([], [], extras, base, new Set([base + 10]))).toBe(base + 2 * PORTS_PER_BLOCK);
+		expect(await findAvailablePortBlock([], [], extras, base, new Set([base + 10]), allFree)).toBe(base + 2 * PORTS_PER_BLOCK);
 	});
 
 	test("reserved blocks do not use up the live-probe budget", async () => {
 		const base = 48000;
 		const reserved = new Set<number>();
 		for (let i = 0; i < 25; i++) reserved.add(base + i * PORTS_PER_BLOCK + 3);
-		expect(await findAvailablePortBlock([], [], [], base, reserved)).toBe(base + 25 * PORTS_PER_BLOCK);
+		expect(await findAvailablePortBlock([], [], [], base, reserved, allFree)).toBe(base + 25 * PORTS_PER_BLOCK);
+	});
+
+	test("reserved blocks are skipped without a probe; only the free block is probed", async () => {
+		const base = 48000;
+		const reserved = new Set<number>();
+		for (let i = 0; i < 25; i++) reserved.add(base + i * PORTS_PER_BLOCK + 3);
+		const probed = new Set<number>();
+		const spy = async (port: number) => {
+			probed.add(port);
+			return true;
+		};
+		await findAvailablePortBlock([], [], [], base, reserved, spy);
+		expect(Math.min(...probed)).toBe(base + 25 * PORTS_PER_BLOCK);
 	});
 
 	test("an explicit forward inside another machine's block (unmapped offset) is a PORT_CONFLICT", () => {

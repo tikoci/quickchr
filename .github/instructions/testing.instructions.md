@@ -39,6 +39,11 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
   Clear first, then assign: proxy variables go through `test/unit/helpers/proxy-env.ts`.
   The one-loop swap failed five windows-latest tests in #226: the two proxy tests, and
   three later orphan-dir tests that passed again once only the helper was fixed.
+- Port-allocator unit tests pass a stub probe (`findAvailablePortBlock(..., isFree)`),
+  never the live one: fixed test ports sit inside Linux's ephemeral range, so any
+  outgoing connection on the runner can hold one and move the allocator a block (#332).
+  Keep one test on the default probe, via `checkPortConflicts` on a single mapping
+  for a listener the test opened (a whole block near 65535 overflows).
 - Unix socket tests: use `join(tmpdir(), "quickchr-tmp-<name>")` from `node:os` — FUSE mounts (e.g. Multipass) don't support Unix domain sockets
 - Always clean up CHR instances in a `finally` block so failures don't leak machines
 - Reach CHR's REST API only through `test/integration/chr-rest.ts` — see below.

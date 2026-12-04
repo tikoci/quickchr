@@ -705,6 +705,9 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
+          # trigger returns before udev applies the 0666 rule; without settle the
+          # writability check below raced it and said "not available" on KVM legs (#330).
+          sudo udevadm settle --timeout=15 || true
           if [ -w /dev/kvm ] 2>/dev/null; then
             echo "KVM is available — hardware acceleration active"
           else
@@ -1606,6 +1609,9 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
+          # trigger returns before udev applies the 0666 rule; wait for it so the
+          # examples start with /dev/kvm writable (#330).
+          sudo udevadm settle --timeout=15 || true
 
       # READ-ONLY (#104). This job used to write a `-ex-` twin of the integration
       # job's entry for the same platform × version — the cache listing showed the
