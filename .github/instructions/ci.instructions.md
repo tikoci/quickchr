@@ -15,6 +15,32 @@ A red job tells you *something changed*, not *what is true*. Before acting on it
   example to green the pipeline before the behavior is reproduced and root-caused — that
   masks the bug (see `testing.instructions.md` and `examples.instructions.md`).
 
+## Operating rules for CI failure work
+
+These came from the CI reliability program,
+[#110](https://github.com/tikoci/quickchr/issues/110), now closed. Code and this file cite them as
+"#110 rule N", so keep the numbering.
+
+1. **Classify by exact signature.** `runner lost communication`, `ECONNRESET`, `BOOT_TIMEOUT`,
+   monitor-command timeout, console-reader truncation and cold-download timeout stay separate
+   until a controlled repro proves they share a mechanism.
+2. **Preserve evidence before tuning behaviour.** A run that dies without a last-known file,
+   resource state or terminal classification can't yet drive a product fix.
+3. **Use each workflow for its job.** `main.yml` is the release gate. `sweep.yml` finds
+   cross-platform failures. A targeted `integration.yml` dispatch varies one factor. `test/lab/`
+   records RouterOS/QEMU behaviour that needs a real repro.
+4. **Budgets come from reviewed data, never from live runs.** Check in deterministic caps derived
+   from a named ci-data window. A hang or a slow run must not raise its own future allowance.
+5. **Timeouts nest.** An inner operation finishes or classifies before its enclosing
+   test/file/step/runner boundary, with time reserved for cleanup and forensics. Lowering an outer
+   envelope while an inner deadline stays unsafe is not a fix. The nesting is a set of
+   path-specific partial orders, not one chain (see
+   [#106](https://github.com/tikoci/quickchr/issues/106)).
+6. **One run is a signal, not a fact** (section above). One green run is weaker still: it shows an
+   intermittent didn't fire, not that it's fixed.
+7. **An instrument is not a diagnosis.** A capture, watchdog or ledger counts as progress only once
+   the work that consumes its output exists.
+
 ## The Bun runtime is pinned (`.bun-version`)
 
 Every workflow installs Bun via `oven-sh/setup-bun` with **`bun-version-file: .bun-version`**.
