@@ -3685,6 +3685,9 @@ export class QuickCHR {
 			}
 			// A dry run never launches: preview the receive change without saving it.
 			if (opts.dryRun) {
+				// A real start would launch a stopped machine, and refuse a record its PCI
+				// layout can't hold (#257); a running one is returned as it is.
+				if (!isMachineRunning(existing)) assertMachineFitsPciLayout(existing);
 				const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 				if (wantsReceive) assertReceiveReachable(existing.networks, existing.name);
 				const receivePorts = wantsReceive

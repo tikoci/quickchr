@@ -265,6 +265,12 @@ describe("a stored record the layout can't launch (#257)", () => {
 		expect(readdirSync(state.machineDir).filter((f) => f.endsWith(".qcow2"))).toEqual([]);
 	});
 
+	test("a library dry run refuses the record a real start would refuse (#313 review)", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		writeRecord({ networks: nicConfigs(MAX_NIC_COUNT + 1) });
+		await expect(QuickCHR.start({ name: "edited", dryRun: true })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+	});
+
 	test("an unknown layout version is refused as STATE_ERROR", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 		writeRecord({ pciLayout: PCI_LAYOUT_VERSION + 1 });

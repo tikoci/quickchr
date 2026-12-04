@@ -297,8 +297,8 @@ logappend
 logfile
 longterm
 loopbacks
-LPC
 lpa
+lpc
 lru
 lsb
 lsp

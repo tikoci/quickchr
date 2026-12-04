@@ -4,6 +4,7 @@
  */
 
 import { assertMachineFitsPciLayout, assertStartOptionsFitPciLayout } from "../lib/pci-layout.ts";
+import { isMachineRunning } from "../lib/state.ts";
 import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, CaptureState, NicFault, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
@@ -1653,8 +1654,12 @@ export async function cmdStart(argv: string[]) {
 		// The PCI slot layout's device limits (#257), so a preview never promises a start
 		// that would be refused: the stored record for an existing machine, the options
 		// for a new one.
-		if (target) assertMachineFitsPciLayout(target.state);
-		else assertStartOptionsFitPciLayout(opts);
+		// A running machine is returned as it is, so only a stopped one is checked.
+		if (target) {
+			if (!isMachineRunning(target.state)) assertMachineFitsPciLayout(target.state);
+		} else {
+			assertStartOptionsFitPciLayout(opts);
+		}
 		const { user, license, ...options } = opts;
 		// Build the displayed credentials explicitly: no password-bearing object is
 		// copied into the preview, even temporarily (#323).
