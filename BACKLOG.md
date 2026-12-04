@@ -49,14 +49,19 @@ stay correct as issues open and close:
 A few issues are referenced from code, docs, or instructions as **grounding anchors** —
 an agent hitting the symptom should fetch the issue before concluding anything:
 
-- **[#39](https://github.com/tikoci/quickchr/issues/39) — optional centrs passthrough for
-  `exec`** (`needs-decision`). Anchors the "centrs already owns this" cluster: `exec()`
-  soft-error detection, protocol-adapter reuse, and bidirectional MAC-Telnet are tracked
-  as checklist items **there**, not as separate quickchr issues, because they're more
-  involved than QEMU-focused quickchr and drove centrs' design.
-- **[#40](https://github.com/tikoci/quickchr/issues/40) — Windows support (umbrella)**.
-  Carries the grounded findings (TCG suite green; `scp` without `sshpass`) + the open
-  gaps. Read it before claiming "X doesn't work on Windows".
+- **[#39](https://github.com/tikoci/quickchr/issues/39) — centrs passthrough for `exec`**
+  (closed, decided). `quickchr exec` stays a raw channel. Validated RouterOS operations,
+  including `exec()` soft-error detection (HTTP 200 with the error in `ret`), protocol
+  adapters and MAC-Telnet, belong to centrs, reached via `centrs --quickchr <name>`. Read
+  it before adding validation or error synthesis to `exec`.
+- **Windows** — before claiming "X doesn't work on Windows", read the grounding:
+  `ci.instructions.md` ("Windows Unit Tests" and the windows-x86 integration notes: TCG
+  suite green, `scp` without `sshpass`, savevm/loadvm after #224) and
+  `test/lab/windows-pipe-chardev/REPORT.md` (IPC: pipe vs AF_UNIX vs TCP, QGA reconnects).
+  Open Windows work is under the
+  [platform:windows](https://github.com/tikoci/quickchr/labels/platform%3Awindows) label.
+  [#40](https://github.com/tikoci/quickchr/issues/40), the old umbrella (closed), says
+  where each of its items went.
 - **Decisions owed** (direction is the maintainer's; rationale in
   [DESIGN.md](./DESIGN.md)): [#56](https://github.com/tikoci/quickchr/issues/56)
   port-base randomness · [#57](https://github.com/tikoci/quickchr/issues/57) fixed
