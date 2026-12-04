@@ -15,13 +15,14 @@
  * There is no API for changing an existing machine's NICs or disks, so the test
  * edits machine.json between boots, the way a user hand-editing state would.
  *
- * REST reads are polls that ride out a guest still settling after boot, so they use
- * plain `restGet` rather than `chrGet` (testing.instructions.md).
+ * `/disk` and `/interface` reads are polls that ride out a guest still settling after
+ * boot, so they use plain `restGet`; the one-shot identity reads use `chrGet`
+ * (testing.instructions.md).
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { restGet } from "../../src/lib/rest.ts";
-import { basicAuth } from "./chr-rest.ts";
+import { basicAuth, chrGet } from "./chr-rest.ts";
 import { imageTarget } from "./image-target.ts";
 import { bootTestTimeout, TEST_ARCH } from "./timeouts.ts";
 
@@ -38,13 +39,19 @@ type Row = Record<string, string>;
  *  still there afterwards, so the caller can fail the run without hiding an assertion
  *  failure from the test body. */
 async function cleanup(): Promise<Error | undefined> {
-	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-	const existing = QuickCHR.get(NAME);
-	if (!existing) return undefined;
-	let removeError: unknown;
-	try { await existing.stop(); } catch { /* already stopped */ }
-	try { await existing.remove(); } catch (e) { removeError = e; }
-	return QuickCHR.get(NAME) ? new Error(`cleanup left machine ${NAME} behind`, { cause: removeError }) : undefined;
+	try {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const existing = QuickCHR.get(NAME);
+		if (!existing) return undefined;
+		let removeError: unknown;
+		try { await existing.stop(); } catch { /* already stopped */ }
+		try { await existing.remove(); } catch (e) { removeError = e; }
+		return QuickCHR.get(NAME) ? new Error(`cleanup left machine ${NAME} behind`, { cause: removeError }) : undefined;
+	} catch (e) {
+		// A lookup can throw (an unreadable machine.json). Returned, not thrown: this
+		// runs in `finally`, where a throw would replace the test body's failure.
+		return new Error(`cleanup of ${NAME} failed`, { cause: e });
+	}
 }
 
 /** One REST read as JSON; throws on a non-2xx answer, so the poll below retries it. */
@@ -174,17 +181,22 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 
 			// 5. Snapshot, change the guest, restart QEMU, load: the snapshot's devices are
 			// where the new process puts them, and the guest change is undone.
-			const identity = async () => (await readRest<Row>(instance as Instance, "/system/identity")).name;
+			// One-shot reads of a settled guest, so chrGet: an unexpected failure gets forensics.
+			const identity = async (after?: string) => {
+				const { status, body } = await chrGet(instance as Instance, "/rest/system/identity", ADMIN, { after });
+				expect(status).toBe(200);
+				return (JSON.parse(body) as Row).name;
+			};
 			const before = await identity();
 			await instance.snapshot.save(SNAPSHOT);
 			await instance.exec("/system/identity/set name=after-snapshot");
-			expect(await identity()).toBe("after-snapshot");
+			expect(await identity("/system/identity/set name=after-snapshot")).toBe("after-snapshot");
 			await instance.shutdown();
 			instance = await QuickCHR.start({ name: NAME });
 			await instance.snapshot.load(SNAPSHOT);
 			expect(await pciSlots(instance)).toEqual(backSlots);
 			expect(await layout(instance, 2)).toEqual(back);
-			expect(await identity()).toBe(before);
+			expect(await identity("restart, then snapshot.load")).toBe(before);
 		} finally {
 			if (instance) {
 				try { await instance.stop(); } catch { /* already stopped */ }
