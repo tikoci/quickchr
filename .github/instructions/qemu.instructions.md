@@ -96,6 +96,8 @@ booted under successive layouts:
   MACs alone (`test/integration/disk-pci-slots.test.ts`; on x86 the same test failed while
   a restart still used the old argv). QGA answers at `0x03`. A `--qemu-arg`
   `pci-bridge,addr=0x1e` boots alongside it, and `info pci` shows the table as written.
+  A VM snapshot (`savevm`, qcow2 boot disk, two extra disks) taken under layout 1 loads
+  into a restarted QEMU on both arches, with every device at the same slot.
 
 ## Acceleration
 
