@@ -65,11 +65,12 @@ an agent hitting the symptom should fetch the issue before concluding anything:
 - **[#110](https://github.com/tikoci/quickchr/issues/110) — CI reliability program** (closed).
   Code and CI docs cite "#110 rule N". The rules themselves are in `ci.instructions.md`,
   "Operating rules for CI failure work". The issue keeps the evidence trail (B1–B14).
-- **Decisions owed** (direction is the maintainer's; rationale in
-  [DESIGN.md](./DESIGN.md)): [#56](https://github.com/tikoci/quickchr/issues/56)
-  port-base randomness · [#57](https://github.com/tikoci/quickchr/issues/57) fixed
-  service-block redesign · [#58](https://github.com/tikoci/quickchr/issues/58) config
-  schema split.
+- **Decisions owed** — the [needs-decision](https://github.com/tikoci/quickchr/labels/needs-decision)
+  label is the live list (direction is the maintainer's; rationale lands in [DESIGN.md](./DESIGN.md)).
+  The port-contract decisions were made on 2026-12-04: new ranges ([#56](https://github.com/tikoci/quickchr/issues/56))
+  and +6..+8 reserved on every OS ([#57](https://github.com/tikoci/quickchr/issues/57)), both implemented by
+  [#407](https://github.com/tikoci/quickchr/issues/407). The `machine.json` split
+  ([#58](https://github.com/tikoci/quickchr/issues/58)) was declined.
 
 ## Deferred
 
