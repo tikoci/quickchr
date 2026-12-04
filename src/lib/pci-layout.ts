@@ -16,9 +16,9 @@
  * | `0x04`        | boot disk                                                 |
  * | `0x05`–`0x0c` | extra disks 1–8                                           |
  * | `0x0d`–`0x1c` | NICs 1–16, in `networks` order (so `etherN` order holds)  |
- * | `0x1d`        | free, for `--qemu-arg` devices (q35 puts USB here)        |
+ * | `0x1d`        | unassigned by quickchr (on q35, USB may already sit here) |
  * | `0x1e`        | reserved for a PCI bridge (ICH9 puts its PCI bridge here) |
- * | `0x1f`        | free, for `--qemu-arg` devices (q35 puts its LPC here)    |
+ * | `0x1f`        | unassigned by quickchr (on q35, its LPC sits here)        |
  *
  * quickchr itself never adds a bridge. `0x1e` is named so a lab that needs one
  * (`--qemu-arg -device pci-bridge,id=br0,chassis_nr=1,addr=0x1e`) has a slot that
@@ -30,7 +30,8 @@
  * rename their disks once and break VM snapshots taken under the old addresses.
  */
 
-import { QuickCHRError } from "./types.ts";
+import { resolveStartNetworks } from "./network.ts";
+import { QuickCHRError, type MachineConfig, type StartOptions } from "./types.ts";
 
 /** The layout version new machines record as `MachineState.pciLayout`. */
 export const PCI_LAYOUT_VERSION = 1;
@@ -84,4 +85,29 @@ export function assertFitsPciLayout(counts: { extraDisks: number; nicCount: numb
 			`${who} can have at most ${MAX_NIC_COUNT} NICs (got ${counts.nicCount}): each one takes a fixed PCI slot.`,
 		);
 	}
+}
+
+/** A machine record can launch under its layout: a known `pciLayout` and device
+ *  counts that fit it. A no-op for a machine with no `pciLayout` (QEMU's placement, no
+ *  limit). Run before anything is prepared for a launch (disks, network endpoints),
+ *  so a hand-edited machine.json is refused without leaving files behind. */
+export function assertMachineFitsPciLayout(machine: Pick<MachineConfig, "name" | "pciLayout" | "extraDisks" | "networks">): void {
+	if (machine.pciLayout === undefined) return;
+	if (machine.pciLayout !== PCI_LAYOUT_VERSION) {
+		throw new QuickCHRError(
+			"STATE_ERROR",
+			`Machine "${machine.name}" records PCI layout ${machine.pciLayout}, but this quickchr knows only layout ${PCI_LAYOUT_VERSION}. It was probably created by a newer quickchr.`,
+		);
+	}
+	assertFitsPciLayout({ extraDisks: machine.extraDisks?.length ?? 0, nicCount: machine.networks.length }, machine.name);
+}
+
+/** The devices a new machine would get from these options fit the layout. Side-effect
+ *  free, so create paths run it before storage admission or any lock, and the CLI's
+ *  dry run runs it before printing a preview. */
+export function assertStartOptionsFitPciLayout(opts: Pick<StartOptions, "name" | "extraDisks" | "networks" | "network">): void {
+	assertFitsPciLayout(
+		{ extraDisks: opts.extraDisks?.length ?? 0, nicCount: resolveStartNetworks(opts.networks, opts.network).length },
+		opts.name,
+	);
 }

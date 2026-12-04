@@ -3,6 +3,7 @@
  * quickchr CLI entry point — command router.
  */
 
+import { assertMachineFitsPciLayout, assertStartOptionsFitPciLayout } from "../lib/pci-layout.ts";
 import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput, LicenseOptions, LinkState, CaptureState, NicFault, ServiceName, NetworkInput, ReceivePort } from "../lib/types.ts";
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
@@ -1649,6 +1650,11 @@ export async function cmdStart(argv: string[]) {
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
 		if ((opts.receivePorts?.length ?? 0) > 0) await QuickCHR.start({ ...opts, dryRun: true });
+		// The PCI slot layout's device limits (#257), so a preview never promises a start
+		// that would be refused: the stored record for an existing machine, the options
+		// for a new one.
+		if (target) assertMachineFitsPciLayout(target.state);
+		else assertStartOptionsFitPciLayout(opts);
 		const { user, license, ...options } = opts;
 		// Build the displayed credentials explicitly: no password-bearing object is
 		// copied into the preview, even temporarily (#323).

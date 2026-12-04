@@ -2488,10 +2488,12 @@ They arrive unformatted (`fs=-`): run `/disk format pcie1 file-system=ext4`
 first, after which the disk is mounted at `pcie1/`. RouterOS ties each name to
 the disk's PCI address, so quickchr puts every disk and NIC at a fixed PCI slot:
 adding or removing a NIC keeps the disk names, and adding a disk keeps the
-interface names and MACs (#257). A machine can have at most 8 extra disks and
-16 NICs. PCI slot `0x1e` is left free for a bridge added with `--qemu-arg`.
-Machines created by an earlier quickchr keep their old placement, where adding a
-NIC on x86 renumbers the extra disks (`pcie1` becomes `pcie2`); recreate such a
+interface names and MACs (#257). Under this layout (`pciLayout: 1` in
+`machine.json`) a machine can have at most 8 extra disks and 16 NICs, checked
+when it is created and at every start. PCI slot `0x1e` is left free for a bridge
+added with `--qemu-arg`. Machines created by an earlier quickchr have no
+`pciLayout`: they keep their old placement and no limit, and adding a NIC on x86
+still renumbers their extra disks (`pcie1` becomes `pcie2`); recreate such a
 machine to get fixed slots.
 `quickchr disk <name>` shows the layout; with `qemu-img` it also reports
 virtual + actual sizes.

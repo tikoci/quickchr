@@ -7,9 +7,10 @@
  * names under this layout is the integration test's job (disk-pci-slots.test.ts).
  */
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildQemuArgs, type QemuLaunchConfig } from "../../src/lib/qemu.ts";
+import { buildNetworkArgs, buildQemuArgs, type QemuLaunchConfig } from "../../src/lib/qemu.ts";
+import * as storage from "../../src/lib/storage.ts";
 import * as platform from "../../src/lib/platform.ts";
 import {
 	MAX_EXTRA_DISKS,
@@ -19,11 +20,12 @@ import {
 	PCI_SLOT_BRIDGE,
 	PCI_SLOT_QGA,
 	assertFitsPciLayout,
+	assertMachineFitsPciLayout,
 	extraDiskSlot,
 	nicSlot,
 	pciAddr,
 } from "../../src/lib/pci-layout.ts";
-import type { NetworkConfig, NetworkInput } from "../../src/lib/types.ts";
+import type { MachineState, NetworkConfig, NetworkInput } from "../../src/lib/types.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-pci-layout-test");
 const MACHINE_DIR = join(TEST_DIR, "machine");
@@ -205,10 +207,81 @@ describe("new machines record the layout (#257)", () => {
 		expect(instance.state.pciLayout).toBe(PCI_LAYOUT_VERSION);
 	});
 
-	test("more NICs than the table holds is refused before anything is created", async () => {
+	const overNicLimit: NetworkInput[] = ["user", ...Array.from({ length: MAX_NIC_COUNT }, (_, i): NetworkInput => ({ type: "socket-listen", port: 47100 + i }))];
+	const refusal = { code: "INVALID_ARGUMENT", message: expect.stringContaining(`at most ${MAX_NIC_COUNT} NICs`) };
+
+	test("more NICs than the table holds is refused by a dry run", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-		const networks: NetworkInput[] = ["user", ...Array.from({ length: MAX_NIC_COUNT }, (_, i): NetworkInput => ({ type: "socket-listen", port: 47100 + i }))];
-		await expect(QuickCHR.start({ name: "wide", version: "7.22.1", arch: "x86", dryRun: true, networks }))
-			.rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: expect.stringContaining(`at most ${MAX_NIC_COUNT} NICs`) });
+		await expect(QuickCHR.start({ name: "wide", version: "7.22.1", arch: "x86", dryRun: true, networks: overNicLimit }))
+			.rejects.toMatchObject(refusal);
+	});
+
+	// Storage admission can evict cached images to make room, so a create that will be
+	// refused must be refused before it (#313 review).
+	for (const path of ["add", "start"] as const) {
+		test(`${path}() refuses too many NICs before storage admission`, async () => {
+			const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+			const admit = spyOn(storage, "admitStorage");
+			const opts = { name: "wide", version: "7.22.1", arch: "x86" as const, networks: overNicLimit };
+			await expect(path === "add" ? QuickCHR.add(opts) : QuickCHR.start(opts)).rejects.toMatchObject(refusal);
+			expect(admit).not.toHaveBeenCalled();
+			expect(existsSync(join(DATA_DIR, "machines", "wide"))).toBe(false);
+		});
+	}
+});
+
+describe("a stored record the layout can't launch (#257)", () => {
+	const DATA_DIR = join(TEST_DIR, "data");
+	const originalDataDir = process.env.QUICKCHR_DATA_DIR;
+	beforeEach(() => {
+		mkdirSync(DATA_DIR, { recursive: true });
+		process.env.QUICKCHR_DATA_DIR = DATA_DIR;
+	});
+	afterEach(() => {
+		if (originalDataDir === undefined) delete process.env.QUICKCHR_DATA_DIR;
+		else process.env.QUICKCHR_DATA_DIR = originalDataDir;
+	});
+
+	function writeRecord(overrides: Partial<MachineState>): MachineState {
+		const machineDir = join(DATA_DIR, "machines", "edited");
+		const state: MachineState = {
+			name: "edited", version: "7.22.1", arch: "x86", cpu: 1, mem: 256,
+			networks: [{ specifier: "user", id: "net0", mac: "02:00:00:00:00:01" }],
+			ports: { http: { name: "http", host: 19300, guest: 80, proto: "tcp" } },
+			packages: [], portBase: 19300, excludePorts: [], extraPorts: [],
+			createdAt: "2026-12-01T00:00:00.000Z", status: "stopped", machineDir,
+			pciLayout: PCI_LAYOUT_VERSION, ...overrides,
+		};
+		mkdirSync(machineDir, { recursive: true });
+		writeFileSync(join(machineDir, "machine.json"), JSON.stringify(state, null, "\t"));
+		writeFileSync(join(machineDir, "disk.img"), "");
+		return state;
+	}
+
+	test("nine extra disks: start() refuses without creating any disk file", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		const state = writeRecord({ extraDisks: Array.from({ length: MAX_EXTRA_DISKS + 1 }, () => "4M") });
+		await expect(QuickCHR.start({ name: "edited" })).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+		expect(readdirSync(state.machineDir).filter((f) => f.endsWith(".qcow2"))).toEqual([]);
+	});
+
+	test("an unknown layout version is refused as STATE_ERROR", async () => {
+		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
+		writeRecord({ pciLayout: PCI_LAYOUT_VERSION + 1 });
+		await expect(QuickCHR.start({ name: "edited" })).rejects.toMatchObject({ code: "STATE_ERROR" });
+	});
+
+	test("assertMachineFitsPciLayout ignores a machine with no layout", () => {
+		expect(() => assertMachineFitsPciLayout({ name: "old", pciLayout: undefined, extraDisks: Array(20).fill("4M"), networks: [] })).not.toThrow();
+	});
+});
+
+describe("pinNicSlot (#313 review)", () => {
+	test("a NIC that already carries addr= is refused, not given a second one", () => {
+		const nic: NetworkConfig = {
+			specifier: "user", id: "net0",
+			resolved: { qemuNetdevArgs: ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0,addr=0x05"] },
+		};
+		expect(() => buildNetworkArgs([], {}, [nic], nicSlot)).toThrow("already carries a PCI address");
 	});
 });

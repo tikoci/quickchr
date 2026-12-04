@@ -119,11 +119,9 @@ export async function buildQemuArgs(config: QemuLaunchConfig): Promise<string[]>
 	const layout = config.pciLayout;
 	if (layout !== undefined) {
 		if (layout !== PCI_LAYOUT_VERSION) {
-			throw new QuickCHRError(
-				"STATE_ERROR",
-				`machine.json records PCI layout ${layout}, but this quickchr knows only layout ${PCI_LAYOUT_VERSION}. The machine was probably created by a newer quickchr.`,
-			);
+			throw new QuickCHRError("STATE_ERROR", `PCI layout ${layout} is unknown to this quickchr (it knows ${PCI_LAYOUT_VERSION}).`);
 		}
+		// Callers check the machine record before preparing anything; this is the last line.
 		assertFitsPciLayout({ extraDisks: extraDisks?.length ?? 0, nicCount: networks.length });
 		args.push(...diskDeviceArgs(bootDisk, 0, PCI_SLOT_BOOT_DISK));
 		(extraDisks ?? []).forEach((disk, i) => {
@@ -244,6 +242,9 @@ function pinNicSlot(nicArgs: string[], id: string, slot: number): void {
 		throw new QuickCHRError("STATE_ERROR", `NIC ${id} resolved to ${devices.length} virtio-net-pci devices; expected exactly one.`);
 	}
 	const at = devices[0] as number;
+	if (/(^|,)addr=/.test(nicArgs[at] as string)) {
+		throw new QuickCHRError("STATE_ERROR", `NIC ${id} already carries a PCI address; under a PCI layout quickchr assigns it.`);
+	}
 	nicArgs[at] = `${nicArgs[at]},addr=${pciAddr(slot)}`;
 }
 

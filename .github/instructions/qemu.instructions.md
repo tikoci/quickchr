@@ -69,7 +69,7 @@ Every device quickchr adds has a fixed `addr=` on the root bus. QEMU picks no sl
 | `0x04` | boot disk |
 | `0x05`–`0x0c` | extra disks 1–8 (`MAX_EXTRA_DISKS`) |
 | `0x0d`–`0x1c` | NICs 1–16 in `networks` order (`MAX_NIC_COUNT`) |
-| `0x1d`, `0x1f` | free, for `--qemu-arg` devices (q35 puts USB / LPC there) |
+| `0x1d`, `0x1f` | unassigned by quickchr; usable by `--qemu-arg` devices on `pc` and `virt` (a q35 override already has its LPC at `0x1f`, and USB at `0x1d` when enabled) |
 | `0x1e` | reserved for a user-added PCI bridge (`PCI_SLOT_BRIDGE`); quickchr adds none |
 
 - The NIC `addr=` is appended in `buildNetworkArgs()` (`pinNicSlot`), not in

@@ -64,6 +64,23 @@ async function layout(instance: Instance, expectDisks: number): Promise<Layout> 
 	throw new Error(`/disk never showed ${expectDisks} extra disk(s); last read ${last}`);
 }
 
+/** PCI slots QEMU actually gave the virtio disks (`1af4:1001`) and NICs (`1af4:1000`),
+ *  from `info pci`. Guest names can survive a move (an ether keeps its name and MAC if
+ *  every NIC shifts together), so the slots themselves are compared too. */
+async function pciSlots(instance: Instance): Promise<{ disks: number[]; net: number[] }> {
+	const out = await instance.monitor("info pci");
+	const disks: number[] = [];
+	const net: number[] = [];
+	let slot = -1;
+	for (const line of out.split("\n")) {
+		const dev = /Bus\s+0, device\s+(\d+), function 0/.exec(line);
+		if (dev) { slot = Number(dev[1]); continue; }
+		if (line.includes("1af4:1001")) disks.push(slot);
+		if (line.includes("1af4:1000")) net.push(slot);
+	}
+	return { disks, net };
+}
+
 async function editState(mutate: (state: import("../../src/lib/types.ts").MachineState) => void): Promise<void> {
 	const { loadMachine, saveMachine } = await import("../../src/lib/state.ts");
 	const state = loadMachine(NAME);
@@ -87,6 +104,8 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(base.ethers).toHaveLength(1);
 			const disk64 = base.disks[64] as string;
 			expect(disk64).toMatch(/^pcie\d+$/);
+			const baseSlots = await pciSlots(instance);
+			expect(baseSlots).toEqual({ disks: [0x04, 0x05], net: [0x0d] });
 			await instance.shutdown();
 
 			// 2. Add a NIC: the disk keeps its name.
@@ -98,6 +117,9 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(withNic.disks).toEqual({ 64: disk64 });
 			expect(withNic.ethers).toHaveLength(2);
 			expect(withNic.ethers).toContain(base.ethers[0] as string);
+			const nicSlots = await pciSlots(instance);
+			expect(nicSlots.disks).toEqual(baseSlots.disks);
+			expect(nicSlots.net).toEqual([0x0d, 0x0e]);
 			await instance.shutdown();
 
 			// 3. Add a 96M disk: the ethers keep their names and MACs, the 64M disk its name.
@@ -110,6 +132,9 @@ describe.skipIf(SKIP)("disk PCI slots (#257)", () => {
 			expect(withDisk.ethers).toEqual(withNic.ethers);
 			expect(withDisk.disks[64]).toBe(disk64);
 			expect(withDisk.disks[96]).not.toBe(disk64);
+			const diskSlots = await pciSlots(instance);
+			expect(diskSlots.net).toEqual(nicSlots.net);
+			expect(diskSlots.disks).toEqual([0x04, 0x05, 0x06]);
 			await instance.shutdown();
 
 			// 4. Remove the NIC again: both disks keep their names, the ether is back as it was.

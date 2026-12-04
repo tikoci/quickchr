@@ -76,7 +76,7 @@ import { autoPruneIfOverCap } from "./cache.ts";
 import { resolveSetting } from "./settings.ts";
 import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, QemuEarlyExitError, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig, type QemuSpawn } from "./qemu.ts";
-import { PCI_LAYOUT_VERSION, assertFitsPciLayout } from "./pci-layout.ts";
+import { PCI_LAYOUT_VERSION, assertMachineFitsPciLayout, assertStartOptionsFitPciLayout } from "./pci-layout.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
@@ -2692,6 +2692,8 @@ async function hardRebootMachine(
  *  Mirrors the logic in _launchExisting so setDeviceMode() can power-cycle
  *  a running instance without re-running the full start flow. */
 async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaunchConfig> {
+	// Before disks are prepared, and before a power cycle touches the running guest (#257).
+	assertMachineFitsPciLayout(state);
 	const diskArtifacts = await ensureConfiguredDisks(
 		state.machineDir,
 		state.bootSize,
@@ -3192,8 +3194,6 @@ async function pickNewMachineResources(
 	const usedMacs = getUsedMacs();
 	for (const r of reserved) for (const mac of r.macs) usedMacs.add(mac);
 	const networks = assignMacs(name, resolveStartNetworks(opts.networks, opts.network), usedMacs);
-	// New machines get fixed PCI slots (#257), so the device counts have to fit them.
-	assertFitsPciLayout({ extraDisks: opts.extraDisks?.length ?? 0, nicCount: networks.length }, name);
 	// Before anything is persisted (#338): add() records the option and start() would only
 	// find the problem at launch.
 	assertCaptureDirsOutside(networks, getDataDir());
@@ -3435,6 +3435,9 @@ export class QuickCHR {
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
+		// New machines get fixed PCI slots (#257). Before storage admission, which can
+		// evict cached images to make room for a create that would then be refused.
+		assertStartOptionsFitPciLayout(opts);
 		if (opts.license !== undefined) warnLicenseIntent(opts.license, logger);
 
 		const existingNames = listMachineNames();
@@ -3741,6 +3744,8 @@ export class QuickCHR {
 
 		assertRouterOs6Arch(version, arch);
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
+		// Fixed PCI slots (#257): before storage admission, as in add().
+		assertStartOptionsFitPciLayout(opts);
 		if (!opts.dryRun) {
 			opts = { ...opts, license: await resolveLicenseForBoot(opts.license) };
 			requireHostFor(arch);
@@ -4291,6 +4296,9 @@ export class QuickCHR {
 		// An omitted identity means the stored intent as it is now, under the lock;
 		// start() leaves it unresolved for that reason (#265).
 		if (provisioningOpts) provisioningOpts = withStoredIdentity(provisioningOpts, state);
+		// The record as it is now, under the lock: refuse a layout it can't launch before
+		// any disk file or network endpoint is created for it (#257).
+		assertMachineFitsPciLayout(state);
 
 		// Checks the disk this machine boots from — a qcow2 machine needs only boot.qcow2
 		// (#200) — and refuses, rather than rebuilds, a booted machine's missing disk.
