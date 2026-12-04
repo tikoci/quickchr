@@ -77,6 +77,11 @@ on:
 # Review this pin when a QEMU release ships (ci.instructions.md, "Windows QEMU is pinned").
 env:
   CHOCO_QEMU_VERSION: "2026.8.11"
+  # windows-arm64-qemu installs the native arm64 build instead (#390). URL and
+  # SHA-256 are the arm64 entry of winget's SoftwareFreedomConservancy.QEMU 11.1.0
+  # manifest (microsoft/winget-pkgs); move them together with CHOCO_QEMU_VERSION.
+  QEMU_ARM64_URL: "https://qemu.weilnetz.de/aarch64/2026/qemu-arm-setup-20260811.exe"
+  QEMU_ARM64_SHA256: "58bf65887e4d3af1eef705bdecdcb1fa25dead950fc970c20e6094662afc957f"
 
 permissions:
   contents: read
@@ -254,14 +259,15 @@ jobs:
           path: doctor-timing.json
           if-no-files-found: warn
 
-  # test/lab/windows-arm64-qemu — does choco's QEMU run on a Windows ARM64 runner?
-  # (issue #305). The first windows-arm64 integration dispatch saw every boot exit
-  # immediately with no error text; this records full exit codes for growing argv
-  # (through a pwsh/.NET helper: Bun keeps only the low byte of a Windows status).
+  # test/lab/windows-arm64-qemu — does a Windows QEMU run on a Windows ARM64 runner?
+  # (issues #305, #390). Choco's x64 build under x64 emulation crashed every TCG
+  # machine (0xC00000FF); the native arm64 build keeps them running. This records
+  # full exit codes for growing argv (through a pwsh/.NET helper: Bun keeps only
+  # the low byte of a Windows status).
   windows-arm64-qemu:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.lab == 'all' || inputs.lab == 'windows-arm64-qemu' }}
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # no-cache: this pool hands out runners with the workspace on C: or D:, and a
@@ -271,34 +277,56 @@ jobs:
         with:
           bun-version-file: .bun-version
           no-cache: true
-      - name: Install QEMU (choco, as integration.yml does)
+      # Native arm64 QEMU, pinned to the winget manifest's arm64 entry (#390).
+      # winget itself is not on PATH on windows-11-arm, so fetch the installer with
+      # Bun (its own root store: the runner's Windows TLS stack intermittently
+      # rejects weilnetz.de's Let's Encrypt Gen Y chain), check the SHA-256, and
+      # run the NSIS installer silently.
+      - name: Install QEMU (native arm64)
         timeout-minutes: 20
         shell: bash
         run: |
           set -eo pipefail
-          # choco can exit 0 having installed nothing ("installed 0/0 packages")
-          # or part of the package, so check for both binaries the probe runs.
           qemu_dir="/c/Program Files/qemu"
           bins=("$qemu_dir/qemu-system-x86_64.exe" "$qemu_dir/qemu-system-aarch64.exe")
+          installer="$RUNNER_TEMP/qemu-arm-setup.exe"
           for attempt in 1 2 3; do
-            choco install qemu --version="$CHOCO_QEMU_VERSION" -y --no-progress || true
-            missing=()
-            for bin in "${bins[@]}"; do
-              [ -f "$bin" ] || missing+=("${bin##*/}")
-            done
-            if [ "${#missing[@]}" -eq 0 ]; then break; fi
-            echo "::warning::choco install qemu $CHOCO_QEMU_VERSION left out: ${missing[*]} (attempt $attempt/3)"
-            if [ "$attempt" -lt 3 ]; then sleep "$((20 * attempt))"; fi
+            # shellcheck disable=SC2016 # the JS template literal is for Bun, not bash
+            # Per-attempt cap: the ~150 MB download took under a minute in run 47219363625;
+            # a trickling server must not eat the whole step on attempt one.
+            if /usr/bin/timeout 240 bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`HTTP ${r.status}`); await Bun.write(process.argv[2], r);' \
+                "$QEMU_ARM64_URL" "$installer" \
+              && echo "$QEMU_ARM64_SHA256  $installer" | sha256sum -c -; then
+              break
+            fi
+            echo "::warning::QEMU arm64 installer download failed (attempt $attempt/3)"
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((20 * attempt))"
           done
+          # Resolve the path first so a cygpath failure stops the step (set -e), and make
+          # a Start-Process failure terminate pwsh non-zero instead of exiting 0 on an
+          # unset $p, which could pass the checks below against a QEMU already present.
+          installer_win=$(cygpath -w "$installer")
+          pwsh -NoProfile -Command "\$ErrorActionPreference = 'Stop'; \$p = Start-Process -FilePath '$installer_win' -ArgumentList '/S' -Wait -PassThru; exit \$p.ExitCode"
+          missing=()
+          for bin in "${bins[@]}"; do [ -f "$bin" ] || missing+=("${bin##*/}"); done
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::QEMU install failed: missing ${missing[*]} in $qemu_dir after 3 attempts"
+            echo "::error::QEMU install failed: missing ${missing[*]} in $qemu_dir"
             exit 1
           fi
           file -- "${bins[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          /usr/bin/timeout 120 "${bins[1]}" --version | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
           pwsh --version
       - name: Probe
         shell: bash
         run: bun run test/lab/windows-arm64-qemu/probe.ts
+      # quickchr end to end at the most basic level (#392): cache a stable arm64 image,
+      # QuickCHR.start() to REST, read /system/resource, remove.
+      - run: bun install --frozen-lockfile
+      - name: Boot an arm64 CHR with quickchr
+        timeout-minutes: 25
+        shell: bash
+        run: bun run test/lab/windows-arm64-qemu/boot.ts
 
   # test/lab/windows-pipe-chardev — can monitor/serial/QGA run on QEMU's Win32
   # `-chardev pipe` and survive repeated reconnects? (issue #57). If yes, Windows
