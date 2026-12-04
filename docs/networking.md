@@ -470,6 +470,8 @@ QEMU acceleration on Windows:
 - WHPx (Windows Hypervisor Platform): Available on Windows 10+, requires Hyper-V feature enabled. Used via `-accel whpx`. Does NOT require Hyper-V VMs to be running, just the platform API.
 - AEHD: AMD equivalent.
 
+quickchr uses none of these: Windows runs under TCG only (DESIGN.md "Platform Support", #399).
+
 Networking mode is independent of acceleration mode.
 
 ### Windows Summary

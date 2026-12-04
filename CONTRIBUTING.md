@@ -35,7 +35,20 @@ Every issue states a **Done-when** so the finish line is explicit. Label each wi
   recurrence, an environment we don't have, upstream or house work). The latest comment says
   what it waits on; remove the label when that arrives.
 
-Open a Pull Request against a filed issue for review (PRs are wired to automated review).
+**House defaults.** The tikoci-wide tracking rules are in
+[tikoci-docs](https://tikoci.dev/house/skills/tikoci-docs/SKILL.md), "Tracking work". An issue is
+work with an end point. An idea with none goes into a doc. Nothing undone stays in chat. Friction
+is a finding. quickchr follows them, with one shape choice from that list: BACKLOG.md is a map
+into the tracker, so small items are low-priority (`P4`) issues, not a list in the file.
+
+**No long-lived umbrellas** (quickchr's own rule). A checklist issue may group related items
+briefly. Each item becomes its own issue once it's picked up or grows past a line, and a research
+issue closes when its report lands. Close the umbrella once every item has a home: an issue, a lab
+report's open list, or a DESIGN.md "Out of Scope" line. Its closing comment records where each
+item went. An item with no finish line goes into a doc or is dropped, not carried.
+
+Open a Pull Request against a filed issue for review. See "Pull Requests & Merging" below, and
+[tikoci-pr-flow](https://tikoci.dev/house/skills/tikoci-pr-flow/SKILL.md) for the house flow.
 
 ## Pull Requests & Merging
 

@@ -131,10 +131,10 @@ On Windows, the monitor/serial/QGA channels use TCP localhost at `portBase+6/+7/
 
 ### Allocation rationale & open questions
 
-Ports are assigned in fixed 10-port blocks from `DEFAULT_PORT_BASE` (9100), scanning existing machines and probe-binding to avoid collisions. Two rough edges have a **direction but no implementation yet** — don't change them outside the tracked work, since they change the persisted-state / port contract:
+Ports are assigned in fixed 10-port blocks from `DEFAULT_PORT_BASE` (9100), scanning existing machines and probe-binding to avoid collisions. Both rough edges below are **decided but not yet implemented**. The implementation is [#407](https://github.com/tikoci/quickchr/issues/407). Don't change them outside that work, since they change the persisted-state / port contract:
 
 1. **Base 9100 is a poor default** — collides with JetDirect/PDL (printers) and trains agents to memorize "quickchr = 9100 for REST", which only holds for the *first* instance (the second gets 9110). **Decided (2026-11-21):** new machines scan an ordered list of IANA-unregistered ranges, starting at 8810–8872; existing machines keep their saved blocks. Two ranges are deliberately excluded: 5915–5962 is QEMU's own VNC range (`-vnc :N` = 5900+N), and 98xx is reserved for tikoci `/app` container ports (rosetta 9803, app-t3code 9804). The full order is on [#56](https://github.com/tikoci/quickchr/issues/56).
-2. **Fixed blocks are overfit** — extras bolt on at `+6..+9` and collide with the Windows IPC offsets above (one slot before spilling); manual `extraPorts` bypass collision checking. **Decided (2026-11-21):** keep base-10 blocks; a machine that needs more ports gets a second whole block, with extras continuing at its +0. **Not `-chardev pipe`:** a Windows spike (2026-11-21, `test/lab/windows-pipe-chardev/REPORT.md`) found QEMU's pipe chardev serves one client per VM lifetime (0/50 reconnects on monitor, serial and QGA) and holds startup until every pipe has a client — `win_chr_pipe_init()` creates one instance and never re-arms it. **Open:** the same spike found `-chardev socket,path=…` (AF_UNIX socket files) works on Windows, 50/50 reconnects for monitor and serial with quickchr's `node:net` client. On the tested combination (windows-latest, QEMU 11.1.0, Bun 1.4.4) a socket path of 107 ASCII bytes passed, and at 108 bytes QEMU started but the client's connect failed with `EINVAL` ([run 45220066588](https://github.com/tikoci/quickchr/actions/runs/45220066588)), so the default data-dir layout fits only short user + machine names. The layout decision stays open on #57: a shorter socket location on Windows, rejecting a too-long path at create time, or keeping the TCP IPC ports (then +6..+8 is reserved on every OS, skipped and not bound on Linux/macOS, leaving one extra at +9). With socket files, Windows needs no IPC ports and every OS gets four extras at +6..+9. → [#57](https://github.com/tikoci/quickchr/issues/57)
+2. **Fixed blocks are overfit** — extras bolt on at `+6..+9` and collide with the Windows IPC offsets above (one slot before spilling); manual `extraPorts` bypass collision checking. **Decided (2026-11-21):** keep base-10 blocks; a machine that needs more ports gets a second whole block, with extras continuing at its +0. **Not `-chardev pipe`:** a Windows spike (2026-11-21, `test/lab/windows-pipe-chardev/REPORT.md`) found QEMU's pipe chardev serves one client per VM lifetime (0/50 reconnects on monitor, serial and QGA) and holds startup until every pipe has a client — `win_chr_pipe_init()` creates one instance and never re-arms it. **Decided (2026-12-04): +6..+8 is reserved on every OS.** On Windows those ports carry the monitor, serial and QGA over TCP. On Linux and macOS they are skipped and never bound. That leaves one extra at +9, and more spill into a second block. AF_UNIX socket files (`-chardev socket,path=…`) do work on Windows: 50/50 reconnects for monitor and serial ([run 45220066588](https://github.com/tikoci/quickchr/actions/runs/45220066588)). But the usable path is 107 bytes, and the default data-dir layout fits only short user + machine names. Making them fit would take Windows-only path logic (a short hashed directory, or refusing long names), which can only be tested in CI. Windows is TCG-only with no local testing commitment (*Platform Support*), so one uniform layout wins over four extras. → [#57](https://github.com/tikoci/quickchr/issues/57)
 
 ### Receive slots (guest→host, #299)
 
@@ -237,9 +237,11 @@ See MANUAL.md's CLI reference and environment-variables sections for the full su
 | macOS arm64 (Rosetta)  | TCG     | TCG¹     | Apple Silicon, bun reports x86_64 |
 | Linux x86_64           | KVM     | TCG       | KVM requires `/dev/kvm` writable |
 | Linux aarch64          | TCG     | KVM       | x86 TCG on arm64 Linux |
-| Windows x86_64         | TCG     | TCG       | HVF/KVM not available |
+| Windows x86_64         | TCG     | TCG       | TCG only; no WHPX path² |
 
 ¹ arm64 CHR is forced to **TCG on every Apple Silicon generation**: the image's required userspace is 32-bit ARM and Apple CPUs implement no AArch32, so an HVF guest panics at init (see Design Decisions #10). x86 CHR also uses TCG because HVF cannot virtualize x86 on an arm64 host. Override with `--accel hvf` to test a future AArch64-only image.
+
+² **Windows is TCG-only by decision** (2026-12-04, #399). quickchr has no `whpx` accelerator. GitHub-hosted Windows runners don't expose WHPX, so it couldn't be tested in CI, and the project doesn't commit to testing Windows on local machines or extra runners. Revisit only if hosted runners gain WHPX.
 
 **Acceleration detection** (`detectAccel`):
 - An explicit override (`--accel` flag > `QUICKCHR_ACCEL` env > `accel` in `quickchr.env`) short-circuits detection entirely; `auto` (the default) runs the checks below.
@@ -648,7 +650,7 @@ the guest→host direction. `expandForwardSpec` is the range-aware entry point;
 
 ### Platform Priority
 
-macOS → Linux → Windows. Mac and Linux share most code paths with minor `#ifdef`-style branches. Windows is tracked but lower priority — larger RouterOS admin audience there, but fewer recipes and harder to test. Windows CI runner planned after the existing macOS/Linux matrix is stable.
+macOS → Linux → Windows. Mac and Linux share most code paths with minor `#ifdef`-style branches. Windows is tracked but lower priority — larger RouterOS admin audience there, but fewer recipes and harder to test. Windows coverage is hosted `windows-latest` CI under TCG. There's no commitment to local Windows testing or self-hosted/extra Windows runners (2026-12-04).
 
 ### CLI Design
 
@@ -1463,6 +1465,10 @@ Explicitly rejected, with rationale, so they aren't re-proposed:
 - **`--no-ansi` flag** — ANSI is fine in text output (`grep`/`jq` cope); the real discipline (separate presentation from content) belongs in a centralized error-message surface instead.
 - **`machine.json` → YAML** — staying JSON (pretty-printed) for `jq` users; YAML adds complexity without a matching benefit.
 - **Separate multi-version/arch matrix runner** — the CI matrix + `examples/version-matrix` cover it.
+- **Splitting `machine.json` into config and runtime state** (#58, declined 2026-12-04) — it stays one record. The TikTOML inventory format it waited on was declined (centrs#137), and shared tikoci config/state directories are tikoci-home's job (#295). Status refreshes already patch only `status`/`pid` under the machine lock (`markMachineStopped()`). Revisit only if a real orphaned-machine bug traces back to hand edits.
+- **Netinstall workflow** (#396, declined 2026-12-04) — running netinstall into a blank VM works (`test/lab/pxe-netinstall/REPORT.md`), but the lab's installs came up as x86/arm64 RouterOS (board name `x86`/`arm64`, 24-hour demo license), not CHR, and it needs a non-virtio disk at runtime, which doesn't fit quickchr's machine model. The lab scripts stay as the recipe. `--allow-pxe` (#327) is unrelated and still planned.
+- **WHPX acceleration on Windows** (#399, declined 2026-12-04) — not testable on hosted CI, and no local or extra-runner Windows testing is committed. See *Platform Support*.
+- **A full QEMU argv preview** (#216, declined 2026-12-04) — `--dry-run` prints the resolved start options as JSON, and that is the contract (MANUAL). The final argv needs version resolution (network), the image and QEMU/firmware, while dry-run deliberately works offline without them. A placeholder argv would be worse than the JSON.
 
 ### Document Maintenance
 
