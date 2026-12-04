@@ -35,6 +35,7 @@ if (!existsSync(disk)) throw new Error("Prepared disk is missing.");
 const platform = await detectPlatform();
 const argv = await buildQemuArgs({
 	arch: state.arch,
+	pciLayout: state.pciLayout,
 	machineDir: state.machineDir,
 	bootDisk: { path: disk, format },
 	mem: state.mem,

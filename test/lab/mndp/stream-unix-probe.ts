@@ -170,6 +170,7 @@ async function main() {
 		const bootFmt = state.bootDiskFormat ?? "raw";
 		const qemuArgs = await buildQemuArgs({
 			arch: state.arch,
+			pciLayout: state.pciLayout,
 			machineDir,
 			bootDisk: { path: join(machineDir, bootFmt === "qcow2" ? "boot.qcow2" : "disk.img"), format: bootFmt },
 			mem: state.mem,

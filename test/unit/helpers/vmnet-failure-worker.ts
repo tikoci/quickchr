@@ -86,6 +86,7 @@ if (kind === "timeout") {
 		spyOn(deviceMode, "startDeviceModeUpdate").mockImplementation(() => new Promise(() => {}));
 		await expect(QuickCHR._provisionInstance(instance, instance.state, { deviceMode: { enable: ["container"] }, identity: false }, {
 			arch: "x86", machineDir, bootDisk: { path: factory, format: "raw" }, mem: 512, cpu: 1,
+			pciLayout: undefined,
 			ports: state.ports, networks: state.networks, background: true, portBase: state.portBase,
 		})).rejects.toMatchObject({ code: "NETWORK_UNAVAILABLE" });
 		expect(spawn).not.toHaveBeenCalled();

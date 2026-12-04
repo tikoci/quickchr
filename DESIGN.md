@@ -32,7 +32,7 @@ Modules (src/lib/)      ← qemu, images, versions, network, state, ...
 
 4. **Optional qcow2** — Default boot disk uses raw `.img` (MikroTik provides them). Users can opt into `qcow2` format for boot resize and QEMU snapshot/restore support. Requires `qemu-img` when enabled.
 
-5. **ARM64 VirtIO rule** — Never use `if=virtio` on aarch64 `virt` machine. Always explicit `-device virtio-blk-pci,drive=drive0`.
+5. **Fixed PCI slots, never `if=virtio`** — On aarch64 `virt`, `if=virtio` maps to MMIO (silent boot failure). On x86 `pc` QEMU places it after every explicit `-device`, and RouterOS names disks by PCI address, so adding a NIC renamed the data disk (#257). Machines created since #257 record `pciLayout: 1`, and every disk, NIC and the QGA channel gets a fixed slot from one table (`src/lib/pci-layout.ts`; 8 extra disks, 16 NICs, `0x1e` reserved for a user-added bridge). Older machines keep QEMU's placement rather than being moved: a move renames their disks once and breaks VM snapshots taken under the old addresses, and most quickchr machines are short-lived. A bridge for disks was considered and set aside: it solves capacity nobody needs and adds unknowns (RouterOS names behind a bridge, booting from behind one on SeaBIOS and EDK2) to every boot. It stays open as a later layout version. Details in `qemu.instructions.md` "PCI slot layout".
 
 6. **Class-based API** — `QuickCHR` is a class with static methods for clean namespacing. `ChrInstance` is an interface implemented as a plain object with closures.
 

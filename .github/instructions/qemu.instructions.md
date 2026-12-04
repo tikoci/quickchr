@@ -20,7 +20,8 @@ applyTo: "src/lib/qemu.ts,src/lib/channels.ts,src/lib/platform.ts"
   ("Device 'pflash1' is writable but does not support snapshots"), which silently
   broke all arm64 snapshots (#31, `test/lab/arm64-rollback/REPORT.md`). Legacy raw
   `efi-vars.fd` is migrated in place at next launch (NVRAM preserved).
-- Disk: `-drive file=...,format=raw,if=none,id=drive0 -device virtio-blk-pci,drive=drive0`
+- Disk: `-drive file=...,format=raw,if=none,id=drive0 -device virtio-blk-pci,drive=drive0,addr=0x04`
+  (fixed slot; see "PCI slot layout" below)
 - **NEVER use `if=virtio`** on virt — it maps to MMIO, causing silent boot failures
 - CPU: `-cpu host` when using HVF, `-cpu cortex-a710` for TCG
 - pflash virtual sizes must match the code ROM (pad/truncate the raw stage before converting)
@@ -29,7 +30,9 @@ applyTo: "src/lib/qemu.ts,src/lib/channels.ts,src/lib/platform.ts"
 
 - Machine: `-M pc`
 - No firmware needed (SeaBIOS built in)
-- Disk: `-drive file=...,format=raw,if=virtio` (fine on q35/pc — maps to PCI)
+- Disk: same `virtio-blk-pci` at a fixed slot as arm64. Not `if=virtio`: on `pc` it maps to
+  PCI, but QEMU places it after every explicit `-device`, so NICs move it (#257). Only
+  machines created before the PCI layout still get `if=virtio`.
 - QGA available via `virtio-serial-pci` + `virtserialport`
 - **Two separate guest gates** (grounded on 7.25.2, x86, 2026-11-27):
   - QGA answers only under KVM. Under HVF and TCG, QEMU presents the port but
@@ -52,6 +55,47 @@ applyTo: "src/lib/qemu.ts,src/lib/channels.ts,src/lib/platform.ts"
   `audiodev = "cap"` on `isa-pcspk`, and conflicting machine props resolve to
   the last occurrence. This is what lets `--qemu-arg` passthrough (#213) go
   last with no machine-prop merging code — quickchr keeps emitting `-M pc`.
+
+## PCI slot layout (#257)
+
+`src/lib/pci-layout.ts` owns the table; `buildQemuArgs()` applies it when the machine
+has `pciLayout: 1` in machine.json, which every machine created since #257 records.
+Every device quickchr adds has a fixed `addr=` on the root bus. QEMU picks no slot itself:
+
+| Slot | Device |
+|---|---|
+| `0x00`–`0x02` | QEMU's own (x86 `pc`: host bridge, PIIX, VGA) |
+| `0x03` | QGA `virtio-serial-pci` (x86; free on arm64) |
+| `0x04` | boot disk |
+| `0x05`–`0x0c` | extra disks 1–8 (`MAX_EXTRA_DISKS`) |
+| `0x0d`–`0x1c` | NICs 1–16 in `networks` order (`MAX_NIC_COUNT`) |
+| `0x1d`, `0x1f` | free, for `--qemu-arg` devices (q35 puts USB / LPC there) |
+| `0x1e` | reserved for a user-added PCI bridge (`PCI_SLOT_BRIDGE`); quickchr adds none |
+
+- The NIC `addr=` is appended in `buildNetworkArgs()` (`pinNicSlot`), not in
+  `deviceArgs()`, because resolved netdev args don't know their NIC's position.
+- The counts are checked at create (`pickNewMachineResources`) and again at launch,
+  which catches a hand-edited machine.json.
+- **Machines with no `pciLayout`** keep QEMU's placement (`pushLegacyDiskArgs`, no
+  `addr=` on NICs or QGA) for their lifetime, with no count limit. Moving them would
+  rename their extra disks once, and VM snapshots taken under the old addresses would
+  not load (QEMU identifies saved VirtIO devices by PCI path). Recreate to get the layout.
+- A new layout (for example disks behind a bridge at `0x1e`) is a new
+  `PCI_LAYOUT_VERSION`; an unknown version is refused at launch (`STATE_ERROR`).
+
+Grounding, CHR 7.25.1 (x86 KVM, QEMU 11.1.2; arm64 TCG), one persistent boot disk
+booted under successive layouts:
+
+- **RouterOS names a disk by its PCI address.** The first address it sees becomes `pcie1`,
+  each new address gets the next index, and old entries stay in `/disk` with no size. Moving
+  a disk therefore always renames it, and never back to an index it had before.
+- **With `-drive if=virtio` (x86 before #257)**, adding a NIC moved the data disk from slot
+  6 to 7, and RouterOS named it `pcie2` instead of `pcie1`.
+- **With layout 1** (CHR 7.25.2, 2026-12-03: x86 KVM, and arm64 TCG on an x86 host),
+  adding or removing NICs leaves disk names alone, and adding a disk leaves ether names and
+  MACs alone (`test/integration/disk-pci-slots.test.ts`; on x86 the same test failed while
+  a restart still used the old argv). QGA answers at `0x03`. A `--qemu-arg`
+  `pci-bridge,addr=0x1e` boots alongside it, and `info pci` shows the table as written.
 
 ## Acceleration
 

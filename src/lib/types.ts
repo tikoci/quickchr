@@ -425,6 +425,10 @@ export interface MachineConfig {
 	 *  unless a `start` call passes its own `qemuArgs` for that session (session
 	 *  replaces stored for that boot). Appended verbatim after quickchr's own args. */
 	qemuArgs?: string[] | undefined;
+	/** PCI slot layout the machine was created with (`PCI_LAYOUT_VERSION` in pci-layout.ts,
+	 *  #257): every disk, NIC and the QGA channel at a fixed slot. Absent on machines created
+	 *  before it, which keep QEMU's own placement for their lifetime. */
+	pciLayout?: number | undefined;
 }
 
 /** One provisioning step, as recorded on {@link ProvisioningRecord.steps}. */

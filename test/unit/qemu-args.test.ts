@@ -34,6 +34,8 @@ function makeConfig(overrides: Partial<QemuLaunchConfig> = {}): QemuLaunchConfig
 		portBase: 9100,
 		networks: [{ specifier: "user", id: "net0" }],
 		background: true,
+		// A machine created before fixed PCI slots (#257); pci-layout.test.ts covers layout 1.
+		pciLayout: undefined,
 		...overrides,
 	};
 }

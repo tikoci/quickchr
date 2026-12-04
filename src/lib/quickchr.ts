@@ -76,6 +76,7 @@ import { autoPruneIfOverCap } from "./cache.ts";
 import { resolveSetting } from "./settings.ts";
 import { pidLiveness } from "./pid.ts";
 import { buildQemuArgs, spawnQemu, QemuEarlyExitError, stopQemu, foreignQemuError, liveQemuFor, clearStalePidfile, cleanupQemuSockets, waitForBoot, waitForApiReady, readinessProbeFor, type QemuLaunchConfig, type QemuSpawn } from "./qemu.ts";
+import { PCI_LAYOUT_VERSION, assertFitsPciLayout } from "./pci-layout.ts";
 import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, normalizeDiskOptions, writeBootDisk, parseSnapshotList, listSnapshots, mergeSnapshotMetadata, formatDiskSize } from "./disk.ts";
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
@@ -2717,6 +2718,7 @@ async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaun
 		background: true,
 		portBase: state.portBase,
 		qemuArgs: state.qemuArgs,
+		pciLayout: state.pciLayout,
 	};
 }
 
@@ -3190,6 +3192,8 @@ async function pickNewMachineResources(
 	const usedMacs = getUsedMacs();
 	for (const r of reserved) for (const mac of r.macs) usedMacs.add(mac);
 	const networks = assignMacs(name, resolveStartNetworks(opts.networks, opts.network), usedMacs);
+	// New machines get fixed PCI slots (#257), so the device counts have to fit them.
+	assertFitsPciLayout({ extraDisks: opts.extraDisks?.length ?? 0, nicCount: networks.length }, name);
 	// Before anything is persisted (#338): add() records the option and start() would only
 	// find the problem at launch.
 	assertCaptureDirsOutside(networks, getDataDir());
@@ -3496,6 +3500,7 @@ export class QuickCHR {
 				extraDisks: diskOpts.extraDisks,
 				bootDiskFormat: diskArtifacts.bootDisk.format,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+				pciLayout: PCI_LAYOUT_VERSION,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3770,6 +3775,7 @@ export class QuickCHR {
 				extraDisks: diskOpts.extraDisks,
 				bootDiskFormat: diskOpts.bootDiskFormat,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+				pciLayout: PCI_LAYOUT_VERSION,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3858,6 +3864,7 @@ export class QuickCHR {
 			extraDisks: diskOpts.extraDisks,
 			bootDiskFormat: bootDisk.format,
 			qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
+			pciLayout: PCI_LAYOUT_VERSION,
 			createdAt: new Date().toISOString(),
 			status: "running",
 			machineDir,
@@ -3892,6 +3899,7 @@ export class QuickCHR {
 			accel,
 			qemuArgs: state.qemuArgs,
 			frozen: opts.frozen,
+			pciLayout: state.pciLayout,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
@@ -4349,6 +4357,7 @@ export class QuickCHR {
 			accel,
 			qemuArgs: effectiveQemuArgs,
 			frozen: launch?.frozen,
+			pciLayout: state.pciLayout,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
