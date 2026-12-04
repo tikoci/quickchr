@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import {
 	allocatePortBlock,
 	buildPortMappings,
+	checkPortConflicts,
 	findAvailablePortBlock,
 	buildHostfwdString,
 	toChrPorts,
@@ -74,12 +75,13 @@ describe("findAvailablePortBlock", () => {
 		expect(await findAvailablePortBlock([], [], [], base, new Set(), probeWith([base + 3]))).toBe(base + PORTS_PER_BLOCK);
 	});
 
-	test("the live probe still sees a real listener (default probe)", async () => {
+	test("the default probe sees a real listener", async () => {
+		// One mapping on the OS-assigned port, not a block: a block starting near 65535
+		// would overflow and throw PORT_CONFLICT (#394 review).
 		const busy = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 		try {
-			// Start the search on the listener's own block, so the default probe must find it.
-			const base = busy.port;
-			expect(await findAvailablePortBlock([], [], [], base)).not.toBe(base);
+			const mapping = { name: "http", host: busy.port, guest: 80, proto: "tcp" as const };
+			expect(await checkPortConflicts({ http: mapping })).toEqual([mapping]);
 		} finally {
 			busy.stop(true);
 		}
