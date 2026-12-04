@@ -76,8 +76,24 @@ export function allocatePortBlock(
 	);
 }
 
+/** The extras that end up as mappings: a repeated name replaces the earlier entry, and
+ *  only the survivor takes a slot, is validated or is probed. An unnamed entry is
+ *  `custom-<index>`. */
+function resolveExtraPorts(extraPorts: readonly (PortMapping | undefined)[]): Array<{ name: string; extra: PortMapping }> {
+	const byName = new Map<string, PortMapping>();
+	extraPorts.forEach((extra, i) => {
+		if (extra) byName.set(extra.name || `custom-${i}`, extra);
+	});
+	return [...byName].map(([name, extra]) => ({ name, extra }));
+}
+
 function countAutoExtras(extraPorts: readonly (PortMapping | undefined)[]): number {
-	return extraPorts.filter((e) => e && !e.host).length;
+	return resolveExtraPorts(extraPorts).filter(({ extra }) => !extra.host).length;
+}
+
+/** Built-in services a same-named extra replaces: their offset is not bound. */
+function replacedServices(extraPorts: readonly (PortMapping | undefined)[]): Set<string> {
+	return new Set(resolveExtraPorts(extraPorts).map(({ name }) => name).filter((name) => Object.hasOwn(SERVICE_PORTS, name)));
 }
 
 const IPC_OFFSETS: readonly number[] = Object.values(IPC_BLOCK_OFFSETS);
@@ -124,10 +140,7 @@ export function buildPortMappings(
 
 	const slots = autoExtraHosts(portBase, extraPortBases);
 	let nextSlot = 0;
-	for (let i = 0; i < extraPorts.length; i++) {
-		const extra = extraPorts[i];
-		if (!extra) continue;
-		const name = extra.name || `custom-${i}`;
+	for (const { name, extra } of resolveExtraPorts(extraPorts)) {
 		let host: number | undefined = extra.host;
 		if (!host) {
 			host = slots[nextSlot++];
@@ -175,8 +188,9 @@ export function validateExplicitExtraPorts(
 	if (!extraPorts || extraPorts.length === 0) return;
 
 	const ownHosts = new Map<number, string>();
+	const replaced = replacedServices(extraPorts);
 	for (const [name, spec] of Object.entries(SERVICE_PORTS)) {
-		if (excludePorts.includes(name as ServiceName)) continue;
+		if (excludePorts.includes(name as ServiceName) || replaced.has(name)) continue;
 		ownHosts.set(portBase + spec.offset, `built-in service "${name}"`);
 	}
 	for (const base of [portBase, ...extraPortBases]) {
@@ -206,11 +220,8 @@ export function validateExplicitExtraPorts(
 
 	const seenInExtras = new Map<number, string>();
 
-	for (let i = 0; i < extraPorts.length; i++) {
-		const extra = extraPorts[i];
-		if (!extra?.host) continue;
-
-		const label = extra.name || `custom-${i}`;
+	for (const { name: label, extra } of resolveExtraPorts(extraPorts)) {
+		if (!extra.host) continue;
 
 		const own = ownHosts.get(extra.host);
 		if (own) {
@@ -329,9 +340,7 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 	const excludePorts = opts.excludePorts ?? [];
 	const autoExtras = countAutoExtras(opts.extraPorts ?? []);
 	const isFree = opts.isFree ?? isPortAvailable;
-	// Only the mappings buildPortMappings() keeps: a repeated name replaces the earlier one.
-	const fixed = [...new Map((opts.extraPorts ?? []).flatMap((e, i) => (e ? [[e.name || `custom-${i}`, e] as const] : []))).values()]
-		.filter((e) => e.host);
+	const fixed = resolveExtraPorts(opts.extraPorts ?? []).map(({ extra }) => extra).filter((e) => e.host);
 	const search: BlockSearch = {
 		used: [...(opts.usedBases ?? [])],
 		// A block holding a fixed forward's host would collide with it, auto-placed or not.
@@ -356,8 +365,10 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 		}
 	}
 
+	// A service replaced by a same-named forward does not bind its offset.
+	const replaced = replacedServices(opts.extraPorts ?? []);
 	const serviceOffsets = Object.entries(SERVICE_PORTS)
-		.filter(([name]) => !excludePorts.includes(name as ServiceName))
+		.filter(([name]) => !excludePorts.includes(name as ServiceName) && !replaced.has(name))
 		.map(([, spec]) => spec.offset);
 	const primaryOffsets = [
 		...serviceOffsets,

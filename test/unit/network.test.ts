@@ -239,6 +239,27 @@ describe("findAvailablePortBlocks", () => {
 		expect((err as QuickCHRError).code).toBe("PORT_CONFLICT");
 	});
 
+	test("a replaced forward takes no slot and needs no extra block (final Codex review)", async () => {
+		const twice = [auto("smb"), auto("smb")];
+		const { extraPortBases } = await findAvailablePortBlocks({ portBase: 9000, extraPorts: twice, isFree: allFree });
+		expect(extraPortBases).toEqual([]);
+		expect(buildPortMappings(9000, [], twice).smb?.host).toBe(9009);
+	});
+
+	test("a replaced explicit forward is not validated (final Codex review)", () => {
+		const extras = [
+			{ name: "smb", host: 9006, guest: 445, proto: "tcp" as const },
+			{ name: "smb", host: 48000, guest: 445, proto: "tcp" as const },
+		];
+		expect(() => validateExplicitExtraPorts(extras, 9000)).not.toThrow();
+	});
+
+	test("a service replaced by a fixed forward is not probed at its offset (final Codex review)", async () => {
+		const winbox = { name: "winbox", host: 48001, guest: 8291, proto: "tcp" as const };
+		expect((await findAvailablePortBlocks({ extraPorts: [winbox], isFree: probeWith([8815]), ipcOverTcp: false })).portBase).toBe(8810);
+		expect(() => validateExplicitExtraPorts([{ name: "winbox", host: 9005, guest: 8291, proto: "tcp" }], 9000)).not.toThrow();
+	});
+
 	test("no block, primary or extra, is chosen over a fixed forward's host", async () => {
 		const fixed = { name: "app", host: 8810, guest: 80, proto: "tcp" as const };
 		const explicit = await findAvailablePortBlocks({ portBase: 9000, extraPorts: [auto("a"), auto("b"), fixed], isFree: allFree });

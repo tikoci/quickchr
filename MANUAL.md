@@ -2235,7 +2235,9 @@ onward; those blocks still count as taken. Concurrent creations get distinct blo
 (see **Concurrency** under [Static methods on `QuickCHR`](#static-methods-on-quickchr)).
 Manual override via `--port-base`, which is never remapped: a base that overlaps
 another machine's block is a `PORT_CONFLICT`. `PORT_CONFLICT` also comes when every
-range is taken or the allocator has probed 40 busy blocks; pass `--port-base` then.
+range is taken or one allocation has probed 40 distinct blocks (free ones included,
+so a machine that also needs an extra block shares that budget); pass `--port-base`
+then.
 
 ---
 
