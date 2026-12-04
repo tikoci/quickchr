@@ -11,6 +11,26 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-04
+
+### Breaking (0.8.0)
+
+0.8.0 goes to npm `next` first. Each item is described in full in its entry below;
+this list is what to check when upgrading from 0.7.x.
+
+- **Half a license credential pair is refused.** `start({ license: { level, account } })`
+  without a password (or the reverse) throws `INVALID_ARGUMENT` unless the env vars (or
+  their `_FILE` forms) supply the other half. It used to take the missing half from the OS
+  secret store. (#323)
+- **`--add-network` refuses a comma in the base specifier**, since a comma now starts NIC
+  options. The socket forms also refuse extra colon fields (`socket:listen:5201:typo`). (#335)
+- **Named TCP links and `socket-listen` listen on `127.0.0.1` only.** A peer on another
+  host can no longer connect. Use `tap`/bridged networking or your own tunnel for
+  cross-host L2. (#355)
+- **Instance credentials are keyed by data directory and machine name.** Pending users
+  and machines in a custom data tree must supply their credentials again. `start --fg`
+  refuses provisioning changes on a running guest. (#368)
+
 ### Added
 
 - `examples/mlag --two-pair` (#345): six CHRs, two MLAG pairs joined by one LACP bond with
@@ -174,6 +194,20 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   the CLI; the library's `{ type: "tap", ifname: "nic,,review" }` still works. The socket forms
   also refuse extra colon fields: `socket:listen:5201:typo` used to read as port 5201.
 
+- `examples/cmr/` now defaults to RouterOS 7.26beta7 (beta6 was never published).
+  Every study was re-run on it; `FINDINGS.md` has a beta7 column. The half-pair is
+  unchanged: one credentialed `/cmr/device/pair` half-paired 7 of 9 times, as on
+  beta5. Of the three beta7 changelog lines, client VRF and the same-version upgrade
+  work; importing an export back onto the same controller still fails with
+  `duplicate ids`.
+- `examples/cmr/` has three new studies. `--study beta7` checks those changelog lines
+  on any build. `--study isolated` and `--study transport` are controls for the
+  half-pair: it still happens with the controller's `pair` typed on the serial
+  console and `ether1` (user-mode networking) down on both routers, and over
+  `/rest/execute`, a direct `POST /rest/cmr/device/pair`, or with `duration=30s`, so
+  it is RouterOS behaviour, not the lab's. `exec(…, { via: "console" })` cannot run
+  that control: its typed-ahead sentinel quits interactive views (#321).
+
 ### Fixed
 
 - **Adding a NIC no longer renames a machine's extra disks** (#257). RouterOS names a disk
@@ -240,22 +274,6 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 - The QGA sync handshake now drops stale bytes before RouterOS's `0xFF` marker and
   waits for the reply with its own ID, so leftover output from an earlier session no
   longer stalls or misleads it. A `ÿ` in a QGA reply is no longer deleted.
-
-### Changed
-
-- `examples/cmr/` now defaults to RouterOS 7.26beta7 (beta6 was never published).
-  Every study was re-run on it; `FINDINGS.md` has a beta7 column. The half-pair is
-  unchanged: one credentialed `/cmr/device/pair` half-paired 7 of 9 times, as on
-  beta5. Of the three beta7 changelog lines, client VRF and the same-version upgrade
-  work; importing an export back onto the same controller still fails with
-  `duplicate ids`.
-- `examples/cmr/` has three new studies. `--study beta7` checks those changelog lines
-  on any build. `--study isolated` and `--study transport` are controls for the
-  half-pair: it still happens with the controller's `pair` typed on the serial
-  console and `ether1` (user-mode networking) down on both routers, and over
-  `/rest/execute`, a direct `POST /rest/cmr/device/pair`, or with `duration=30s`, so
-  it is RouterOS behaviour, not the lab's. `exec(…, { via: "console" })` cannot run
-  that control: its typed-ahead sentinel quits interactive views (#321).
 
 ## [0.7.0] — 2026-11-24
 
