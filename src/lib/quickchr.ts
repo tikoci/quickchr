@@ -3138,6 +3138,19 @@ async function applyDeviceMode(
  *  busy host, not an expected wait. */
 const ALLOCATION_LOCK_WAIT_MS = 60_000;
 
+/** A requested `portBase` must leave room for the whole block, the reserved +6..+8 and
+ *  +9 included. 0 or absent means "allocate one". Saved machines are not re-checked. */
+function assertPortBaseInRange(portBase: number | undefined): void {
+	if (portBase === undefined || portBase === 0) return;
+	const max = 65536 - PORTS_PER_BLOCK;
+	if (!Number.isInteger(portBase) || portBase < 1 || portBase > max) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			`portBase must be a whole number from 1 to ${max} so its ${PORTS_PER_BLOCK}-port block fits below 65536, got ${portBase}. Omit it to have one allocated.`,
+		);
+	}
+}
+
 /** An explicit `portBase` is the caller's choice and is never moved: one that overlaps
  *  another machine's block — persisted or still being created — is a `PORT_CONFLICT`
  *  here rather than a `SPAWN_FAILED` from QEMU's bind later. */
@@ -3169,6 +3182,7 @@ async function pickNewMachineResources(
 	// releases its reservation, so reading in this order cannot miss it in both places.
 	const reserved = listReservations(name);
 	const machines = loadAllMachines();
+	assertPortBaseInRange(opts.portBase);
 	if (opts.portBase) assertPortBaseFree(opts.portBase, name, machines, reserved);
 	const receivePorts = (opts.receivePorts ?? []).map(normalizeReceivePort);
 	const others: ReceiveCheckMachine[] = [...reservationsAsMachines(reserved), ...machines].filter((m) => m.name !== name);

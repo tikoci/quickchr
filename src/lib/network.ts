@@ -80,18 +80,25 @@ function countAutoExtras(extraPorts: readonly (PortMapping | undefined)[]): numb
 	return extraPorts.filter((e) => e && !e.host).length;
 }
 
+const IPC_OFFSETS: readonly number[] = Object.values(IPC_BLOCK_OFFSETS);
+
+/** Offsets an extra block gives to auto extras: every offset but the reserved +6..+8,
+ *  so the layout is the same in every block a machine holds (#407). */
+export const EXTRA_BLOCK_OFFSETS: readonly number[] = Array.from({ length: PORTS_PER_BLOCK }, (_, i) => i)
+	.filter((i) => !IPC_OFFSETS.includes(i));
+
 /** Blocks beyond its own that a machine needs for `autoExtras` auto-placed forwards:
- *  the first sits at +9 of its own block, the rest fill whole blocks from +0. */
+ *  the first sits at +9 of its own block, the rest fill extra blocks. */
 export function extraBlocksNeeded(autoExtras: number): number {
-	return Math.ceil(Math.max(0, autoExtras - 1) / PORTS_PER_BLOCK);
+	return Math.ceil(Math.max(0, autoExtras - 1) / EXTRA_BLOCK_OFFSETS.length);
 }
 
-/** Host ports auto-placed extras take, in order: +9, then each extra block's +0..+9.
- *  +6..+8 are never among them, on any OS (#57). */
+/** Host ports auto-placed extras take, in order: +9, then each extra block's
+ *  {@link EXTRA_BLOCK_OFFSETS}. +6..+8 of any block are never among them (#57). */
 export function autoExtraHosts(portBase: number, extraPortBases: readonly number[] = []): number[] {
 	const hosts = [portBase + FIRST_EXTRA_OFFSET];
 	for (const base of extraPortBases) {
-		for (let i = 0; i < PORTS_PER_BLOCK; i++) hosts.push(base + i);
+		for (const offset of EXTRA_BLOCK_OFFSETS) hosts.push(base + offset);
 	}
 	return hosts;
 }
@@ -172,8 +179,10 @@ export function validateExplicitExtraPorts(
 		if (excludePorts.includes(name as ServiceName)) continue;
 		ownHosts.set(portBase + spec.offset, `built-in service "${name}"`);
 	}
-	for (const [channel, offset] of Object.entries(IPC_BLOCK_OFFSETS)) {
-		ownHosts.set(portBase + offset, `+${offset}, reserved for QEMU's ${channel} channel on every OS`);
+	for (const base of [portBase, ...extraPortBases]) {
+		for (const [channel, offset] of Object.entries(IPC_BLOCK_OFFSETS)) {
+			ownHosts.set(base + offset, `+${offset} of port block ${base}, reserved for QEMU's ${channel} channel on every OS`);
+		}
 	}
 	for (const host of autoExtraHosts(portBase, extraPortBases).slice(0, countAutoExtras(extraPorts))) {
 		ownHosts.set(host, "an auto-placed extra forward");
@@ -307,36 +316,56 @@ export interface FindPortBlocksOptions {
 	portBase?: number | undefined;
 	/** Candidate order; {@link candidatePortBases} unless a test narrows it. */
 	candidates?: (() => Iterable<number>) | undefined;
+	/** QEMU binds +6..+8 of the primary block for its monitor, serial and QGA, so the
+	 *  probe checks them too. Defaults to `process.platform === "win32"`. */
+	ipcOverTcp?: boolean | undefined;
 }
 
-/** Choose a new machine's port block, and a further block per ten auto extras past the
- *  first (#407). Blocks come from {@link PORT_BLOCK_RANGES} in order, then the overflow
+/** Choose a new machine's port block, and a further block per seven auto extras past
+ *  the first (#407). Blocks come from {@link PORT_BLOCK_RANGES} in order, then the overflow
  *  range; a block overlapping a used one or holding a reserved port is skipped without a
  *  probe. `PORT_CONFLICT` once the ranges or the probe budget run out. */
 export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}): Promise<PortBlockAllocation> {
 	const excludePorts = opts.excludePorts ?? [];
 	const autoExtras = countAutoExtras(opts.extraPorts ?? []);
+	const isFree = opts.isFree ?? isPortAvailable;
 	const search: BlockSearch = {
 		used: [...(opts.usedBases ?? [])],
 		reservedHosts: opts.reservedHosts ?? new Set(),
-		isFree: opts.isFree ?? isPortAvailable,
+		isFree,
 		candidates: opts.candidates ?? candidatePortBases,
-		probes: 0,
+		probedBases: new Set(),
+		known: new Map(),
 	};
+
+	if (opts.portBase === undefined) {
+		// A busy fixed forward is the same on every candidate block, so it is checked once
+		// and named, rather than failing every block until the budget runs out.
+		for (const extra of opts.extraPorts ?? []) {
+			if (!extra?.host || extra.proto !== "tcp") continue;
+			if (!(await isFree(extra.host))) {
+				throw new QuickCHRError(
+					"PORT_CONFLICT",
+					`Explicit forward "${extra.name}" host=${extra.host} is already in use on this host. Pick a different host port.`,
+				);
+			}
+		}
+	}
 
 	const serviceOffsets = Object.entries(SERVICE_PORTS)
 		.filter(([name]) => !excludePorts.includes(name as ServiceName))
 		.map(([, spec]) => spec.offset);
-	const portBase = opts.portBase ?? await findFreeBlock(
-		autoExtras > 0 ? [...serviceOffsets, FIRST_EXTRA_OFFSET] : serviceOffsets,
-		search,
-	);
+	const primaryOffsets = [
+		...serviceOffsets,
+		...((opts.ipcOverTcp ?? process.platform === "win32") ? IPC_OFFSETS : []),
+		...(autoExtras > 0 ? [FIRST_EXTRA_OFFSET] : []),
+	];
+	const portBase = opts.portBase ?? await findFreeBlock(primaryOffsets, search);
 	search.used.push(portBase);
 
 	const extraPortBases: number[] = [];
-	for (let left = autoExtras - 1; left > 0; left -= PORTS_PER_BLOCK) {
-		const offsets = Array.from({ length: Math.min(left, PORTS_PER_BLOCK) }, (_, i) => i);
-		const base = await findFreeBlock(offsets, search);
+	for (let left = autoExtras - 1; left > 0; left -= EXTRA_BLOCK_OFFSETS.length) {
+		const base = await findFreeBlock(EXTRA_BLOCK_OFFSETS.slice(0, left), search);
 		extraPortBases.push(base);
 		search.used.push(base);
 	}
@@ -348,8 +377,11 @@ interface BlockSearch {
 	reservedHosts: ReadonlySet<number>;
 	isFree: PortProbe;
 	candidates: () => Iterable<number>;
-	/** Shared by every block one allocation searches for. */
-	probes: number;
+	/** Blocks probed so far; the budget counts each once, however many searches of one
+	 *  allocation look at it. */
+	probedBases: Set<number>;
+	/** Live results so far, so an extra-block search does not re-probe a port. */
+	known: Map<number, boolean>;
 }
 
 /** The first candidate block clear of used blocks and reserved ports whose `offsets`
@@ -365,16 +397,24 @@ async function findFreeBlock(offsets: number[], search: BlockSearch): Promise<nu
 		let reserved = false;
 		for (let i = 0; i < PORTS_PER_BLOCK && !reserved; i++) reserved = search.reservedHosts.has(base + i);
 		if (reserved) continue;
-		if (search.probes >= PORT_PROBE_BUDGET) {
-			throw new QuickCHRError(
-				"PORT_CONFLICT",
-				`No free port block after probing ${PORT_PROBE_BUDGET} blocks (last tried ${base}). Pass an explicit portBase (--port-base) for a block you know is free.`,
-			);
+		if (!search.probedBases.has(base)) {
+			if (search.probedBases.size >= PORT_PROBE_BUDGET) {
+				throw new QuickCHRError(
+					"PORT_CONFLICT",
+					`No free port block after probing ${PORT_PROBE_BUDGET} blocks (last tried ${base}). Pass an explicit portBase (--port-base) for a block you know is free.`,
+				);
+			}
+			search.probedBases.add(base);
 		}
-		search.probes++;
 		let free = true;
 		for (const offset of offsets) {
-			if (!(await search.isFree(base + offset))) {
+			const port = base + offset;
+			let ok = search.known.get(port);
+			if (ok === undefined) {
+				ok = await search.isFree(port);
+				search.known.set(port, ok);
+			}
+			if (!ok) {
 				free = false;
 				break;
 			}

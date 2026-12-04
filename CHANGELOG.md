@@ -23,16 +23,20 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `ChrInstance.ports`. An explicit `--port-base` / `portBase` works as before. (#407, #56)
 - **Auto-placed forwards moved off +6..+8.** A `--forward` / `extraPorts` entry without
   a host port now goes to +9 of the block, and further ones go to a second whole block
-  the machine also takes (from its +0), instead of +6, +7, +8, … Before this, on Windows
+  the machine also takes (its +0..+5 and +9), instead of +6, +7, +8, … Before this, on Windows
   the first such forward landed on QEMU's monitor port and never reached RouterOS.
-  +6..+8 are now reserved on every OS. An explicit host port on the machine's own
-  +6..+8 is `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
+  +6..+8 are now reserved on every OS, in every block. An explicit host port there is
+  `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
 
 ### Changed
 
 - The port allocator skips used or reserved blocks without probing them, and gives up
   (`PORT_CONFLICT`, suggesting `--port-base`) only after 40 probed blocks or when every
-  range is exhausted. It used to stop after 20 attempts. A machine's extra blocks are
+  range is exhausted. It used to stop after 20 attempts. A busy fixed `--forward` host
+  port is now reported by name at once. On Windows the probe also checks the block's
+  +6..+8, which QEMU binds there. A requested `portBase` whose block would run past
+  65535 (or that is not a whole number) is now `INVALID_ARGUMENT` instead of a forward
+  that cannot bind. A machine's extra blocks are
   saved as `extraPortBases` in `machine.json` and treated like its `portBase` by every
   port check, then freed by `remove`. (#407)
 

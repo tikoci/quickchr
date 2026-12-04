@@ -170,6 +170,18 @@ describe("concurrent creation claims (#140)", () => {
 		}
 	});
 
+	test("an explicit portBase whose block would pass 65535 is INVALID_ARGUMENT", async () => {
+		for (const portBase of [65527, Number.NaN, 8810.5, -1]) {
+			try {
+				await claimNewMachine("too-high", "start", { portBase, extraPorts: [{ name: "a", host: 0, guest: 80, proto: "tcp" }] });
+				expect.unreachable("should have thrown");
+			} catch (e) {
+				expectErrorCode(e, "INVALID_ARGUMENT");
+			}
+		}
+		expect(existsSync(getMachineDir("too-high"))).toBe(false);
+	});
+
 	test("a second creation of the same name fails fast with MACHINE_LOCKED", async () => {
 		const first = await claimNewMachine("same", "start", {});
 		try {

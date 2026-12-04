@@ -397,9 +397,8 @@ describe.skipIf(SKIP)("exec — auto transport fallback", () => {
 			...imageTarget(),
 			background: true,
 			name: MACHINE,
-			// An explicit host port, not an auto one: an auto extra lands at portBase+6,
-			// which on Windows is QEMU's monitor, so the "upstream" would reach the
-			// monitor instead of the router (#57).
+			// An explicit host port keeps the upstream independent of the block layout
+			// (before #407 an auto extra landed on +6, QEMU's monitor on Windows).
 			extraPorts: [{ name: "exec-upstream", host: await freeTcpPort(), guest: 80, proto: "tcp" }],
 		});
 		expect(instance).toBeDefined();

@@ -2216,9 +2216,10 @@ Defaults map the first six offsets. `--no-winbox`, `--no-api-ssl`, and
 `excludePorts: ["…"]` skip individual mappings. `extraPorts:
 [{name,host,guest,proto}]` (CLI `--forward`) adds custom forwards. One with
 no host port is placed automatically: the first at +9, the rest in a **second
-whole block** the machine also takes, from its +0 (and a third after ten more).
+whole block** the machine also takes, at its +0..+5 and +9 (and a third after
+seven more). +6..+8 are left unused in every block.
 The extra blocks are recorded as `extraPortBases` in `machine.json` and freed by
-`remove`. An explicit host port on the machine's own +6..+8 is a `PORT_CONFLICT`.
+`remove`. An explicit host port on +6..+8 of any of the machine's blocks is a `PORT_CONFLICT`.
 If an extra mapping reuses a built-in service name such as `winbox`, it
 pins/replaces that service's host port rather than creating a second
 `ports.winbox` entry.

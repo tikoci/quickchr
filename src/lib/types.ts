@@ -359,7 +359,7 @@ export const DEFAULT_PORT_BASE = 8810;
 export const IPC_BLOCK_OFFSETS = { monitor: 6, serial: 7, qga: 8 } as const;
 
 /** Where the first auto-placed extra forward goes. Later ones fill a second whole block
- *  (and a third, …) from its +0. */
+ *  (and a third, …) at its +0..+5 and +9 (`EXTRA_BLOCK_OFFSETS`). */
 export const FIRST_EXTRA_OFFSET = 9;
 
 /** QEMU user-mode (SLIRP) gateway — the host's address as seen from inside a guest.

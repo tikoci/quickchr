@@ -174,7 +174,7 @@ describe("findAvailablePortBlocks", () => {
 			probed.add(port);
 			return true;
 		};
-		await findAvailablePortBlocks({ extraPorts: [auto("a")], isFree: spy });
+		await findAvailablePortBlocks({ extraPorts: [auto("a")], isFree: spy, ipcOverTcp: false });
 		expect([...probed].sort()).toEqual([8810, 8811, 8812, 8813, 8814, 8815, 8819]);
 	});
 
@@ -184,10 +184,54 @@ describe("findAvailablePortBlocks", () => {
 		expect(extraPortBases).toEqual([8820]);
 	});
 
-	test("eleven auto extras need one extra block; twelve need two", async () => {
+	test("eight auto extras need one extra block; nine need two", async () => {
 		const autos = (n: number) => Array.from({ length: n }, (_, i) => auto(`x${i}`));
-		expect((await findAvailablePortBlocks({ extraPorts: autos(11), isFree: allFree })).extraPortBases).toEqual([8820]);
-		expect((await findAvailablePortBlocks({ extraPorts: autos(12), isFree: allFree })).extraPortBases).toEqual([8820, 8830]);
+		expect((await findAvailablePortBlocks({ extraPorts: autos(8), isFree: allFree })).extraPortBases).toEqual([8820]);
+		expect((await findAvailablePortBlocks({ extraPorts: autos(9), isFree: allFree })).extraPortBases).toEqual([8820, 8830]);
+	});
+
+	test("an extra block never hands out its +6..+8 either", () => {
+		const autos = Array.from({ length: 8 }, (_, i) => auto(`x${i}`));
+		const hosts = Object.values(buildPortMappings(8810, [], autos, [8820])).map((p) => p.host);
+		expect(hosts.slice(6)).toEqual([8819, 8820, 8821, 8822, 8823, 8824, 8825, 8829]);
+	});
+
+	test("an extra-block search re-probes nothing and spends no budget on blocks already probed", async () => {
+		// The first 20 blocks are busy at +0 — free for an extra block, which wants +0 too.
+		const candidates = [...candidatePortBases()];
+		const busy = candidates.slice(0, 20);
+		const calls = new Map<number, number>();
+		const probe = async (port: number) => {
+			calls.set(port, (calls.get(port) ?? 0) + 1);
+			return !busy.includes(port);
+		};
+		const { portBase, extraPortBases } = await findAvailablePortBlocks({ extraPorts: [auto("a"), auto("b")], isFree: probe });
+		expect(portBase).toBe(candidates[20] ?? -1);
+		expect(extraPortBases).toEqual([candidates[21] ?? -1]);
+		expect(Math.max(...calls.values())).toBe(1);
+	});
+
+	test("on Windows the primary probe covers QEMU's +6..+8 sockets", async () => {
+		expect((await findAvailablePortBlocks({ ipcOverTcp: true, isFree: probeWith([8817]) })).portBase).toBe(8820);
+		expect((await findAvailablePortBlocks({ ipcOverTcp: false, isFree: probeWith([8817]) })).portBase).toBe(8810);
+	});
+
+	test("a busy fixed TCP forward is named at once, not walked through the budget", async () => {
+		const fixed = { name: "app", host: 47999, guest: 80, proto: "tcp" as const };
+		let probes = 0;
+		const probe = async (port: number) => {
+			probes++;
+			return port !== 47999;
+		};
+		const err = await findAvailablePortBlocks({ extraPorts: [fixed], isFree: probe }).catch((e) => e);
+		expect((err as QuickCHRError).code).toBe("PORT_CONFLICT");
+		expect((err as QuickCHRError).message).toContain('"app" host=47999');
+		expect(probes).toBe(1);
+	});
+
+	test("an explicit portBase skips the fixed-forward check, as before", async () => {
+		const fixed = { name: "app", host: 47999, guest: 80, proto: "tcp" as const };
+		expect((await findAvailablePortBlocks({ portBase: 9000, extraPorts: [fixed], isFree: probeWith([47999]) })).portBase).toBe(9000);
 	});
 
 	test("explicit-host extras need no slot", async () => {
@@ -437,10 +481,12 @@ describe("validateExplicitExtraPorts", () => {
 		}
 	});
 
-	test("an explicit host on the own block's +6..+8 is refused on every OS (#407)", () => {
+	test("an explicit host on +6..+8 of any own block is refused on every OS (#407)", () => {
 		for (const host of [9206, 9207, 9208]) {
 			expect(() => validateExplicitExtraPorts([{ name: "x", host, guest: 1, proto: "tcp" }], 9200)).toThrow(/reserved for QEMU/);
 		}
+		const extras = [auto("a"), auto("b"), { name: "x", host: 9306, guest: 1, proto: "tcp" as const }];
+		expect(() => validateExplicitExtraPorts(extras, 9200, [], [], undefined, [9300])).toThrow(/port block 9300, reserved/);
 	});
 
 	test("an explicit host on an auto extra's slot is refused", () => {

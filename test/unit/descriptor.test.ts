@@ -525,9 +525,9 @@ describe("receive slots — Codex re-review fixes (#303)", () => {
 describe("receive slots — final Codex review fixes (#303)", () => {
 	test("an explicit portBase's auto extras get their own block, clear of the next machine's (#407)", async () => {
 		writeMachine(baseState("other", { status: "stopped", pid: undefined, portBase: 41110, ports: {} }));
-		// Eleven auto extras: one at +9, ten in a second block. Before #407 they ran on
-		// from +6 into 41110–41116, the other machine's block.
-		const extraPorts = Array.from({ length: 11 }, (_, i) => ({ name: `x${i}`, host: 0, guest: 1000 + i, proto: "tcp" as const }));
+		// Eight auto extras: one at +9, seven in a second block. Before #407 they ran on
+		// from +6 into 41110–41113, the other machine's block.
+		const extraPorts = Array.from({ length: 8 }, (_, i) => ({ name: `x${i}`, host: 0, guest: 1000 + i, proto: "tcp" as const }));
 		const chr = await QuickCHR.start({ name: "fresh", version: "7.22.1", arch: "x86", dryRun: true, portBase: 41100, extraPorts });
 		const [extraBase = 0] = chr.state.extraPortBases ?? [];
 		expect(chr.state.extraPortBases).toHaveLength(1);
