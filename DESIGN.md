@@ -1468,6 +1468,7 @@ Explicitly rejected, with rationale, so they aren't re-proposed:
 - **Splitting `machine.json` into config and runtime state** (#58, declined 2026-12-04) — it stays one record. The TikTOML inventory format it waited on was declined (centrs#137), and shared tikoci config/state directories are tikoci-home's job (#295). Status refreshes already patch only `status`/`pid` under the machine lock (`markMachineStopped()`). Revisit only if a real orphaned-machine bug traces back to hand edits.
 - **Netinstall workflow** (#396, declined 2026-12-04) — running netinstall into a blank VM works (`test/lab/pxe-netinstall/REPORT.md`), but the lab's installs came up as x86/arm64 RouterOS (board name `x86`/`arm64`, 24-hour demo license), not CHR, and it needs a non-virtio disk at runtime, which doesn't fit quickchr's machine model. The lab scripts stay as the recipe. `--allow-pxe` (#327) is unrelated and still planned.
 - **WHPX acceleration on Windows** (#399, declined 2026-12-04) — not testable on hosted CI, and no local or extra-runner Windows testing is committed. See *Platform Support*.
+- **A full QEMU argv preview** (#216, declined 2026-12-04) — `--dry-run` prints the resolved start options as JSON, and that is the contract (MANUAL). The final argv needs version resolution (network), the image and QEMU/firmware, while dry-run deliberately works offline without them. A placeholder argv would be worse than the JSON.
 
 ### Document Maintenance
 
