@@ -2730,7 +2730,7 @@ centrs retrieve --quickchr lab6 /system/resource --via native-api --no-validate
   `rollback`/`service-forward`/`file-transfer`/`device-mode`/`trial-license`,
   `version-matrix` (parallel matrix), `mndp`/`udp-gateway` (networking). Coverage
   map: `examples/COVERAGE.md`; convention: `.github/instructions/examples.instructions.md`.
-- **`routeros-quickchr` skill** (in
+- **`routeros-tikoci-quickchr` skill** (in
   [tikoci/routeros-skills](https://github.com/tikoci/routeros-skills)) —
   agent-facing guide to grounding RouterOS against a real router with quickchr
   (the apply→read-back loop, networking recipes, harness patterns).

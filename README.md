@@ -64,17 +64,17 @@ Each release is published to npm `next` first; the unqualified install above use
 ```bash
 bun install -g @tikoci/quickchr@next
 bun add @tikoci/quickchr@next
-bun add @tikoci/quickchr@0.7.0      # pin an exact candidate
+bun add @tikoci/quickchr@0.8.0      # pin an exact candidate
 quickchr --version
 ```
 
 See the [changelog](./CHANGELOG.md) for each release, and its **Breaking** section
-before upgrading across a minor version (for example 0.6.x to 0.7.0).
+before upgrading across a minor version (for example 0.7.x to 0.8.0).
 
 ### CLI Usage
 
 The easiest way to start is the interactive wizard — it walks through
-every option and starts the CHR for you. It requires `qemu-img` and reports
+the common options and starts the CHR for you. It requires `qemu-img` and reports
 a missing tool before prompting or downloading:
 
 ```bash
@@ -87,7 +87,7 @@ Or run `quickchr` with no arguments on a TTY to get the same wizard
 automatically. See [MANUAL.md §3 setup](./MANUAL.md#setup) for a
 step-by-step breakdown of every wizard prompt.
 
-All wizard options are also available as flags for scripting:
+Every wizard option, and more, is available as a flag for scripting:
 
 ```bash
 # Create a machine without starting it
@@ -141,12 +141,17 @@ quickchr snapshot my-chr save before-upgrade
 quickchr snapshot my-chr load before-upgrade
 quickchr snapshot my-chr delete before-upgrade
 
-# Apply or renew a trial license
-quickchr license my-chr
+# Apply or renew a trial license (`quickchr license` is deprecated)
+quickchr set my-chr --license
+
+# Query the QEMU Guest Agent (x86 guests under KVM only — not the arm64 my-chr above)
+quickchr qga my-x86-chr info
 
 # Network discovery and virtual socket management
 quickchr networks
+quickchr networks interfaces
 quickchr networks sockets
+quickchr networks status     # macOS: managed host network services
 
 # Set up shell completions (bash/zsh/fish)
 quickchr completions
@@ -178,6 +183,36 @@ shutdown request, use `quickchr shutdown <name> [--timeout <seconds>]` (default
 10 seconds, or `QUICKCHR_SHUTDOWN_TIMEOUT`). It waits for QEMU to exit and clearly
 reports a forced power cut if the guest does not stop within the grace budget.
 
+### Lab Controls
+
+For failure testing, a running machine can be paused, power-cycled, or have
+its NICs cut or degraded without restarting QEMU. Using two machines joined by a
+named socket, with packet capture on r1's link:
+
+```bash
+quickchr networks sockets create lab-link
+quickchr start --name r1 --add-network user --add-network socket::lab-link,capture=off
+quickchr start --name r2 --add-network user --add-network socket::lab-link
+
+quickchr pause r1                       # hold the guest in place; NICs keep carrier (a hung box)
+quickchr continue r1                    # resume it (also resumes a `start --frozen` machine)
+quickchr reset r1                       # in-place power cycle: same QEMU, RouterOS cold-boots
+
+quickchr set r1 --link ether2=down      # this end only: r2 keeps carrier (a silent member)
+quickchr set r2 --link ether2=down      # ...both ends down is a cable pull
+quickchr set r1 --link ether2=up
+quickchr set r2 --link ether2=up
+quickchr set r1 --fault ether2=egress   # drop what r1 sends; carrier stays up; `none` clears
+quickchr set r1 --capture ether2=on     # only on a NIC created with `,capture=on|off`
+```
+
+`etherN` is the NIC's position: `ether1` is the first `--add-network`. The library
+has the same controls: `chr.pause()`, `chr.continue()`, `chr.reset()`,
+`chr.link()`, `chr.fault()`, `chr.capture()`. [`examples/mlag/`](./examples/mlag/)
+drives pause/continue, reset (`--two-pair`), link and fault, and captures every
+cable from boot. See [MANUAL.md §3](./MANUAL.md#3-cli-command-reference) and §7 for
+the exact semantics.
+
 ### Create / Start Options
 
 | Flag | Description | Default |
@@ -187,32 +222,39 @@ reports a forced power cut if the guest does not stop within the grace budget.
 | `--arch <arch>` | arm64, x86, or auto | Host native |
 | `--name <name>` | Instance name | Auto-generated |
 | `--cpu <n>` | vCPU count | 1 |
-| `--mem <mb>` | Memory in MB | 512 |
+| `--mem <mb>` | Memory in MB | 512 (1024 when emulating another arch) |
 | `--boot-disk-format <f>` | Boot disk format: qcow2\|raw | qcow2 |
 | `--boot-size <size>` | Resize boot disk (e.g., 512M, 2G). Requires `qemu-img`. | |
 | `--add-disk <size>` | Attach an extra blank qcow2 disk. Repeatable. Requires `qemu-img`. | |
 | `--forward <spec>` | Add or pin a QEMU SLiRP hostfwd mapping. Repeatable. | |
+| `--receive <spec>` | Reserve a guest→host receive port (see [Receive Ports](#receive-ports-guest--host)). Repeatable. | |
 | `--no-wait` | Return once QEMU is running; readiness is up to the caller. Not with provisioning flags or `--fg` | |
+| `--frozen` | Boot held at reset with a gdbstub; resume with `quickchr continue`. Not with provisioning flags, `--fg` or `--all` | |
 | `--fg` / `--foreground` | Run in foreground — serial console on stdio | |
 | `--bg` / `--background` | **Deprecated, does nothing** — background is already the default. Warns; use `--no-wait` to return early | |
 | `--add-package <pkg>` | Extra package to install (repeatable) | |
 | `--install-all-packages` | Install all packages from `all_packages.zip` | |
 | `--add-user <user:pass>` | Create a user after boot | |
+| `--add-user-password-file <path>` | Read the `--add-user` password from a file (then pass `--add-user <name>`) | |
 | `--disable-admin` | Disable the default admin account | |
 | `--secure-login` | Create a managed login; use `--disable-admin` to disable admin | |
 | `--no-secure-login` | Keep admin with no password (skip managed account creation) | |
-| `--add-network <spec>` | Add a network NIC (repeatable). Specs: `user`, `shared`, `bridged:<iface>`, `socket::<name>`, `tap:<iface>`. Default: single user NIC. | |
-| `--no-network` | Start with no NICs (headless) | |
+| `--no-identity` | Leave `/system/identity` alone (provisioning otherwise sets it to the machine name) | |
+| `--add-network <spec>` | Add a network NIC (repeatable). Specs: `user`, `shared`, `bridged:<iface>`, `socket::<name>`, `tap:<iface>`, plus NIC options after a comma (see [Multi-NIC Networking](#multi-nic-networking)). Default: single user NIC. Without a `user` NIC, `start` needs `--no-wait` | |
+| `--no-network` | Start with no NICs (headless); `start` needs `--no-wait` | |
 | `--no-winbox` | Exclude WinBox port mapping | |
 | `--no-api-ssl` | Exclude API-SSL port mapping | |
 | `--license-level <l>` | Apply trial license: p1, p10, p-unlimited (`unlimited` is accepted) | |
 | `--license-account <a>` | MikroTik account email | env `MIKROTIK_WEB_ACCOUNT` |
 | `--license-password <p>` | MikroTik account password | env `MIKROTIK_WEB_PASSWORD` |
+| `--license-account-file <path>` / `--license-password-file <path>` | Read the account or password from a file (`start` only) | env `MIKROTIK_WEB_ACCOUNT_FILE` / `MIKROTIK_WEB_PASSWORD_FILE` |
 | `--device-mode <m>` | Configure device-mode: rose\|advanced\|basic\|home\|auto\|skip | |
 | `--device-mode-enable <f>` | Set one or more device-mode flags to yes | |
 | `--device-mode-disable <f>` | Set one or more device-mode flags to no | |
 | `--no-device-mode` | Skip device-mode provisioning entirely | |
 | `--port-base <port>` | Starting port number | Auto (9100+) |
+| `--accel <mode>` | Force the QEMU accelerator: auto\|tcg\|hvf\|kvm | auto |
+| `--qemu-arg <arg>` | Extra QEMU argv element, appended verbatim (repeatable). Use `--qemu-arg=<arg>` for values starting with `--` | |
 | `--timeout-extra <s>` | Add extra seconds to the auto-computed boot timeout | |
 | `--dry-run` | Print what would run without executing | |
 
@@ -278,16 +320,21 @@ quickchr networks create shared
 quickchr start --name router1 --add-network user --add-network shared
 quickchr start --name router2 --add-network user --add-network shared
 
-# Named virtual socket (L2 link between two CHRs; either may start first)
+# Named virtual socket (L2 link between two CHRs; either may start first).
+# Keep a user NIC first: start waits for boot through its port forwards
 quickchr networks sockets create lab-switch
-quickchr start --name r1 --add-network socket::lab-switch
-quickchr start --name r2 --add-network socket::lab-switch
+quickchr start --name r1 --add-network user --add-network socket::lab-switch
+quickchr start --name r2 --add-network user --add-network socket::lab-switch
 
 # More than two machines on one segment needs UDP multicast, which does not work
 # on macOS or where UDP is blocked — and fails silently when it does not
 quickchr networks sockets create lab-segment --mode mcast
 
-# Bridge to a physical interface
+# NIC options after a comma: link speed/duplex (e.g. for LACP members), packet capture
+quickchr start --name sw1 --add-network user --add-network socket::bond-a,speed=10000,duplex=full
+quickchr start --name sw2 --add-network user --add-network socket::bond-a,capture=on   # pcap per start in <machine dir>/captures
+
+# Bridge to a physical interface (macOS: run `quickchr networks create bridged:en0` once first)
 quickchr start --name gw --add-network user --add-network bridged:en0
 ```
 
@@ -310,7 +357,7 @@ Each instance gets a block of 10 ports. With the default base of 9100, the first
 | +3 | RouterOS API | 9103 |
 | +4 | RouterOS API-SSL | 9104 |
 | +5 | WinBox | 9105 |
-| +6–+9 | Reserved (spare) | 9106–9109 |
+| +6–+9 | Reserved (spare; on Windows +6–+8 carry the QEMU monitor, serial console and QGA) | 9106–9109 |
 
 The second instance gets 9110–9119, and so on.
 
@@ -461,7 +508,7 @@ let chr: Awaited<ReturnType<typeof QuickCHR.start>>;
 test("boot CHR and check version", async () => {
   chr = await QuickCHR.start({ channel: "stable" });
 
-  const resource = await chr.rest("/system/resource");
+  const resource = (await chr.rest("/system/resource")) as Record<string, string>;
   expect(resource["board-name"]).toContain("CHR");
 }, 120_000);
 
@@ -476,6 +523,7 @@ afterAll(async () => {
 |----------|-------------|
 | `MIKROTIK_WEB_ACCOUNT` | MikroTik.com account email (for license renewal) |
 | `MIKROTIK_WEB_PASSWORD` | MikroTik.com password (for license renewal) |
+| `MIKROTIK_WEB_ACCOUNT_FILE`, `MIKROTIK_WEB_PASSWORD_FILE` | Paths to files holding the account or password (Docker/CI secret mounts). Setting both a variable and its `_FILE` form is an error |
 | `QUICKCHR_DEFAULT_CHANNEL`, `QUICKCHR_DEFAULT_ARCH`, `QUICKCHR_ACCEL`, `QUICKCHR_CACHE_MAX_SIZE`, `QUICKCHR_STORAGE_RESERVE`, `QUICKCHR_TIMEOUT_EXTRA`, `QUICKCHR_SECURE_LOGIN` | Env-tier overrides for the 7 `quickchr settings` keys — see [MANUAL.md §3 `settings`](./MANUAL.md#3-cli-command-reference) |
 | `QUICKCHR_INTEGRATION` | Set to `1` to run integration tests |
 | `QUICKCHR_TEST_TARGET` | Integration tests only: RouterOS channel (`stable`/`long-term`/`testing`/`development`) or pinned version (e.g. `7.22.1`) to boot. Empty = `stable`. The Integration workflow resolves each `routeros-target` once, then sets this to that exact pin across platforms |
@@ -491,15 +539,16 @@ The full list (including `QUICKCHR_DATA_DIR`, `QUICKCHR_NO_PROMPT`, `QUICKCHR_DE
 - **[examples/](./examples/)** — runnable scripts (`bun run`): `quickstart/`
   (boot + query), `grounding/` (apply config → read back — the one `bun:test`),
   `dude/` (install a package), `harness/` (drive an external tool), `rollback/`,
-  `service-forward/`, `file-transfer/`, `device-mode/`, plus `mndp`/`udp-gateway`/
-  `version-matrix`. See [examples/COVERAGE.md](./examples/COVERAGE.md).
+  `service-forward/`, `file-transfer/`, `device-mode/`, `trial-license/`, plus
+  `mndp`/`udp-gateway`/`version-matrix`, and the multi-router labs `mlag/` (MLAG
+  pair + LACP bonds, failure drills) and `cmr/` (OSPF + CMR controller). See [examples/COVERAGE.md](./examples/COVERAGE.md).
 - **[docs/networking-recipes.md](./docs/networking-recipes.md)** — which
   networking mechanism for which traffic shape.
 - **[DESIGN.md](./DESIGN.md)** — architecture, layers, design principles.
 - **[CONTRIBUTING.md](./CONTRIBUTING.md)** — dev setup and `bun run check`.
 - **[CHANGELOG.md](./CHANGELOG.md)** — release history.
 
-**Using quickchr with an AI agent?** The **`routeros-quickchr`** skill (in
+**Using quickchr with an AI agent?** The **`routeros-tikoci-quickchr`** skill (in
 [tikoci/routeros-skills](https://github.com/tikoci/routeros-skills)) teaches
 agents the grounding workflow — boot a CHR, apply config, read it back — plus
 the networking recipes and harness patterns.
