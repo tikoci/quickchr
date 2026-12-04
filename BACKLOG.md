@@ -67,7 +67,7 @@ an agent hitting the symptom should fetch the issue before concluding anything:
   "Operating rules for CI failure work". The issue keeps the evidence trail (B1–B14).
 - **Decisions owed** — the [needs-decision](https://github.com/tikoci/quickchr/labels/needs-decision)
   label is the live list (direction is the maintainer's; rationale lands in [DESIGN.md](./DESIGN.md)).
-  The port-contract decisions were made on 2026-12-04: new ranges ([#56](https://github.com/tikoci/quickchr/issues/56))
+  The port-contract decisions are settled: new ranges ([#56](https://github.com/tikoci/quickchr/issues/56))
   and +6..+8 reserved on every OS ([#57](https://github.com/tikoci/quickchr/issues/57)), both implemented by
   [#407](https://github.com/tikoci/quickchr/issues/407). The `machine.json` split
   ([#58](https://github.com/tikoci/quickchr/issues/58)) was declined.
