@@ -35,6 +35,12 @@ Every issue states a **Done-when** so the finish line is explicit. Label each wi
   recurrence, an environment we don't have, upstream or house work). The latest comment says
   what it waits on; remove the label when that arrives.
 
+**No long-lived umbrellas.** A checklist issue may group related items briefly, but each item
+becomes its own issue once it's picked up or grows past a line. A research issue closes when its
+report lands. Close the umbrella once every item has a home: an issue, a lab report's open list,
+or a DESIGN.md "Out of Scope" line. Its closing comment records where each item went. A
+"wishlist" item with no finish line is dropped, not carried.
+
 Open a Pull Request against a filed issue for review (PRs are wired to automated review).
 
 ## Pull Requests & Merging

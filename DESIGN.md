@@ -237,9 +237,11 @@ See MANUAL.md's CLI reference and environment-variables sections for the full su
 | macOS arm64 (Rosetta)  | TCG     | TCG¹     | Apple Silicon, bun reports x86_64 |
 | Linux x86_64           | KVM     | TCG       | KVM requires `/dev/kvm` writable |
 | Linux aarch64          | TCG     | KVM       | x86 TCG on arm64 Linux |
-| Windows x86_64         | TCG     | TCG       | HVF/KVM not available |
+| Windows x86_64         | TCG     | TCG       | TCG only; no WHPX path² |
 
 ¹ arm64 CHR is forced to **TCG on every Apple Silicon generation**: the image's required userspace is 32-bit ARM and Apple CPUs implement no AArch32, so an HVF guest panics at init (see Design Decisions #10). x86 CHR also uses TCG because HVF cannot virtualize x86 on an arm64 host. Override with `--accel hvf` to test a future AArch64-only image.
+
+² **Windows is TCG-only by decision** (2026-12-04, #399). quickchr has no `whpx` accelerator. GitHub-hosted Windows runners don't expose WHPX, so it couldn't be tested in CI, and the project doesn't commit to testing Windows on local machines or extra runners. Revisit only if hosted runners gain WHPX.
 
 **Acceleration detection** (`detectAccel`):
 - An explicit override (`--accel` flag > `QUICKCHR_ACCEL` env > `accel` in `quickchr.env`) short-circuits detection entirely; `auto` (the default) runs the checks below.
@@ -648,7 +650,7 @@ the guest→host direction. `expandForwardSpec` is the range-aware entry point;
 
 ### Platform Priority
 
-macOS → Linux → Windows. Mac and Linux share most code paths with minor `#ifdef`-style branches. Windows is tracked but lower priority — larger RouterOS admin audience there, but fewer recipes and harder to test. Windows CI runner planned after the existing macOS/Linux matrix is stable.
+macOS → Linux → Windows. Mac and Linux share most code paths with minor `#ifdef`-style branches. Windows is tracked but lower priority — larger RouterOS admin audience there, but fewer recipes and harder to test. Windows coverage is hosted `windows-latest` CI under TCG. There's no commitment to local Windows testing or self-hosted/extra Windows runners (2026-12-04).
 
 ### CLI Design
 
@@ -1463,6 +1465,8 @@ Explicitly rejected, with rationale, so they aren't re-proposed:
 - **`--no-ansi` flag** — ANSI is fine in text output (`grep`/`jq` cope); the real discipline (separate presentation from content) belongs in a centralized error-message surface instead.
 - **`machine.json` → YAML** — staying JSON (pretty-printed) for `jq` users; YAML adds complexity without a matching benefit.
 - **Separate multi-version/arch matrix runner** — the CI matrix + `examples/version-matrix` cover it.
+- **Netinstall workflow** (#396, declined 2026-12-04) — running netinstall into a blank VM works (`test/lab/pxe-netinstall/REPORT.md`), but the lab's installs came up as x86/arm64 RouterOS (board name `x86`/`arm64`, 24-hour demo license), not CHR, and it needs a non-virtio disk at runtime, which doesn't fit quickchr's machine model. The lab scripts stay as the recipe. `--allow-pxe` (#327) is unrelated and still planned.
+- **WHPX acceleration on Windows** (#399, declined 2026-12-04) — not testable on hosted CI, and no local or extra-runner Windows testing is committed. See *Platform Support*.
 
 ### Document Maintenance
 

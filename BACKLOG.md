@@ -62,6 +62,9 @@ an agent hitting the symptom should fetch the issue before concluding anything:
   [platform:windows](https://github.com/tikoci/quickchr/labels/platform%3Awindows) label.
   [#40](https://github.com/tikoci/quickchr/issues/40), the old umbrella (closed), says
   where each of its items went.
+- **[#110](https://github.com/tikoci/quickchr/issues/110) — CI reliability program** (closed).
+  Code and CI docs cite "#110 rule N". The rules themselves are in `ci.instructions.md`,
+  "Operating rules for CI failure work". The issue keeps the evidence trail (B1–B14).
 - **Decisions owed** (direction is the maintainer's; rationale in
   [DESIGN.md](./DESIGN.md)): [#56](https://github.com/tikoci/quickchr/issues/56)
   port-base randomness · [#57](https://github.com/tikoci/quickchr/issues/57) fixed
