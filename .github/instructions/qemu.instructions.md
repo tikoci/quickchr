@@ -166,9 +166,10 @@ docs do not say any of it.
   changes nothing. Refused at three points (#344): `createNamedSocket()` / `networks
   sockets create --mode mcast` and `add()` / a fresh `start()` (and the CLI's fresh
   `--dry-run`) with an mcast NIC throw `INVALID_NETWORK` before anything is written or
-  fetched; resolution at launch (an existing machine,
-  or a link made elsewhere) and qemu.ts's fallback netdev path throw `NETWORK_UNAVAILABLE`
-  before spawn, as for `dgram`. One host-OS seam, `mcastHostPlatform()` in
+  fetched (`add()` checks again after the channel lookup, in case a shared registry
+  changed meanwhile); resolution at launch of a machine already saved with an mcast NIC,
+  and qemu.ts's fallback netdev path, throw `NETWORK_UNAVAILABLE` before spawn, as for
+  `dgram`. One host-OS seam, `mcastHostPlatform()` in
   `socket-registry.ts`, which the unit preload pins to Linux.
 - **`mcast` works on Linux only.** Windows is refused (above); macOS starts and carries
   nothing (warned at create, cannot be detected).

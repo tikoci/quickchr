@@ -3469,6 +3469,10 @@ export class QuickCHR {
 		}
 		// Before QEMU checks and the image: a refusal shouldn't wait on a download (#338).
 		assertCaptureDirsOutside(resolveStartNetworks(opts.networks, opts.network), getDataDir());
+		// Again after the channel lookup (#344 review): a named link can become mcast in a
+		// shared registry while that lookup runs. The early check keeps the common refusal
+		// free of network I/O; this one closes the window before anything is written.
+		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);

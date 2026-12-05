@@ -685,7 +685,19 @@ export function listNamedSockets(): SocketEntry[] {
 	const dir = registryDirPath();
 	const found = new Map<string, SocketEntry>();
 	let files: string[] = [];
-	try { files = readdirSync(dir); } catch { /* no registry directory yet */ }
+	try {
+		files = readdirSync(dir);
+	} catch (e) {
+		// No directory yet is an empty registry. Anything else (a file named `networks`,
+		// no permission) is not, and must not list as "No named sockets."
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Cannot read the named socket registry ${dir}: ${(e as Error).message}`,
+				`Make ${dir} a readable directory (or remove it), then run the command again.`,
+			);
+		}
+	}
 	for (const file of files) {
 		if (!file.endsWith(".json")) continue;
 		const name = file.slice(0, -".json".length);

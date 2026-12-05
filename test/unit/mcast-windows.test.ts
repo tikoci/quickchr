@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertNoMcastOnWindows } from "../../src/lib/network.ts";
@@ -10,6 +10,7 @@ import {
 	_setMcastHostPlatform,
 	createNamedSocket,
 	getNamedSocket,
+	listNamedSockets,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError, type NetworkConfig } from "../../src/lib/types.ts";
 
@@ -143,6 +144,30 @@ describe("a refused machine request touches nothing", () => {
 		}
 	});
 
+	test("add() checks again after the channel lookup: a link that turns mcast meanwhile is refused", async () => {
+		// Another process sharing the data dir creates the link while add() resolves the
+		// channel. The early check saw no link; the second one must see it (#344 review).
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () => {
+			_setMcastHostPlatform("linux");
+			createNamedSocket("shared", { mode: "mcast" });
+			_setMcastHostPlatform("win32");
+			return new Response("7.25.2 1700000000\n");
+		}) as unknown as typeof fetch;
+		try {
+			const err = await QuickCHR.add({
+				name: "win-race",
+				networks: ["user", { type: "socket", name: "shared" }],
+			}).then(() => undefined, (e: unknown) => e);
+			expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+			expect((err as QuickCHRError).message).toContain('Named socket "shared"');
+			const machines = join(TEST_DIR, "machines");
+			expect(existsSync(machines) ? readdirSync(machines) : []).toEqual([]);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+	});
+
 	// A named link that doesn't exist yet is looked up before the raw mcast NIC is
 	// reached; the lookup must not create the registry directory (#344 review).
 	for (const call of ["add", "start"] as const) {
@@ -157,6 +182,20 @@ describe("a refused machine request touches nothing", () => {
 			expect(existsSync(join(TEST_DIR, "networks"))).toBe(false);
 		});
 	}
+});
+
+describe("registry reads don't create networks/", () => {
+	test("a missing directory lists as empty, and stays missing", () => {
+		expect(listNamedSockets()).toEqual([]);
+		expect(existsSync(join(TEST_DIR, "networks"))).toBe(false);
+	});
+
+	test("a file where the directory should be is STATE_ERROR, not an empty registry", () => {
+		writeFileSync(join(TEST_DIR, "networks"), "");
+		const err = caught(() => listNamedSockets());
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("named socket registry");
+	});
 });
 
 describe("QEMU's fallback netdev path on Windows", () => {
