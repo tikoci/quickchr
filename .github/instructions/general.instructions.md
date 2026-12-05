@@ -66,6 +66,14 @@ and flag arity for free; it has to opt into the other two.
 `machine.json`; `doctor` names `quickchr remove <name>`. Resource names
 (`src/lib/names.ts`) are validated before any write, since they become path segments.
 
+**Names are case-insensitive on every OS (#417).** A user-supplied machine name goes
+through `resolveMachineName()` (`state.ts`), and a link name through `resolveSocketName()`
+(`socket-registry.ts`), before it is compared, looked up or turned into a path. Never
+compare a user-supplied name with `===` or `includes()` against names on disk. Public
+entry points resolve once at the top (`start`, `add`, `get`, `removeOrphan`, each exported
+registry call), so the rest of the code sees the on-disk spelling (`state.name`, the
+registry file name).
+
 ## Process Liveness
 
 Ask "is this pid alive?" only through `pidLiveness()` (`src/lib/pid.ts`): `alive`,

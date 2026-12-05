@@ -9,7 +9,7 @@ import { absoluteEnvPath, isFullyQualifiedPath, userHomeDir } from "./paths.ts";
 import type { MachineState, } from "./types.ts";
 import { QuickCHRError } from "./types.ts";
 import { networkModeToConfigs } from "./network.ts";
-import { assertPathSafeName, isPathSafeName } from "./names.ts";
+import { assertPathSafeName, canonicalName, isPathSafeName } from "./names.ts";
 import { pidLiveness } from "./pid.ts";
 import { renameWithRetry } from "./rename.ts";
 import { deleteInstanceCredentials, getInstanceCredentials, isStoredUser, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
@@ -388,6 +388,23 @@ export function listMachineNames(): string[] {
 	return readdirSync(dir, { withFileTypes: true })
 		.filter((e) => e.isDirectory())
 		.map((e) => e.name);
+}
+
+/** The on-disk spelling of the machine called `name`, ignoring case (#417): `lab` finds a
+ *  saved `Lab` on every OS. `name` as given when no machine matches. Throws `STATE_ERROR`
+ *  when two machine directories differ only in case and neither is spelled exactly `name`
+ *  (see {@link canonicalName}). Every public entry point that takes a machine name resolves
+ *  it here first, so the rest of quickchr sees one spelling. */
+export function resolveMachineName(name: string): string {
+	let names: string[];
+	try {
+		names = listMachineNames();
+	} catch {
+		// No permission to list the machines directory (search-only): the exact spelling
+		// still opens, as it did before names were resolved.
+		return name;
+	}
+	return canonicalName(name, names, "machine");
 }
 
 /** True when `name` has a machine directory but no readable `machine.json` — a create

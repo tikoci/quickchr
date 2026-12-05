@@ -30,6 +30,8 @@ import {
 } from "./types.ts";
 import {
 	getNamedSocket,
+	resolveSocketName,
+	sameSocketLink,
 	getSocketSlot,
 	MCAST_WINDOWS_REASON,
 	mcastHostPlatform,
@@ -609,6 +611,9 @@ function describeValue(value: unknown): string {
 function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
 	if (typeof a === "string" || typeof b === "string") return a === b;
 	if (a.type !== b.type) return false;
+	// A named link's name is case-insensitive (#417): `socket::Sw` and `socket::sw` are one
+	// link, unless the registry holds two legacy links spelled that way.
+	if (a.type === "socket" && b.type === "socket") return typeof a.name === "string" && typeof b.name === "string" && sameSocketLink(a.name, b.name);
 	const fields = Object.hasOwn(TRANSPORT_FIELDS, a.type) ? TRANSPORT_FIELDS[a.type] : [];
 	return fields.every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
 }
@@ -1302,7 +1307,11 @@ function resolveSocketNamed(
 	name: string,
 	ctx: ResolutionContext,
 ): ResolvedNetwork {
-	const entry = getNamedSocket(name);
+	// The registry's spelling (#417): machines on `socket::LAB` and `socket::lab` share one
+	// link, so the endpoint paths below must come from the link, not from this machine's
+	// spelling of it.
+	const link = resolveSocketName(name);
+	const entry = getNamedSocket(link);
 	if (!entry) {
 		throw new QuickCHRError(
 			"NETWORK_UNAVAILABLE",
@@ -1350,8 +1359,8 @@ function resolveSocketNamed(
 				`Upgrade QEMU, or recreate the socket with 'quickchr networks sockets create ${name} --mode listen-connect'.`,
 			);
 		}
-		const local = socketEndpointPath(name, slot);
-		const remote = socketEndpointPath(name, slot === 0 ? 1 : 0);
+		const local = socketEndpointPath(link, slot);
+		const remote = socketEndpointPath(link, slot === 0 ? 1 : 0);
 		return {
 			qemuNetdevArgs: [
 				"-netdev",
@@ -1375,7 +1384,7 @@ function resolveSocketNamed(
 			...deviceArgs(config),
 		],
 		...(streamListener
-			? { streamListen: { link: name, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
+			? { streamListen: { link, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
 			: {}),
 	};
 }

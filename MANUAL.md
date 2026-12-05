@@ -1030,6 +1030,13 @@ stray arguments.
 and `-`, must start with a letter or digit, and are capped at 64 characters. Both
 become a directory or file name under the data dir (§8).
 
+Names are **case-insensitive** on every OS (#417). `quickchr start lab` starts a saved
+`Lab`, `socket::LAB` joins a link created as `lab`, and creating `lab` next to an
+existing `Lab` is refused (`MACHINE_EXISTS`, or `STATE_ERROR` for a named socket). The
+saved spelling is what `list` and the library show. On Linux, two names that differ only
+in case may still exist from before 0.9. Each is then reached only by its exact
+spelling, any other spelling is `STATE_ERROR`, and `quickchr doctor` names them.
+
 **Tips.** quickchr prints an occasional one-line `tip:` on **stderr** pointing at a
 better-suited command or tool. They never go to stdout, so piping `--json` output is
 unaffected. `QUICKCHR_NO_TIPS=1` turns them off.
