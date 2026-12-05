@@ -30,6 +30,7 @@ import {
 } from "./types.ts";
 import {
 	getNamedSocket,
+	resolveSocketName,
 	getSocketSlot,
 	MCAST_WINDOWS_REASON,
 	mcastHostPlatform,
@@ -1302,7 +1303,11 @@ function resolveSocketNamed(
 	name: string,
 	ctx: ResolutionContext,
 ): ResolvedNetwork {
-	const entry = getNamedSocket(name);
+	// The registry's spelling (#417): machines on `socket::LAB` and `socket::lab` share one
+	// link, so the endpoint paths below must come from the link, not from this machine's
+	// spelling of it.
+	const link = resolveSocketName(name);
+	const entry = getNamedSocket(link);
 	if (!entry) {
 		throw new QuickCHRError(
 			"NETWORK_UNAVAILABLE",
@@ -1350,8 +1355,8 @@ function resolveSocketNamed(
 				`Upgrade QEMU, or recreate the socket with 'quickchr networks sockets create ${name} --mode listen-connect'.`,
 			);
 		}
-		const local = socketEndpointPath(name, slot);
-		const remote = socketEndpointPath(name, slot === 0 ? 1 : 0);
+		const local = socketEndpointPath(link, slot);
+		const remote = socketEndpointPath(link, slot === 0 ? 1 : 0);
 		return {
 			qemuNetdevArgs: [
 				"-netdev",
@@ -1375,7 +1380,7 @@ function resolveSocketNamed(
 			...deviceArgs(config),
 		],
 		...(streamListener
-			? { streamListen: { link: name, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
+			? { streamListen: { link, port: entry.port, reportsListening: qemuAtLeast(ctx.qemuVersion ?? "0", 9, 0) } }
 			: {}),
 	};
 }

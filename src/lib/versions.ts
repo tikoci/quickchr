@@ -372,8 +372,10 @@ export function generateMachineName(
 	existingNames: string[],
 ): string {
 	const base = `${version}-${arch}`;
+	// Case-insensitive, like every name (#417): a saved `7.22-X86-1` takes the slot too.
+	const taken = new Set(existingNames.map((name) => name.toLowerCase()));
 	let n = 1;
-	while (existingNames.includes(`${base}-${n}`)) {
+	while (taken.has(`${base}-${n}`.toLowerCase())) {
 		n++;
 	}
 	return `${base}-${n}`;

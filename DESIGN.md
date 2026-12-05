@@ -1307,6 +1307,44 @@ port of a link still in use, so the next `mcast` link got the same group and por
 review). Across processes, `portsInUse()` still can't learn the port of an unparseable file;
 that predates #418.
 
+### Names are case-insensitive on every OS (#417, decided 2026-12-05)
+
+The default filesystems on macOS (APFS) and Windows fold case, so `Lab` and `lab`
+open one machine directory or one registry file. quickchr compared names by exact
+spelling, and that kept producing bugs seen only on those hosts. `start lab` with a saved
+`Lab` took the new-machine path and ran its checks (boot-wait reachability, capture dirs,
+Windows' mcast refusal) against a machine that already existed. `add lab` created into
+Lab's own directory. Sites were patched one at a time (`sameMachineDir()`,
+`recordNamesFile()`).
+
+**Decision: one rule everywhere, rather than following the filesystem.** Following the
+filesystem would make behaviour differ by host, and Linux CI could never catch the
+macOS/Windows cases. The cost is that Linux users lose names that differ only in case.
+
+- `canonicalName(name, existing, kind)` (`names.ts`) is the one resolver. An exact match
+  wins. Otherwise the single entry that matches ignoring case is returned. Two or more such
+  entries with no exact match is `STATE_ERROR` naming them. No match returns the name as
+  given (it is new). Letting an exact spelling win is what keeps two legacy Linux names
+  that differ only in case reachable, including by the `remove` that clears one of them.
+- `resolveMachineName()` (`state.ts`, from the directory listing) and `resolveSocketName()`
+  (`socket-registry.ts`, from the registry's `*.json` files, plus this process's Windows
+  own writes) feed it. Every public entry point resolves once at the top: `start`, `add`,
+  `get`, `removeOrphan`, and each exported registry call. After that, the code sees only
+  the on-disk spelling. Named-socket endpoint paths use the link's spelling, so machines
+  on `socket::LAB` and `socket::lab` share one pair of ends.
+- Creation refuses a name that differs only in case from an existing one: `add` with
+  `MACHINE_EXISTS` before any I/O, `createNamedSocket()` with `STATE_ERROR`. Generated
+  machine names skip a slot taken in another case.
+- `doctor` warns, under "Names that differ only in case", about machines or links that
+  differ only in case. Only a case-sensitive filesystem can hold them.
+
+Not covered: two processes creating `Lab` and `lab` at the same moment on a case-sensitive
+filesystem. Each resolves to its own new name, and the per-name locks don't serialize them.
+The result is two entries that differ only in case, which `doctor` reports. Registry
+members are machine names recorded by `start` (`state.name`), so they already carry the
+saved spelling. Member matching on removal still goes by directory identity
+(`sameMachineDir()`, #351).
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in

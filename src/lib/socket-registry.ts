@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
-import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, canonicalName, caseCollisions, isPathSafeName } from "./names.ts";
 
 /** Transport a named socket uses to carry guest frames.
  *
@@ -339,6 +339,42 @@ function withRegistryLock<T>(fn: () => T): T {
 	return withEntryLock(REGISTRY_LOCK_NAME, fn);
 }
 
+/** The on-disk spelling of the link called `name`, ignoring case (#417): `socket::LAB`
+ *  finds `lab.json` on every OS, as machine names do (`resolveMachineName()`). `name` as
+ *  given when no link matches, or when the registry can't be listed (the lookup that
+ *  follows reports that). Throws `STATE_ERROR` when two registry files differ only in case
+ *  and neither is spelled exactly `name`. Every exported call that takes a link name
+ *  resolves it first, so locks, reads, writes and endpoint paths all use one spelling. */
+export function resolveSocketName(name: string): string {
+	if (typeof name !== "string") return name;
+	let files: string[];
+	try {
+		files = readdirSync(registryDirPath());
+	} catch {
+		return name;
+	}
+	const names = files.filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length));
+	// On Windows a scan can miss a file this process wrote moments ago. Skipped where there
+	// is no grace window: a long-lived process has written every link it ever made.
+	if (OWN_WRITE_GRACE_MS > 0) {
+		const listed = new Set(names);
+		for (const own of _writtenAt.keys()) if (!listed.has(own) && recentOwnWrite(own)) names.push(own);
+	}
+	return canonicalName(name, names, "named socket");
+}
+
+/** Registry files whose link names differ only in case, for `doctor` (#417). Only a
+ *  case-sensitive filesystem can hold them. Read-only; empty when the registry can't be
+ *  listed (`findSocketRegistryProblems()` reports that). */
+export function socketNameCaseCollisions(): string[][] {
+	try {
+		const names = readdirSync(registryDirPath()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length));
+		return caseCollisions(names);
+	} catch {
+		return [];
+	}
+}
+
 /** Read an entry straight from disk, bypassing the in-memory cache.
  *
  *  The cache is a write-through workaround for Bun's Windows FS caching, and it is
@@ -595,6 +631,15 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 			`For two machines use 'quickchr networks sockets create ${name} --mode listen-connect' (the Windows default). An N-way segment needs a Linux host.`,
 		);
 	}
+	// Names are case-insensitive (#417): `create LAB` beside a saved `lab` is a duplicate on
+	// every OS, not a second link on Linux and the same file on macOS and Windows.
+	const onDisk = resolveSocketName(name);
+	if (onDisk !== name) {
+		throw new QuickCHRError(
+			"STATE_ERROR",
+			`Named socket "${name}" already exists as "${onDisk}" — named socket names are case-insensitive.`,
+		);
+	}
 	return withEntryLock(name, () => {
 		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
 		// stale disk read there would pass the check, and the create would overwrite a live
@@ -772,6 +817,7 @@ function createEntry(
  *  Read from disk each time, so a link another process created, changed or removed is
  *  seen as it now is; see {@link OWN_WRITE_GRACE_MS} for the one exception. */
 export function getNamedSocket(name: string): SocketEntry | undefined {
+	name = resolveSocketName(name);
 	const recent = recentOwnWrite(name);
 	if (recent) return copyEntry(recent);
 	const entry = reloadEntry(name);
@@ -881,6 +927,7 @@ export function removeNamedSocket(name: string): boolean {
  *  `networks sockets remove` uses it to say what it dropped. One lock covers the prune and
  *  the removal, so a member that dies between them can't be dropped without being named. */
 export function removeNamedSocketPruning(name: string, onPrune?: (member: string) => void): boolean {
+	name = resolveSocketName(name);
 	return withEntryLock(name, () => {
 		const read = reloadEntry(name);
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
@@ -959,6 +1006,7 @@ export function getSocketSlot(entry: SocketEntry, machineName: string): number |
 }
 
 export function addSocketMember(name: string, machineName: string): void {
+	name = resolveSocketName(name);
 	withEntryLock(name, () => {
 		const entry = reloadEntryForWrite(name, `add ${machineName}`);
 		if (!entry) {
@@ -982,6 +1030,7 @@ export function joinNamedSocket(
 	machineName: string,
 	opts?: { autoCreated?: boolean; onPrune?: (member: string) => void },
 ): SocketEntry {
+	name = resolveSocketName(name);
 	return withEntryLock(name, () => {
 		const entry = reloadEntryForWrite(name, `add ${machineName}`) ??
 			createEntry(name, { autoCreated: opts?.autoCreated ?? false });
@@ -1099,6 +1148,7 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 }
 
 export function removeSocketMember(name: string, machineName: string): void {
+	name = resolveSocketName(name);
 	withEntryLock(name, () => {
 		const entry = reloadEntry(name);
 		// Nothing to write when the link doesn't list the machine — such as the rollback of

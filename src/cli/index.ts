@@ -2657,7 +2657,8 @@ async function applyQemuArgsChange(name: string, qemuArgs: string[], clear: bool
 		console.error(`Machine "${name}" is running — stop it first: qemuArgs apply at boot, so 'set' only records them on a stopped machine.`);
 		process.exit(1);
 	}
-	const current = loadMachine(name);
+	// The saved spelling, not the typed one: names are case-insensitive (#417).
+	const current = loadMachine(instance.state.name);
 	if (!current) {
 		console.error(machineNotFoundMessage(name));
 		process.exit(1);

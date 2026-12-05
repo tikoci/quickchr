@@ -27,6 +27,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   the first such forward landed on QEMU's monitor port and never reached RouterOS.
   +6..+8 are now reserved on every OS, in every block. An explicit host port there is
   `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
+- **Machine and named-socket names are case-insensitive on every OS.** `start lab` now
+  starts a saved `Lab` on Linux too, `socket::LAB` joins the link `lab`, and `add` or
+  `networks sockets create` of a name that differs only in case from an existing one is
+  refused (`MACHINE_EXISTS` / `STATE_ERROR`). On macOS and Windows, `add lab` next to a
+  saved `Lab` used to create into Lab's own directory, and `start lab` ran the new-machine
+  checks against it. Two Linux names that differ only in case are each still reachable by
+  exact spelling, any other spelling is `STATE_ERROR`, and `doctor` warns about them. (#417)
 - **Multicast links join and send on loopback.** An `mcast` named socket and a raw
   `socket:mcast:<group>:<port>` now pass `localaddr=127.0.0.1` to QEMU, so the group is
   joined and sent on `lo` instead of the LAN NIC, and on Linux a host firewall no

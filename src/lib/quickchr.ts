@@ -34,7 +34,7 @@ import type {
 	StartOptions,
 } from "./types.ts";
 import { QuickCHRError, ARCHES, CHANNELS, SERVICE_IDS, QUICKCHR_DESCRIPTOR_VERSION, HOST_GATEWAY_IP, PORTS_PER_BLOCK } from "./types.ts";
-import { assertValidResourceName, assertPathSafeName, shellQuote } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, caseCollisions, shellQuote } from "./names.ts";
 import packageJson from "../../package.json";
 import { bunRuntimeCheck, detectPlatform, requireQemu, requireFirmware, getQemuVersion, probeQemuVersion, getQemuInstallHint, isCrossArchEmulation, hostChrArch, accelTimeoutFactor, detectAccel, accelNote, resolveAccelOverrideWithSource, accelSourceLabel, findQemuImg, qgaKvmWarning, detectSocketVmnet, findCommandOnPath, accelDoctorCheck, proxyDoctorCheck } from "./platform.ts";
 import {
@@ -60,6 +60,7 @@ import {
 	getMachineDir,
 	getMachinesDir,
 	listMachineNames,
+	resolveMachineName,
 	isOrphanMachineDir,
 	listOrphanMachineDirs,
 	refreshAllStatuses,
@@ -94,7 +95,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -3426,6 +3427,19 @@ export class QuickCHR {
 		opts = normalizeStartOptions(opts);
 		// add() always creates, so the full name rules apply before any I/O.
 		if (opts.name !== undefined) assertValidResourceName(opts.name, "machine");
+		// Names are case-insensitive (#417): on macOS and Windows `add lab` with a saved `Lab`
+		// would otherwise create into Lab's own directory. Before any I/O, like the check
+		// above; the exact-spelling clash is refused further down, after orphan handling.
+		if (opts.name !== undefined) {
+			const onDisk = resolveMachineName(opts.name);
+			if (onDisk !== opts.name) {
+				throw new QuickCHRError(
+					"MACHINE_EXISTS",
+					`Machine "${opts.name}" already exists as "${onDisk}" — machine names are case-insensitive.`,
+					`Use 'quickchr start ${shellQuote(onDisk)}' to start it, or pick another name.`,
+				);
+			}
+		}
 		// A saved machine whose every boot would be refused is no machine (#344). Before
 		// the channel lookup, so the refusal needs no network and writes nothing.
 		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
@@ -3596,6 +3610,11 @@ export class QuickCHR {
 		if (opts.name?.startsWith("-")) {
 			throw new QuickCHRError("INVALID_NAME", `Invalid machine name "${opts.name}" — names cannot start with "-" (it would be read as a flag)`);
 		}
+		// Names are case-insensitive (#417): `start lab` with a saved `Lab` is that machine,
+		// on every OS. Resolved once, here, so every check below — the existing-machine
+		// lookup, the new-machine checks, socket membership — sees the on-disk spelling.
+		// Before, the new-machine checks ran against a machine that already existed.
+		if (opts.name !== undefined) opts = { ...opts, name: resolveMachineName(opts.name) };
 
 		if (opts.wait === false && opts.background === false) {
 			throw new QuickCHRError(
@@ -4546,7 +4565,8 @@ export class QuickCHR {
 
 	/** Get an instance handle for an existing machine by name. */
 	static get(name: string): ChrInstance | null {
-		const state = loadMachine(name);
+		// Case-insensitive (#417): `get("lab")` finds a saved `Lab` on every OS.
+		const state = loadMachine(resolveMachineName(name));
 		if (!state) return null;
 
 		// Refresh PID status — patching only the status fields (see markMachineStopped).
@@ -4584,6 +4604,7 @@ export class QuickCHR {
 		// Explicit, before the predicate: this deletes a directory tree, and `join()`
 		// turns ".." into the data dir itself. Say why rather than answering `false`.
 		assertPathSafeName(name, "machine");
+		name = resolveMachineName(name);
 		if (!isOrphanMachineDir(name)) return false;
 
 		// A create still in flight is indistinguishable from an orphan by directory
@@ -4857,6 +4878,21 @@ export class QuickCHR {
 					detail: `${listMachineNames().length} machine(s), no orphans`,
 				});
 			}
+		}
+
+		// Names that differ only in case (#417). Names are case-insensitive, so only an exact
+		// spelling reaches either of them; only a case-sensitive filesystem can hold both.
+		const quoted = (group: string[]) => group.map((n) => `"${n}"`).join(" and ");
+		const collisionLines = [
+			...(existsSync(getMachinesDir()) ? caseCollisions(listMachineNames()) : []).map((g) => `  machines ${quoted(g)}`),
+			...socketNameCaseCollisions().map((g) => `  named sockets ${quoted(g)}`),
+		];
+		if (collisionLines.length > 0) {
+			checks.push({
+				label: "Names that differ only in case",
+				status: "warn",
+				detail: `${collisionLines.join("\n")}\nNames are case-insensitive, so quickchr reaches each of these only by its exact spelling. Remove or recreate all but one under a distinct name.`,
+			});
 		}
 
 		// A named-socket registry quickchr can't read (#418). An error, not a warning: a
