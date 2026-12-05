@@ -1066,6 +1066,16 @@ deliberately no knob: a segment meant to reach other hosts is a bridge or a
 `--qemu-arg` netdev, not a named socket. The cost is host-side capture — a listener must
 now join the group on `127.0.0.1` as well.
 
+**What it confines, exactly:** the join and the send, not the receive. Linux delivers
+a group to every socket bound to `<group>:<port>` from any interface where *some* local
+socket joined it — `IP_MULTICAST_ALL` defaults on and QEMU does not clear it (found in
+the Codex review of #416, reproduced in a network namespace). So a member left running
+from an older quickchr, still joined on the NIC, opens the segment to LAN frames for
+as long as it runs. quickchr cannot set the option on QEMU's socket; the mitigation is
+documented (restart every member of a link together after upgrading), not enforced.
+The integration test checks membership via `/proc/net/igmp`, which proves the join is
+on `lo` but not this receive path.
+
 **Upstream:** `net_socket_mcast_create()` sets only `SO_REUSEADDR`, on a stated assumption
 that this suffices to share a multicast port — true on Linux, false on BSD/macOS, which
 require `SO_REUSEPORT` on every such socket. Still that way on QEMU master

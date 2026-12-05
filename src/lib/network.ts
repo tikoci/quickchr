@@ -946,6 +946,11 @@ export const MCAST_LOCALADDR = "127.0.0.1";
  *  interface and `IP_MULTICAST_IF` to loopback. There is no knob: a segment that should
  *  reach other hosts is a bridge or a `--qemu-arg` netdev, not a named socket.
  *
+ *  It confines the join and the send, not the receive. Linux delivers a group to every
+ *  socket bound to it from any interface where *some* local socket joined it
+ *  (`IP_MULTICAST_ALL`, default on, which QEMU does not clear) — so a QEMU from an older
+ *  quickchr still running on the same group, joined on the NIC, lets LAN frames in.
+ *
  *  `endpoint` is `<group>:<port>`. */
 export function mcastNetdev(id: string, endpoint: string): string {
 	return `socket,id=${id},mcast=${endpoint},localaddr=${MCAST_LOCALADDR}`;

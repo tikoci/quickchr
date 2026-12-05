@@ -331,12 +331,14 @@ export async function runWizard(wizardOpts?: { firstRun?: boolean }): Promise<vo
 						validate: (v) => { if (!v.trim()) return "Required"; return undefined; },
 					});
 					if (clack.isCancel(socketName)) { clack.cancel("Cancelled."); process.exit(0); }
-					networks.push(parseNetworkSpecifier(`socket::${socketName}`));
+					const socketSpec = parseNetworkSpecifier(`socket::${socketName}`);
+					networks.push(socketSpec);
 					// The wizard never creates an mcast link (a new name gets the platform
 					// default), but it can join one by name — the moment the caveat is
 					// still actionable (#409).
 					const { getNamedSocket } = await import("../lib/socket-registry.ts");
-					if (getNamedSocket(socketName)?.mode === "mcast") {
+					const joined = typeof socketSpec === "object" && socketSpec.type === "socket" ? getNamedSocket(socketSpec.name) : undefined;
+					if (joined?.mode === "mcast") {
 						const { mcastCreateCaveat } = await import("./format.ts");
 						const caveat = mcastCreateCaveat(platform.os);
 						if (caveat.warning) clack.log.warn(caveat.warning);

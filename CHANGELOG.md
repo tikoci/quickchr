@@ -32,7 +32,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   joined and sent on `lo` instead of the LAN NIC. Another host on your LAN using the
   same group no longer joins the segment, and on Linux a host firewall no longer drops
   the frames as inbound traffic. A host-side listener has to join the group on
-  `127.0.0.1` too; one joined on the default interface hears nothing. On macOS,
+  `127.0.0.1` too; one joined on the default interface hears nothing. Stop every
+  member of an existing mcast link and start them together: on Linux, a member still
+  running from an older quickchr keeps the group joined on the NIC, and the new
+  members receive LAN frames through it. On macOS,
   `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
   now warn that it doesn't carry frames there past two machines (#167). (#409)
 

@@ -24,8 +24,10 @@ import { bootTestTimeout } from "./timeouts.ts";
 
 const SKIP = !process.env.QUICKCHR_INTEGRATION || process.platform !== "linux";
 
-const MACHINES = ["integration-mcast-a", "integration-mcast-b", "integration-mcast-c"] as const;
-const LINK = "integration-mcast-link";
+/** Per run, so two runs sharing a data dir can't stop and remove each other's machines. */
+const RUN = `${process.pid.toString(36)}${Date.now().toString(36).slice(-4)}`;
+const MACHINES = ["a", "b", "c"].map((m) => `integration-mcast-${RUN}-${m}`);
+const LINK = `integration-mcast-${RUN}`;
 /** Administratively scoped and not the default `230.0.0.1`, so a developer's own mcast
  *  lab on this host can't share the segment while the test runs. */
 const GROUP = "239.74.9.9";
@@ -55,24 +57,29 @@ function igmpInterfacesFor(group: string): string[] {
 	return found;
 }
 
-async function cleanupMachine(name: string): Promise<void> {
+/** Stop and remove this run's machines, then its link. Every step is attempted; a
+ *  failure is rethrown afterwards so a leaked machine fails the run instead of
+ *  outliving it quietly. */
+async function cleanup(): Promise<void> {
 	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-	const existing = QuickCHR.get(name);
-	if (!existing) return;
-	try { await existing.stop(); } catch { /* ignore */ }
-	try { await existing.remove(); } catch { /* ignore */ }
+	const errors: unknown[] = [];
+	for (const name of MACHINES) {
+		const existing = QuickCHR.get(name);
+		if (!existing) continue;
+		try { await existing.stop(); } catch (e) { errors.push(e); }
+		try { await existing.remove(); } catch (e) { errors.push(e); }
+	}
+	try { removeNamedSocket(LINK); } catch (e) { errors.push(e); }
+	if (errors.length > 0) throw new AggregateError(errors, `mcast-loopback cleanup failed (${errors.length})`);
 }
 
 describe.skipIf(SKIP)("mcast named socket on loopback", () => {
-	beforeAll(async () => {
-		for (const m of MACHINES) await cleanupMachine(m);
+	beforeAll(() => {
 		_resetSocketCache();
-		removeNamedSocket(LINK);
 	});
 
 	afterAll(async () => {
-		for (const m of MACHINES) await cleanupMachine(m);
-		removeNamedSocket(LINK);
+		await cleanup();
 	});
 
 	test("three CHRs on one mcast link reach each other, and the group is joined on lo only", async () => {
@@ -83,9 +90,9 @@ describe.skipIf(SKIP)("mcast named socket on loopback", () => {
 		expect(created.mode).toBe("mcast");
 
 		try {
-			const chrs: Instance[] = [];
+			const instances: Instance[] = [];
 			for (const name of MACHINES) {
-				chrs.push(await QuickCHR.start({
+				instances.push(await QuickCHR.start({
 					...imageTarget(),
 					background: true,
 					name,
@@ -100,14 +107,14 @@ describe.skipIf(SKIP)("mcast named socket on loopback", () => {
 
 			// 1. Delivery. ether1 is the SLIRP management NIC; ether2 is the mcast link.
 			const addr = (i: number) => `10.76.0.${i + 1}`;
-			for (const [i, chr] of chrs.entries()) {
+			for (const [i, chr] of instances.entries()) {
 				await chr.exec(`/ip/address/add interface=ether2 address=${addr(i)}/24`);
 			}
 
 			// Every ordered pair: an N-way segment that only carries some of its pairs would
 			// still look healthy from the pair that works.
-			for (const [i, from] of chrs.entries()) {
-				for (const j of chrs.keys()) {
+			for (const [i, from] of instances.entries()) {
+				for (const j of instances.keys()) {
 					if (i === j) continue;
 					const converged = await from.waitFor(async () => {
 						const probe = await from.exec(`/ping ${addr(j)} count=1`);
@@ -118,8 +125,7 @@ describe.skipIf(SKIP)("mcast named socket on loopback", () => {
 				}
 			}
 		} finally {
-			for (const m of MACHINES) await cleanupMachine(m);
-			removeNamedSocket(LINK);
+			await cleanup();
 		}
 		expect(getNamedSocket(LINK)).toBeUndefined();
 	}, bootTestTimeout({ boots: 3, extraMs: 6 * PING_CONVERGENCE_MS }));

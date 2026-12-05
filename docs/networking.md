@@ -72,14 +72,21 @@ Multicast variant (any number of VMs, no listen/connect asymmetry):
 > [`../test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md) (macOS half) and DESIGN.md
 > "A named socket says what it is" (sandbox half).
 >
-> **mcast is confined to loopback.** quickchr always emits `localaddr=127.0.0.1`, which
-> sets both the group membership and `IP_MULTICAST_IF` to `lo`. Without it the kernel
-> picks the default multicast interface — the LAN NIC — so another machine on the LAN
-> using the same group joined the segment, and on Linux a host firewall could drop the
-> looped-back frames as inbound traffic (0 frames, no error; tikoci/m2ir#5). There is no
-> knob to put it back on the LAN. Machines on *this* host that share a group and port
-> still share the segment, and a host-side listener must join the group on `127.0.0.1`.
-> ([#409](https://github.com/tikoci/quickchr/issues/409))
+> **mcast joins and sends on loopback.** quickchr always emits `localaddr=127.0.0.1`,
+> which sets both the group membership and `IP_MULTICAST_IF` to `lo`. Without it the
+> kernel picks the default multicast interface — the LAN NIC — so another machine on
+> the LAN using the same group joined the segment, and on Linux a host firewall could
+> drop the looped-back frames as inbound traffic (0 frames, no error; tikoci/m2ir#5).
+> There is no knob to put it back on the LAN. Machines on *this* host that share a
+> group and port still share the segment, and a host-side listener must join the group
+> on `127.0.0.1`. ([#409](https://github.com/tikoci/quickchr/issues/409))
+>
+> That confines the join and the send, not the receive. Linux delivers a group to every
+> socket bound to it from *any* interface where some local socket has joined it
+> (`IP_MULTICAST_ALL`, which QEMU leaves on). So while anything on this host is joined
+> to the same group on the LAN NIC — typically a QEMU that an older quickchr started
+> and that is still running — LAN frames for that group reach the segment too. After
+> upgrading, stop every member of an mcast link and start them again together.
 >
 > The TCP `listen`/`connect` and unix `dgram` variants have none of these limitations —
 > prefer them for two machines on any platform.

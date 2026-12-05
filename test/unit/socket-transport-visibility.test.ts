@@ -140,7 +140,7 @@ describe("networks sockets create", () => {
 		expect(mcast.exitCode).toBe(0);
 		expect(mcast.stdout).toContain("silently");
 		// The group no longer rides the LAN NIC (#409), so the note must not say it does.
-		expect(mcast.stdout).toContain("confined to loopback");
+		expect(mcast.stdout).toContain("loopback (127.0.0.1)");
 		expect(mcast.stdout).not.toContain("not confined");
 	});
 

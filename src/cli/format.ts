@@ -187,7 +187,7 @@ export function formatRestUrl(httpPort: number, user: string, password: string):
 
 
 /** What `networks sockets create --mode mcast` says at create time — and the wizard,
- *  when it puts a machine on an existing mcast link. Plain text; the caller colours it.
+ *  when it puts a machine on an existing mcast link. Plain text; the caller adds color.
  *
  *  The caveat belongs here, not in a doc: mcast fails with no error anywhere —
  *  interfaces up, addresses assigned, 100% loss. `warning` is set only on macOS, where
@@ -197,9 +197,9 @@ export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform):
 	const note = [
 		"UDP multicast is the only N-way segment, and the only one that fails",
 		"silently. It is refused in sandboxes that block unconnected UDP sends",
-		"(some Linux CI). The group is confined to loopback (127.0.0.1): it never",
-		"reaches your LAN, but other machines on this host that use the same",
-		"group and port join this segment. Prefer 'dgram' for two machines.",
+		"(some Linux CI). The group is joined and sent on loopback (127.0.0.1),",
+		"not your LAN NIC; other machines on this host that use the same group",
+		"and port join this segment. Prefer 'dgram' for two machines.",
 	];
 	if (platform !== "darwin") return { note };
 	return {

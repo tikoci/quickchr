@@ -12,7 +12,6 @@
  */
 
 import dgram from "node:dgram";
-import os from "node:os";
 import { QuickCHR, type ChrInstance } from "../../../src/index.ts";
 
 const GROUP = "230.0.0.1";
@@ -135,12 +134,10 @@ async function main() {
 		// QEMU binds PORT first (started above), so the host shares it.
 		sock.bind(PORT, () => {
 			try { sock.setMulticastLoopback(true); } catch {}
+			// quickchr pins mcast links to loopback (localaddr=127.0.0.1, #409), so the
+			// host joins and sends there too; a join on the LAN NIC would hear nothing.
 			const ifaceAddrs: string[] = ["127.0.0.1"];
-			for (const addrs of Object.values(os.networkInterfaces())) {
-				for (const a of addrs ?? []) {
-					if (a.family === "IPv4" && !a.internal) ifaceAddrs.push(a.address);
-				}
-			}
+			try { sock.setMulticastInterface("127.0.0.1"); } catch (e) { console.log(`  set multicast if failed: ${(e as Error).message}`); }
 			let joined = 0;
 			for (const ifaddr of ifaceAddrs) {
 				try { sock.addMembership(GROUP, ifaddr); joined++; console.log(`  joined ${GROUP} on ${ifaddr}`); }

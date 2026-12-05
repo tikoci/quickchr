@@ -287,9 +287,9 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 		});
 
 		test("an mcast socket with the default group is still confined to loopback", () => {
-			createNamedSocket("defgroup", { mode: "mcast", port: 4002 });
+			createNamedSocket("default-group", { mode: "mcast", port: 4002 });
 			const result = resolveNetworkConfig(
-				cfg({ type: "socket", name: "defgroup" }),
+				cfg({ type: "socket", name: "default-group" }),
 				linuxCtx(),
 			);
 			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,mcast=230.0.0.1:4002,localaddr=127.0.0.1");
