@@ -12,7 +12,7 @@ import { mkdirSync, rmSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { formatNetworks } from "../../src/cli/format.ts";
+import { formatNetworks, mcastCreateCaveat } from "../../src/cli/format.ts";
 import { describeSocketTransport, qemuSupportsDgram } from "../../src/lib/network.ts";
 import { getMachineDir } from "../../src/lib/state.ts";
 import {
@@ -84,7 +84,7 @@ describe("describeSocketTransport", () => {
 		createNamedSocket("segment", { mode: "mcast", port: 4000 });
 		const entry = getNamedSocket("segment");
 		if (!entry) throw new Error("entry missing");
-		expect(describeSocketTransport(entry)).toBe("UDP multicast 230.0.0.1:4000 (N-way)");
+		expect(describeSocketTransport(entry)).toBe("UDP multicast 230.0.0.1:4000 on loopback (N-way)");
 	});
 
 	test("distinguishes the listening end from the connecting one", () => {
@@ -135,10 +135,44 @@ describe("networks sockets create", () => {
 	});
 
 	test("creating an mcast socket carries the silent-failure caveat at create time", async () => {
-		// A doc nobody reads before the link is dead is not visibility.
+		// A doc nobody reads before the link is dead is not visibility. A subprocess sees
+		// the real platform (no test preload): Windows refuses the create outright (#344).
 		const mcast = await runQuickchr(["networks", "sockets", "create", "segment", "--mode", "mcast"]);
+		if (process.platform === "win32") {
+			expect(mcast.exitCode).toBe(1);
+			expect(mcast.stderr).toContain("Linux only");
+			expect(mcast.stderr).toContain("--mode listen-connect");
+			return;
+		}
 		expect(mcast.exitCode).toBe(0);
+		// macOS warns on stderr as well as printing the note (#409).
+		if (process.platform === "darwin") expect(mcast.stderr).toContain("macOS");
 		expect(mcast.stdout).toContain("silently");
+		// The group no longer rides the LAN NIC (#409), so the note must not say it does.
+		expect(mcast.stdout).toContain("loopback (127.0.0.1)");
+		expect(mcast.stdout).not.toContain("not confined");
+	});
+
+	test.skipIf(process.platform !== "win32")("a fresh start --dry-run with an mcast NIC is refused on Windows (#344)", async () => {
+		// The real platform: only the Windows job can run this one.
+		const preview = await runQuickchr(["start", "--name", "dry-mcast", "--dry-run", "--add-network", "socket:mcast:230.0.0.1:4001"]);
+		expect(preview.exitCode).toBe(1);
+		expect(preview.stderr).toContain("INVALID_NETWORK");
+		expect(preview.stderr).toContain("Linux only");
+	});
+
+	test("the mcast caveat warns on macOS, and says mcast is Linux-only everywhere (#409)", () => {
+		// Windows never shows it: the create is refused there (#344).
+		const mac = mcastCreateCaveat("darwin");
+		expect(mac.warning).toContain("macOS");
+		expect(mac.warning).toContain("#167");
+		expect(mac.warning).toContain("dgram");
+		const linux = mcastCreateCaveat("linux");
+		expect(linux.warning).toBeUndefined();
+		for (const caveat of [mac, linux]) {
+			expect(caveat.note.join(" ")).toContain("127.0.0.1");
+			expect(caveat.note.join(" ")).toContain("Linux only");
+		}
 	});
 
 	test("an unknown --mode is refused and lists the real ones", async () => {
@@ -171,14 +205,14 @@ describe("networks sockets create", () => {
 	});
 
 	test("a non-numeric --port is refused", async () => {
-		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "mcast", "--port", "abc"]);
+		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect", "--port", "abc"]);
 		expect(bad.exitCode).toBe(1);
 		expect(bad.stderr).toContain("--port");
 	});
 
 	test("a port with trailing characters is refused", async () => {
 		// Number.parseInt("4000abc") is 4000, so the old check accepted it.
-		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "mcast", "--port", "4000abc"]);
+		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect", "--port", "4000abc"]);
 		expect(bad.exitCode).toBe(1);
 		expect(bad.stderr).toContain("4000abc");
 	});
@@ -232,6 +266,25 @@ describe("a start that cannot resolve does not keep the endpoint it claimed", ()
 		_resetSocketCache();
 		expect(getNamedSocket("win-link")?.endpoints).toEqual([null, null]);
 		expect(getNamedSocket("win-link")?.members).toEqual([]);
+	});
+
+	test("an mcast link on Windows drops the membership it took", async () => {
+		const { registerAndResolveNetworks } = await import("../../src/lib/quickchr.ts");
+		createNamedSocket("win-mcast", { mode: "mcast" });
+
+		const state = {
+			name: "chr1",
+			networks: [{ specifier: { type: "socket" as const, name: "win-mcast" }, id: "net0" }],
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+
+		expect(() =>
+			registerAndResolveNetworks(state, {
+				platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+			}, ""),
+		).toThrow(/cannot open UDP multicast on Windows/);
+
+		_resetSocketCache();
+		expect(getNamedSocket("win-mcast")?.members).toEqual([]);
 	});
 
 	test("a successful resolution keeps the claim", async () => {

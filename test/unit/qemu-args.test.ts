@@ -575,8 +575,8 @@ describe("buildQemuArgs — network modes", () => {
 				arch: "x86",
 				networks: [{ specifier: { type: "socket-mcast", group: "230.0.0.1", port: 4001 }, id: "net0" }],
 			}));
-			const netdevArg = args.find((a) => a.includes("socket,id=net0,mcast=230.0.0.1:4001"));
-			expect(netdevArg).toBeDefined();
+			// The fallback path builds its own -netdev, and must confine the group too (#409).
+			expect(args).toContain("socket,id=net0,mcast=230.0.0.1:4001,localaddr=127.0.0.1");
 			expect(args).toContain("virtio-net-pci,netdev=net0");
 		} catch (e: unknown) {
 			if (e && typeof e === "object" && "code" in e && (e as { code: string }).code === "MISSING_QEMU") {

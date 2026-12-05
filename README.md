@@ -326,8 +326,8 @@ quickchr networks sockets create lab-switch
 quickchr start --name r1 --add-network user --add-network socket::lab-switch
 quickchr start --name r2 --add-network user --add-network socket::lab-switch
 
-# More than two machines on one segment needs UDP multicast, which does not work
-# on macOS or where UDP is blocked — and fails silently when it does not
+# More than two machines on one segment needs UDP multicast, which works on Linux
+# only: refused on Windows, and silently broken on macOS or where UDP is blocked
 quickchr networks sockets create lab-segment --mode mcast
 
 # NIC options after a comma: link speed/duplex (e.g. for LACP members), packet capture

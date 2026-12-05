@@ -12,7 +12,6 @@
  */
 
 import dgram from "node:dgram";
-import os from "node:os";
 import { QuickCHR, type ChrInstance } from "../../../src/index.ts";
 
 const GROUP = "230.0.0.1";
@@ -135,18 +134,16 @@ async function main() {
 		// QEMU binds PORT first (started above), so the host shares it.
 		sock.bind(PORT, () => {
 			try { sock.setMulticastLoopback(true); } catch {}
-			const ifaceAddrs: string[] = ["127.0.0.1"];
-			for (const addrs of Object.values(os.networkInterfaces())) {
-				for (const a of addrs ?? []) {
-					if (a.family === "IPv4" && !a.internal) ifaceAddrs.push(a.address);
-				}
+			// quickchr joins and sends mcast links on loopback (localaddr=127.0.0.1, #409),
+			// so the host does too. A failure here makes the rest of the probe meaningless.
+			try {
+				sock.setMulticastInterface("127.0.0.1");
+				sock.addMembership(GROUP, "127.0.0.1");
+			} catch (e) {
+				reject(e);
+				return;
 			}
-			let joined = 0;
-			for (const ifaddr of ifaceAddrs) {
-				try { sock.addMembership(GROUP, ifaddr); joined++; console.log(`  joined ${GROUP} on ${ifaddr}`); }
-				catch (e) { console.log(`  join ${ifaddr} failed: ${(e as Error).message}`); }
-			}
-			console.log(`host: ${joined} memberships on ${GROUP}:${PORT}`);
+			console.log(`host: joined ${GROUP}:${PORT} on 127.0.0.1`);
 			resolve();
 		});
 	});

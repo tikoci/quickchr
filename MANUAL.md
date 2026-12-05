@@ -1745,7 +1745,7 @@ What a capture shows, and doesn't:
 - **A `user` NIC's capture includes quickchr's own REST traffic** when it is the
   management NIC.
 - **Windows**: only `listen-connect` and `user` NICs, since `dgram` doesn't exist
-  there and `mcast` doesn't start.
+  there and `mcast` is refused.
 - **Timestamps** are host UTC to within about a second (quickchr runs QEMU with
   `TZ=UTC`), and each machine's files are off by a different fraction, so align
   two ends on a frame both captured. They come from the VM's virtual clock, which
@@ -1911,19 +1911,31 @@ you never have to open a file under the data dir to find out what your link is.
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
-| `mcast` | UDP multicast on `230.0.0.1` | any number | any | the only N-way segment — **and the only one that fails silently** |
+| `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
 
-`mcast` is worth the warning it prints at create time. Three separate hazards, all with
-the same signature — interfaces up, addresses assigned, 100% packet loss, nothing logged:
+`mcast` works on Linux only. On Windows, QEMU binds its multicast socket to the group
+address and Winsock refuses that bind outright, so QEMU could not start. quickchr refuses
+it first. Creating an mcast link, or adding or starting a *new* machine with an mcast NIC
+(raw, or a named link that already exists as mcast, say one made on Linux in a shared
+data dir), is `INVALID_NETWORK`, before anything is written. Starting a machine already
+saved with an mcast NIC is `NETWORK_UNAVAILABLE`, before QEMU runs. Everywhere else it is worth the note it prints at create time. Two separate
+hazards, both with the same signature — interfaces up, addresses assigned, 100% packet
+loss, nothing logged:
 
-- **It does not deliver on macOS.** QEMU's multicast socket omits `SO_REUSEPORT`, which
-  macOS/BSD require before two sockets on one group both receive.
+- **It does not work on macOS at all**, not even between two machines, and `create`
+  warns there. QEMU binds its multicast socket to the group address, and macOS refuses
+  every send from such a socket (`EADDRNOTAVAIL`) (#167).
 - **It is refused where unconnected UDP sends are blocked** — seccomp-filtered sandboxes
   and some CI containers, including on Linux. The group still joins cleanly; only the
   send is denied.
-- **It is not confined to your machine.** quickchr does not pass `localaddr=`, so the
-  group rides the host's default multicast interface rather than loopback. Another
-  machine on your LAN using the same group joins your segment.
+
+quickchr joins and sends the group on loopback: it passes `localaddr=127.0.0.1`, so it
+never joins or sends on your LAN NIC (#409). Machines on this host that share a group
+and port share the segment, and a host-side listener should join the group on
+`127.0.0.1` explicitly. On Linux,
+the segment also receives the group from the LAN while anything else on this host is
+joined to it there, for example a QEMU an older quickchr started. After upgrading, stop
+every member of an mcast link and start them again together.
 
 Use it when you genuinely need more than two machines on one segment, give it a group of
 its own, and check the link before you trust it. For two machines, `dgram` is both
@@ -1955,8 +1967,8 @@ to `--mode mcast`:
 ```console
 $ quickchr start --name chr3 --add-network socket::lab-sw1
 Error [NETWORK_UNAVAILABLE]: Named socket "lab-sw1" is a dgram link and carries 2
-machines; chr1 and chr2 already hold both ends. Stop one of them, or create an N-way
-segment with 'quickchr networks sockets create <name> --mode mcast'.
+machines; chr1 and chr2 already hold both ends. Stop one of them, or on a Linux host
+create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.
 ```
 
 quickchr unregisters socket members on `stop`/`remove`/`clean`, which frees the end

@@ -282,7 +282,40 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				linuxCtx(),
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
-			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4000");
+			// localaddr= pins the group to loopback rather than the LAN NIC (#409).
+			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4000,localaddr=127.0.0.1");
+		});
+
+		test("an mcast socket with the default group is still confined to loopback", () => {
+			createNamedSocket("default-group", { mode: "mcast", port: 4002 });
+			const result = resolveNetworkConfig(
+				cfg({ type: "socket", name: "default-group" }),
+				linuxCtx(),
+			);
+			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,mcast=230.0.0.1:4002,localaddr=127.0.0.1");
+		});
+
+		test("an mcast socket on Windows is refused before spawn, and names listen-connect", () => {
+			// QEMU binds the group address and Winsock refuses it, so QEMU would exit at
+			// startup with "can't bind ip=…" — refused here instead, as dgram is.
+			createNamedSocket("win-mcast", { mode: "mcast", port: 4003 });
+			expect(() =>
+				resolveNetworkConfig(cfg({ type: "socket", name: "win-mcast" }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+					machine: "chr1",
+				}),
+			).toThrow(/Named socket "win-mcast" is a UDP multicast link\. QEMU cannot open UDP multicast on Windows/);
+			let caught: unknown;
+			try {
+				resolveNetworkConfig(cfg({ type: "socket", name: "win-mcast" }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+				});
+			} catch (e) {
+				caught = e;
+			}
+			expect(caught).toBeInstanceOf(QuickCHRError);
+			expect((caught as QuickCHRError).code).toBe("NETWORK_UNAVAILABLE");
+			expect((caught as QuickCHRError).installHint).toContain("--mode listen-connect");
 		});
 
 		// Before #158 the role came from `entry.members.length === 0` at resolve time.
@@ -567,7 +600,15 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				macCtx(),
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
-			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4001");
+			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4001,localaddr=127.0.0.1");
+		});
+
+		test("direct mcast on Windows is refused before spawn", () => {
+			expect(() =>
+				resolveNetworkConfig(cfg({ type: "socket-mcast", group: "230.0.0.1", port: 4001 }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+				}),
+			).toThrow(/socket:mcast:230\.0\.0\.1:4001 is UDP multicast\. QEMU cannot open UDP multicast on Windows/);
 		});
 	});
 

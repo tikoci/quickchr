@@ -9,7 +9,7 @@ import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput,
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
 import { licenseCredentialInputs } from "../lib/credentials.ts";
-import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
+import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, hasUserModeNetwork, parseNetworkInput, resolveStartNetworks } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
 import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
@@ -1659,6 +1659,8 @@ export async function cmdStart(argv: string[]) {
 			if (!isMachineRunning(target.state)) assertMachineFitsPciLayout(target.state);
 		} else {
 			assertStartOptionsFitPciLayout(opts);
+			// The same refusal a fresh start() makes (#344), so the preview doesn't promise it.
+			assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		}
 		const { user, license, ...options } = opts;
 		// Build the displayed credentials explicitly: no password-bearing object is
@@ -3409,7 +3411,7 @@ async function showInterfaces() {
 async function handleSockets(argv: string[]) {
 	const { listNamedSockets, createNamedSocket, removeNamedSocketPruning, staleMemberMessage, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport } = await import("../lib/network.ts");
-	const { bold, dim, table: fmtTable } = await import("./format.ts");
+	const { bold, dim, mcastCreateCaveat, table: fmtTable } = await import("./format.ts");
 
 	const action = argv[0];
 
@@ -3478,18 +3480,9 @@ async function handleSockets(argv: string[]) {
 		console.log(`Created named socket: ${bold(entry.name)} (${entry.mode})`);
 		console.log(`  Transport: ${describeSocketTransport(entry)}`);
 		if (entry.mode === "mcast") {
-			// The caveat belongs at create time, not in a doc: mcast fails with no error
-			// anywhere — interfaces up, addresses assigned, 100% loss. Three distinct
-			// hazards, not one (#167): a macOS delivery bug, a sandbox permission block,
-			// and — because quickchr passes no localaddr= — a group that rides the host's
-			// default interface rather than loopback.
-			console.log(dim("  Note: UDP multicast is the only N-way segment, and the only one that"));
-			console.log(dim("        fails silently. It does not deliver on macOS, and it is refused"));
-			console.log(dim("        in sandboxes that block unconnected UDP sends (some Linux CI)."));
-			console.log(dim(`        This group is not confined to loopback: ${entry.mcastGroup} rides the host's`));
-			console.log(dim("        default multicast interface, so another machine on your LAN using"));
-			console.log(dim("        the same group joins this segment. Use a unique group, or prefer"));
-			console.log(dim("        'dgram' for two machines."));
+			const caveat = mcastCreateCaveat();
+			if (caveat.warning) console.warn(`Warning: ${caveat.warning}`);
+			console.log(dim(`  Note: ${caveat.note.join("\n        ")}`));
 		}
 		return;
 	}
@@ -3565,8 +3558,9 @@ Transports:
                    version quickchr can't read, the listening machine must be
                    started first, and must not restart under a running peer.
                    The Windows default.
-  mcast            UDP multicast — the only N-way segment, but broken on macOS
-                   and in UDP-blocked sandboxes, and silent when it fails.
+  mcast            UDP multicast on loopback — the only N-way segment. Linux only:
+                   refused on Windows, and broken on macOS and in UDP-blocked
+                   sandboxes, where it fails silently.
 
 Aliases: quickchr net`);
 }

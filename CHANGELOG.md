@@ -27,6 +27,25 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   the first such forward landed on QEMU's monitor port and never reached RouterOS.
   +6..+8 are now reserved on every OS, in every block. An explicit host port there is
   `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
+- **Multicast links join and send on loopback.** An `mcast` named socket and a raw
+  `socket:mcast:<group>:<port>` now pass `localaddr=127.0.0.1` to QEMU, so the group is
+  joined and sent on `lo` instead of the LAN NIC, and on Linux a host firewall no
+  longer drops the frames as inbound traffic. This confines quickchr's joins and sends,
+  not every receive: on Linux, while any process on this host has the same group joined
+  on the NIC (another program, or a member still running from an older quickchr), LAN
+  frames for that group still reach the members, and restarting quickchr's members does
+  not remove that other process's membership. A host-side listener should join the
+  group on `127.0.0.1` explicitly; quickchr no longer joins it on the NIC. Stop every
+  member of an existing mcast link and start them together. On macOS,
+  `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
+  now warn that mcast carries no frames there, not even between two machines: QEMU's
+  socket can't send on macOS (#167). On Windows mcast is now refused, naming
+  `listen-connect`, instead of QEMU exiting with `can't bind ip=…`: `networks sockets
+  create --mode mcast`, `createNamedSocket()`, and `add`/a new `start` (or its
+  `--dry-run`) with an mcast NIC, raw or a named link that is already mcast, fail with
+  `INVALID_NETWORK` before writing or downloading anything; starting a machine already
+  saved with an mcast NIC fails with `NETWORK_UNAVAILABLE` before QEMU runs. UDP multicast
+  works on Linux only. (#409, #344)
 
 ### Changed
 

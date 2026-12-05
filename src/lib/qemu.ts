@@ -10,7 +10,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Arch, BootDiskFormat, MachineState, NetworkMode, NetworkConfig, PortMapping } from "./types.ts";
 import { IPC_BLOCK_OFFSETS, QuickCHRError } from "./types.ts";
 import { detectAccel, requireQemu, requireFirmware, requireQemuImg } from "./platform.ts";
-import { buildHostfwdString, deviceArgs } from "./network.ts";
+import { buildHostfwdString, deviceArgs, mcastNetdev, refuseMcastOnWindows } from "./network.ts";
+import { mcastHostPlatform } from "./socket-registry.ts";
 import { captureArgs } from "./capture.ts";
 import { PCI_LAYOUT_VERSION, PCI_SLOT_BOOT_DISK, PCI_SLOT_QGA, assertFitsPciLayout, extraDiskSlot, nicSlot, pciAddr } from "./pci-layout.ts";
 import { ensureDir, getDataDir } from "./state.ts";
@@ -280,8 +281,14 @@ function pushNicArgs(args: string[], ports: Record<string, PortMapping>, net: Ne
 			...deviceArgs(net),
 		);
 	} else if (typeof spec === "object" && spec.type === "socket-mcast") {
+		// Normal starts resolve first and refuse there; this path must not slip past it.
+		refuseMcastOnWindows(
+			mcastHostPlatform(),
+			`socket:mcast:${spec.group}:${spec.port} is UDP multicast`,
+			"For two machines use a listen-connect named socket. An N-way segment needs a Linux host.",
+		);
 		args.push(
-			"-netdev", `socket,id=${id},mcast=${spec.group}:${spec.port}`,
+			"-netdev", mcastNetdev(id, `${spec.group}:${spec.port}`),
 			...deviceArgs(net),
 		);
 	} else if (typeof spec === "object" && spec.type === "tap") {

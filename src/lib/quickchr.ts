@@ -48,7 +48,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -386,7 +386,7 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 			"NETWORK_UNAVAILABLE",
 			`Named socket "${name}" is a ${entry.mode} link and carries 2 machines; ` +
 			`${held.join(" and ")} already hold both ends. ` +
-			`Stop one of them, or create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
+			`Stop one of them, or on a Linux host create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
 		);
 	}
 }
@@ -3426,6 +3426,9 @@ export class QuickCHR {
 		opts = normalizeStartOptions(opts);
 		// add() always creates, so the full name rules apply before any I/O.
 		if (opts.name !== undefined) assertValidResourceName(opts.name, "machine");
+		// A saved machine whose every boot would be refused is no machine (#344). Before
+		// the channel lookup, so the refusal needs no network and writes nothing.
+		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 
 		// One logger for the whole call: a caller that passes onProgress gets every line
 		// there and nothing on stdout (#290).
@@ -3466,6 +3469,10 @@ export class QuickCHR {
 		}
 		// Before QEMU checks and the image: a refusal shouldn't wait on a download (#338).
 		assertCaptureDirsOutside(resolveStartNetworks(opts.networks, opts.network), getDataDir());
+		// Again after the channel lookup (#344 review): a named link can become mcast in a
+		// shared registry while that lookup runs. The early check keeps the common refusal
+		// free of network I/O; this one closes the window before anything is written.
+		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
@@ -3543,6 +3550,10 @@ export class QuickCHR {
 				status: "stopped",
 				machineDir,
 			};
+			// Last look before the record exists (#344 review): the image download is a
+			// long window for a shared registry to change. Inside the try, so a refusal
+			// here removes the directory like any failed create.
+			assertNoMcastOnWindows(state.networks);
 			saveMachine(state);
 			return state;
 		} catch (err) {
@@ -3626,6 +3637,7 @@ export class QuickCHR {
 		if (!existingByName) {
 			const requestedNetworks = resolveStartNetworks(opts.networks, opts.network);
 			assertCaptureDirsOutside(requestedNetworks, getDataDir());
+			assertNoMcastOnWindows(requestedNetworks);
 			const wantsProvisioning = hasProvisioningMutations({
 				installAllPackages: opts.installAllPackages,
 				packages: opts.packages,
@@ -3659,6 +3671,11 @@ export class QuickCHR {
 			const channel = opts.channel ?? "stable";
 			version = await resolveVersion(channel);
 		}
+		// Again after any channel lookup (`channel`, or a channel name passed as `version`),
+		// as add() does (#344 review): a named link can turn mcast in a shared registry
+		// meanwhile, and this is before storage admission, the image and the library's dry
+		// run. A saved machine is left to the launch-time refusal.
+		if (!existingByName) assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 
 		const mutations = {
 			installAllPackages: opts.installAllPackages,

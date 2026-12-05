@@ -120,7 +120,7 @@ macOS **arm64 guests never auto-select HVF** — see the Apple Silicon note belo
 ## Networking
 
 - User mode: `-netdev user,id=net0,hostfwd=...`
-- Socket (inter-VM L2): `-netdev dgram,id=net1,local.type=unix,local.path=...,remote.type=unix,remote.path=...` (default), or `-netdev socket,id=net1,listen=127.0.0.1:4001` / `connect=127.0.0.1:4001` (loopback; a bare `listen=:port` binds every interface, #355), or `-netdev socket,id=net1,mcast=230.0.0.1:4001`
+- Socket (inter-VM L2): `-netdev dgram,id=net1,local.type=unix,local.path=...,remote.type=unix,remote.path=...` (default), or `-netdev socket,id=net1,listen=127.0.0.1:4001` / `connect=127.0.0.1:4001` (loopback; a bare `listen=:port` binds every interface, #355), or `-netdev socket,id=net1,mcast=230.0.0.1:4001,localaddr=127.0.0.1` (always loopback — without `localaddr=` the group rides the LAN NIC, #409)
 - socket_vmnet (macOS, preferred): `-netdev stream,id=net0,server=off,addr.type=unix,addr.path=<socket>[,reconnect-ms=1000]` — QEMU (7.2+) connects to the daemon socket itself; no `socket_vmnet_client` wrapper, any number of such NICs per VM. `reconnect-ms` needs 9.2+ (the seconds-based `reconnect` is removed in current QEMU). A missing socket does not fail QEMU at startup, so check the daemon before spawning. Daemon runs as root, QEMU runs unprivileged
 - vmnet-shared (macOS, fallback): `-netdev vmnet-shared,id=net0` — requires entire QEMU as root
 - vmnet-bridged (macOS, fallback): `-netdev vmnet-bridged,id=net0,ifname=en0` — requires root
@@ -155,13 +155,24 @@ docs do not say any of it.
 - **`sun_path` is 104 bytes** (macOS; 108 on Linux). Over it, QEMU fails at spawn with
   `UNIX socket path '...' is too long`. quickchr checks at create time instead, so the
   error names the data dir.
-- **`mcast` is broken on macOS** (QEMU sets only `SO_REUSEADDR`) and wherever UDP is
+- **`mcast` is broken on macOS** (QEMU binds its socket to the group address and macOS refuses every `sendto()` from it, `EADDRNOTAVAIL`; #409 — not the missing `SO_REUSEPORT` once blamed) and wherever UDP is
   blocked. Interfaces up, addresses assigned, 100% loss, nothing logged anywhere — and
   quickchr cannot detect it, because the failure lives in the host kernel and, for a
   sandboxed guest, is per-process.
-- **`mcast` does not start on Windows.** QEMU binds the socket to the group address,
-  which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000: can't bind ip=230.0.0.1 to
-  socket: Unknown error`, and QEMU exits (windows-latest, QEMU 11.1.0, #338's lab).
+- **`mcast` does not start on Windows, so quickchr refuses it there.** QEMU binds the
+  socket to the group address, which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000:
+  can't bind ip=230.0.0.1 to socket: Unknown error`, and QEMU exits (windows-latest, QEMU
+  11.1.0, #338's lab). The bind comes before `localaddr=` is read, so #409's loopback pin
+  changes nothing. Refused at three points (#344): `createNamedSocket()` / `networks
+  sockets create --mode mcast` and `add()` / a fresh `start()` (and the CLI's fresh
+  `--dry-run`) with an mcast NIC throw `INVALID_NETWORK` before anything is written or
+  fetched (`add()` checks again after the channel lookup, in case a shared registry
+  changed meanwhile); resolution at launch of a machine already saved with an mcast NIC,
+  and qemu.ts's fallback netdev path, throw `NETWORK_UNAVAILABLE` before spawn, as for
+  `dgram`. One host-OS seam, `mcastHostPlatform()` in
+  `socket-registry.ts`, which the unit preload pins to Linux.
+- **`mcast` works on Linux only.** Windows is refused (above); macOS starts and carries
+  nothing (warned at create, cannot be detected).
 - **An `mcast` member hears its own frames.** QEMU sets `IP_MULTICAST_LOOP=1` so that
   several QEMUs on one host can share a group, and the sender gets each frame back too: a
   capture of the guest's inbound frames holds its own requests (ubuntu-latest, QEMU 10.2.1,
@@ -251,7 +262,7 @@ writes every frame crossing that netdev to a libpcap file (Ethernet linktype). G
 QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
 (windows-latest) on `dgram`, `listen-connect`, `mcast` and `user` netdevs (not `stream` or
 `tap`); on Windows only `listen-connect` and `user`, since `dgram` doesn't exist there and
-`mcast` doesn't start (below). `test/lab/filter-dump/REPORT.md` has the runs.
+`mcast` is refused (below). `test/lab/filter-dump/REPORT.md` has the runs.
 
 - **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
   filter created at boot and toggled with `qom-set /objects/<id> status on|off`.

@@ -28,7 +28,7 @@ management; you add a *second* NIC for L2.)
 |---|---|---|---|
 | `user` | ❌ | no | management only (hostfwd) |
 | `socket-connect` / `socket-listen` (TCP) | ✅ **all platforms** | no | host is a TCP peer; QEMU streams length-prefixed frames; both are loopback-only: `socket-listen` binds `127.0.0.1` and `socket-connect` dials it |
-| `socket-mcast` (`socket:mcast:…`, or a named socket created `--mode mcast`) | ✅ Linux · ❌ **macOS** | no | multi-VM L2 segment; macOS host capture & VM-to-VM both fail (see caveat) |
+| `socket-mcast` (`socket:mcast:…`, or a named socket created `--mode mcast`) | ✅ Linux · ❌ **macOS** · ❌ **Windows** | no | multi-VM L2 segment; macOS host capture & VM-to-VM both fail (see caveat); refused on Windows, where QEMU cannot open it |
 | `socket::<name>` — a named link, in its two-machine transports: a unix datagram pair (default on macOS/Linux) or a TCP loopback pair (default on Windows) | ❌ | no | VM-to-VM only in both: a datagram pair addresses exactly its peer, and a `listen=` netdev accepts one peer and then stops accepting, so the host cannot join either. Carries MNDP *between* the two machines on every platform. For a host-visible named link use `--mode mcast` (row above) |
 | `vmnet-shared` / `bridged` (macOS) | ✅ | yes¹ | host is on the bridge; sniff the `bridgeN` iface |
 | `tap` (Linux) | ✅ | yes¹ | host owns the tap; sniff it |
@@ -94,14 +94,15 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
   assigning an address) `ipv4` all decoded and matched the REST API.
 - **`socket-mcast` is broken on macOS.** With `socket:mcast:230.0.0.1:4001`, a host
   socket got **zero** frames from QEMU, and **two CHRs on the same mcast group did
-  not discover each other** (`/ip/neighbor` empty on both). QEMU's mcast socket
-  sets only `SO_REUSEADDR`; macOS/BSD require `SO_REUSEPORT` on all sockets sharing
-  a multicast port. The mcast path is still valid on **Linux** (and CI).
+  not discover each other** (`/ip/neighbor` empty on both). QEMU binds its mcast
+  socket to the group address, and macOS refuses every send from such a socket
+  (`EADDRNOTAVAIL`; root cause corrected in #409 — not the missing `SO_REUSEPORT`). The mcast path is still valid on **Linux** (and CI).
 - **Stream framing** is a 4-byte **big-endian length** prefix per frame (QEMU's
   legacy `-netdev socket` stream — not the newer `-netdev stream`, which is
   unframed) — confirmed by decoding real frames.
 - **Loopback-only:** `socket-connect` uses `127.0.0.1`, so MNDP never leaks onto
-  the physical LAN (unlike multicast/bridged).
+  the physical LAN (unlike bridged; quickchr's multicast links are loopback-only too
+  since #409).
 - The same link also carries **LLDP** (`0x88cc`) and **IPv6** (`0x86dd`) frames if
   you want to parse those too.
 
@@ -109,7 +110,10 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
 
 - `socket-connect` is **point-to-point**: one TCP connection = one CHR's ether2.
   For *N* CHRs, run *N* host listeners (one ephemeral port each), or — on Linux —
-  use a single `socket-mcast` group and join it from the host.
+  use a single `socket-mcast` group and join it from the host **on `127.0.0.1`**:
+  quickchr joins and sends every mcast link on loopback (`localaddr=127.0.0.1`, #409),
+  and a listener joined only on the default interface (`INADDR_ANY`) may hear nothing.
+  (On Linux it can still hear them through `IP_MULTICAST_ALL`; don't rely on either.)
 - Keep `user` as ether1. SLIRP needs the guest's `10.0.2.15` for hostfwd/REST, and
   RouterOS auto-creates its DHCP client only on ether1 (see
   [`networking.md`](./networking.md) → "SLiRP hostfwd Requires a Guest IP").

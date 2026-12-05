@@ -34,7 +34,12 @@ The decisive test: **two CHRs on the same mcast group did not discover each othe
 (`/ip/neighbor` empty on both after 40 s). So the failure is at the QEMU mcast
 layer, not the host parser.
 
-**Root cause:** QEMU's mcast netdev (`net/socket.c`) sets only `SO_REUSEADDR`.
+> **Corrected 2026-12-04 (#409):** the root cause below is wrong. A later probe found
+> that QEMU binds its mcast socket to the group address, and macOS refuses every
+> `sendto()` from such a socket with `EADDRNOTAVAIL`. QEMU never sends at all, and
+> `SO_REUSEPORT` alone does not fix it. See DESIGN.md "A named socket says what it is".
+
+**Root cause (superseded):** QEMU's mcast netdev (`net/socket.c`) sets only `SO_REUSEADDR`.
 macOS/BSD require `SO_REUSEPORT` on *every* socket sharing a multicast port for
 datagrams to be delivered to more than one of them. On Linux, `SO_REUSEADDR`
 suffices, so the same path works there (and in CI). This is a QEMU-on-macOS
@@ -91,5 +96,6 @@ becomes valuable — e.g. capturing from many concurrent CHRs — and at that po
 
 Host-side L2 capture (MNDP today, MAC-Telnet next) should use **`socket-connect`**.
 Document `socket-mcast` as Linux/CI-only for multi-VM L2 until QEMU's macOS
-multicast limitation is worked around (would need a `udp=`/`localaddr` netdev
-option or `SO_REUSEPORT`, neither exposed by quickchr's current specifier).
+multicast limitation is fixed. (Superseded, #409: `localaddr` and `SO_REUSEPORT` do
+not fix it; QEMU would have to bind its socket to `0.0.0.0` instead of the group. That
+bind delivered in a raw-socket control on macOS 26.6.2.)

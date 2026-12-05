@@ -76,8 +76,9 @@ export type NetworkSpecifier =
 	/** Low-level QEMU `socket` netdev that connects to `127.0.0.1:port`. The
 	 *  rootless, cross-platform way for a host process to receive guest L2 frames. */
 	| { type: "socket-connect"; port: number }
-	/** Multi-VM L2 segment over UDP multicast. Works on Linux/CI; **broken on macOS**
-	 *  (QEMU sets only `SO_REUSEADDR`). */
+	/** Multi-VM L2 segment over UDP multicast, joined and sent on loopback. Works on
+	 *  Linux only: **broken on macOS** (QEMU binds the group address, and macOS refuses
+	 *  sends from it) and refused on Windows (Winsock refuses that bind). */
 	| { type: "socket-mcast"; group: string; port: number }
 	/** NAT'd L3 with DHCP from the host; resolves to socket_vmnet/vmnet (macOS) or TAP (Linux). */
 	| "shared"

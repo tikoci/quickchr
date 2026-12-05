@@ -185,3 +185,30 @@ export function formatRestUrl(httpPort: number, user: string, password: string):
 	return `http://${auth}127.0.0.1:${httpPort}`;
 }
 
+
+/** What `networks sockets create --mode mcast` says at create time — and the wizard,
+ *  when it puts a machine on an existing mcast link. Plain text; the caller adds color.
+ *
+ *  UDP multicast works on Linux only. Windows never reaches this: the create is refused
+ *  (#344), and the wizard offers no additional networks there. `warning` is set on macOS,
+ *  where the mcast netdev starts but cannot send at all (#167, measured with 2 and 3 CHRs
+ *  in #409). The caveat belongs here, not in a doc, because the macOS and sandbox
+ *  failures leave no error anywhere — interfaces up, addresses assigned, 100% loss. The
+ *  note covers the sandbox permission block (#169) and says the group is loopback-only
+ *  (#409). */
+export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform): { warning?: string; note: string[] } {
+	const note = [
+		"UDP multicast is the only N-way segment, and works on Linux only. It fails",
+		"silently in sandboxes that block unconnected UDP sends (some Linux CI).",
+		"The group is joined and sent on loopback (127.0.0.1), not your LAN NIC;",
+		"other machines on this host that use the same group and port join this",
+		"segment. Prefer 'dgram' for two machines.",
+	];
+	if (platform !== "darwin") return { note };
+	return {
+		warning: "On macOS, QEMU's UDP multicast netdev carries no frames at all, not even between\n"
+			+ "  two machines (#167: QEMU binds the socket to the group, and macOS refuses sends from it).\n"
+			+ "  For two machines use 'dgram'.",
+		note,
+	};
+}

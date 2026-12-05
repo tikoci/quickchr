@@ -120,7 +120,9 @@ describe("concurrent creation of different links", () => {
 		// a per-entry lock does not help when the contenders are different names. Three
 		// processes creating three mcast links all read an empty registry and all took
 		// 4000, silently collapsing three segments into one shared group. 15/15 rounds
-		// before the registry-wide lock.
+		// before the registry-wide lock. The workers create listen-connect links, which
+		// allocate ports the same way and exist on every platform (mcast is refused on
+		// Windows, #344).
 		const startAt = Date.now() + 300;
 		await Promise.all(
 			["segment-a", "segment-b", "segment-c"].map(async (name) => {

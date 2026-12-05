@@ -55,27 +55,42 @@ QEMU can connect two (or more) VM instances at L2 via TCP or UDP sockets on the 
 Multicast variant (any number of VMs, no listen/connect asymmetry):
 
 ```sh
--netdev socket,id=net1,mcast=230.0.0.1:4001
+-netdev socket,id=net1,mcast=230.0.0.1:4001,localaddr=127.0.0.1
 -device virtio-net-pci,netdev=net1
 ```
 
 **Traits:** Pure L2 between VMs, no host-side interface, completely rootless, CI-friendly. No DHCP (RouterOS must use static IPs or you run a DHCP server on one VM). Each pair of VMs needs a unique port or mcast group.
 
-> **⚠ mcast is broken on macOS.** QEMU's mcast netdev sets only `SO_REUSEADDR`, but
-> macOS/BSD require `SO_REUSEPORT` on every socket sharing a multicast port. So
-> `socket,mcast=` delivers nothing between local sockets on macOS — two CHRs on the
-> same group don't even discover each other, and a host listener gets no frames.
-> It works on **Linux** (and CI) — *unless* the host blocks unconnected UDP sends. A
+> **⚠ mcast is broken on macOS.** QEMU's mcast netdev binds its socket to the group
+> address, and macOS refuses every `sendto()` from a socket bound to a multicast
+> address with `EADDRNOTAVAIL`. So `socket,mcast=` carries nothing on macOS, with or
+> without `localaddr=`: two CHRs on one group don't reach each other, nor do three,
+> and a host listener gets no frames. (Measured on macOS 26.6, QEMU 11.1.1, in #409.
+> `SO_REUSEPORT`, the earlier suspect, is not the cause.)
+> **On Windows quickchr refuses mcast before QEMU starts:** QEMU's bind to the group
+> address is refused by Winsock there (`can't bind ip=…`), and QEMU exits at startup.
+> So mcast works on **Linux** only (and CI) — *unless* the host blocks unconnected UDP sends. A
 > seccomp-filtered sandbox that returns `EPERM` for `sendto()` on an `AF_INET` datagram
 > socket refuses the frames while the group still joins cleanly, producing the identical
 > silent 100% loss on Linux. Verified in
 > [`../test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md) (macOS half) and DESIGN.md
 > "A named socket says what it is" (sandbox half).
 >
-> **⚠ mcast is also not confined to your host.** quickchr emits `mcast=<group>:<port>`
-> with no `localaddr=`, so the group uses the host's default multicast interface, not
-> loopback — another machine on the same LAN using the same group joins the segment.
-> Tracked in [#167](https://github.com/tikoci/quickchr/issues/167).
+> **mcast joins and sends on loopback.** quickchr always emits `localaddr=127.0.0.1`,
+> which sets both the group membership and `IP_MULTICAST_IF` to `lo`. Without it the
+> kernel picks the default multicast interface — the LAN NIC — so another machine on
+> the LAN using the same group joined the segment, and on Linux a host firewall could
+> drop the looped-back frames as inbound traffic (0 frames, no error; tikoci/m2ir#5).
+> There is no knob to put it back on the LAN. Machines on *this* host that share a
+> group and port still share the segment, and a host-side listener must join the group
+> on `127.0.0.1`. ([#409](https://github.com/tikoci/quickchr/issues/409))
+>
+> That confines the join and the send, not the receive. Linux delivers a group to every
+> socket bound to it from *any* interface where some local socket has joined it
+> (`IP_MULTICAST_ALL`, which QEMU leaves on). So while anything on this host is joined
+> to the same group on the LAN NIC — typically a QEMU that an older quickchr started
+> and that is still running — LAN frames for that group reach the segment too. After
+> upgrading, stop every member of an mcast link and start them again together.
 >
 > The TCP `listen`/`connect` and unix `dgram` variants have none of these limitations —
 > prefer them for two machines on any platform.

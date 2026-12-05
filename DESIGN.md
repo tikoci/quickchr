@@ -621,10 +621,10 @@ the same connection injects L2 into the guest (the MAC-Telnet primitive). Recipe
 `docs/mndp.md`; example: `examples/mndp/`.
 
 **Discovered constraint (2026-06-06):** the `socket-mcast` netdev — the documented
-multi-VM L2 path — is **broken on macOS**. QEMU's mcast socket sets only
-`SO_REUSEADDR`, while macOS/BSD need `SO_REUSEPORT` on every socket sharing a
-multicast port; two CHRs on one group don't discover each other and host capture
-gets nothing. mcast still works on Linux/CI. Prefer `socket-connect` for host
+multi-VM L2 path — is **broken on macOS**. Two CHRs on one group don't discover each
+other and host capture gets nothing. (The cause was first put down to a missing
+`SO_REUSEPORT`; #409 measured it as a refused send — see "A named socket says what it
+is".) mcast still works on Linux/CI. Prefer `socket-connect` for host
 capture on any platform. Evidence: `test/lab/mndp/REPORT.md`.
 
 #### Guest→Host UDP via the Gateway — No Forward (discovered 2026-06-25)
@@ -1046,27 +1046,97 @@ not a detach (#159), there is no process to host one — a hub is a daemon, and 
 is a standing design decision. So the work goes into making `mcast` usable instead, via
 two independent defects.
 
-**Ours:** quickchr never passes `localaddr=`, so `net_socket_mcast_create()` falls back to
-`imr_interface = INADDR_ANY` and sets no `IP_MULTICAST_IF`. The group therefore rides the
-host's default multicast interface rather than loopback. `IP_MULTICAST_LOOP` governs local
-delivery, not scoping. A `dgram` link cannot leave the filesystem; an `mcast` one does.
-The consequence — two people on one LAN using the default group joining each other's
-segments — is **a reading of the code plus the lab's `netstat -gn`, not a demonstrated
-two-host repro**; #167 step 1 is the probe that settles it.
+**Ours — fixed (#409):** quickchr used to pass no `localaddr=`, so
+`net_socket_mcast_create()` fell back to `imr_interface = INADDR_ANY` and set no
+`IP_MULTICAST_IF`, and the group rode the host's default multicast interface — the LAN
+NIC — rather than loopback. `IP_MULTICAST_LOOP` governs local delivery, not scoping. That
+had two consequences. The LAN leak (two people on one LAN with the default group joining
+each other's segments) was a reading of the code plus `netstat -gn`, never a two-host
+repro. The other was demonstrated: on Linux the looped-back frames met the host firewall
+as inbound traffic on the NIC and were dropped — six CHRs on one group, `/ip/neighbor`
+empty, 0 frames in 70 s (tikoci/m2ir#5) — while a host-only test with `127.0.0.1` as the
+interface delivered.
 
-**Upstream:** `net_socket_mcast_create()` sets only `SO_REUSEADDR`, on a stated assumption
-that this suffices to share a multicast port — true on Linux, false on BSD/macOS, which
-require `SO_REUSEPORT` on every such socket. Still that way on QEMU master
-`c1c18d1e640b64292859ce9f30f3c344edfb0294` (2026-09-19). `test/lab/mndp/REPORT.md`
-isolates it to QEMU's side: the host joined on every interface *with* `SO_REUSEPORT` and
-still received nothing, and two CHRs on one group never discovered each other.
+Every mcast netdev now carries `localaddr=127.0.0.1` (`mcastNetdev()` in `network.ts`, the
+one builder for the named-socket, raw-specifier and `qemu.ts` fallback paths). Linux `lo`
+has no `MULTICAST` flag and does not need one: the membership and the send both land on
+it, and three CHRs on one group ping each other with the group on `lo` alone
+(`test/integration/mcast-loopback.test.ts`, which also reads `/proc/net/igmp`). There is
+deliberately no knob: a segment meant to reach other hosts is a bridge or a
+`--qemu-arg` netdev, not a named socket. The cost is host-side capture — a listener must
+now join the group on `127.0.0.1` as well.
 
-**The two are independent, and it matters.** The macOS defect is a *delivery* failure —
-the send succeeds, only one socket receives. The Linux sandbox defect is a *permission*
-failure — the send never happens. They were found in different environments by different
+**What it confines, exactly:** the join and the send, not the receive. Linux delivers
+a group to every socket bound to `<group>:<port>` from any interface where *some* local
+socket joined it — `IP_MULTICAST_ALL` defaults on and QEMU does not clear it (found in
+the Codex review of #416, reproduced in a network namespace). So a member left running
+from an older quickchr, still joined on the NIC, opens the segment to LAN frames for
+as long as it runs. quickchr cannot set the option on QEMU's socket; the mitigation is
+documented (restart every member of a link together after upgrading), not enforced.
+The integration test checks membership via `/proc/net/igmp`, which proves the join is
+on `lo` but not this receive path.
+
+**Upstream — the macOS cause, corrected (#409, 2026-12-04):** this section used to say
+`net_socket_mcast_create()` fails on macOS because it sets only `SO_REUSEADDR` and BSD
+needs `SO_REUSEPORT` to share a multicast port. A probe on macOS 26.6.2 (Intel, HVF,
+QEMU 11.1.1, CHR 7.25.2) says otherwise. QEMU **binds the socket to the group address**
+and sends from it, and macOS refuses every `sendto()` from a socket bound to a multicast
+address with `EADDRNOTAVAIL`. Raw sockets with QEMU's exact options: every bind
+succeeded, including the second and third on one port, and every send failed, with the
+membership on `lo0` or (without `localaddr=`) on `en0` alike. Adding `SO_REUSEPORT`
+alone did not fix it; binding to `0.0.0.0` with both reuse options delivered to every
+receiver. Real CHRs with the #409 argv: 2-node and 3-node both 100% loss in every
+direction, neighbor tables empty. So this is a *send* failure, the same shape as the
+sandbox one below, and it fails at two machines, not just past two. The upstream fix
+is to bind `INADDR_ANY` (with `SO_REUSEPORT`) on BSD rather than the group — not just to
+add the option. QEMU master `c1c18d1e640b64292859ce9f30f3c344edfb0294` (2026-09-19)
+still binds the group. `test/lab/mndp/REPORT.md` saw the symptom; it did not check the
+send's return value.
+
+**quickchr cannot choose that bind.** Every multicast path in QEMU's `net/socket.c` and
+`net/dgram.c` (QEMU master, read 2026-12-04) ends in `net_socket_mcast_create()` or
+`net_dgram_mcast_create()`, and both bind the group:
+
+- `-netdev socket,mcast=` and `-netdev dgram,remote.host=<group>`: create and bind
+  their own socket.
+- A passed fd with a multicast address (`socket,fd=…,mcast=` or `dgram,local.type=fd`
+  with a multicast remote): QEMU "clones" it with the same create function and `dup2()`s
+  over the caller's fd, so a socket quickchr bound to `0.0.0.0` is replaced.
+- A passed fd with no multicast address: no destination is learned. `socket,fd=` sends
+  to a zeroed address. `dgram,local.type=fd` uses `send()` and so needs a connected
+  socket, and a UDP socket connected to the group drops every datagram whose source
+  isn't the group, which is all of them.
+- `socket,udp=<group>:<port>,localaddr=0.0.0.0:<port>` sends from a wildcard bind but
+  never joins the group (so receives nothing on BSD) and never sets `IP_MULTICAST_IF`
+  (so it sends on the LAN NIC).
+
+So N-way rootless L2 on macOS needs a QEMU change (bind `INADDR_ANY` plus `SO_REUSEPORT`
+on BSD), or a frame repeater, which is the hub-is-a-daemon question #167 already
+weighs. Linux keeps the group bind on purpose: a wildcard bind would also accept
+unicast UDP to the port from any interface, which is a worse leak than the one #409
+closed.
+
+**The two are independent, and it matters.** The macOS defect is QEMU's: a socket
+bound to the group cannot send there, on any host. The Linux sandbox defect is the
+host's: seccomp denies the send (`EPERM`) on an otherwise working QEMU. They were found in different environments by different
 labs, neither reproduces the other, and fixing either leaves the other intact. Reading
 "mcast is broken" as one story is how the sandbox finding ended up attached to a macOS
 issue in the first place.
+
+**Windows is a third, louder failure, and is refused.** QEMU's group bind is refused by
+Winsock outright (`can't bind ip=<group> to socket`), so QEMU exits at startup rather than
+running deaf. Unlike the other two it is a property of the platform alone, so it is
+refused before anything is written or downloaded (#344): creating an mcast link, or
+adding or freshly starting a machine with an mcast NIC (raw, or a named link that already
+exists as mcast, say made on Linux in a shared data dir), is `INVALID_NETWORK` naming
+`listen-connect`. A machine already saved with an mcast NIC is refused at resolution,
+before spawn, exactly as `dgram` is on Windows: `NETWORK_UNAVAILABLE` instead of
+`SPAWN_FAILED` quoting QEMU. Registry reads never create the `networks/` directory, so a
+refused request leaves the data dir as it found it. All of these read one host
+OS seam, `mcastHostPlatform()`, so the unit suite can pin it to Linux for fixtures that
+create mcast links and still run on the Windows job. That leaves **Linux as the only platform where `mcast` works**; macOS cannot be
+refused the same way only because nothing there fails until frames go missing, so it is
+warned at create time instead.
 
 **`mcast` stays opt-in either way.** Fixing both removes specific causes of silent failure,
 but neither overturns the asymmetry that chose the `dgram` default — and the sandbox lab is
@@ -1076,7 +1146,8 @@ environment where `mcast` could not send at all.
 The precise form of the asymmetry, corrected: it is **not** that mcast failures are
 undetectable. An active probe at create or start time — one unconnected `sendto()` to a
 loopback group — catches the whole permission class cheaply, including the one that
-actually bit (#169). What a probe cannot catch is the *delivery* class: `SO_REUSEPORT`,
+actually bit (#169), and, if the probe socket is bound to the group the way QEMU's is,
+the macOS `EADDRNOTAVAIL` too. What a probe cannot catch is the *delivery* class:
 a downstream firewall, a VPN capturing the group, or another host already on it. The
 durable difference is that a pair transport's misconfiguration is endpoint occupancy —
 persisted, visible, and refused before spawn — whereas every mcast failure mode needs

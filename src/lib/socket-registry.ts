@@ -21,8 +21,9 @@ import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./n
  *    restarted listener gets its peer back. On QEMU 7.2, or a version quickchr can't
  *    read, it is the legacy `socket` pair: the listener starts first thereafter, and
  *    a listener that restarts strands its connector. The Windows default.
- *  - `mcast` — UDP multicast, the only N-way segment. Broken on macOS and in
- *    sandboxes that block UDP, and it fails *silently* in both (see DESIGN.md).
+ *  - `mcast` — UDP multicast, the only N-way segment. Works on Linux only: refused
+ *    on Windows before spawn (QEMU cannot open it there), and broken on macOS and in
+ *    sandboxes that block UDP, where it fails *silently* (see DESIGN.md).
  */
 export type SocketMode = "mcast" | "listen-connect" | "dgram";
 
@@ -100,6 +101,28 @@ export function defaultSocketMode(platform: NodeJS.Platform = process.platform):
 	return platform === "win32" ? "listen-connect" : "dgram";
 }
 
+/** Why UDP multicast is refused on Windows, said the same way by every refusal (#344).
+ *  QEMU's `net_socket_mcast_create()` binds its socket to the group address, which
+ *  Winsock refuses, so QEMU exits at startup (`can't bind ip=<group> to socket`;
+ *  windows-latest, QEMU 11.1.0, #338's lab). */
+export const MCAST_WINDOWS_REASON =
+	"QEMU cannot open UDP multicast on Windows: it binds the socket to the multicast group address, and Winsock refuses that bind. UDP multicast works on Linux only.";
+
+let mcastPlatformOverride: NodeJS.Platform | undefined;
+
+/** The host OS the mcast refusals check where no resolution context carries one:
+ *  creating a link, adding a machine, and QEMU's fallback netdev path. */
+export function mcastHostPlatform(): NodeJS.Platform {
+	return mcastPlatformOverride ?? process.platform;
+}
+
+/** Test seam: pretend the host is `platform` for the mcast refusals only (`undefined`
+ *  restores the real one). The unit preload pins it to Linux so fixtures that create
+ *  mcast links run on the Windows job; tests of the refusal set `win32` themselves. */
+export function _setMcastHostPlatform(platform: NodeJS.Platform | undefined): void {
+	mcastPlatformOverride = platform;
+}
+
 // In-memory write-through cache — works around Bun Windows FS caching bugs
 // where writeFileSync followed by immediate readdirSync/readFileSync returns stale data.
 // Uses a Map for well-defined semantics on every Bun platform; the previous plain-
@@ -135,9 +158,17 @@ export function _resetSocketCache(): void {
 }
 
 export function getSocketRegistryDir(): string {
-	const dir = join(getDataDir(), "networks");
+	const dir = registryDirPath();
 	mkdirSync(dir, { recursive: true });
 	return dir;
+}
+
+/** The registry directory's path, without creating it. Reads go through this, so a
+ *  lookup — or a request refused after one, such as an mcast NIC on Windows (#344) —
+ *  leaves the data dir untouched; the two writers (the entry lock and saveEntry())
+ *  create the directory themselves. */
+function registryDirPath(): string {
+	return join(getDataDir(), "networks");
 }
 
 function socketPath(name: string): string {
@@ -146,7 +177,7 @@ function socketPath(name: string): string {
 	// <dataDir>/victim.json, and a longer prefix reached outside the data dir entirely.
 	// createNamedSocket() applies the stricter creation rules on top of this.
 	assertPathSafeName(name, "named socket");
-	return join(getSocketRegistryDir(), `${name}.json`);
+	return join(registryDirPath(), `${name}.json`);
 }
 
 /** Normalize an entry loaded from disk: defaults missing fields for backward compat. */
@@ -190,6 +221,7 @@ function copyEntry(entry: SocketEntry): SocketEntry {
  *  repro. Write-then-rename makes the swap atomic. */
 function saveEntry(entry: SocketEntry): void {
 	const target = socketPath(entry.name);
+	mkdirSync(registryDirPath(), { recursive: true });
 	const tmp = `${target}.${process.pid}.tmp`;
 	writeFileSync(tmp, JSON.stringify(entry, null, "\t") + "\n");
 	renameSync(tmp, target);
@@ -229,6 +261,7 @@ function withEntryLock<T>(name: string, fn: () => T): T {
 	// Reentrant within a process: removeSocketMember() deletes an exhausted
 	// auto-created link through removeNamedSocket(), which takes the same lock.
 	if (_heldLocks.has(lockPath)) return fn();
+	mkdirSync(registryDirPath(), { recursive: true });
 
 	const deadline = Date.now() + LOCK_TIMEOUT_MS;
 	let unreadableSince: number | undefined;
@@ -395,7 +428,7 @@ function portsInUse(opts: { wholeCache: boolean } = { wholeCache: true }): numbe
 		if (!opts.wholeCache && !recentOwnWrite(name)) continue;
 		if (typeof entry.port === "number") ports.push(entry.port);
 	}
-	const dir = getSocketRegistryDir();
+	const dir = registryDirPath();
 	try {
 		for (const file of readdirSync(dir)) {
 			if (!file.endsWith(".json")) continue;
@@ -445,8 +478,8 @@ function allocatePort(): number {
  *  machine.
  *
  *  Throws `STATE_ERROR` if the name is taken (an existing link is never adopted or
- *  reconfigured), `INVALID_NAME` for a bad name and `INVALID_NETWORK` for a bad option —
- *  all before anything is written. Returns a copy of the new entry. */
+ *  reconfigured), `INVALID_NAME` for a bad name and `INVALID_NETWORK` for a bad option,
+ *  or for `mcast` on Windows (#344) — all before anything is written. Returns a copy of the new entry. */
 export function createNamedSocket(name: string, opts?: NamedSocketOptions): SocketEntry {
 	if (typeof name !== "string") {
 		throw new QuickCHRError("INVALID_NAME", `A named socket's name must be a string, got ${typeof name}.`);
@@ -455,6 +488,16 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 	// lock: taking it creates the registry directory and a lock file.
 	assertValidResourceName(name, "named socket");
 	const options = assertCreateOptions(name, opts);
+	// Refused before anything is written (#344): a link no machine on this host could
+	// start with is not worth keeping. The launch-time refusal in network.ts still
+	// covers a link created elsewhere or by an older quickchr.
+	if (options.mode === "mcast" && mcastHostPlatform() === "win32") {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Named socket "${name}" cannot be an mcast link here. ${MCAST_WINDOWS_REASON}`,
+			`For two machines use 'quickchr networks sockets create ${name} --mode listen-connect' (the Windows default). An N-way segment needs a Linux host.`,
+		);
+	}
 	return withEntryLock(name, () => {
 		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
 		// stale disk read there would pass the check, and the create would overwrite a live
@@ -639,10 +682,22 @@ export function getNamedSocket(name: string): SocketEntry | undefined {
 /** Every named socket, explicit and auto-created alike (see `autoCreated`). Copies, read
  *  from disk as {@link getNamedSocket} is. */
 export function listNamedSockets(): SocketEntry[] {
-	const dir = getSocketRegistryDir();
+	const dir = registryDirPath();
 	const found = new Map<string, SocketEntry>();
 	let files: string[] = [];
-	try { files = readdirSync(dir); } catch { /* no registry directory yet */ }
+	try {
+		files = readdirSync(dir);
+	} catch (e) {
+		// No directory yet is an empty registry. Anything else (a file named `networks`,
+		// no permission) is not, and must not list as "No named sockets."
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Cannot read the named socket registry ${dir}: ${(e as Error).message}`,
+				`Make ${dir} a readable directory (or remove it), then run the command again.`,
+			);
+		}
+	}
 	for (const file of files) {
 		if (!file.endsWith(".json")) continue;
 		const name = file.slice(0, -".json".length);
@@ -728,7 +783,8 @@ function removeEntry(name: string): boolean {
  *  verified in either start order.) */
 export function socketEndpointPath(name: string, slot: number): string {
 	assertPathSafeName(name, "named socket");
-	return join(getSocketRegistryDir(), `${name}.${slot}.sock`);
+	// Path only: QEMU binds it inside a directory the link's own entry already created.
+	return join(registryDirPath(), `${name}.${slot}.sock`);
 }
 
 function assertEndpointPathsFit(name: string): void {
@@ -878,7 +934,7 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 				"NETWORK_UNAVAILABLE",
 				`Named socket "${entry.name}" is a ${entry.mode} link and carries ${entry.endpoints.length} machines; ` +
 				`${held.join(" and ")} already hold both ends. ` +
-				`Stop one of them, or create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
+				`Stop one of them, or on a Linux host create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
 			);
 		}
 		entry.endpoints[free] = machineName;

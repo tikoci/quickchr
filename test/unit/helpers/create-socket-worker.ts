@@ -19,7 +19,7 @@ const at = Number(startAt);
 while (Date.now() < at) { /* busy-wait to the shared instant */ }
 
 try {
-	const entry = createNamedSocket(name, { mode: "mcast" });
+	const entry = createNamedSocket(name, { mode: "listen-connect" });
 	console.log(`OK ${name} ${entry.port}`);
 } catch (e) {
 	console.log(`REFUSED ${name}: ${e instanceof Error ? e.message : String(e)}`);
