@@ -933,6 +933,24 @@ export interface ResolutionContext {
 	qemuVersion?: string | undefined;
 }
 
+/** Interface every quickchr multicast link joins and sends on (#409). */
+export const MCAST_LOCALADDR = "127.0.0.1";
+
+/** The `-netdev` value for a UDP multicast link, confined to loopback.
+ *
+ *  Without `localaddr=`, QEMU's `net_socket_mcast_create()` joins the group with
+ *  `INADDR_ANY` and sets no `IP_MULTICAST_IF`, so the kernel puts the link on the host's
+ *  default multicast interface — the LAN NIC. That leaks the segment to anyone on the LAN
+ *  using the same group, and on Linux the looped-back frames can meet the host firewall as
+ *  inbound traffic and vanish (#409). `localaddr=127.0.0.1` sets both the membership
+ *  interface and `IP_MULTICAST_IF` to loopback. There is no knob: a segment that should
+ *  reach other hosts is a bridge or a `--qemu-arg` netdev, not a named socket.
+ *
+ *  `endpoint` is `<group>:<port>`. */
+export function mcastNetdev(id: string, endpoint: string): string {
+	return `socket,id=${id},mcast=${endpoint},localaddr=${MCAST_LOCALADDR}`;
+}
+
 /** `-device` for one NIC — the **only** place a NIC device is emitted.
  *
  *  Takes the whole {@link NetworkConfig} rather than an id so a caller physically
@@ -1092,7 +1110,7 @@ function resolveVmnetBridged(
 export function describeSocketTransport(entry: SocketEntry, slot?: number): string {
 	switch (entry.mode) {
 		case "mcast":
-			return `UDP multicast ${entry.mcastGroup}:${entry.port} (N-way)`;
+			return `UDP multicast ${entry.mcastGroup}:${entry.port} on loopback (N-way)`;
 		case "listen-connect":
 			if (slot === undefined) return `TCP pair on 127.0.0.1:${entry.port}`;
 			return slot === 0
@@ -1287,7 +1305,7 @@ function resolveSocketNamed(
 	if (entry.mode === "mcast") {
 		return {
 			qemuNetdevArgs: [
-				"-netdev", `socket,id=${config.id},mcast=${entry.mcastGroup}:${entry.port}`,
+				"-netdev", mcastNetdev(config.id, `${entry.mcastGroup}:${entry.port}`),
 				...deviceArgs(config),
 			],
 		};
@@ -1552,7 +1570,7 @@ function resolveSocketMcast(
 ): ResolvedNetwork {
 	return {
 		qemuNetdevArgs: [
-			"-netdev", `socket,id=${config.id},mcast=${group}:${port}`,
+			"-netdev", mcastNetdev(config.id, `${group}:${port}`),
 			...deviceArgs(config),
 		],
 	};

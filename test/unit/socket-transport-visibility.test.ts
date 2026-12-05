@@ -12,7 +12,7 @@ import { mkdirSync, rmSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { formatNetworks } from "../../src/cli/format.ts";
+import { formatNetworks, mcastCreateCaveat } from "../../src/cli/format.ts";
 import { describeSocketTransport, qemuSupportsDgram } from "../../src/lib/network.ts";
 import { getMachineDir } from "../../src/lib/state.ts";
 import {
@@ -84,7 +84,7 @@ describe("describeSocketTransport", () => {
 		createNamedSocket("segment", { mode: "mcast", port: 4000 });
 		const entry = getNamedSocket("segment");
 		if (!entry) throw new Error("entry missing");
-		expect(describeSocketTransport(entry)).toBe("UDP multicast 230.0.0.1:4000 (N-way)");
+		expect(describeSocketTransport(entry)).toBe("UDP multicast 230.0.0.1:4000 on loopback (N-way)");
 	});
 
 	test("distinguishes the listening end from the connecting one", () => {
@@ -139,6 +139,21 @@ describe("networks sockets create", () => {
 		const mcast = await runQuickchr(["networks", "sockets", "create", "segment", "--mode", "mcast"]);
 		expect(mcast.exitCode).toBe(0);
 		expect(mcast.stdout).toContain("silently");
+		// The group no longer rides the LAN NIC (#409), so the note must not say it does.
+		expect(mcast.stdout).toContain("confined to loopback");
+		expect(mcast.stdout).not.toContain("not confined");
+	});
+
+	test("the mcast caveat warns on macOS only, and the warning names #167 (#409)", () => {
+		const mac = mcastCreateCaveat("darwin");
+		expect(mac.warning).toContain("macOS");
+		expect(mac.warning).toContain("#167");
+		expect(mac.warning).toContain("dgram");
+		for (const os of ["linux", "win32"] as const) {
+			const other = mcastCreateCaveat(os);
+			expect(other.warning).toBeUndefined();
+			expect(other.note.join(" ")).toContain("127.0.0.1");
+		}
 	});
 
 	test("an unknown --mode is refused and lists the real ones", async () => {

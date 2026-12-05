@@ -101,7 +101,8 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
   legacy `-netdev socket` stream — not the newer `-netdev stream`, which is
   unframed) — confirmed by decoding real frames.
 - **Loopback-only:** `socket-connect` uses `127.0.0.1`, so MNDP never leaks onto
-  the physical LAN (unlike multicast/bridged).
+  the physical LAN (unlike bridged; quickchr's multicast links are loopback-only too
+  since #409).
 - The same link also carries **LLDP** (`0x88cc`) and **IPv6** (`0x86dd`) frames if
   you want to parse those too.
 
@@ -109,7 +110,9 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
 
 - `socket-connect` is **point-to-point**: one TCP connection = one CHR's ether2.
   For *N* CHRs, run *N* host listeners (one ephemeral port each), or — on Linux —
-  use a single `socket-mcast` group and join it from the host.
+  use a single `socket-mcast` group and join it from the host **on `127.0.0.1`**:
+  quickchr pins every mcast link to loopback with `localaddr=127.0.0.1` (#409), so a
+  listener joined on the default interface (`INADDR_ANY`) hears nothing.
 - Keep `user` as ether1. SLIRP needs the guest's `10.0.2.15` for hostfwd/REST, and
   RouterOS auto-creates its DHCP client only on ether1 (see
   [`networking.md`](./networking.md) → "SLiRP hostfwd Requires a Guest IP").

@@ -55,7 +55,7 @@ QEMU can connect two (or more) VM instances at L2 via TCP or UDP sockets on the 
 Multicast variant (any number of VMs, no listen/connect asymmetry):
 
 ```sh
--netdev socket,id=net1,mcast=230.0.0.1:4001
+-netdev socket,id=net1,mcast=230.0.0.1:4001,localaddr=127.0.0.1
 -device virtio-net-pci,netdev=net1
 ```
 
@@ -72,10 +72,14 @@ Multicast variant (any number of VMs, no listen/connect asymmetry):
 > [`../test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md) (macOS half) and DESIGN.md
 > "A named socket says what it is" (sandbox half).
 >
-> **⚠ mcast is also not confined to your host.** quickchr emits `mcast=<group>:<port>`
-> with no `localaddr=`, so the group uses the host's default multicast interface, not
-> loopback — another machine on the same LAN using the same group joins the segment.
-> Tracked in [#167](https://github.com/tikoci/quickchr/issues/167).
+> **mcast is confined to loopback.** quickchr always emits `localaddr=127.0.0.1`, which
+> sets both the group membership and `IP_MULTICAST_IF` to `lo`. Without it the kernel
+> picks the default multicast interface — the LAN NIC — so another machine on the LAN
+> using the same group joined the segment, and on Linux a host firewall could drop the
+> looped-back frames as inbound traffic (0 frames, no error; tikoci/m2ir#5). There is no
+> knob to put it back on the LAN. Machines on *this* host that share a group and port
+> still share the segment, and a host-side listener must join the group on `127.0.0.1`.
+> ([#409](https://github.com/tikoci/quickchr/issues/409))
 >
 > The TCP `listen`/`connect` and unix `dgram` variants have none of these limitations —
 > prefer them for two machines on any platform.

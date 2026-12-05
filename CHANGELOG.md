@@ -27,6 +27,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   the first such forward landed on QEMU's monitor port and never reached RouterOS.
   +6..+8 are now reserved on every OS, in every block. An explicit host port there is
   `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
+- **Multicast links stay on loopback.** An `mcast` named socket and a raw
+  `socket:mcast:<group>:<port>` now pass `localaddr=127.0.0.1` to QEMU, so the group is
+  joined and sent on `lo` instead of the LAN NIC. Another host on your LAN using the
+  same group no longer joins the segment, and on Linux a host firewall no longer drops
+  the frames as inbound traffic. A host-side listener has to join the group on
+  `127.0.0.1` too; one joined on the default interface hears nothing. On macOS,
+  `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
+  now warn that it doesn't carry frames there past two machines (#167). (#409)
 
 ### Changed
 

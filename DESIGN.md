@@ -1046,13 +1046,25 @@ not a detach (#159), there is no process to host one — a hub is a daemon, and 
 is a standing design decision. So the work goes into making `mcast` usable instead, via
 two independent defects.
 
-**Ours:** quickchr never passes `localaddr=`, so `net_socket_mcast_create()` falls back to
-`imr_interface = INADDR_ANY` and sets no `IP_MULTICAST_IF`. The group therefore rides the
-host's default multicast interface rather than loopback. `IP_MULTICAST_LOOP` governs local
-delivery, not scoping. A `dgram` link cannot leave the filesystem; an `mcast` one does.
-The consequence — two people on one LAN using the default group joining each other's
-segments — is **a reading of the code plus the lab's `netstat -gn`, not a demonstrated
-two-host repro**; #167 step 1 is the probe that settles it.
+**Ours — fixed (#409):** quickchr used to pass no `localaddr=`, so
+`net_socket_mcast_create()` fell back to `imr_interface = INADDR_ANY` and set no
+`IP_MULTICAST_IF`, and the group rode the host's default multicast interface — the LAN
+NIC — rather than loopback. `IP_MULTICAST_LOOP` governs local delivery, not scoping. That
+had two consequences. The LAN leak (two people on one LAN with the default group joining
+each other's segments) was a reading of the code plus `netstat -gn`, never a two-host
+repro. The other was demonstrated: on Linux the looped-back frames met the host firewall
+as inbound traffic on the NIC and were dropped — six CHRs on one group, `/ip/neighbor`
+empty, 0 frames in 70 s (tikoci/m2ir#5) — while a host-only test with `127.0.0.1` as the
+interface delivered.
+
+Every mcast netdev now carries `localaddr=127.0.0.1` (`mcastNetdev()` in `network.ts`, the
+one builder for the named-socket, raw-specifier and `qemu.ts` fallback paths). Linux `lo`
+has no `MULTICAST` flag and does not need one: the membership and the send both land on
+it, and three CHRs on one group ping each other with the group on `lo` alone
+(`test/integration/mcast-loopback.test.ts`, which also reads `/proc/net/igmp`). There is
+deliberately no knob: a segment meant to reach other hosts is a bridge or a
+`--qemu-arg` netdev, not a named socket. The cost is host-side capture — a listener must
+now join the group on `127.0.0.1` as well.
 
 **Upstream:** `net_socket_mcast_create()` sets only `SO_REUSEADDR`, on a stated assumption
 that this suffices to share a multicast port — true on Linux, false on BSD/macOS, which

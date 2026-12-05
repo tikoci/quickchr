@@ -1911,19 +1911,21 @@ you never have to open a file under the data dir to find out what your link is.
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
-| `mcast` | UDP multicast on `230.0.0.1` | any number | any | the only N-way segment — **and the only one that fails silently** |
+| `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **and the only one that fails silently** |
 
-`mcast` is worth the warning it prints at create time. Three separate hazards, all with
-the same signature — interfaces up, addresses assigned, 100% packet loss, nothing logged:
+`mcast` is worth the note it prints at create time. Two separate hazards, both with the
+same signature — interfaces up, addresses assigned, 100% packet loss, nothing logged:
 
-- **It does not deliver on macOS.** QEMU's multicast socket omits `SO_REUSEPORT`, which
-  macOS/BSD require before two sockets on one group both receive.
+- **It does not deliver on macOS** past two machines, and `create` warns there. QEMU's
+  multicast socket omits `SO_REUSEPORT`, which macOS/BSD require before more than one
+  socket on a group receives (#167).
 - **It is refused where unconnected UDP sends are blocked** — seccomp-filtered sandboxes
   and some CI containers, including on Linux. The group still joins cleanly; only the
   send is denied.
-- **It is not confined to your machine.** quickchr does not pass `localaddr=`, so the
-  group rides the host's default multicast interface rather than loopback. Another
-  machine on your LAN using the same group joins your segment.
+
+The group is confined to loopback: quickchr passes `localaddr=127.0.0.1`, so it is joined
+and sent on `lo`, never on your LAN NIC (#409). Machines on this host that share a group
+and port share the segment; a host-side listener has to join the group on `127.0.0.1`.
 
 Use it when you genuinely need more than two machines on one segment, give it a group of
 its own, and check the link before you trust it. For two machines, `dgram` is both

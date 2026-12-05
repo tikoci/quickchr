@@ -282,7 +282,17 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				linuxCtx(),
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
-			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4000");
+			// localaddr= pins the group to loopback rather than the LAN NIC (#409).
+			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4000,localaddr=127.0.0.1");
+		});
+
+		test("an mcast socket with the default group is still confined to loopback", () => {
+			createNamedSocket("defgroup", { mode: "mcast", port: 4002 });
+			const result = resolveNetworkConfig(
+				cfg({ type: "socket", name: "defgroup" }),
+				linuxCtx(),
+			);
+			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,mcast=230.0.0.1:4002,localaddr=127.0.0.1");
 		});
 
 		// Before #158 the role came from `entry.members.length === 0` at resolve time.
@@ -567,7 +577,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				macCtx(),
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
-			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4001");
+			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4001,localaddr=127.0.0.1");
 		});
 	});
 
