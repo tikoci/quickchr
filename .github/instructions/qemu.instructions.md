@@ -164,8 +164,9 @@ docs do not say any of it.
   can't bind ip=230.0.0.1 to socket: Unknown error`, and QEMU exits (windows-latest, QEMU
   11.1.0, #338's lab). The bind comes before `localaddr=` is read, so #409's loopback pin
   changes nothing. Refused at three points (#344): `createNamedSocket()` / `networks
-  sockets create --mode mcast` and `add()` / a fresh `start()` with an mcast NIC throw
-  `INVALID_NETWORK` before anything is written; resolution at launch (an existing machine,
+  sockets create --mode mcast` and `add()` / a fresh `start()` (and the CLI's fresh
+  `--dry-run`) with an mcast NIC throw `INVALID_NETWORK` before anything is written or
+  fetched; resolution at launch (an existing machine,
   or a link made elsewhere) and qemu.ts's fallback netdev path throw `NETWORK_UNAVAILABLE`
   before spawn, as for `dgram`. One host-OS seam, `mcastHostPlatform()` in
   `socket-registry.ts`, which the unit preload pins to Linux.

@@ -1913,11 +1913,12 @@ you never have to open a file under the data dir to find out what your link is.
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
 | `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
 
-`mcast` works on Linux only. On Windows it is refused (`INVALID_NETWORK`) when the link
-is created or a machine with an mcast NIC is added, and a machine on an mcast link made
-elsewhere is refused at start (`NETWORK_UNAVAILABLE`), before QEMU runs: QEMU binds its
-multicast socket to the group address, and Winsock refuses that bind outright, so QEMU
-could not start. Everywhere else it is worth the note it prints at create time. Two separate
+`mcast` works on Linux only. On Windows, QEMU binds its multicast socket to the group
+address and Winsock refuses that bind outright, so QEMU could not start. quickchr refuses
+it first. Creating an mcast link, or adding or starting a *new* machine with an mcast NIC
+(raw, or a named link that already exists as mcast, say one made on Linux in a shared
+data dir), is `INVALID_NETWORK`, before anything is written. Starting a machine already
+saved with an mcast NIC is `NETWORK_UNAVAILABLE`, before QEMU runs. Everywhere else it is worth the note it prints at create time. Two separate
 hazards, both with the same signature — interfaces up, addresses assigned, 100% packet
 loss, nothing logged:
 

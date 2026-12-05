@@ -9,7 +9,7 @@ import type { StartOptions, Arch, Channel, DeviceModeOptions, LicenseLevelInput,
 import { join } from "node:path";
 import { credentialInput } from "../lib/credential-input.ts";
 import { licenseCredentialInputs } from "../lib/credentials.ts";
-import { assertNicPropertiesUnchanged, hasUserModeNetwork, parseNetworkInput } from "../lib/network.ts";
+import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, hasUserModeNetwork, parseNetworkInput, resolveStartNetworks } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
 import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
@@ -1659,6 +1659,8 @@ export async function cmdStart(argv: string[]) {
 			if (!isMachineRunning(target.state)) assertMachineFitsPciLayout(target.state);
 		} else {
 			assertStartOptionsFitPciLayout(opts);
+			// The same refusal a fresh start() makes (#344), so the preview doesn't promise it.
+			assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		}
 		const { user, license, ...options } = opts;
 		// Build the displayed credentials explicitly: no password-bearing object is

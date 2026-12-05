@@ -3426,6 +3426,9 @@ export class QuickCHR {
 		opts = normalizeStartOptions(opts);
 		// add() always creates, so the full name rules apply before any I/O.
 		if (opts.name !== undefined) assertValidResourceName(opts.name, "machine");
+		// A saved machine whose every boot would be refused is no machine (#344). Before
+		// the channel lookup, so the refusal needs no network and writes nothing.
+		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 
 		// One logger for the whole call: a caller that passes onProgress gets every line
 		// there and nothing on stdout (#290).
@@ -3466,8 +3469,6 @@ export class QuickCHR {
 		}
 		// Before QEMU checks and the image: a refusal shouldn't wait on a download (#338).
 		assertCaptureDirsOutside(resolveStartNetworks(opts.networks, opts.network), getDataDir());
-		// A saved machine whose every boot would be refused is no machine (#344).
-		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);

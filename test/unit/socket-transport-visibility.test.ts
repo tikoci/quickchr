@@ -153,20 +153,23 @@ describe("networks sockets create", () => {
 		expect(mcast.stdout).not.toContain("not confined");
 	});
 
-	test("the mcast caveat warns everywhere but Linux, which is the only platform it works on (#409)", () => {
+	test.skipIf(process.platform !== "win32")("a fresh start --dry-run with an mcast NIC is refused on Windows (#344)", async () => {
+		// The real platform: only the Windows job can run this one.
+		const preview = await runQuickchr(["start", "--name", "dry-mcast", "--dry-run", "--add-network", "socket:mcast:230.0.0.1:4001"]);
+		expect(preview.exitCode).toBe(1);
+		expect(preview.stderr).toContain("INVALID_NETWORK");
+		expect(preview.stderr).toContain("Linux only");
+	});
+
+	test("the mcast caveat warns on macOS, and says mcast is Linux-only everywhere (#409)", () => {
+		// Windows never shows it: the create is refused there (#344).
 		const mac = mcastCreateCaveat("darwin");
 		expect(mac.warning).toContain("macOS");
 		expect(mac.warning).toContain("#167");
 		expect(mac.warning).toContain("dgram");
-		const win = mcastCreateCaveat("win32");
-		expect(win.warning).toContain("Windows");
-		expect(win.warning).toContain("refused at start");
-		expect(win.warning).toContain("listen-connect");
-		// Windows has no dgram link, so the note must not recommend one there.
-		expect(win.note.join(" ")).not.toContain("'dgram'");
 		const linux = mcastCreateCaveat("linux");
 		expect(linux.warning).toBeUndefined();
-		for (const caveat of [mac, win, linux]) {
+		for (const caveat of [mac, linux]) {
 			expect(caveat.note.join(" ")).toContain("127.0.0.1");
 			expect(caveat.note.join(" ")).toContain("Linux only");
 		}

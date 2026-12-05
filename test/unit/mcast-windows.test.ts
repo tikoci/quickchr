@@ -123,6 +123,42 @@ describe("adding a machine with mcast on Windows", () => {
 	});
 });
 
+describe("a refused machine request touches nothing", () => {
+	test("add() with no version refuses before the channel lookup", async () => {
+		const realFetch = globalThis.fetch;
+		let fetches = 0;
+		globalThis.fetch = (async () => {
+			fetches++;
+			return new Response("unavailable", { status: 503 });
+		}) as unknown as typeof fetch;
+		try {
+			const err = await QuickCHR.add({
+				name: "win-mcast",
+				networks: ["user", { type: "socket-mcast", group: "230.0.0.1", port: 4001 }],
+			}).then(() => undefined, (e: unknown) => e);
+			expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+			expect(fetches).toBe(0);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+	});
+
+	// A named link that doesn't exist yet is looked up before the raw mcast NIC is
+	// reached; the lookup must not create the registry directory (#344 review).
+	for (const call of ["add", "start"] as const) {
+		test(`${call}() with a new named link and an mcast NIC leaves no networks/ directory`, async () => {
+			const opts = {
+				name: `win-${call}`,
+				version: "7.25.2",
+				networks: ["user", { type: "socket", name: "new-link" }, { type: "socket-mcast", group: "230.0.0.1", port: 4001 }],
+			} as Parameters<typeof QuickCHR.add>[0];
+			const err = await (call === "add" ? QuickCHR.add(opts) : QuickCHR.start(opts)).then(() => undefined, (e: unknown) => e);
+			expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+			expect(existsSync(join(TEST_DIR, "networks"))).toBe(false);
+		});
+	}
+});
+
 describe("QEMU's fallback netdev path on Windows", () => {
 	test("refuses an unresolved socket-mcast NIC instead of emitting it", () => {
 		const err = caught(() => buildNetworkArgs([], {}, [raw()]));

@@ -158,9 +158,17 @@ export function _resetSocketCache(): void {
 }
 
 export function getSocketRegistryDir(): string {
-	const dir = join(getDataDir(), "networks");
+	const dir = registryDirPath();
 	mkdirSync(dir, { recursive: true });
 	return dir;
+}
+
+/** The registry directory's path, without creating it. Reads go through this, so a
+ *  lookup — or a request refused after one, such as an mcast NIC on Windows (#344) —
+ *  leaves the data dir untouched; the two writers (the entry lock and saveEntry())
+ *  create the directory themselves. */
+function registryDirPath(): string {
+	return join(getDataDir(), "networks");
 }
 
 function socketPath(name: string): string {
@@ -169,7 +177,7 @@ function socketPath(name: string): string {
 	// <dataDir>/victim.json, and a longer prefix reached outside the data dir entirely.
 	// createNamedSocket() applies the stricter creation rules on top of this.
 	assertPathSafeName(name, "named socket");
-	return join(getSocketRegistryDir(), `${name}.json`);
+	return join(registryDirPath(), `${name}.json`);
 }
 
 /** Normalize an entry loaded from disk: defaults missing fields for backward compat. */
@@ -213,6 +221,7 @@ function copyEntry(entry: SocketEntry): SocketEntry {
  *  repro. Write-then-rename makes the swap atomic. */
 function saveEntry(entry: SocketEntry): void {
 	const target = socketPath(entry.name);
+	mkdirSync(registryDirPath(), { recursive: true });
 	const tmp = `${target}.${process.pid}.tmp`;
 	writeFileSync(tmp, JSON.stringify(entry, null, "\t") + "\n");
 	renameSync(tmp, target);
@@ -252,6 +261,7 @@ function withEntryLock<T>(name: string, fn: () => T): T {
 	// Reentrant within a process: removeSocketMember() deletes an exhausted
 	// auto-created link through removeNamedSocket(), which takes the same lock.
 	if (_heldLocks.has(lockPath)) return fn();
+	mkdirSync(registryDirPath(), { recursive: true });
 
 	const deadline = Date.now() + LOCK_TIMEOUT_MS;
 	let unreadableSince: number | undefined;
@@ -418,7 +428,7 @@ function portsInUse(opts: { wholeCache: boolean } = { wholeCache: true }): numbe
 		if (!opts.wholeCache && !recentOwnWrite(name)) continue;
 		if (typeof entry.port === "number") ports.push(entry.port);
 	}
-	const dir = getSocketRegistryDir();
+	const dir = registryDirPath();
 	try {
 		for (const file of readdirSync(dir)) {
 			if (!file.endsWith(".json")) continue;
@@ -672,7 +682,7 @@ export function getNamedSocket(name: string): SocketEntry | undefined {
 /** Every named socket, explicit and auto-created alike (see `autoCreated`). Copies, read
  *  from disk as {@link getNamedSocket} is. */
 export function listNamedSockets(): SocketEntry[] {
-	const dir = getSocketRegistryDir();
+	const dir = registryDirPath();
 	const found = new Map<string, SocketEntry>();
 	let files: string[] = [];
 	try { files = readdirSync(dir); } catch { /* no registry directory yet */ }
@@ -761,7 +771,8 @@ function removeEntry(name: string): boolean {
  *  verified in either start order.) */
 export function socketEndpointPath(name: string, slot: number): string {
 	assertPathSafeName(name, "named socket");
-	return join(getSocketRegistryDir(), `${name}.${slot}.sock`);
+	// Path only: QEMU binds it inside a directory the link's own entry already created.
+	return join(registryDirPath(), `${name}.${slot}.sock`);
 }
 
 function assertEndpointPathsFit(name: string): void {
