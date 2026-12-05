@@ -168,28 +168,32 @@ describe("a refused machine request touches nothing", () => {
 		}
 	});
 
-	test("a fresh start() checks again after the channel lookup, before storage or the image", async () => {
-		const realFetch = globalThis.fetch;
-		let fetches = 0;
-		globalThis.fetch = (async () => {
-			fetches++;
-			_setMcastHostPlatform("linux");
-			createNamedSocket("shared", { mode: "mcast" });
-			_setMcastHostPlatform("win32");
-			return new Response("7.25.2 1700000000\n");
-		}) as unknown as typeof fetch;
-		try {
-			const err = await QuickCHR.start({
-				name: "win-start-race",
-				networks: ["user", { type: "socket", name: "shared" }],
-			}).then(() => undefined, (e: unknown) => e);
-			expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
-			// Only the channel lookup: no image download followed it.
-			expect(fetches).toBe(1);
-		} finally {
-			globalThis.fetch = realFetch;
-		}
-	});
+	// Both ways a fresh start names a channel: `channel`, and a channel name as `version`.
+	for (const [label, pick] of [["channel", { channel: "stable" }], ["version", { version: "stable" }]] as const) {
+		test(`a fresh start() with ${label}: "stable" checks again after the lookup, before storage or the image`, async () => {
+			const realFetch = globalThis.fetch;
+			let fetches = 0;
+			globalThis.fetch = (async () => {
+				fetches++;
+				_setMcastHostPlatform("linux");
+				createNamedSocket("shared", { mode: "mcast" });
+				_setMcastHostPlatform("win32");
+				return new Response("7.25.2 1700000000\n");
+			}) as unknown as typeof fetch;
+			try {
+				const err = await QuickCHR.start({
+					name: `win-start-race-${label}`,
+					...pick,
+					networks: ["user", { type: "socket", name: "shared" }],
+				}).then(() => undefined, (e: unknown) => e);
+				expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+				// Only the channel lookup: no image download followed it.
+				expect(fetches).toBe(1);
+			} finally {
+				globalThis.fetch = realFetch;
+			}
+		});
+	}
 
 	// A named link that doesn't exist yet is looked up before the raw mcast NIC is
 	// reached; the lookup must not create the registry directory (#344 review).

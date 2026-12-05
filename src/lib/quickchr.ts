@@ -3670,11 +3670,12 @@ export class QuickCHR {
 		} else {
 			const channel = opts.channel ?? "stable";
 			version = await resolveVersion(channel);
-			// Again after the lookup, as add() does (#344 review): a named link can turn
-			// mcast in a shared registry meanwhile, and this is before storage admission,
-			// the image and the library's dry run.
-			assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		}
+		// Again after any channel lookup (`channel`, or a channel name passed as `version`),
+		// as add() does (#344 review): a named link can turn mcast in a shared registry
+		// meanwhile, and this is before storage admission, the image and the library's dry
+		// run. A saved machine is left to the launch-time refusal.
+		if (!existingByName) assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 
 		const mutations = {
 			installAllPackages: opts.installAllPackages,
