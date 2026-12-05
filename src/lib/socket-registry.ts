@@ -364,13 +364,17 @@ export interface UnreadableSocket {
  *  file, or what is wrong with a file that exists. Only `ENOENT` means missing — an
  *  unreadable entry used to read as a missing link, so `listNamedSockets()` dropped it and
  *  a create or a start's auto-create wrote over it (#418). */
-function readEntry(name: string): SocketEntry | UnreadableSocket | undefined {
+function readEntry(name: string, opts: { cache?: boolean } = {}): SocketEntry | UnreadableSocket | undefined {
 	const path = socketPath(name);
 	const read = parseEntryFile(path);
 	// An unusable file keeps this process's cached copy, if any: `portsInUse()` counts
 	// cached ports, and evicting one here let the next allocation hand out the port of a
 	// link that is still in use — a read-only `doctor` scan was enough (#418 review).
 	if (typeof read === "string") return { name, path, problem: read, fix: unreadableFix(name, path) };
+	// A diagnostic read leaves the cache alone: on Windows a stale disk read could
+	// otherwise replace this process's fresh own write, and with it the port that write
+	// reserved (#418 review).
+	if (opts.cache === false) return read;
 	if (read) _cache.set(name, read);
 	else _cache.delete(name);
 	return read;
@@ -793,7 +797,8 @@ export function listNamedSockets(): SocketEntry[] {
  *
  *  `diskOnly` skips this process's recent writes ({@link OWN_WRITE_GRACE_MS}, Windows), so
  *  a file damaged within a second of this process writing it is still reported: `doctor`
- *  asks what is on disk, not what this process last wrote (#418 review). */
+ *  asks what is on disk, not what this process last wrote (#418 review). It also leaves the
+ *  cache untouched, so a diagnostic read never replaces a fresh own write. */
 export function scanNamedSockets(opts: { diskOnly?: boolean } = {}): { sockets: SocketEntry[]; unreadable: UnreadableSocket[] } {
 	const ownWrite = (name: string) => (opts.diskOnly ? undefined : recentOwnWrite(name));
 	const dir = registryDirPath();
@@ -821,7 +826,7 @@ export function scanNamedSockets(opts: { diskOnly?: boolean } = {}): { sockets: 
 			unreadable.push({ name, path, problem: "has no valid link name", fix: `Delete or rename ${path}, then run the command again.` });
 			continue;
 		}
-		const entry = ownWrite(name) ?? readEntry(name);
+		const entry = ownWrite(name) ?? readEntry(name, { cache: !opts.diskOnly });
 		if (!entry) continue;
 		if ("problem" in entry) unreadable.push(entry);
 		else found.set(name, entry);
@@ -1054,13 +1059,12 @@ export function findSocketMemberIssues(): SocketMemberIssue[] {
 	for (const file of files.sort()) {
 		if (!file.endsWith(".json")) continue;
 		const link = file.slice(0, -".json".length);
-		let raw: Partial<SocketEntry>;
-		try { raw = JSON.parse(readFileSync(join(dir, file), "utf-8")) as Partial<SocketEntry>; } catch { continue; }
-		if (!raw || typeof raw !== "object") continue;
-		const names = new Set<string>();
-		for (const m of [...(Array.isArray(raw.members) ? raw.members : []), ...(Array.isArray(raw.endpoints) ? raw.endpoints : [])]) {
-			if (typeof m === "string") names.add(m);
-		}
+		// The lookups' own acceptance check: a record they refuse gets the registry row's
+		// fix, not member advice — `networks sockets remove` refuses it before any prune.
+		const entry = parseEntryFile(join(dir, file));
+		if (!entry || typeof entry === "string") continue;
+		const names = new Set<string>(entry.members);
+		for (const m of entry.endpoints ?? []) if (m !== null) names.add(m);
 		for (const member of names) {
 			if (isDeadMember(member)) issues.push({ link, member, kind: "dead" });
 			else if (isOrphanMachineDir(member)) issues.push({ link, member, kind: "orphan" });

@@ -18,6 +18,7 @@ import {
 	_resetSocketCache,
 	createNamedSocket,
 	findSocketRegistryProblems,
+	findSocketMemberIssues,
 	getNamedSocket,
 	joinNamedSocket,
 	listNamedSockets,
@@ -147,6 +148,29 @@ describe("an unusable entry keeps its port reserved (#418 review)", () => {
 		findSocketRegistryProblems();
 		const second = createNamedSocket("two", { mode: "listen-connect" });
 		expect(second.port).not.toBe(first.port);
+	});
+
+	test("a doctor scan doesn't replace this process's cached entry with what the disk shows", () => {
+		// Stands in for a stale Windows read: the disk shows an older port than this process
+		// wrote, then the file vanishes from view. The scan must not have cached the old port.
+		const first = createNamedSocket("one", { mode: "listen-connect" });
+		const older = JSON.parse(readFileSync(entryPath("one"), "utf-8"));
+		writeFileSync(entryPath("one"), JSON.stringify({ ...older, port: 3000 }));
+		findSocketRegistryProblems();
+		rmSync(entryPath("one"));
+		const second = createNamedSocket("two", { mode: "listen-connect" });
+		expect(second.port).toBeGreaterThan(first.port as number);
+	});
+});
+
+describe("doctor's member advice skips records the lookups refuse (#418 review)", () => {
+	test("an unusable record gets the registry row, not 'remove will drop gone'", () => {
+		mkdirSync(networks(), { recursive: true });
+		const record = { name: "pair", mode: "dgram", createdAt: new Date().toISOString(), members: null, endpoints: ["gone", null] };
+		writeFileSync(entryPath("pair"), JSON.stringify(record));
+		_resetSocketCache();
+		expect(findSocketMemberIssues()).toEqual([]);
+		expect(findSocketRegistryProblems().map((p) => p.detail)).toEqual([`${entryPath("pair")} isn't a named-socket record`]);
 	});
 });
 
