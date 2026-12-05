@@ -134,16 +134,16 @@ async function main() {
 		// QEMU binds PORT first (started above), so the host shares it.
 		sock.bind(PORT, () => {
 			try { sock.setMulticastLoopback(true); } catch {}
-			// quickchr pins mcast links to loopback (localaddr=127.0.0.1, #409), so the
-			// host joins and sends there too; a join on the LAN NIC would hear nothing.
-			const ifaceAddrs: string[] = ["127.0.0.1"];
-			try { sock.setMulticastInterface("127.0.0.1"); } catch (e) { console.log(`  set multicast if failed: ${(e as Error).message}`); }
-			let joined = 0;
-			for (const ifaddr of ifaceAddrs) {
-				try { sock.addMembership(GROUP, ifaddr); joined++; console.log(`  joined ${GROUP} on ${ifaddr}`); }
-				catch (e) { console.log(`  join ${ifaddr} failed: ${(e as Error).message}`); }
+			// quickchr joins and sends mcast links on loopback (localaddr=127.0.0.1, #409),
+			// so the host does too. A failure here makes the rest of the probe meaningless.
+			try {
+				sock.setMulticastInterface("127.0.0.1");
+				sock.addMembership(GROUP, "127.0.0.1");
+			} catch (e) {
+				reject(e);
+				return;
 			}
-			console.log(`host: ${joined} memberships on ${GROUP}:${PORT}`);
+			console.log(`host: joined ${GROUP}:${PORT} on 127.0.0.1`);
 			resolve();
 		});
 	});

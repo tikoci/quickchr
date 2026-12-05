@@ -1093,6 +1093,29 @@ add the option. QEMU master `c1c18d1e640b64292859ce9f30f3c344edfb0294` (2026-09-
 still binds the group. `test/lab/mndp/REPORT.md` saw the symptom; it did not check the
 send's return value.
 
+**quickchr cannot choose that bind.** Every multicast path in QEMU's `net/socket.c` and
+`net/dgram.c` (QEMU master, read 2026-12-04) ends in `net_socket_mcast_create()` or
+`net_dgram_mcast_create()`, and both bind the group:
+
+- `-netdev socket,mcast=` and `-netdev dgram,remote.host=<group>`: create and bind
+  their own socket.
+- A passed fd with a multicast address (`socket,fd=…,mcast=` or `dgram,local.type=fd`
+  with a multicast remote): QEMU "clones" it with the same create function and `dup2()`s
+  over the caller's fd, so a socket quickchr bound to `0.0.0.0` is replaced.
+- A passed fd with no multicast address: no destination is learned. `socket,fd=` sends
+  to a zeroed address. `dgram,local.type=fd` uses `send()` and so needs a connected
+  socket, and a UDP socket connected to the group drops every datagram whose source
+  isn't the group, which is all of them.
+- `socket,udp=<group>:<port>,localaddr=0.0.0.0:<port>` sends from a wildcard bind but
+  never joins the group (so receives nothing on BSD) and never sets `IP_MULTICAST_IF`
+  (so it sends on the LAN NIC).
+
+So N-way rootless L2 on macOS needs a QEMU change (bind `INADDR_ANY` plus `SO_REUSEPORT`
+on BSD), or a frame repeater, which is the hub-is-a-daemon question #167 already
+weighs. Linux keeps the group bind on purpose: a wildcard bind would also accept
+unicast UDP to the port from any interface, which is a worse leak than the one #409
+closed.
+
 **The two are independent, and it matters.** The macOS defect is QEMU's: a socket
 bound to the group cannot send there, on any host. The Linux sandbox defect is the
 host's: seccomp denies the send (`EPERM`) on an otherwise working QEMU. They were found in different environments by different

@@ -10,8 +10,8 @@ QEMU streams each guest Ethernet frame to the host length-prefixed
 (4-byte big-endian length + raw frame). We strip the prefix and parse
 Ethernet -> IPv4 -> UDP/5678 -> MNDP TLVs. Loopback-only, rootless, cross-platform.
 
-Why not mcast? QEMU's `socket,mcast=` is broken on macOS (SO_REUSEADDR vs the
-SO_REUSEPORT macOS needs to share a multicast port). socket-connect has no such
+Why not mcast? QEMU's `socket,mcast=` is broken on macOS (it binds its socket to
+the group address, and macOS refuses sends from it). socket-connect has no such
 limit. See ../../docs/mndp.md and ../../test/lab/mndp/REPORT.md.
 
 Usage:

@@ -1923,9 +1923,10 @@ same signature — interfaces up, addresses assigned, 100% packet loss, nothing 
   and some CI containers, including on Linux. The group still joins cleanly; only the
   send is denied.
 
-The group is joined and sent on loopback: quickchr passes `localaddr=127.0.0.1`, so it
-never uses your LAN NIC (#409). Machines on this host that share a group and port share
-the segment, and a host-side listener has to join the group on `127.0.0.1`. On Linux,
+quickchr joins and sends the group on loopback: it passes `localaddr=127.0.0.1`, so it
+never joins or sends on your LAN NIC (#409). Machines on this host that share a group
+and port share the segment, and a host-side listener should join the group on
+`127.0.0.1` explicitly. On Linux,
 the segment also receives the group from the LAN while anything else on this host is
 joined to it there, for example a QEMU an older quickchr started. After upgrading, stop
 every member of an mcast link and start them again together.

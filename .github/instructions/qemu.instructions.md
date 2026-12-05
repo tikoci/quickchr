@@ -155,7 +155,7 @@ docs do not say any of it.
 - **`sun_path` is 104 bytes** (macOS; 108 on Linux). Over it, QEMU fails at spawn with
   `UNIX socket path '...' is too long`. quickchr checks at create time instead, so the
   error names the data dir.
-- **`mcast` is broken on macOS** (QEMU sets only `SO_REUSEADDR`) and wherever UDP is
+- **`mcast` is broken on macOS** (QEMU binds its socket to the group address and macOS refuses every `sendto()` from it, `EADDRNOTAVAIL`; #409 — not the missing `SO_REUSEPORT` once blamed) and wherever UDP is
   blocked. Interfaces up, addresses assigned, 100% loss, nothing logged anywhere — and
   quickchr cannot detect it, because the failure lives in the host kernel and, for a
   sandboxed guest, is per-process.

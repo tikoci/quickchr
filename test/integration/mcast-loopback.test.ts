@@ -64,7 +64,8 @@ async function cleanup(): Promise<void> {
 	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 	const errors: unknown[] = [];
 	for (const name of MACHINES) {
-		const existing = QuickCHR.get(name);
+		let existing: ReturnType<typeof QuickCHR.get>;
+		try { existing = QuickCHR.get(name); } catch (e) { errors.push(e); continue; }
 		if (!existing) continue;
 		try { await existing.stop(); } catch (e) { errors.push(e); }
 		try { await existing.remove(); } catch (e) { errors.push(e); }

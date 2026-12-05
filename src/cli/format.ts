@@ -203,8 +203,8 @@ export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform):
 	];
 	if (platform !== "darwin") return { note };
 	return {
-		warning: "On macOS, UDP multicast carries no frames at all, not even between two machines\n"
-			+ "  (#167: QEMU binds the socket to the group, and macOS refuses sends from it).\n"
+		warning: "On macOS, QEMU's UDP multicast netdev carries no frames at all, not even between\n"
+			+ "  two machines (#167: QEMU binds the socket to the group, and macOS refuses sends from it).\n"
 			+ "  For two machines use 'dgram'.",
 		note,
 	};

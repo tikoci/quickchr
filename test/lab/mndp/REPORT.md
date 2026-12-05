@@ -96,5 +96,6 @@ becomes valuable — e.g. capturing from many concurrent CHRs — and at that po
 
 Host-side L2 capture (MNDP today, MAC-Telnet next) should use **`socket-connect`**.
 Document `socket-mcast` as Linux/CI-only for multi-VM L2 until QEMU's macOS
-multicast limitation is worked around (would need a `udp=`/`localaddr` netdev
-option or `SO_REUSEPORT`, neither exposed by quickchr's current specifier).
+multicast limitation is fixed. (Superseded, #409: `localaddr` and `SO_REUSEPORT` do
+not fix it; QEMU would have to bind its socket to `0.0.0.0` instead of the group. That
+bind delivered in a raw-socket control on macOS 26.6.2.)

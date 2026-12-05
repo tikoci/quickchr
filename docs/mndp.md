@@ -111,8 +111,9 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
 - `socket-connect` is **point-to-point**: one TCP connection = one CHR's ether2.
   For *N* CHRs, run *N* host listeners (one ephemeral port each), or — on Linux —
   use a single `socket-mcast` group and join it from the host **on `127.0.0.1`**:
-  quickchr pins every mcast link to loopback with `localaddr=127.0.0.1` (#409), so a
-  listener joined on the default interface (`INADDR_ANY`) hears nothing.
+  quickchr joins and sends every mcast link on loopback (`localaddr=127.0.0.1`, #409),
+  and a listener joined only on the default interface (`INADDR_ANY`) may hear nothing.
+  (On Linux it can still hear them through `IP_MULTICAST_ALL`; don't rely on either.)
 - Keep `user` as ether1. SLIRP needs the guest's `10.0.2.15` for hostfwd/REST, and
   RouterOS auto-creates its DHCP client only on ether1 (see
   [`networking.md`](./networking.md) → "SLiRP hostfwd Requires a Guest IP").

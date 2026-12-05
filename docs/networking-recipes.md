@@ -210,7 +210,7 @@ created either way is yours: it outlives its machines, so remove it after them
 ([MANUAL §7](../MANUAL.md#named-l2-sockets)).
 
 **Prefer the default unless you need three or more machines.** `mcast` does not work
-on macOS (QEMU sets only `SO_REUSEADDR`) and does not work where UDP is blocked, and
+on macOS (QEMU binds its socket to the group address, and macOS refuses sends from it) and does not work where UDP is blocked, and
 in both cases it fails *silently* — interfaces up, addresses assigned, 100% loss,
 nothing logged.
 
