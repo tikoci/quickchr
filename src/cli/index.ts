@@ -1682,7 +1682,9 @@ export async function cmdStart(argv: string[]) {
 	// `--fg --no-wait` and `--fg --frozen` skip both foreground blocks so start()
 	// refuses the pair before any I/O.
 	if (!opts.background && opts.wait !== false && !opts.frozen && opts.name) {
-		const runningMachine = QuickCHR.list().find((m) => m.name === opts.name && m.status === "running");
+		// The saved spelling: `start lab --fg` attaches to a running `Lab` (#417).
+		const saved = target?.state.name ?? opts.name;
+		const runningMachine = QuickCHR.list().find((m) => m.name === saved && m.status === "running");
 		if (runningMachine) {
 			const { assertProvisioningWindow, withRecordedLicenseLevel } = await import("../lib/provisioning-window.ts");
 			assertProvisioningWindow(runningMachine, { ...opts, license: withRecordedLicenseLevel(opts.license, runningMachine.license) });

@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync, statSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
-import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
+import { getDataDir, getMachineDir, isOrphanMachineDir, listMachineNames } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
 import { assertValidResourceName, assertPathSafeName, canonicalName, caseCollisions, isPathSafeName } from "./names.ts";
 
@@ -256,8 +256,16 @@ const _heldLocks = new Set<string>();
  *  endpoint. The window is microseconds; a crashed holder is still reclaimed. */
 const LOCK_STALE_GRACE_MS = 500;
 
+/** The lock file for link `name`, keyed by its case-folded spelling (#417): `Sw` and `sw`
+ *  are one link, so a create or a first join of either spelling must wait for the other,
+ *  or both would write a record. */
+function entryLockPath(name: string): string {
+	assertPathSafeName(name, "named socket");
+	return join(registryDirPath(), `${name.toLowerCase()}.json.lock`);
+}
+
 function withEntryLock<T>(name: string, fn: () => T): T {
-	const lockPath = `${socketPath(name)}.lock`;
+	const lockPath = entryLockPath(name);
 	// Reentrant within a process: removeSocketMember() deletes an exhausted
 	// auto-created link through removeNamedSocket(), which takes the same lock.
 	if (_heldLocks.has(lockPath)) return fn();
@@ -515,7 +523,7 @@ function recordNamesFile(name: string, recordName: unknown): boolean {
 	try {
 		const file = socketPath(name);
 		const named = socketPath(recordName);
-		return sameSingleFile(file, named) && sameSingleFile(`${file}.lock`, `${named}.lock`);
+		return sameSingleFile(file, named) && sameSingleFile(entryLockPath(name), entryLockPath(recordName));
 	} catch {
 		return false;
 	}
@@ -641,6 +649,14 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 		);
 	}
 	return withEntryLock(name, () => {
+		// Again under the folded lock (#417): another spelling created while this one waited.
+		const created = resolveSocketName(name);
+		if (created !== name) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Named socket "${name}" already exists as "${created}" — named socket names are case-insensitive.`,
+			);
+		}
 		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
 		// stale disk read there would pass the check, and the create would overwrite a live
 		// link and drop its members. Erring toward refusal is the safe direction. Cache
@@ -927,8 +943,10 @@ export function removeNamedSocket(name: string): boolean {
  *  `networks sockets remove` uses it to say what it dropped. One lock covers the prune and
  *  the removal, so a member that dies between them can't be dropped without being named. */
 export function removeNamedSocketPruning(name: string, onPrune?: (member: string) => void): boolean {
-	name = resolveSocketName(name);
-	return withEntryLock(name, () => {
+	return withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const read = reloadEntry(name);
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
 		// `remote.path` then names nothing — so removing a link out from under running
@@ -1001,13 +1019,34 @@ function assertEndpointPathsFit(name: string): void {
 /** Slot this machine holds on a two-member socket, or `undefined` for `mcast`. */
 export function getSocketSlot(entry: SocketEntry, machineName: string): number | undefined {
 	if (!entry.endpoints) return undefined;
-	const slot = entry.endpoints.indexOf(machineName);
+	const slot = entry.endpoints.findIndex(memberMatcher(machineName));
 	return slot === -1 ? undefined : slot;
 }
 
+/** Whether a registry member is the machine `machineName` (#417): the same spelling, or a
+ *  spelling that differs only in case and is not a machine of its own. An older start on
+ *  macOS or Windows could record `lab` for the machine saved as `Lab`; that member is
+ *  still this machine's, or a restart would be refused its own end, or take a second one.
+ *  On a case-sensitive filesystem that holds both `Lab` and `lab`, each is its own
+ *  machine and only an exact match counts. */
+function memberMatcher(machineName: string): (member: string | null) => boolean {
+	let onDisk: string[] | undefined;
+	return (member) => {
+		if (member === null) return false;
+		if (member === machineName) return true;
+		if (typeof member !== "string" || member.toLowerCase() !== machineName.toLowerCase()) return false;
+		if (onDisk === undefined) {
+			try { onDisk = listMachineNames(); } catch { onDisk = []; }
+		}
+		return !onDisk.includes(member);
+	};
+}
+
 export function addSocketMember(name: string, machineName: string): void {
-	name = resolveSocketName(name);
-	withEntryLock(name, () => {
+	withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntryForWrite(name, `add ${machineName}`);
 		if (!entry) {
 			throw new QuickCHRError("STATE_ERROR", `Named socket "${name}" not found`);
@@ -1030,12 +1069,15 @@ export function joinNamedSocket(
 	machineName: string,
 	opts?: { autoCreated?: boolean; onPrune?: (member: string) => void },
 ): SocketEntry {
-	name = resolveSocketName(name);
-	return withEntryLock(name, () => {
+	return withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntryForWrite(name, `add ${machineName}`) ??
 			createEntry(name, { autoCreated: opts?.autoCreated ?? false });
-		if (entry.endpoints && !entry.endpoints.includes(machineName) && !entry.endpoints.includes(null)) {
-			for (const member of pruneEntry(name, entry, (m) => m !== machineName)) opts?.onPrune?.(member);
+		const isThis = memberMatcher(machineName);
+		if (entry.endpoints && !entry.endpoints.some(isThis) && !entry.endpoints.includes(null)) {
+			for (const member of pruneEntry(name, entry, (m) => !isThis(m))) opts?.onPrune?.(member);
 		}
 		claimEndpoint(entry, machineName);
 		return entry;
@@ -1125,6 +1167,18 @@ export function findSocketMemberIssues(): SocketMemberIssue[] {
 /** Give `machineName` an endpoint and persist. Caller holds the entry lock. */
 function claimEndpoint(entry: SocketEntry, machineName: string): void {
 	let changed = false;
+	// An older spelling of this machine (#417) is rewritten to the saved one, so the
+	// record holds one spelling per machine from here on.
+	const isThis = memberMatcher(machineName);
+	const respell = (m: string | null) => (m !== null && m !== machineName && isThis(m) ? machineName : m);
+	if (entry.endpoints?.some((m) => m !== respell(m))) {
+		entry.endpoints = entry.endpoints.map(respell);
+		changed = true;
+	}
+	if (entry.members.some((m) => m !== respell(m))) {
+		entry.members = [...new Set(entry.members.map((m) => respell(m) as string))];
+		changed = true;
+	}
 	// `mcast` has no endpoints and no cap; the slot array *is* the capacity.
 	if (entry.endpoints && !entry.endpoints.includes(machineName)) {
 		const free = entry.endpoints.indexOf(null);
@@ -1148,16 +1202,19 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 }
 
 export function removeSocketMember(name: string, machineName: string): void {
-	name = resolveSocketName(name);
-	withEntryLock(name, () => {
+	withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntry(name);
 		// Nothing to write when the link doesn't list the machine — such as the rollback of
 		// a start whose join was refused.
-		if (!entry || !holdersOf(entry).includes(machineName)) return;
+		const isThis = memberMatcher(machineName);
+		if (!entry || !holdersOf(entry).some(isThis)) return;
 		if (!recordNamesFile(name, entry.name)) throw misnamedEntryError(name, entry.name, `drop ${machineName}`);
-		entry.members = entry.members.filter((m) => m !== machineName);
+		entry.members = entry.members.filter((m) => !isThis(m));
 		if (entry.endpoints) {
-			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));
+			entry.endpoints = entry.endpoints.map((m) => (isThis(m) ? null : m));
 		}
 		if (entry.members.length === 0 && entry.autoCreated) {
 			// removeEntry, not removeNamedSocket: the in-use guard there re-reads from

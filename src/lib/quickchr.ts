@@ -95,7 +95,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
+import { getNamedSocket, resolveSocketName, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -363,6 +363,30 @@ function getSocketNamedNetworks(state: MachineState): string[] {
 		.map((n) => (n.specifier as { type: "socket"; name: string }).name);
 }
 
+/** Refuse a machine with two NICs on one named pair link (#417 review). The machine holds
+ *  one end of it, so both NICs would bind the same endpoint. Names are case-insensitive,
+ *  so `socket::SW` and `socket::sw` are one link. `mcast` is a segment with no ends, and
+ *  is left alone. */
+function assertNoLinkTwice(state: MachineState): void {
+	const seen = new Map<string, string>();
+	for (const name of getSocketNamedNetworks(state)) {
+		const link = resolveSocketName(name);
+		const key = link.toLowerCase();
+		const first = seen.get(key);
+		if (first === undefined) {
+			seen.set(key, name);
+			continue;
+		}
+		if (getNamedSocket(link)?.mode === "mcast") continue;
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Machine "${state.name}" has two NICs on named socket "${link}" (socket::${first} and socket::${name}). ` +
+			"Socket names are case-insensitive, and a machine holds one end of a pair link, so both NICs would bind the same endpoint.",
+			`Give the machine one NIC on socket::${link}: recreate it, or remove the other NIC from its networks.`,
+		);
+	}
+}
+
 /** Refuse a start that a named socket has no room for, before any I/O.
  *
  *  Only a *new* member is refused: a machine already holding an endpoint is simply
@@ -378,7 +402,8 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 	for (const { name } of named) {
 		const entry = getNamedSocket(name);
 		if (!entry?.endpoints) continue;
-		if (opts.name && entry.endpoints.includes(opts.name)) continue;
+		// getSocketSlot, not includes(): an older spelling of this machine holds its end too (#417).
+		if (opts.name && getSocketSlot(entry, opts.name) !== undefined) continue;
 		if (entry.endpoints.includes(null)) continue;
 		const held = entry.endpoints.filter((m): m is string => m !== null && !isDeadMember(m));
 		if (held.length < entry.endpoints.length) continue;
@@ -623,6 +648,7 @@ class SpawnedQemuStillRunning extends QuickCHRError {
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`
  *  as it goes, so a caller rolling back a failed start releases only those. */
 function registerSocketMembers(state: MachineState, logger: ProgressLogger, joined: string[] = []): void {
+	assertNoLinkTwice(state);
 	for (const name of getSocketNamedNetworks(state)) {
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
@@ -3366,6 +3392,17 @@ export async function claimNewMachine(
 		subject: "The port allocator",
 	});
 	try {
+		// Under the allocation lock, which every create holds while it makes its directory:
+		// another process may have created this name in another spelling since the caller
+		// resolved it (#417). Names are case-insensitive, so that is this machine.
+		const variant = listMachineNames().find((n) => n !== name && n.toLowerCase() === name.toLowerCase());
+		if (variant !== undefined) {
+			throw new QuickCHRError(
+				"MACHINE_EXISTS",
+				`Machine "${name}" already exists as "${variant}" — machine names are case-insensitive.`,
+				`Use 'quickchr start ${shellQuote(variant)}' to start it, or pick another name.`,
+			);
+		}
 		const picked = await pickNewMachineResources(name, opts);
 		const machineDir = getMachineDir(name);
 		const lockOpts = {

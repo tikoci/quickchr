@@ -17,7 +17,7 @@
 import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getDataDir } from "./state.ts";
+import { getDataDir, resolveMachineName } from "./state.ts";
 import { credentialInput } from "./credential-input.ts";
 import { QuickCHRError, type MachineState } from "./types.ts";
 
@@ -158,7 +158,8 @@ function scopedInstance(key: string): [string, string] | null {
  *  and don't require keychain-level security.  Avoids blocking macOS auth dialogs
  *  in non-interactive contexts (tests, background processes). */
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
-	return readInstanceCredentials(machineName, true);
+	// Keyed by the saved spelling: machine names are case-insensitive (#417).
+	return readInstanceCredentials(resolveMachineName(machineName), true);
 }
 
 function readInstanceCredentials(machineName: string, allowLegacy: boolean): InstanceCredentials | null {
@@ -182,11 +183,12 @@ export function saveInstanceCredentials(
 	user: string,
 	password: string,
 ): void {
-	secretSetSync(INSTANCE_SERVICE, instanceKey(machineName), JSON.stringify({ user, password }));
+	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
 }
 
 /** Delete stored credentials for a CHR instance (config file, not keychain). */
 export function deleteInstanceCredentials(machineName: string): void {
+	machineName = resolveMachineName(machineName);
 	const key = instanceKey(machineName);
 	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
 }

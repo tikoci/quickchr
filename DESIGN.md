@@ -1338,12 +1338,34 @@ macOS/Windows cases. The cost is that Linux users lose names that differ only in
 - `doctor` warns, under "Names that differ only in case", about machines or links that
   differ only in case. Only a case-sensitive filesystem can hold them.
 
-Not covered: two processes creating `Lab` and `lab` at the same moment on a case-sensitive
-filesystem. Each resolves to its own new name, and the per-name locks don't serialize them.
-The result is two entries that differ only in case, which `doctor` reports. Registry
-members are machine names recorded by `start` (`state.name`), so they already carry the
-saved spelling. Member matching on removal still goes by directory identity
-(`sameMachineDir()`, #351).
+Concurrent creates in two spellings (found in review):
+
+- **Links:** the registry's entry lock is keyed by the case-folded name
+  (`<name lowercased>.json.lock`), so `Sw`, `sw` and `SW` wait for each other. Each locked
+  call re-resolves the name once it holds the lock. A create that waited while another
+  spelling was created is then refused, and a first join joins that link instead of
+  auto-creating a second one.
+- **Machines:** `claimNewMachine()` checks for a variant in another case under the
+  allocation lock, which every create holds while it makes its directory.
+
+More consequences of one link name (also found in review):
+
+- **One NIC per pair link.** A machine with two NICs on one pair link, such as
+  `socket::SW` and `socket::sw`, is refused (`INVALID_NETWORK`), since both NICs would bind
+  the machine's one endpoint. `mcast` is exempt.
+- **NIC property checks.** A restated NIC property compares link names case-insensitively
+  (`sameTransport()`).
+
+Registry members are machine names. An older start on macOS or Windows could record `lab`
+for the machine saved as `Lab`, so a member counts as this machine when it matches exactly,
+or when it differs only in case and is not a saved machine of its own (`memberMatcher()`).
+A join rewrites such a member to the saved spelling. On a case-sensitive filesystem that
+holds both `Lab` and `lab`, only an exact match counts. Removal still matches by directory
+identity (`sameMachineDir()`, #351).
+
+Instance credentials are keyed by the resolved spelling. If the machines directory can't be
+listed (search permission only), `resolveMachineName()` returns the name as given, as the
+lookup did before.
 
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 

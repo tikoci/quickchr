@@ -610,6 +610,8 @@ function describeValue(value: unknown): string {
 function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
 	if (typeof a === "string" || typeof b === "string") return a === b;
 	if (a.type !== b.type) return false;
+	// A named link's name is case-insensitive (#417): `socket::Sw` and `socket::sw` are one link.
+	if (a.type === "socket" && b.type === "socket") return typeof a.name === "string" && typeof b.name === "string" && a.name.toLowerCase() === b.name.toLowerCase();
 	const fields = Object.hasOwn(TRANSPORT_FIELDS, a.type) ? TRANSPORT_FIELDS[a.type] : [];
 	return fields.every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
 }

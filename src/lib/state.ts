@@ -396,7 +396,15 @@ export function listMachineNames(): string[] {
  *  (see {@link canonicalName}). Every public entry point that takes a machine name resolves
  *  it here first, so the rest of quickchr sees one spelling. */
 export function resolveMachineName(name: string): string {
-	return canonicalName(name, listMachineNames(), "machine");
+	let names: string[];
+	try {
+		names = listMachineNames();
+	} catch {
+		// No permission to list the machines directory (search-only): the exact spelling
+		// still opens, as it did before names were resolved.
+		return name;
+	}
+	return canonicalName(name, names, "machine");
 }
 
 /** True when `name` has a machine directory but no readable `machine.json` — a create
