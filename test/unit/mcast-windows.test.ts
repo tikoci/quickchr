@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { assertNoMcastOnWindows } from "../../src/lib/network.ts";
+import { buildNetworkArgs } from "../../src/lib/qemu.ts";
+import { QuickCHR } from "../../src/lib/quickchr.ts";
+import {
+	_resetSocketCache,
+	_setMcastHostPlatform,
+	createNamedSocket,
+	getNamedSocket,
+} from "../../src/lib/socket-registry.ts";
+import { QuickCHRError, type NetworkConfig } from "../../src/lib/types.ts";
+
+/**
+ * UDP multicast is refused on Windows wherever quickchr would otherwise write or spawn
+ * something no Windows host can use (#344): creating a link, adding or freshly starting
+ * a machine, and QEMU's fallback netdev path. Launch-time resolution has its own tests in
+ * network-resolution.test.ts. The platform comes from a test seam the unit preload pins
+ * to Linux, so every test here sets "win32" itself and the suite means the same thing on
+ * every runner.
+ */
+
+const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-mcast-win-"));
+const origDataDir = process.env.QUICKCHR_DATA_DIR;
+
+beforeEach(() => {
+	rmSync(TEST_DIR, { recursive: true, force: true });
+	mkdirSync(TEST_DIR, { recursive: true });
+	process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+	_resetSocketCache();
+	_setMcastHostPlatform("win32");
+});
+
+afterEach(() => {
+	_setMcastHostPlatform("linux");
+	rmSync(TEST_DIR, { recursive: true, force: true });
+	if (origDataDir !== undefined) process.env.QUICKCHR_DATA_DIR = origDataDir;
+	else delete process.env.QUICKCHR_DATA_DIR;
+	_resetSocketCache();
+});
+
+function caught(fn: () => unknown): QuickCHRError {
+	try {
+		fn();
+	} catch (e) {
+		expect(e).toBeInstanceOf(QuickCHRError);
+		return e as QuickCHRError;
+	}
+	throw new Error("expected a QuickCHRError, nothing was thrown");
+}
+
+const raw = (group = "230.0.0.1", port = 4001): NetworkConfig =>
+	({ specifier: { type: "socket-mcast", group, port }, id: "net0" });
+const named = (name: string): NetworkConfig =>
+	({ specifier: { type: "socket", name }, id: "net0" });
+
+describe("creating an mcast link on Windows", () => {
+	test("is INVALID_NETWORK, names listen-connect, and writes nothing", () => {
+		const err = caught(() => createNamedSocket("segment", { mode: "mcast" }));
+		expect(err.code).toBe("INVALID_NETWORK");
+		expect(err.message).toContain("Winsock");
+		expect(err.message).toContain("Linux only");
+		expect(err.installHint).toContain("--mode listen-connect");
+		// Not even the registry directory or its lock: the refusal comes before the lock.
+		expect(existsSync(join(TEST_DIR, "networks"))).toBe(false);
+		_resetSocketCache();
+		expect(getNamedSocket("segment")).toBeUndefined();
+	});
+
+	test("the pair transports are still created", () => {
+		expect(createNamedSocket("pair", { mode: "listen-connect" }).mode).toBe("listen-connect");
+	});
+
+	test("on Linux the same call succeeds", () => {
+		_setMcastHostPlatform("linux");
+		expect(createNamedSocket("segment", { mode: "mcast" }).mode).toBe("mcast");
+	});
+});
+
+describe("assertNoMcastOnWindows", () => {
+	test("refuses a raw socket:mcast NIC", () => {
+		const err = caught(() => assertNoMcastOnWindows([raw()]));
+		expect(err.code).toBe("INVALID_NETWORK");
+		expect(err.message).toContain("socket:mcast:230.0.0.1:4001");
+		expect(err.installHint).toContain("listen-connect");
+	});
+
+	test("refuses a named socket that already exists as an mcast link", () => {
+		// A link made on Linux in a shared data dir, or by a quickchr before #344.
+		_setMcastHostPlatform("linux");
+		createNamedSocket("segment", { mode: "mcast" });
+		_setMcastHostPlatform("win32");
+		const err = caught(() => assertNoMcastOnWindows([named("segment")]));
+		expect(err.code).toBe("INVALID_NETWORK");
+		expect(err.message).toContain('Named socket "segment"');
+		expect(err.installHint).toContain("quickchr networks sockets create segment --mode listen-connect");
+	});
+
+	test("leaves an unknown named socket and a pair link alone", () => {
+		createNamedSocket("pair", { mode: "listen-connect" });
+		expect(() => assertNoMcastOnWindows([named("not-yet"), named("pair"), { specifier: "user", id: "net1" }])).not.toThrow();
+	});
+
+	test("does nothing off Windows", () => {
+		expect(() => assertNoMcastOnWindows([raw()], "linux")).not.toThrow();
+		expect(() => assertNoMcastOnWindows([raw()], "darwin")).not.toThrow();
+	});
+});
+
+describe("adding a machine with mcast on Windows", () => {
+	test("is refused before the machine directory, a download or a QEMU check", async () => {
+		const err = await QuickCHR.add({
+			name: "win-mcast",
+			version: "7.25.2",
+			networks: ["user", { type: "socket-mcast", group: "230.0.0.1", port: 4001 }],
+		}).then(() => undefined, (e: unknown) => e);
+		expect(err).toBeInstanceOf(QuickCHRError);
+		expect((err as QuickCHRError).code).toBe("INVALID_NETWORK");
+		const machines = join(TEST_DIR, "machines");
+		expect(existsSync(machines) ? readdirSync(machines) : []).toEqual([]);
+	});
+});
+
+describe("QEMU's fallback netdev path on Windows", () => {
+	test("refuses an unresolved socket-mcast NIC instead of emitting it", () => {
+		const err = caught(() => buildNetworkArgs([], {}, [raw()]));
+		expect(err.code).toBe("NETWORK_UNAVAILABLE");
+		expect(err.message).toContain("Winsock");
+	});
+
+	test("still emits it on Linux", () => {
+		_setMcastHostPlatform("linux");
+		const args: string[] = [];
+		buildNetworkArgs(args, {}, [raw()]);
+		expect(args).toContain("socket,id=net0,mcast=230.0.0.1:4001,localaddr=127.0.0.1");
+	});
+});

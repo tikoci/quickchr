@@ -101,6 +101,28 @@ export function defaultSocketMode(platform: NodeJS.Platform = process.platform):
 	return platform === "win32" ? "listen-connect" : "dgram";
 }
 
+/** Why UDP multicast is refused on Windows, said the same way by every refusal (#344).
+ *  QEMU's `net_socket_mcast_create()` binds its socket to the group address, which
+ *  Winsock refuses, so QEMU exits at startup (`can't bind ip=<group> to socket`;
+ *  windows-latest, QEMU 11.1.0, #338's lab). */
+export const MCAST_WINDOWS_REASON =
+	"QEMU cannot open UDP multicast on Windows: it binds the socket to the multicast group address, and Winsock refuses that bind. UDP multicast works on Linux only.";
+
+let mcastPlatformOverride: NodeJS.Platform | undefined;
+
+/** The host OS the mcast refusals check where no resolution context carries one:
+ *  creating a link, adding a machine, and QEMU's fallback netdev path. */
+export function mcastHostPlatform(): NodeJS.Platform {
+	return mcastPlatformOverride ?? process.platform;
+}
+
+/** Test seam: pretend the host is `platform` for the mcast refusals only (`undefined`
+ *  restores the real one). The unit preload pins it to Linux so fixtures that create
+ *  mcast links run on the Windows job; tests of the refusal set `win32` themselves. */
+export function _setMcastHostPlatform(platform: NodeJS.Platform | undefined): void {
+	mcastPlatformOverride = platform;
+}
+
 // In-memory write-through cache — works around Bun Windows FS caching bugs
 // where writeFileSync followed by immediate readdirSync/readFileSync returns stale data.
 // Uses a Map for well-defined semantics on every Bun platform; the previous plain-
@@ -446,8 +468,8 @@ function allocatePort(): number {
  *  machine.
  *
  *  Throws `STATE_ERROR` if the name is taken (an existing link is never adopted or
- *  reconfigured), `INVALID_NAME` for a bad name and `INVALID_NETWORK` for a bad option —
- *  all before anything is written. Returns a copy of the new entry. */
+ *  reconfigured), `INVALID_NAME` for a bad name and `INVALID_NETWORK` for a bad option,
+ *  or for `mcast` on Windows (#344) — all before anything is written. Returns a copy of the new entry. */
 export function createNamedSocket(name: string, opts?: NamedSocketOptions): SocketEntry {
 	if (typeof name !== "string") {
 		throw new QuickCHRError("INVALID_NAME", `A named socket's name must be a string, got ${typeof name}.`);
@@ -456,6 +478,16 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 	// lock: taking it creates the registry directory and a lock file.
 	assertValidResourceName(name, "named socket");
 	const options = assertCreateOptions(name, opts);
+	// Refused before anything is written (#344): a link no machine on this host could
+	// start with is not worth keeping. The launch-time refusal in network.ts still
+	// covers a link created elsewhere or by an older quickchr.
+	if (options.mode === "mcast" && mcastHostPlatform() === "win32") {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Named socket "${name}" cannot be an mcast link here. ${MCAST_WINDOWS_REASON}`,
+			`For two machines use 'quickchr networks sockets create ${name} --mode listen-connect' (the Windows default). An N-way segment needs a Linux host.`,
+		);
+	}
 	return withEntryLock(name, () => {
 		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
 		// stale disk read there would pass the check, and the create would overwrite a live
@@ -879,7 +911,7 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 				"NETWORK_UNAVAILABLE",
 				`Named socket "${entry.name}" is a ${entry.mode} link and carries ${entry.endpoints.length} machines; ` +
 				`${held.join(" and ")} already hold both ends. ` +
-				`Stop one of them, or create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
+				`Stop one of them, or on a Linux host create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
 			);
 		}
 		entry.endpoints[free] = machineName;

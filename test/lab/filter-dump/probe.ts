@@ -73,7 +73,7 @@ const FD10G = { speed: 10000, duplex: "full" } as const;
 
 /** Known transport failures, matched by platform and error, so they don't fail the probe. */
 const KNOWN_FAILURES: Record<string, RegExp> =
-	platform() === "win32" ? { mcast: /cannot open on Windows|can't bind ip=/ } : platform() === "darwin" ? { mcast: /timed out waiting for first ping/ } : {};
+	platform() === "win32" ? { mcast: /cannot open UDP multicast on Windows/ } : platform() === "darwin" ? { mcast: /timed out waiting for first ping/ } : {};
 const expectFail = new Set((opt["expect-fail"] ?? "").split(",").filter(Boolean));
 
 /** Unexpected failures; any entry makes the probe exit 1 after writing results.json. */
@@ -155,8 +155,10 @@ function createLink(name: string, mode: SocketMode): void {
 	// Like boot(): nothing new after a signal. A create is synchronous, so one that began
 	// before the signal is already owned when the handler takes its snapshot.
 	if (stopping) throw new Error("stopping");
-	ownedLinks.add(name);
+	// Owned only once it exists: mcast on Windows is refused at create (#344), and
+	// teardown would report a link that was never made as one left behind.
 	createNamedSocket(name, { mode });
+	ownedLinks.add(name);
 }
 
 /** A path as a QEMU option value: a comma inside a value is written twice (`a,,b`). */

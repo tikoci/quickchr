@@ -1913,10 +1913,11 @@ you never have to open a file under the data dir to find out what your link is.
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
 | `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
 
-`mcast` works on Linux only. On Windows a machine on an mcast link is refused at start
-(`NETWORK_UNAVAILABLE`), before QEMU runs: QEMU binds its multicast socket to the group
-address, and Winsock refuses that bind outright, so QEMU could not start. `create` warns
-there. Everywhere else it is worth the note it prints at create time. Two separate
+`mcast` works on Linux only. On Windows it is refused (`INVALID_NETWORK`) when the link
+is created or a machine with an mcast NIC is added, and a machine on an mcast link made
+elsewhere is refused at start (`NETWORK_UNAVAILABLE`), before QEMU runs: QEMU binds its
+multicast socket to the group address, and Winsock refuses that bind outright, so QEMU
+could not start. Everywhere else it is worth the note it prints at create time. Two separate
 hazards, both with the same signature — interfaces up, addresses assigned, 100% packet
 loss, nothing logged:
 
@@ -1965,8 +1966,8 @@ to `--mode mcast`:
 ```console
 $ quickchr start --name chr3 --add-network socket::lab-sw1
 Error [NETWORK_UNAVAILABLE]: Named socket "lab-sw1" is a dgram link and carries 2
-machines; chr1 and chr2 already hold both ends. Stop one of them, or create an N-way
-segment with 'quickchr networks sockets create <name> --mode mcast'.
+machines; chr1 and chr2 already hold both ends. Stop one of them, or on a Linux host
+create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.
 ```
 
 quickchr unregisters socket members on `stop`/`remove`/`clean`, which frees the end

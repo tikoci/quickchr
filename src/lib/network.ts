@@ -31,6 +31,8 @@ import {
 import {
 	getNamedSocket,
 	getSocketSlot,
+	MCAST_WINDOWS_REASON,
+	mcastHostPlatform,
 	socketEndpointPath,
 	type SocketEntry,
 } from "./socket-registry.ts";
@@ -1308,11 +1310,7 @@ function resolveSocketNamed(
 		);
 	}
 	if (entry.mode === "mcast") {
-		refuseMcastOnWindows(
-			ctx,
-			`Named socket "${name}" is a UDP multicast link`,
-			`For two machines, remove it and recreate it with 'quickchr networks sockets create ${name} --mode listen-connect'. An N-way segment needs a Linux host.`,
-		);
+		refuseMcastOnWindows(ctx.platform.os, `Named socket "${name}" is a UDP multicast link`, mcastNamedFix(name));
 		return {
 			qemuNetdevArgs: [
 				"-netdev", mcastNetdev(config.id, `${entry.mcastGroup}:${entry.port}`),
@@ -1573,18 +1571,47 @@ function resolveSocketConnect(
 	};
 }
 
-/** UDP multicast is refused on Windows before spawn, as `dgram` is. QEMU's
- *  `net_socket_mcast_create()` binds its socket to the group address, which Winsock
- *  refuses, so QEMU exits at startup (`can't bind ip=<group> to socket: Unknown error`;
- *  windows-latest, QEMU 11.1.0, #338's lab). The bind comes before `localaddr=` is read,
- *  so the loopback confinement (#409) cannot help, and no QEMU version is known to differ. */
-function refuseMcastOnWindows(ctx: ResolutionContext, what: string, fix: string): void {
-	if (ctx.platform.os !== "win32") return;
-	throw new QuickCHRError(
-		"NETWORK_UNAVAILABLE",
-		`${what}, which QEMU cannot open on Windows: it binds the socket to the multicast group address, and Winsock refuses that bind. UDP multicast works on Linux only.`,
-		fix,
-	);
+/** UDP multicast is refused on Windows before spawn, as `dgram` is (#344). See
+ *  {@link MCAST_WINDOWS_REASON}. The bind QEMU fails on comes before `localaddr=` is
+ *  read, so the loopback confinement (#409) cannot help, and no QEMU version is known to
+ *  differ. At launch this is `NETWORK_UNAVAILABLE`; {@link assertNoMcastOnWindows}
+ *  refuses the same thing as `INVALID_NETWORK` when a machine is created. Exported for
+ *  qemu.ts's fallback netdev path. */
+export function refuseMcastOnWindows(os: NodeJS.Platform, what: string, fix: string): void {
+	if (os !== "win32") return;
+	throw new QuickCHRError("NETWORK_UNAVAILABLE", `${what}. ${MCAST_WINDOWS_REASON}`, fix);
+}
+
+/** Refuse a new machine whose NICs include UDP multicast on Windows, before anything
+ *  is written or downloaded (#344): a raw `socket:mcast:` NIC, or a named socket that
+ *  already exists as an `mcast` link. An unknown named socket is left alone; `start()`
+ *  creates it with the platform default. */
+export function assertNoMcastOnWindows(networks: readonly NetworkConfig[], os: NodeJS.Platform = mcastHostPlatform()): void {
+	if (os !== "win32") return;
+	for (const { specifier: spec } of networks) {
+		if (typeof spec !== "object" || spec === null) continue;
+		if (spec.type === "socket-mcast") {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`socket:mcast:${spec.group}:${spec.port} is UDP multicast. ${MCAST_WINDOWS_REASON}`,
+				MCAST_RAW_FIX,
+			);
+		}
+		if (spec.type === "socket" && getNamedSocket(spec.name)?.mode === "mcast") {
+			throw new QuickCHRError(
+				"INVALID_NETWORK",
+				`Named socket "${spec.name}" is a UDP multicast link. ${MCAST_WINDOWS_REASON}`,
+				mcastNamedFix(spec.name),
+			);
+		}
+	}
+}
+
+const MCAST_RAW_FIX =
+	"For two machines use a listen-connect link: 'quickchr networks sockets create <name> --mode listen-connect', then 'socket::<name>'. An N-way segment needs a Linux host.";
+
+function mcastNamedFix(name: string): string {
+	return `For two machines, remove it and recreate it with 'quickchr networks sockets create ${name} --mode listen-connect'. An N-way segment needs a Linux host.`;
 }
 
 function resolveSocketMcast(
@@ -1593,11 +1620,7 @@ function resolveSocketMcast(
 	port: number,
 	ctx: ResolutionContext,
 ): ResolvedNetwork {
-	refuseMcastOnWindows(
-		ctx,
-		`socket:mcast:${group}:${port} is UDP multicast`,
-		"For two machines use a listen-connect link: 'quickchr networks sockets create <name> --mode listen-connect', then 'socket::<name>'. An N-way segment needs a Linux host.",
-	);
+	refuseMcastOnWindows(ctx.platform.os, `socket:mcast:${group}:${port} is UDP multicast`, MCAST_RAW_FIX);
 	return {
 		qemuNetdevArgs: [
 			"-netdev", mcastNetdev(config.id, `${group}:${port}`),

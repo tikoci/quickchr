@@ -135,9 +135,18 @@ describe("networks sockets create", () => {
 	});
 
 	test("creating an mcast socket carries the silent-failure caveat at create time", async () => {
-		// A doc nobody reads before the link is dead is not visibility.
+		// A doc nobody reads before the link is dead is not visibility. A subprocess sees
+		// the real platform (no test preload): Windows refuses the create outright (#344).
 		const mcast = await runQuickchr(["networks", "sockets", "create", "segment", "--mode", "mcast"]);
+		if (process.platform === "win32") {
+			expect(mcast.exitCode).toBe(1);
+			expect(mcast.stderr).toContain("Linux only");
+			expect(mcast.stderr).toContain("--mode listen-connect");
+			return;
+		}
 		expect(mcast.exitCode).toBe(0);
+		// macOS warns on stderr as well as printing the note (#409).
+		if (process.platform === "darwin") expect(mcast.stderr).toContain("macOS");
 		expect(mcast.stdout).toContain("silently");
 		// The group no longer rides the LAN NIC (#409), so the note must not say it does.
 		expect(mcast.stdout).toContain("loopback (127.0.0.1)");
@@ -193,14 +202,14 @@ describe("networks sockets create", () => {
 	});
 
 	test("a non-numeric --port is refused", async () => {
-		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "mcast", "--port", "abc"]);
+		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect", "--port", "abc"]);
 		expect(bad.exitCode).toBe(1);
 		expect(bad.stderr).toContain("--port");
 	});
 
 	test("a port with trailing characters is refused", async () => {
 		// Number.parseInt("4000abc") is 4000, so the old check accepted it.
-		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "mcast", "--port", "4000abc"]);
+		const bad = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect", "--port", "4000abc"]);
 		expect(bad.exitCode).toBe(1);
 		expect(bad.stderr).toContain("4000abc");
 	});
@@ -269,7 +278,7 @@ describe("a start that cannot resolve does not keep the endpoint it claimed", ()
 			registerAndResolveNetworks(state, {
 				platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
 			}, ""),
-		).toThrow(/cannot open on Windows/);
+		).toThrow(/cannot open UDP multicast on Windows/);
 
 		_resetSocketCache();
 		expect(getNamedSocket("win-mcast")?.members).toEqual([]);

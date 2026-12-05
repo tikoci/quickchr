@@ -48,7 +48,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -386,7 +386,7 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 			"NETWORK_UNAVAILABLE",
 			`Named socket "${name}" is a ${entry.mode} link and carries 2 machines; ` +
 			`${held.join(" and ")} already hold both ends. ` +
-			`Stop one of them, or create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
+			`Stop one of them, or on a Linux host create an N-way segment with 'quickchr networks sockets create <name> --mode mcast'.`,
 		);
 	}
 }
@@ -3466,6 +3466,8 @@ export class QuickCHR {
 		}
 		// Before QEMU checks and the image: a refusal shouldn't wait on a download (#338).
 		assertCaptureDirsOutside(resolveStartNetworks(opts.networks, opts.network), getDataDir());
+		// A saved machine whose every boot would be refused is no machine (#344).
+		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		requireQemu(arch);
 		if (arch === "arm64") requireFirmware();
 		const diskOpts = normalizeDiskOptions(opts.bootSize, opts.extraDisks, opts.bootDiskFormat);
@@ -3626,6 +3628,7 @@ export class QuickCHR {
 		if (!existingByName) {
 			const requestedNetworks = resolveStartNetworks(opts.networks, opts.network);
 			assertCaptureDirsOutside(requestedNetworks, getDataDir());
+			assertNoMcastOnWindows(requestedNetworks);
 			const wantsProvisioning = hasProvisioningMutations({
 				installAllPackages: opts.installAllPackages,
 				packages: opts.packages,

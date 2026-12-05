@@ -39,10 +39,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   member of an existing mcast link and start them together. On macOS,
   `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
   now warn that mcast carries no frames there, not even between two machines: QEMU's
-  socket can't send on macOS (#167). On Windows a machine on an mcast link (named or raw
-  `socket:mcast:`) is now refused before QEMU starts, with `NETWORK_UNAVAILABLE` naming
-  `listen-connect`, instead of QEMU exiting with `can't bind ip=…`; create warns. UDP
-  multicast works on Linux only. (#409)
+  socket can't send on macOS (#167). On Windows mcast is now refused, naming
+  `listen-connect`, instead of QEMU exiting with `can't bind ip=…`: `networks sockets
+  create --mode mcast`, `createNamedSocket()`, and `add`/a new `start` with an mcast NIC
+  fail with `INVALID_NETWORK` before writing anything, and starting a machine on an mcast
+  link made elsewhere fails with `NETWORK_UNAVAILABLE` before QEMU runs. UDP multicast
+  works on Linux only. (#409, #344)
 
 ### Changed
 

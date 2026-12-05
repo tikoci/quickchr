@@ -304,7 +304,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
 					machine: "chr1",
 				}),
-			).toThrow(/Named socket "win-mcast" is a UDP multicast link, which QEMU cannot open on Windows/);
+			).toThrow(/Named socket "win-mcast" is a UDP multicast link\. QEMU cannot open UDP multicast on Windows/);
 			let caught: unknown;
 			try {
 				resolveNetworkConfig(cfg({ type: "socket", name: "win-mcast" }), {
@@ -608,7 +608,7 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 				resolveNetworkConfig(cfg({ type: "socket-mcast", group: "230.0.0.1", port: 4001 }), {
 					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
 				}),
-			).toThrow(/socket:mcast:230.0.0.1:4001 is UDP multicast, which QEMU cannot open on Windows/);
+			).toThrow(/socket:mcast:230\.0\.0\.1:4001 is UDP multicast\. QEMU cannot open UDP multicast on Windows/);
 		});
 	});
 

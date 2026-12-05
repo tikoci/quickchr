@@ -1126,9 +1126,13 @@ issue in the first place.
 **Windows is a third, louder failure, and is refused.** QEMU's group bind is refused by
 Winsock outright (`can't bind ip=<group> to socket`), so QEMU exits at startup rather than
 running deaf. Unlike the other two it is a property of the platform alone, so it is
-refused at resolution, before spawn, exactly as `dgram` is on Windows: the start fails
-with `NETWORK_UNAVAILABLE` naming `listen-connect`, instead of `SPAWN_FAILED` quoting
-QEMU. That leaves **Linux as the only platform where `mcast` works**; macOS cannot be
+refused before anything is written (#344): creating an mcast link, or adding or freshly
+starting a machine with an mcast NIC, is `INVALID_NETWORK` naming `listen-connect`. A
+link that exists anyway (made on Linux in a shared data dir, or by an older quickchr) is
+refused at resolution, before spawn, exactly as `dgram` is on Windows:
+`NETWORK_UNAVAILABLE` instead of `SPAWN_FAILED` quoting QEMU. All of these read one host
+OS seam, `mcastHostPlatform()`, so the unit suite can pin it to Linux for fixtures that
+create mcast links and still run on the Windows job. That leaves **Linux as the only platform where `mcast` works**; macOS cannot be
 refused the same way only because nothing there fails until frames go missing, so it is
 warned at create time instead.
 

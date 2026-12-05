@@ -82,7 +82,7 @@ describe("named sockets validate their name (#156)", () => {
 		// Created with an explicit port-using transport, because since #158 the default
 		// is `dgram`, which carries no port at all — the symptom this test was written
 		// against only exists where a port is allocated.
-		const created = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "mcast"]);
+		const created = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect"]);
 		expect(created.exitCode).toBe(0);
 		// 4000 is DEFAULT_START_PORT — a socket named "--help" used to take it first.
 		const entry = JSON.parse(readFileSync(join(TEST_DIR, "networks", "lab.json"), "utf-8"));

@@ -163,9 +163,12 @@ docs do not say any of it.
   socket to the group address, which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000:
   can't bind ip=230.0.0.1 to socket: Unknown error`, and QEMU exits (windows-latest, QEMU
   11.1.0, #338's lab). The bind comes before `localaddr=` is read, so #409's loopback pin
-  changes nothing. Resolution throws `NETWORK_UNAVAILABLE` on `win32` for a named `mcast`
-  link and a raw `socket:mcast:`, before spawn, as for `dgram`; create still succeeds
-  (with a warning), since the registry is not per-platform.
+  changes nothing. Refused at three points (#344): `createNamedSocket()` / `networks
+  sockets create --mode mcast` and `add()` / a fresh `start()` with an mcast NIC throw
+  `INVALID_NETWORK` before anything is written; resolution at launch (an existing machine,
+  or a link made elsewhere) and qemu.ts's fallback netdev path throw `NETWORK_UNAVAILABLE`
+  before spawn, as for `dgram`. One host-OS seam, `mcastHostPlatform()` in
+  `socket-registry.ts`, which the unit preload pins to Linux.
 - **`mcast` works on Linux only.** Windows is refused (above); macOS starts and carries
   nothing (warned at create, cannot be detected).
 - **An `mcast` member hears its own frames.** QEMU sets `IP_MULTICAST_LOOP=1` so that
@@ -257,7 +260,7 @@ writes every frame crossing that netdev to a libpcap file (Ethernet linktype). G
 QEMU 11.1.2 (Linux), 10.2.1 (ubuntu-latest), 11.1.3 (macos-latest) and 11.1.0
 (windows-latest) on `dgram`, `listen-connect`, `mcast` and `user` netdevs (not `stream` or
 `tap`); on Windows only `listen-connect` and `user`, since `dgram` doesn't exist there and
-`mcast` doesn't start (below). `test/lab/filter-dump/REPORT.md` has the runs.
+`mcast` is refused (below). `test/lab/filter-dump/REPORT.md` has the runs.
 
 - **It can be switched at run time**: `object_add filter-dump,…` / `object_del <id>`, or a
   filter created at boot and toggled with `qom-set /objects/<id> status on|off`.

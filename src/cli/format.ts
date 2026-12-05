@@ -189,8 +189,9 @@ export function formatRestUrl(httpPort: number, user: string, password: string):
 /** What `networks sockets create --mode mcast` says at create time — and the wizard,
  *  when it puts a machine on an existing mcast link. Plain text; the caller adds color.
  *
- *  UDP multicast works on Linux only. `warning` is set everywhere else: on Windows QEMU
- *  cannot open the netdev and the start is refused before spawn; on macOS it starts but
+ *  UDP multicast works on Linux only. `warning` is set everywhere else: on Windows the
+ *  create itself is refused (#344), so only the wizard joining a link made elsewhere
+ *  reaches it, and that start is refused before spawn; on macOS it starts but
  *  cannot send at all (#167, measured with 2 and 3 CHRs in #409), and that failure is
  *  silent. The caveat belongs here, not in a doc, because the macOS and sandbox failures
  *  leave no error anywhere — interfaces up, addresses assigned, 100% loss. The note

@@ -1,5 +1,12 @@
 import { admitStorage } from "../src/lib/storage.ts";
 import { getDataDir } from "../src/lib/state.ts";
+import { _setMcastHostPlatform } from "../src/lib/socket-registry.ts";
+
+// mcast is refused on Windows at create, add and launch (#344). Fixtures all over the
+// unit suite create mcast links to exercise the registry, not the platform, so the
+// refusal sees Linux here; the tests of the refusal set "win32" themselves. Subprocess
+// CLI tests don't get this preload and see the real platform.
+_setMcastHostPlatform("linux");
 
 try {
 	// Unit tests write only small fixtures, so they need just the reserve. The
