@@ -1355,17 +1355,28 @@ More consequences of one link name (also found in review):
   the machine's one endpoint. `mcast` is exempt.
 - **NIC property checks.** A restated NIC property compares link names case-insensitively
   (`sameTransport()`).
+- **Two legacy links stay two.** Both checks above ask `sameSocketLink()`. Spellings that
+  differ only in case are one link unless the registry holds a file for each. A
+  case-sensitive filesystem can keep `Sw.json` and `sw.json` from before #417; each is
+  reached by its exact spelling, so a NIC on each is allowed and a restatement naming the
+  other one is a different transport.
 
 Registry members are machine names. An older start on macOS or Windows could record `lab`
 for the machine saved as `Lab`, so a member counts as this machine when it matches exactly,
 or when it differs only in case and is not a saved machine of its own (`memberMatcher()`).
 A join rewrites such a member to the saved spelling. On a case-sensitive filesystem that
-holds both `Lab` and `lab`, only an exact match counts. Removal still matches by directory
-identity (`sameMachineDir()`, #351).
+holds both `Lab` and `lab`, only an exact match counts. So does a machines directory that
+can't be listed: the case variant might be another legacy machine, and dropping its
+membership could remove an auto-created link it still uses. Removal still matches by
+directory identity (`sameMachineDir()`, #351).
 
-Instance credentials are keyed by the resolved spelling. If the machines directory can't be
-listed (search permission only), `resolveMachineName()` returns the name as given, as the
-lookup did before.
+Instance credentials are keyed by the resolved spelling. Before #417 the exported helpers
+keyed by whatever spelling the caller passed, so `getInstanceCredentials()` falls back to the
+given spelling when the resolved key is missing, and moves that entry to the resolved key.
+The given spelling can't be another machine's: it would have resolved to itself.
+`deleteInstanceCredentials()` deletes both. If the machines directory can't be listed
+(search permission only), `resolveMachineName()` returns the name as given, as the lookup did
+before.
 
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 

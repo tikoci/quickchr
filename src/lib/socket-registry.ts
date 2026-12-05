@@ -371,6 +371,22 @@ export function resolveSocketName(name: string): string {
 	return canonicalName(name, names, "named socket");
 }
 
+/** Whether two spellings name one link (#417). Spellings that differ only in case are one
+ *  link, except when the registry holds a file for each: a case-sensitive filesystem can
+ *  keep two legacy links `Sw` and `sw`, and each is reached only by its exact spelling.
+ *  Read-only. A registry that can't be listed counts as holding neither. */
+export function sameSocketLink(a: string, b: string): boolean {
+	if (a === b) return true;
+	if (a.toLowerCase() !== b.toLowerCase()) return false;
+	let files: string[];
+	try {
+		files = readdirSync(registryDirPath());
+	} catch {
+		return true;
+	}
+	return !(files.includes(`${a}.json`) && files.includes(`${b}.json`));
+}
+
 /** Registry files whose link names differ only in case, for `doctor` (#417). Only a
  *  case-sensitive filesystem can hold them. Read-only; empty when the registry can't be
  *  listed (`findSocketRegistryProblems()` reports that). */
@@ -1028,7 +1044,8 @@ export function getSocketSlot(entry: SocketEntry, machineName: string): number |
  *  macOS or Windows could record `lab` for the machine saved as `Lab`; that member is
  *  still this machine's, or a restart would be refused its own end, or take a second one.
  *  On a case-sensitive filesystem that holds both `Lab` and `lab`, each is its own
- *  machine and only an exact match counts. */
+ *  machine and only an exact match counts. So does a machines directory that can't be
+ *  listed. */
 function memberMatcher(machineName: string): (member: string | null) => boolean {
 	let onDisk: string[] | undefined;
 	return (member) => {
@@ -1036,7 +1053,9 @@ function memberMatcher(machineName: string): (member: string | null) => boolean 
 		if (member === machineName) return true;
 		if (typeof member !== "string" || member.toLowerCase() !== machineName.toLowerCase()) return false;
 		if (onDisk === undefined) {
-			try { onDisk = listMachineNames(); } catch { onDisk = []; }
+			// Unlisted, a case variant may be another legacy machine: match only the exact
+			// spelling, so this machine never drops or takes that one's membership.
+			try { onDisk = listMachineNames(); } catch { return false; }
 		}
 		return !onDisk.includes(member);
 	};

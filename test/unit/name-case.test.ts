@@ -8,12 +8,12 @@
  * a Linux run with a directory spelled `Lab` is the macOS/Windows case.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalName, caseCollisions } from "../../src/lib/names.ts";
 import { claimNewMachine, QuickCHR, registerAndResolveNetworks } from "../../src/lib/quickchr.ts";
-import { getInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
 import { assertNicPropertiesUnchanged } from "../../src/lib/network.ts";
 import { createLogger } from "../../src/lib/log.ts";
 import {
@@ -42,7 +42,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	_setMcastHostPlatform(undefined);
+	// Back to the preload's "linux", not the real platform: later files on Windows create
+	// mcast fixtures and rely on it.
+	_setMcastHostPlatform("linux");
 	rmSync(dataDir, { recursive: true, force: true });
 	if (origDataDir !== undefined) process.env.QUICKCHR_DATA_DIR = origDataDir;
 	else delete process.env.QUICKCHR_DATA_DIR;
@@ -218,21 +220,26 @@ describe("named socket names (#417)", () => {
 });
 
 describe("review findings (#417)", () => {
-	/** Another process holds the folded lock, creates `Sw` meanwhile, then releases it. */
+	/** Another process holds the folded lock, creates `Sw` meanwhile, then releases it.
+	 *  The child starts its hold only once this process has seen the lock and said so, so a
+	 *  slow runner can't see the lock released before the competing call takes its turn. */
 	async function otherProcessCreatesWhileLocked(): Promise<Bun.Subprocess> {
 		const lockPath = join(dataDir, "networks", "sw.json.lock");
+		const readyPath = join(dataDir, "parent-ready");
 		const record = JSON.stringify({ name: "Sw", mode: "listen-connect", port: 4500, createdAt: "2026-12-01T00:00:00.000Z", members: [], endpoints: [null, null] });
 		const script = `
 			const fs = require("node:fs");
 			fs.mkdirSync(${JSON.stringify(join(dataDir, "networks"))}, { recursive: true });
 			const fd = fs.openSync(${JSON.stringify(lockPath)}, "wx"); fs.writeSync(fd, String(process.pid)); fs.closeSync(fd);
+			for (let i = 0; i < 2000 && !fs.existsSync(${JSON.stringify(readyPath)}); i++) await Bun.sleep(5);
 			await Bun.sleep(400);
 			fs.writeFileSync(${JSON.stringify(join(dataDir, "networks", "Sw.json"))}, ${JSON.stringify(record)});
 			fs.rmSync(${JSON.stringify(lockPath)});
 		`;
 		const child = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "inherit" });
-		for (let i = 0; i < 200 && !existsSync(lockPath); i++) await Bun.sleep(5);
+		for (let i = 0; i < 2000 && !existsSync(lockPath); i++) await Bun.sleep(5);
 		expect(existsSync(lockPath)).toBe(true);
+		writeFileSync(readyPath, "");
 		return child;
 	}
 
@@ -310,6 +317,53 @@ describe("review findings (#417)", () => {
 		expect(getNamedSocket("Sw")?.members).toEqual([]);
 	});
 
+	test.skipIf(caseInsensitiveFs())("two legacy links that differ only in case stay two links", () => {
+		createNamedSocket("Sw", { mode: "listen-connect" });
+		const second = { name: "sw", mode: "listen-connect", port: 4999, createdAt: "2026-12-01T00:00:00.000Z", members: [], endpoints: [null, null] };
+		writeFileSync(join(dataDir, "networks", "sw.json"), JSON.stringify(second));
+		_resetSocketCache();
+		mkdirSync(join(dataDir, "machines", "m"), { recursive: true });
+		const state = {
+			name: "m",
+			networks: [
+				{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0" },
+				{ specifier: { type: "socket" as const, name: "sw" }, id: "net1" },
+			],
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+		// One NIC on each is not one link twice.
+		registerAndResolveNetworks(state, {
+			platform: { os: "linux", hostArch: "x64", packageManager: "apt", accelAvailable: [] } as never,
+			qemuVersion: "9.0.0",
+		}, "", createLogger(() => {}));
+		expect(getNamedSocket("Sw")?.members).toEqual(["m"]);
+		expect(getNamedSocket("sw")?.members).toEqual(["m"]);
+		// And a restatement naming the other one is a different transport, not the same NIC.
+		const savedNetworks = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
+		expect(caught(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNetworks as never, "m")).code).toBe("INVALID_NETWORK");
+	});
+
+	test.skipIf(caseInsensitiveFs() || process.platform === "win32" || process.getuid?.() === 0)(
+		"with the machines directory unlisted, a case-variant member is left alone",
+		() => {
+			saved("Lab", 19300);
+			saved("lab", 19310);
+			mkdirSync(join(dataDir, "networks"), { recursive: true });
+			const record = { name: "pair", mode: "listen-connect", port: 4600, createdAt: "2026-12-01T00:00:00.000Z", members: ["Lab", "lab"], endpoints: ["Lab", "lab"], autoCreated: true };
+			writeFileSync(join(dataDir, "networks", "pair.json"), JSON.stringify(record));
+			_resetSocketCache();
+			const machines = join(dataDir, "machines");
+			chmodSync(machines, 0o300); // traversable, not listable
+			try {
+				removeSocketMember("pair", "Lab");
+			} finally {
+				chmodSync(machines, 0o755);
+			}
+			const entry = getNamedSocket("pair");
+			expect(entry?.members).toEqual(["lab"]);
+			expect(entry?.endpoints).toEqual([null, "lab"]);
+		},
+	);
+
 	test("restating a NIC property with another spelling of its link is the same NIC", () => {
 		const savedNetworks = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
 		expect(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNetworks as never, "m")).not.toThrow();
@@ -323,6 +377,24 @@ describe("review findings (#417)", () => {
 			saveInstanceCredentials("lab", "admin", "secret");
 			expect(getInstanceCredentials("Lab")).toEqual({ user: "admin", password: "secret" });
 			expect(getInstanceCredentials("LAB")).toEqual({ user: "admin", password: "secret" });
+		} finally {
+			if (home === undefined) delete process.env.HOME;
+			else process.env.HOME = home;
+		}
+	});
+
+	test("credentials saved under another spelling before #417 are found, and moved to the saved one", () => {
+		const home = process.env.HOME;
+		process.env.HOME = join(dataDir, "home");
+		try {
+			// Saved under `lab` while no machine had that name: the key is the typed spelling.
+			saveInstanceCredentials("lab", "admin", "secret");
+			saved("Lab");
+			expect(getInstanceCredentials("lab")).toEqual({ user: "admin", password: "secret" });
+			// Moved: the saved spelling answers, and deleting by it leaves nothing behind.
+			expect(getInstanceCredentials("Lab")).toEqual({ user: "admin", password: "secret" });
+			deleteInstanceCredentials("Lab");
+			expect(getInstanceCredentials("lab")).toBeNull();
 		} finally {
 			if (home === undefined) delete process.env.HOME;
 			else process.env.HOME = home;

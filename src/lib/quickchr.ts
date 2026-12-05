@@ -95,7 +95,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, resolveSocketName, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
+import { getNamedSocket, resolveSocketName, sameSocketLink, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -365,18 +365,16 @@ function getSocketNamedNetworks(state: MachineState): string[] {
 
 /** Refuse a machine with two NICs on one named pair link (#417 review). The machine holds
  *  one end of it, so both NICs would bind the same endpoint. Names are case-insensitive,
- *  so `socket::SW` and `socket::sw` are one link. `mcast` is a segment with no ends, and
- *  is left alone. */
+ *  so `socket::SW` and `socket::sw` are one link, unless the registry holds two legacy
+ *  links spelled that way (`sameSocketLink()`). `mcast` is a segment with no ends, and is
+ *  left alone. */
 function assertNoLinkTwice(state: MachineState): void {
-	const seen = new Map<string, string>();
-	for (const name of getSocketNamedNetworks(state)) {
+	const names = getSocketNamedNetworks(state);
+	for (let j = 1; j < names.length; j++) {
+		const name = names[j] as string;
+		const first = names.slice(0, j).find((earlier) => sameSocketLink(earlier, name));
+		if (first === undefined) continue;
 		const link = resolveSocketName(name);
-		const key = link.toLowerCase();
-		const first = seen.get(key);
-		if (first === undefined) {
-			seen.set(key, name);
-			continue;
-		}
 		if (getNamedSocket(link)?.mode === "mcast") continue;
 		throw new QuickCHRError(
 			"INVALID_NETWORK",

@@ -159,7 +159,20 @@ function scopedInstance(key: string): [string, string] | null {
  *  in non-interactive contexts (tests, background processes). */
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
 	// Keyed by the saved spelling: machine names are case-insensitive (#417).
-	return readInstanceCredentials(resolveMachineName(machineName), true);
+	const saved = resolveMachineName(machineName);
+	const found = readInstanceCredentials(saved, true);
+	if (found !== null || saved === machineName) return found;
+	// Before #417 a caller could save under another spelling of the machine (`lab` for the
+	// saved `Lab`). That spelling isn't a machine of its own, or it would have resolved to
+	// itself, so its entry is this machine's: move it to the saved spelling.
+	const alias = readInstanceCredentials(machineName, true);
+	if (alias !== null) {
+		try {
+			secretSetSync(INSTANCE_SERVICE, instanceKey(saved), JSON.stringify(alias));
+			deleteInstanceKeys(machineName);
+		} catch { /* the alias still answers next time */ }
+	}
+	return alias;
 }
 
 function readInstanceCredentials(machineName: string, allowLegacy: boolean): InstanceCredentials | null {
@@ -188,7 +201,13 @@ export function saveInstanceCredentials(
 
 /** Delete stored credentials for a CHR instance (config file, not keychain). */
 export function deleteInstanceCredentials(machineName: string): void {
-	machineName = resolveMachineName(machineName);
+	const saved = resolveMachineName(machineName);
+	deleteInstanceKeys(saved);
+	// An entry saved under the given spelling before #417 (see getInstanceCredentials()).
+	if (saved !== machineName) deleteInstanceKeys(machineName);
+}
+
+function deleteInstanceKeys(machineName: string): void {
 	const key = instanceKey(machineName);
 	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
 }

@@ -31,6 +31,7 @@ import {
 import {
 	getNamedSocket,
 	resolveSocketName,
+	sameSocketLink,
 	getSocketSlot,
 	MCAST_WINDOWS_REASON,
 	mcastHostPlatform,
@@ -610,8 +611,9 @@ function describeValue(value: unknown): string {
 function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
 	if (typeof a === "string" || typeof b === "string") return a === b;
 	if (a.type !== b.type) return false;
-	// A named link's name is case-insensitive (#417): `socket::Sw` and `socket::sw` are one link.
-	if (a.type === "socket" && b.type === "socket") return typeof a.name === "string" && typeof b.name === "string" && a.name.toLowerCase() === b.name.toLowerCase();
+	// A named link's name is case-insensitive (#417): `socket::Sw` and `socket::sw` are one
+	// link, unless the registry holds two legacy links spelled that way.
+	if (a.type === "socket" && b.type === "socket") return typeof a.name === "string" && typeof b.name === "string" && sameSocketLink(a.name, b.name);
 	const fields = Object.hasOwn(TRANSPORT_FIELDS, a.type) ? TRANSPORT_FIELDS[a.type] : [];
 	return fields.every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
 }
