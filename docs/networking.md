@@ -61,10 +61,12 @@ Multicast variant (any number of VMs, no listen/connect asymmetry):
 
 **Traits:** Pure L2 between VMs, no host-side interface, completely rootless, CI-friendly. No DHCP (RouterOS must use static IPs or you run a DHCP server on one VM). Each pair of VMs needs a unique port or mcast group.
 
-> **⚠ mcast is broken on macOS.** QEMU's mcast netdev sets only `SO_REUSEADDR`, but
-> macOS/BSD require `SO_REUSEPORT` on every socket sharing a multicast port. So
-> `socket,mcast=` delivers nothing between local sockets on macOS — two CHRs on the
-> same group don't even discover each other, and a host listener gets no frames.
+> **⚠ mcast is broken on macOS.** QEMU's mcast netdev binds its socket to the group
+> address, and macOS refuses every `sendto()` from a socket bound to a multicast
+> address with `EADDRNOTAVAIL`. So `socket,mcast=` carries nothing on macOS, with or
+> without `localaddr=`: two CHRs on one group don't reach each other, nor do three,
+> and a host listener gets no frames. (Measured on macOS 26.6, QEMU 11.1.1, in #409.
+> `SO_REUSEPORT`, the earlier suspect, is not the cause.)
 > It works on **Linux** (and CI) — *unless* the host blocks unconnected UDP sends. A
 > seccomp-filtered sandbox that returns `EPERM` for `sendto()` on an `AF_INET` datagram
 > socket refuses the frames while the group still joins cleanly, producing the identical

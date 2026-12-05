@@ -9,8 +9,9 @@
  * length-prefixed (4-byte big-endian length + raw frame). The host strips the
  * prefix and parses Ethernet → IPv4 → UDP/5678 → MNDP TLVs.
  *
- * Why not mcast? QEMU's `socket,mcast=` is broken on macOS (SO_REUSEADDR vs the
- * SO_REUSEPORT macOS needs). socket-connect is loopback-only and cross-platform.
+ * Why not mcast? QEMU's `socket,mcast=` is broken on macOS (it binds the group
+ * address, and macOS refuses sends from it). socket-connect is loopback-only and
+ * cross-platform.
  * See ../../docs/mndp.md and ../../test/lab/mndp/REPORT.md.
  *
  * Run:  bun run examples/mndp/mndp.ts

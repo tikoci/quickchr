@@ -1,8 +1,8 @@
 /**
  * LAB PROBE — host receives MNDP via QEMU's TCP `socket` netdev (cross-platform).
  *
- * The mcast netdev is broken on macOS (QEMU uses SO_REUSEADDR only; macOS needs
- * SO_REUSEPORT to share a multicast port). The portable alternative: the host runs
+ * The mcast netdev is broken on macOS (QEMU binds the group address, and macOS
+ * refuses sends from it — corrected in #409). The portable alternative: the host runs
  * a TCP server; the CHR's NIC uses `socket-connect` to it. QEMU streams every guest
  * Ethernet frame to the host, length-prefixed (4-byte big-endian length + frame).
  * Loopback only — no multicast, no LAN leak, deterministic.

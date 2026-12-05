@@ -1916,9 +1916,9 @@ you never have to open a file under the data dir to find out what your link is.
 `mcast` is worth the note it prints at create time. Two separate hazards, both with the
 same signature — interfaces up, addresses assigned, 100% packet loss, nothing logged:
 
-- **It does not deliver on macOS** past two machines, and `create` warns there. QEMU's
-  multicast socket omits `SO_REUSEPORT`, which macOS/BSD require before more than one
-  socket on a group receives (#167).
+- **It does not work on macOS at all**, not even between two machines, and `create`
+  warns there. QEMU binds its multicast socket to the group address, and macOS refuses
+  every send from such a socket (`EADDRNOTAVAIL`) (#167).
 - **It is refused where unconnected UDP sends are blocked** — seccomp-filtered sandboxes
   and some CI containers, including on Linux. The group still joins cleanly; only the
   send is denied.

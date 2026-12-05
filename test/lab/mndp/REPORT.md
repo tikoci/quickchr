@@ -34,7 +34,12 @@ The decisive test: **two CHRs on the same mcast group did not discover each othe
 (`/ip/neighbor` empty on both after 40 s). So the failure is at the QEMU mcast
 layer, not the host parser.
 
-**Root cause:** QEMU's mcast netdev (`net/socket.c`) sets only `SO_REUSEADDR`.
+> **Corrected 2026-12-04 (#409):** the root cause below is wrong. A later probe found
+> that QEMU binds its mcast socket to the group address, and macOS refuses every
+> `sendto()` from such a socket with `EADDRNOTAVAIL`. QEMU never sends at all, and
+> `SO_REUSEPORT` alone does not fix it. See DESIGN.md "A named socket says what it is".
+
+**Root cause (superseded):** QEMU's mcast netdev (`net/socket.c`) sets only `SO_REUSEADDR`.
 macOS/BSD require `SO_REUSEPORT` on *every* socket sharing a multicast port for
 datagrams to be delivered to more than one of them. On Linux, `SO_REUSEADDR`
 suffices, so the same path works there (and in CI). This is a QEMU-on-macOS

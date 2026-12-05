@@ -191,7 +191,7 @@ export function formatRestUrl(httpPort: number, user: string, password: string):
  *
  *  The caveat belongs here, not in a doc: mcast fails with no error anywhere —
  *  interfaces up, addresses assigned, 100% loss. `warning` is set only on macOS, where
- *  delivery between machines is broken upstream (#167); everywhere else the note covers
+ *  the mcast netdev cannot send at all (#167, measured with 2 and 3 CHRs in #409); everywhere else the note covers
  *  the sandbox permission block (#169) and says the group is loopback-only (#409). */
 export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform): { warning?: string; note: string[] } {
 	const note = [
@@ -203,8 +203,9 @@ export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform):
 	];
 	if (platform !== "darwin") return { note };
 	return {
-		warning: "On macOS, UDP multicast does not carry frames between more than two machines\n"
-			+ "  (#167: QEMU's mcast socket omits SO_REUSEPORT). For two machines use 'dgram'.",
+		warning: "On macOS, UDP multicast carries no frames at all, not even between two machines\n"
+			+ "  (#167: QEMU binds the socket to the group, and macOS refuses sends from it).\n"
+			+ "  For two machines use 'dgram'.",
 		note,
 	};
 }

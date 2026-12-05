@@ -37,7 +37,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   running from an older quickchr keeps the group joined on the NIC, and the new
   members receive LAN frames through it. On macOS,
   `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
-  now warn that it doesn't carry frames there past two machines (#167). (#409)
+  now warn that mcast carries no frames there, not even between two machines: QEMU's
+  socket can't send on macOS (#167). (#409)
 
 ### Changed
 

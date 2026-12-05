@@ -94,9 +94,9 @@ From [`test/lab/mndp/REPORT.md`](../test/lab/mndp/REPORT.md):
   assigning an address) `ipv4` all decoded and matched the REST API.
 - **`socket-mcast` is broken on macOS.** With `socket:mcast:230.0.0.1:4001`, a host
   socket got **zero** frames from QEMU, and **two CHRs on the same mcast group did
-  not discover each other** (`/ip/neighbor` empty on both). QEMU's mcast socket
-  sets only `SO_REUSEADDR`; macOS/BSD require `SO_REUSEPORT` on all sockets sharing
-  a multicast port. The mcast path is still valid on **Linux** (and CI).
+  not discover each other** (`/ip/neighbor` empty on both). QEMU binds its mcast
+  socket to the group address, and macOS refuses every send from such a socket
+  (`EADDRNOTAVAIL`; root cause corrected in #409 — not the missing `SO_REUSEPORT`). The mcast path is still valid on **Linux** (and CI).
 - **Stream framing** is a 4-byte **big-endian length** prefix per frame (QEMU's
   legacy `-netdev socket` stream — not the newer `-netdev stream`, which is
   unframed) — confirmed by decoding real frames.

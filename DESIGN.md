@@ -621,10 +621,10 @@ the same connection injects L2 into the guest (the MAC-Telnet primitive). Recipe
 `docs/mndp.md`; example: `examples/mndp/`.
 
 **Discovered constraint (2026-06-06):** the `socket-mcast` netdev — the documented
-multi-VM L2 path — is **broken on macOS**. QEMU's mcast socket sets only
-`SO_REUSEADDR`, while macOS/BSD need `SO_REUSEPORT` on every socket sharing a
-multicast port; two CHRs on one group don't discover each other and host capture
-gets nothing. mcast still works on Linux/CI. Prefer `socket-connect` for host
+multi-VM L2 path — is **broken on macOS**. Two CHRs on one group don't discover each
+other and host capture gets nothing. (The cause was first put down to a missing
+`SO_REUSEPORT`; #409 measured it as a refused send — see "A named socket says what it
+is".) mcast still works on Linux/CI. Prefer `socket-connect` for host
 capture on any platform. Evidence: `test/lab/mndp/REPORT.md`.
 
 #### Guest→Host UDP via the Gateway — No Forward (discovered 2026-06-25)
@@ -1076,16 +1076,26 @@ documented (restart every member of a link together after upgrading), not enforc
 The integration test checks membership via `/proc/net/igmp`, which proves the join is
 on `lo` but not this receive path.
 
-**Upstream:** `net_socket_mcast_create()` sets only `SO_REUSEADDR`, on a stated assumption
-that this suffices to share a multicast port — true on Linux, false on BSD/macOS, which
-require `SO_REUSEPORT` on every such socket. Still that way on QEMU master
-`c1c18d1e640b64292859ce9f30f3c344edfb0294` (2026-09-19). `test/lab/mndp/REPORT.md`
-isolates it to QEMU's side: the host joined on every interface *with* `SO_REUSEPORT` and
-still received nothing, and two CHRs on one group never discovered each other.
+**Upstream — the macOS cause, corrected (#409, 2026-12-04):** this section used to say
+`net_socket_mcast_create()` fails on macOS because it sets only `SO_REUSEADDR` and BSD
+needs `SO_REUSEPORT` to share a multicast port. A probe on macOS 26.6.2 (Intel, HVF,
+QEMU 11.1.1, CHR 7.25.2) says otherwise. QEMU **binds the socket to the group address**
+and sends from it, and macOS refuses every `sendto()` from a socket bound to a multicast
+address with `EADDRNOTAVAIL`. Raw sockets with QEMU's exact options: every bind
+succeeded, including the second and third on one port, and every send failed, with the
+membership on `lo0` or (without `localaddr=`) on `en0` alike. Adding `SO_REUSEPORT`
+alone did not fix it; binding to `0.0.0.0` with both reuse options delivered to every
+receiver. Real CHRs with the #409 argv: 2-node and 3-node both 100% loss in every
+direction, neighbor tables empty. So this is a *send* failure, the same shape as the
+sandbox one below, and it fails at two machines, not just past two. The upstream fix
+is to bind `INADDR_ANY` (with `SO_REUSEPORT`) on BSD rather than the group — not just to
+add the option. QEMU master `c1c18d1e640b64292859ce9f30f3c344edfb0294` (2026-09-19)
+still binds the group. `test/lab/mndp/REPORT.md` saw the symptom; it did not check the
+send's return value.
 
-**The two are independent, and it matters.** The macOS defect is a *delivery* failure —
-the send succeeds, only one socket receives. The Linux sandbox defect is a *permission*
-failure — the send never happens. They were found in different environments by different
+**The two are independent, and it matters.** The macOS defect is QEMU's: a socket
+bound to the group cannot send there, on any host. The Linux sandbox defect is the
+host's: seccomp denies the send (`EPERM`) on an otherwise working QEMU. They were found in different environments by different
 labs, neither reproduces the other, and fixing either leaves the other intact. Reading
 "mcast is broken" as one story is how the sandbox finding ended up attached to a macOS
 issue in the first place.
@@ -1098,7 +1108,8 @@ environment where `mcast` could not send at all.
 The precise form of the asymmetry, corrected: it is **not** that mcast failures are
 undetectable. An active probe at create or start time — one unconnected `sendto()` to a
 loopback group — catches the whole permission class cheaply, including the one that
-actually bit (#169). What a probe cannot catch is the *delivery* class: `SO_REUSEPORT`,
+actually bit (#169), and, if the probe socket is bound to the group the way QEMU's is,
+the macOS `EADDRNOTAVAIL` too. What a probe cannot catch is the *delivery* class:
 a downstream firewall, a VPN capturing the group, or another host already on it. The
 durable difference is that a pair transport's misconfiguration is endpoint occupancy —
 persisted, visible, and refused before spawn — whereas every mcast failure mode needs
