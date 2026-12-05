@@ -1264,6 +1264,49 @@ on an `mcast` link or one with a free end, only the remove clears it) and member
 `machine.json` (cleared by `quickchr remove <name>`). It is silent when every member is
 consistent.
 
+### An unusable registry entry is never a missing link (#418)
+
+A registry file that exists but can't be used — unreadable, not JSON, not a named-socket
+record, a record a start couldn't launch (`mcast` without its group and port,
+`listen-connect` without its port), a directory at `<link>.json`, or a symlink to a missing
+file (which reads as `ENOENT` but would still be replaced by a writer) — used to read as
+"no such link": `reloadEntry()`
+swallowed every error. `listNamedSockets()` then dropped it, `createNamedSocket()` and a
+start's auto-create (`joinNamedSocket()`) found the name free and wrote over it, and
+`doctor` skipped it. Only `ENOENT` means missing now. Every read goes through
+`parseEntryFile()`, so the lookups and #351's strict cleanup read accept exactly the same
+records. A record's shape is checked on every read, not only on cleanup. Whether its `name`
+matches its file is still checked only before a write (it needs the entry lock).
+
+What each caller does with such a file mostly follows `list` and an unreadable
+`machine.json` (#165):
+
+- **A lookup of that link** (`getNamedSocket()`, a create, a join, a leave) is
+  `STATE_ERROR` naming the file, what's wrong with it and the fix. A start on such a link
+  therefore fails before it spawns. A leave during `stop` only warns, as it always has.
+- **The public `listNamedSockets()`** throws `STATE_ERROR` naming every such file. Its
+  return type has no place for a broken entry, and a caller reading the list as "the links
+  there are" would recreate one over it. `scanNamedSockets()` returns the working links
+  plus the unusable files. The CLI's `networks sockets` and `networks` overview use it: they
+  show each one as an `unreadable` row with its fix and exit 0, and never print
+  "No named sockets." while one is there.
+- **`removeNamedSocket()`** refuses it with `STATE_ERROR`, unlike `quickchr remove` for a
+  machine. It can't read which machines hold the link, and deleting the entry unlinks the
+  endpoint sockets: a damaged record whose `endpoints` still name two running machines
+  would cut their link (found in review). The fix says to repair the file, or to stop the
+  machines on the link and delete it by hand.
+- **`doctor`** adds a **Named socket registry** row with status `error` (so `ok` is false)
+  from `findSocketRegistryProblems()`: an unreadable registry directory, such as a regular
+  file at `networks`, or each unusable entry, with its fix. The rest of the report still
+  runs. It reads the disk only, ignoring this process's Windows own-write grace
+  (`OWN_WRITE_GRACE_MS`), so a file damaged just after this process wrote it still shows.
+
+A read that finds an unusable file **keeps** this process's cached copy of the entry.
+`portsInUse()` counts cached ports, and evicting one let a read-only `doctor` scan free the
+port of a link still in use, so the next `mcast` link got the same group and port (found in
+review). Across processes, `portsInUse()` still can't learn the port of an unparseable file;
+that predates #418.
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in

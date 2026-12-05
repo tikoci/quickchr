@@ -332,7 +332,9 @@ describe("removeNamedSocket drops dead members (#352)", () => {
 			qemuVersion: "9.0.0",
 		}, "", logger));
 		expect(start.code).toBe("STATE_ERROR");
-		expect(start.message).toContain("has no valid link name");
+		// Since #418 every read checks the record's shape, so this is caught as an unusable
+		// entry before the write-back's name check would see it.
+		expect(start.message).toContain("isn't a named-socket record");
 	});
 
 	test("removeNamedSocket alone prunes too: the library needs no extra call", () => {

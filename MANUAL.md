@@ -1296,6 +1296,8 @@ unique across machines and shows up in `descriptor()`, use `receivePorts`
 A named link between machines (`{ type: "socket", name }`) is created and removed with
 `createNamedSocket(name, { mode, port, mcastGroup })` and `removeNamedSocket(name)`, and
 read with `getNamedSocket` / `listNamedSockets` — the library form of `networks sockets`.
+Both throw `STATE_ERROR` for a registry file that exists but can't be used, rather than
+reporting the link as missing.
 Ownership and cleanup order are in §7 "Named L2 sockets".
 
 ### Version & channel helpers
@@ -1994,6 +1996,14 @@ dropped, since it may be a start in progress: `quickchr remove <name>` clears it
 `quickchr doctor` lists both kinds, with the commands that clear them. Nothing else
 prunes dead members (`stop`, `remove` and `clean` still release their own machine's
 membership as usual): `list` and the library lookups only read.
+
+A registry file that exists but can't be used (not JSON, say, a record with no port, or
+a directory at `networks/<link>.json`) is never treated as a missing link.
+`networks sockets` shows it as `unreadable` with its fix. A start on that link, a
+`create` of the same name, and `networks sockets remove` all fail with `STATE_ERROR` and
+leave the file alone, and `quickchr doctor` reports it as an error. quickchr can't tell
+which machines are on such a link, so it won't delete it: fix the file, or stop the
+machines that use the link and delete the file yourself.
 
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket

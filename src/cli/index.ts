@@ -2987,13 +2987,13 @@ async function cmdNetworks(argv: string[]) {
 
 async function showNetworkOverview() {
 	const { detectPlatform, detectPhysicalInterfaces } = await import("../lib/platform.ts");
-	const { listNamedSockets } = await import("../lib/socket-registry.ts");
+	const { scanNamedSockets } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport, probeSocketVmnetSockets, describeSocketVmnetProbe } = await import("../lib/network.ts");
 	const { statusIcon, bold, dim } = await import("./format.ts");
 
 	const platform = await detectPlatform();
 	const interfaces = detectPhysicalInterfaces();
-	const sockets = listNamedSockets();
+	const { sockets, unreadable } = scanNamedSockets();
 	const vmnet = platform.socketVmnet;
 	const probed = vmnet ? await probeSocketVmnetSockets(vmnet) : [];
 	const sharedUp = probed.some((s) => s.specifier === "shared" && s.probe.state === "accepting");
@@ -3056,12 +3056,17 @@ async function showNetworkOverview() {
 	console.log("    socket:mcast:<group>:<port>  Multicast socket");
 
 	console.log();
-	if (sockets.length > 0) {
+	if (sockets.length > 0 || unreadable.length > 0) {
 		console.log("  Named Sockets:");
 		for (const s of sockets) {
 			const members = s.members.length > 0 ? dim(`  members: ${s.members.join(", ")}`) : "";
 			// Not `port:${s.port}` — a dgram link has no port and printed `port:undefined`.
 			console.log(`    ${s.name.padEnd(16)}${s.mode}  ${describeSocketTransport(s)}${members}`);
+		}
+		// Named, not dropped (#418): a link left out here looks free to recreate.
+		for (const u of unreadable) {
+			console.log(`    ${u.name.padEnd(16)}unreadable  ${u.path} ${u.problem}`);
+			console.log(`    ${"".padEnd(16)}${dim(u.fix)}`);
 		}
 	} else {
 		console.log("  Named Sockets:");
@@ -3409,25 +3414,32 @@ async function showInterfaces() {
 }
 
 async function handleSockets(argv: string[]) {
-	const { listNamedSockets, createNamedSocket, removeNamedSocketPruning, staleMemberMessage, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
+	const { scanNamedSockets, createNamedSocket, removeNamedSocketPruning, staleMemberMessage, defaultSocketMode, SOCKET_MODES } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport } = await import("../lib/network.ts");
 	const { bold, dim, mcastCreateCaveat, table: fmtTable } = await import("./format.ts");
 
 	const action = argv[0];
 
 	if (!action) {
-		const sockets = listNamedSockets();
-		if (sockets.length === 0) {
+		// The working links, plus a row for each registry file that can't be used (#418),
+		// as `list` shows an unreadable machine.json (#165): exit 0, since the listing
+		// itself succeeded, but never "No named sockets." while a broken entry is there.
+		const { sockets, unreadable } = scanNamedSockets();
+		if (sockets.length === 0 && unreadable.length === 0) {
 			console.log("No named sockets.");
 			return;
 		}
-		const rows = sockets.map((s) => [
-			s.name,
-			s.mode,
-			describeSocketTransport(s),
-			s.members.join(", ") || dim("none"),
-		]);
+		const rows = [
+			...sockets.map((s) => [
+				s.name,
+				s.mode,
+				describeSocketTransport(s),
+				s.members.join(", ") || dim("none"),
+			]),
+			...unreadable.map((u) => [u.name, "unreadable", `${u.path} ${u.problem}`, dim("unknown")]),
+		];
 		console.log(fmtTable(["Name", "Mode", "Transport", "Members"], rows));
+		for (const u of unreadable) console.log(`${u.name}: ${u.fix}`);
 		return;
 	}
 
