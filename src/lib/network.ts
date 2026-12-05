@@ -77,14 +77,13 @@ export function allocatePortBlock(
 }
 
 /** The extras that end up as mappings: a repeated name replaces the earlier entry, and
- *  only the survivor takes a slot, is validated or is probed. An unnamed entry is
+ *  only the survivor takes a slot, is validated or is probed. Survivors keep their own
+ *  position in the request, so auto slots follow request order. An unnamed entry is
  *  `custom-<index>`. */
 function resolveExtraPorts(extraPorts: readonly (PortMapping | undefined)[]): Array<{ name: string; extra: PortMapping }> {
-	const byName = new Map<string, PortMapping>();
-	extraPorts.forEach((extra, i) => {
-		if (extra) byName.set(extra.name || `custom-${i}`, extra);
-	});
-	return [...byName].map(([name, extra]) => ({ name, extra }));
+	const named = extraPorts.flatMap((extra, i) => (extra ? [{ name: extra.name || `custom-${i}`, extra }] : []));
+	const last = new Map(named.map((entry, i) => [entry.name, i]));
+	return named.filter((entry, i) => last.get(entry.name) === i);
 }
 
 function countAutoExtras(extraPorts: readonly (PortMapping | undefined)[]): number {
@@ -340,11 +339,11 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 	const excludePorts = opts.excludePorts ?? [];
 	const autoExtras = countAutoExtras(opts.extraPorts ?? []);
 	const isFree = opts.isFree ?? isPortAvailable;
-	const fixed = resolveExtraPorts(opts.extraPorts ?? []).map(({ extra }) => extra).filter((e) => e.host);
+	const fixed = resolveExtraPorts(opts.extraPorts ?? []).filter(({ extra }) => extra.host);
 	const search: BlockSearch = {
 		used: [...(opts.usedBases ?? [])],
 		// A block holding a fixed forward's host would collide with it, auto-placed or not.
-		reservedHosts: new Set([...(opts.reservedHosts ?? []), ...fixed.map((e) => e.host)]),
+		reservedHosts: new Set([...(opts.reservedHosts ?? []), ...fixed.map(({ extra }) => extra.host)]),
 		isFree,
 		candidates: opts.candidates ?? candidatePortBases,
 		probedBases: new Set(),
@@ -354,12 +353,12 @@ export async function findAvailablePortBlocks(opts: FindPortBlocksOptions = {}):
 	if (opts.portBase === undefined) {
 		// A busy fixed forward is the same on every candidate block, so it is checked once
 		// and named, rather than failing every block until the budget runs out.
-		for (const extra of fixed) {
+		for (const { name, extra } of fixed) {
 			if (extra.proto !== "tcp") continue;
 			if (!(await isFree(extra.host))) {
 				throw new QuickCHRError(
 					"PORT_CONFLICT",
-					`Explicit forward "${extra.name}" host=${extra.host} is already in use on this host. Pick a different host port.`,
+					`Explicit forward "${name}" host=${extra.host} is already in use on this host. Pick a different host port.`,
 				);
 			}
 		}

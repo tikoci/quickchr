@@ -246,6 +246,24 @@ describe("findAvailablePortBlocks", () => {
 		expect(buildPortMappings(9000, [], twice).smb?.host).toBe(9009);
 	});
 
+	test("a replaced fixed forward does not reorder auto slots (Codex re-check)", () => {
+		const extras = [
+			{ name: "smb", host: 48000, guest: 445, proto: "tcp" as const },
+			{ name: "second", host: 0, guest: 80, proto: "tcp" as const },
+			auto("smb"),
+		];
+		const ports = buildPortMappings(9000, [], extras, [8810]);
+		expect([ports.second?.host, ports.smb?.host]).toEqual([9009, 8810]);
+	});
+
+	test("a busy unnamed fixed forward is reported by its generated name", async () => {
+		const err = await findAvailablePortBlocks({
+			extraPorts: [{ name: "", host: 47999, guest: 80, proto: "tcp" }],
+			isFree: probeWith([47999]),
+		}).catch((e) => e);
+		expect((err as QuickCHRError).message).toContain('"custom-0" host=47999');
+	});
+
 	test("a replaced explicit forward is not validated (final Codex review)", () => {
 		const extras = [
 			{ name: "smb", host: 9006, guest: 445, proto: "tcp" as const },
