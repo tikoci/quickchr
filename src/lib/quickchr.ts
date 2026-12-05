@@ -3550,6 +3550,10 @@ export class QuickCHR {
 				status: "stopped",
 				machineDir,
 			};
+			// Last look before the record exists (#344 review): the image download is a
+			// long window for a shared registry to change. Inside the try, so a refusal
+			// here removes the directory like any failed create.
+			assertNoMcastOnWindows(state.networks);
 			saveMachine(state);
 			return state;
 		} catch (err) {
@@ -3666,6 +3670,10 @@ export class QuickCHR {
 		} else {
 			const channel = opts.channel ?? "stable";
 			version = await resolveVersion(channel);
+			// Again after the lookup, as add() does (#344 review): a named link can turn
+			// mcast in a shared registry meanwhile, and this is before storage admission,
+			// the image and the library's dry run.
+			assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 		}
 
 		const mutations = {
