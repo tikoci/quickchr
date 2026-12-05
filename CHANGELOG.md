@@ -60,6 +60,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   saved as `extraPortBases` in `machine.json` and treated like its `portBase` by every
   port check, then freed by `remove`. (#407)
 
+### Fixed
+
+- A named-socket registry file that exists but can't be used (unreadable, not JSON, not a
+  named-socket record, or a directory at `networks/<link>.json`) no longer reads as a
+  missing link. A lookup or a start on that link is now `STATE_ERROR` naming the file and
+  the fix, where before `networks sockets create` or a start's auto-create silently wrote
+  over it. `networks sockets` lists it as `unreadable` with the fix, and
+  `networks sockets remove <link>` clears it. The library's `listNamedSockets()` throws
+  `STATE_ERROR` instead of leaving it out. `doctor` reports an unreadable registry
+  directory or entry as an error instead of `ok`. (#418)
+
 ### Documentation
 
 - README caught up with 0.8.0: a "Lab Controls" section (`pause` / `continue` / `reset`,

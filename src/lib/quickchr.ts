@@ -94,7 +94,7 @@ import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exe
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, isDeadMember } from "./socket-registry.ts";
+import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -4857,6 +4857,18 @@ export class QuickCHR {
 					detail: `${listMachineNames().length} machine(s), no orphans`,
 				});
 			}
+		}
+
+		// A named-socket registry quickchr can't read (#418). An error, not a warning: a
+		// start on such a link, a lookup and `networks sockets` all refuse it, so the
+		// report must not say ok. The member check below still runs over the readable rest.
+		const registryProblems = findSocketRegistryProblems();
+		if (registryProblems.length > 0) {
+			checks.push({
+				label: "Named socket registry",
+				status: "error",
+				detail: registryProblems.map((p) => `  ${p.detail}\n    ${p.fix}`).join("\n"),
+			});
 		}
 
 		// Named-socket members with no machine behind them (#352). Read-only, and silent

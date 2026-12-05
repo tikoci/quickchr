@@ -1264,6 +1264,40 @@ on an `mcast` link or one with a free end, only the remove clears it) and member
 `machine.json` (cleared by `quickchr remove <name>`). It is silent when every member is
 consistent.
 
+### An unusable registry entry is never a missing link (#418)
+
+A registry file that exists but can't be used — unreadable, not JSON, not a named-socket
+record, or a directory at `<link>.json` — used to read as "no such link": `reloadEntry()`
+swallowed every error. `listNamedSockets()` then dropped it, `createNamedSocket()` and a
+start's auto-create (`joinNamedSocket()`) found the name free and wrote over it, and
+`doctor` skipped it. Only `ENOENT` means missing now. Every read goes through
+`parseEntryFile()`, so the lookups and #351's strict cleanup read accept exactly the same
+records. A record's shape is checked on every read, not only on cleanup. Whether its `name`
+matches its file is still checked only before a write (it needs the entry lock).
+
+What each caller does with such a file follows `list` and an unreadable `machine.json`
+(#165):
+
+- **A lookup of that link** (`getNamedSocket()`, a create, a join, a leave) is
+  `STATE_ERROR` naming the file, what's wrong with it and the fix. A start on such a link
+  therefore fails before it spawns. A leave during `stop` only warns, as it always has.
+- **The public `listNamedSockets()`** throws `STATE_ERROR` naming every such file. Its
+  return type has no place for a broken entry, and a caller reading the list as "the links
+  there are" would recreate one over it. `scanNamedSockets()` returns the working links
+  plus the unusable files. The CLI's `networks sockets` and `networks` overview use it: they
+  show each one as an `unreadable` row with its fix and exit 0, and never print
+  "No named sockets." while one is there.
+- **`removeNamedSocket()`** deletes it when it is a regular file. Its members can't be read,
+  so none are checked, and the CLI says so. Anything else at the path (a directory) is
+  `STATE_ERROR`: it isn't quickchr's to delete.
+- **`doctor`** adds a **Named socket registry** row with status `error` (so `ok` is false)
+  from `findSocketRegistryProblems()`: an unreadable registry directory, such as a regular
+  file at `networks`, or each unusable entry, with its fix. The rest of the report still
+  runs.
+
+Port allocation (`portsInUse()`) still skips an unusable entry: it claims no port, and
+allocation picks past the highest port in use anyway.
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in
