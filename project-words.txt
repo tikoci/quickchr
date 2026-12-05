@@ -695,4 +695,4 @@ libcrypto
 libspice
 libu
 coreutils
-EADDRNOTAVAIL
+eaddrnotavail
