@@ -311,8 +311,8 @@ describe("review findings (#417)", () => {
 	});
 
 	test("restating a NIC property with another spelling of its link is the same NIC", () => {
-		const savedNics = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
-		expect(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNics as never, "m")).not.toThrow();
+		const savedNetworks = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
+		expect(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNetworks as never, "m")).not.toThrow();
 	});
 
 	test("instance credentials are keyed by the saved spelling", () => {
