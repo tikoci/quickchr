@@ -5,11 +5,12 @@
  * and `doctor` reported an unreadable registry as empty.
  *
  * The rule under test: only `ENOENT` means missing. A lookup of such a file is
- * `STATE_ERROR` naming the file and a fix; a listing names it; nothing writes over it;
- * `doctor` reports it as an error; `networks sockets remove` clears a regular file.
+ * `STATE_ERROR` naming the file and a fix; a listing names it; nothing writes over or
+ * deletes it (its holders can't be read, so removing it could cut a running link); and
+ * `doctor` reports it as an error.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -21,7 +22,6 @@ import {
 	joinNamedSocket,
 	listNamedSockets,
 	removeNamedSocket,
-	removeNamedSocketPruning,
 	scanNamedSockets,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError } from "../../src/lib/types.ts";
@@ -107,9 +107,46 @@ describe("an unusable entry is never read as a missing link (#418)", () => {
 		expect(problems.a?.problem).toBe("isn't valid JSON");
 		expect(problems.b?.problem).toBe("isn't a named-socket record");
 		expect(problems.c?.problem).toMatch(/^can't be read/);
-		// A regular file can be cleared by quickchr; a directory is not quickchr's to delete.
-		expect(problems.a?.fix).toContain("quickchr networks sockets remove a");
-		expect(problems.c?.fix).toContain("isn't a regular file");
+		expect(problems.a?.fix).toContain("stop the machines that use socket::a");
+	});
+
+	test("a record a start couldn't launch is unusable too", () => {
+		mkdirSync(networks(), { recursive: true });
+		const now = new Date().toISOString();
+		writeFileSync(entryPath("lc"), JSON.stringify({ name: "lc", mode: "listen-connect", createdAt: now, members: [] }));
+		writeFileSync(entryPath("mc"), JSON.stringify({ name: "mc", mode: "mcast", port: 4000, createdAt: now, members: [] }));
+		writeFileSync(entryPath("dg"), JSON.stringify({ name: "dg", mode: "dgram", createdAt: now, members: [] }));
+		_resetSocketCache();
+		const problems = Object.fromEntries(scanNamedSockets().unreadable.map((u) => [u.name, u.problem]));
+		expect(problems).toEqual({
+			lc: "is a listen-connect link with no valid port",
+			mc: "is an mcast link with no multicast group",
+		});
+		// A dgram link has no port, and that is fine.
+		expect(getNamedSocket("dg")?.mode).toBe("dgram");
+		expect(findSocketRegistryProblems().map((p) => p.detail)).toContain(`${entryPath("lc")} is a listen-connect link with no valid port`);
+	});
+
+	test("a dangling symlink is something at the path, not a missing link", () => {
+		mkdirSync(networks(), { recursive: true });
+		symlinkSync(join(dataDir, "nowhere.json"), entryPath("ghost"));
+		stateError(() => getNamedSocket("ghost"));
+		expect(scanNamedSockets().unreadable.map((u) => [u.name, u.problem])).toEqual([["ghost", "is a link to a missing file"]]);
+		stateError(() => createNamedSocket("ghost", { mode: "listen-connect" }));
+		mkdirSync(getMachineDir("m1"), { recursive: true });
+		stateError(() => joinNamedSocket("ghost", "m1", { autoCreated: true }));
+		expect(lstatSync(entryPath("ghost")).isSymbolicLink()).toBe(true);
+		expect(readlinkSync(entryPath("ghost"))).toBe(join(dataDir, "nowhere.json"));
+	});
+});
+
+describe("an unusable entry keeps its port reserved (#418 review)", () => {
+	test("a doctor scan doesn't free the cached port for the next allocation", () => {
+		const first = createNamedSocket("one", { mode: "listen-connect" });
+		writeFileSync(entryPath("one"), "{ damaged");
+		findSocketRegistryProblems();
+		const second = createNamedSocket("two", { mode: "listen-connect" });
+		expect(second.port).not.toBe(first.port);
 	});
 });
 
@@ -120,30 +157,41 @@ describe("nothing writes over an unusable entry (#418)", () => {
 		expect(readFileSync(entryPath("bad"), "utf-8")).toBe("{ not json");
 	});
 
-	test("a start's auto-create (joinNamedSocket) refuses it too", () => {
-		breakEntry("bad", "record");
-		const before = readFileSync(entryPath("bad"), "utf-8");
-		mkdirSync(getMachineDir("m1"), { recursive: true });
-		stateError(() => joinNamedSocket("bad", "m1", { autoCreated: true }));
-		expect(readFileSync(entryPath("bad"), "utf-8")).toBe(before);
-	});
+	for (const kind of ["json", "record"] as const) {
+		test(`${kind}: a start's auto-create (joinNamedSocket) refuses it too`, () => {
+			// Invalid JSON is the case that used to be auto-created over; a bad record used to
+			// be rewritten as an existing link.
+			breakEntry("bad", kind);
+			const before = readFileSync(entryPath("bad"), "utf-8");
+			mkdirSync(getMachineDir("m1"), { recursive: true });
+			stateError(() => joinNamedSocket("bad", "m1", { autoCreated: true }));
+			expect(readFileSync(entryPath("bad"), "utf-8")).toBe(before);
+		});
+	}
 });
 
-describe("removing an unusable entry (#418)", () => {
-	test("a regular file is cleared, and says so", () => {
-		breakEntry("bad", "json");
-		const seen: string[] = [];
-		expect(removeNamedSocketPruning("bad", undefined, (p) => seen.push(p))).toBe(true);
-		expect(seen).toEqual(["isn't valid JSON"]);
-		expect(existsSync(entryPath("bad"))).toBe(false);
-		expect(listNamedSockets()).toEqual([]);
+describe("removing an unusable entry is refused (#418 review)", () => {
+	test("a damaged record that still names running holders is not deleted", () => {
+		// `members: null` makes it unusable, but `endpoints` still says r1 and r2 hold the
+		// link: deleting it would unlink their sockets under them.
+		mkdirSync(networks(), { recursive: true });
+		const record = { name: "pair", mode: "dgram", createdAt: new Date().toISOString(), members: null, endpoints: ["r1", "r2"] };
+		writeFileSync(entryPath("pair"), JSON.stringify(record));
+		writeFileSync(join(networks(), "pair.0.sock"), "");
+		_resetSocketCache();
+		const error = stateError(() => removeNamedSocket("pair"));
+		expect(error.installHint).toContain("stop the machines that use socket::pair");
+		expect(existsSync(entryPath("pair"))).toBe(true);
+		expect(existsSync(join(networks(), "pair.0.sock"))).toBe(true);
 	});
 
-	test("a directory at the path is refused and left alone", () => {
-		breakEntry("bad", "dir");
-		stateError(() => removeNamedSocket("bad"));
-		expect(existsSync(entryPath("bad"))).toBe(true);
-	});
+	for (const kind of ["json", "dir"] as const) {
+		test(`${kind}: refused and left alone`, () => {
+			breakEntry("bad", kind);
+			stateError(() => removeNamedSocket("bad"));
+			expect(existsSync(entryPath("bad"))).toBe(true);
+		});
+	}
 });
 
 describe("doctor reports an unusable registry (#418)", () => {
@@ -183,16 +231,16 @@ describe("networks sockets CLI (#418)", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stdout).toContain("good");
 		expect(result.stdout).toContain("unreadable");
-		expect(result.stdout).toContain("quickchr networks sockets remove bad");
+		expect(result.stdout).toContain(`Fix ${entryPath("bad")}`);
 		expect(result.stdout).not.toContain("No named sockets");
 	}, 30_000);
 
-	test("remove clears it and the listing is clean again", async () => {
+	test("remove refuses it with the file and the fix, exit 1", async () => {
 		breakEntry("bad", "json");
 		const removed = await runCli(["networks", "sockets", "remove", "bad"]);
-		expect(removed.exitCode).toBe(0);
+		expect(removed.exitCode).toBe(1);
+		expect(removed.stderr).toContain("STATE_ERROR");
 		expect(removed.stderr).toContain("isn't valid JSON");
-		const listed = await runCli(["networks", "sockets"]);
-		expect(listed.stdout).toContain("No named sockets");
+		expect(existsSync(entryPath("bad"))).toBe(true);
 	}, 30_000);
 });

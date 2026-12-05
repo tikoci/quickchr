@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
 import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
-import { assertValidResourceName, assertPathSafeName, isPathSafeName, shellQuote } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
 
 /** Transport a named socket uses to carry guest frames.
  *
@@ -367,25 +367,34 @@ export interface UnreadableSocket {
 function readEntry(name: string): SocketEntry | UnreadableSocket | undefined {
 	const path = socketPath(name);
 	const read = parseEntryFile(path);
-	if (typeof read === "string") {
-		_cache.delete(name);
-		return { name, path, problem: read, fix: unreadableFix(name, path) };
-	}
+	// An unusable file keeps this process's cached copy, if any: `portsInUse()` counts
+	// cached ports, and evicting one here let the next allocation hand out the port of a
+	// link that is still in use — a read-only `doctor` scan was enough (#418 review).
+	if (typeof read === "string") return { name, path, problem: read, fix: unreadableFix(name, path) };
 	if (read) _cache.set(name, read);
 	else _cache.delete(name);
 	return read;
 }
 
-/** Read and check one registry file: the entry, `undefined` when the file doesn't exist,
+/** Read and check one registry file: the entry, `undefined` when nothing is at the path,
  *  or a phrase saying what is wrong with it ("isn't valid JSON"). Shared by the lookups and
- *  the strict cleanup read, so both accept exactly the same records. */
+ *  the strict cleanup read, so both accept exactly the same records. A record is usable
+ *  only if a start could launch it: `mcast` needs its group and port, `listen-connect` its
+ *  port. */
 function parseEntryFile(path: string): SocketEntry | string | undefined {
 	let text: string;
 	try {
 		text = readFileSync(path, "utf-8");
 	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		return `can't be read (${(e as Error).message})`;
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") return `can't be read (${(e as Error).message})`;
+		// ENOENT through a dangling symlink is still something at the path: a writer would
+		// replace the link with a regular file (#418 review).
+		try {
+			lstatSync(path);
+		} catch {
+			return undefined;
+		}
+		return "is a link to a missing file";
 	}
 	let raw: unknown;
 	try {
@@ -396,29 +405,29 @@ function parseEntryFile(path: string): SocketEntry | string | undefined {
 	const r = raw as Record<string, unknown> | null;
 	const validMembers = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((m) => typeof m === "string"));
 	const validEndpoints = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((m) => m === null || typeof m === "string"));
+	const validPort = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_PORT;
 	if (
 		!r || typeof r !== "object" || Array.isArray(r) || typeof r.name !== "string" ||
 		!(SOCKET_MODES as readonly unknown[]).includes(r.mode) || !validMembers(r.members) || !validEndpoints(r.endpoints)
 	) {
 		return "isn't a named-socket record";
 	}
+	if (r.mode !== "dgram" && !validPort(r.port)) return `is a ${r.mode} link with no valid port`;
+	if (r.mode === "mcast" && typeof r.mcastGroup !== "string") return "is an mcast link with no multicast group";
 	return normalizeEntry(r as Parameters<typeof normalizeEntry>[0]);
 }
 
-/** What to do about an unreadable registry file. A regular file is cleared by
- *  `networks sockets remove`, as `quickchr remove` clears an unreadable `machine.json`
- *  (#165); anything else at that path is not quickchr's to delete. */
+/** What to do about an unusable registry file. quickchr never deletes one: it can't read
+ *  which machines hold the link, and removing it unlinks endpoint sockets a running
+ *  machine may still be using (#418 review). */
 function unreadableFix(name: string, path: string): string {
-	let isFile: boolean;
 	try {
-		isFile = lstatSync(path).isFile();
+		lstatSync(path);
 	} catch {
-		// The file can't even be stat'ed: the directory above it is the problem.
+		// Nothing at the path can be stat'ed: the directory above it is the problem.
 		return `Make ${dirname(path)} a readable directory again (or move it aside if it isn't one), then run the command again.`;
 	}
-	return isFile
-		? `Fix ${path}, or clear it with 'quickchr networks sockets remove ${shellQuote(name)}'.`
-		: `${path} isn't a regular file: move it aside, then run the command again.`;
+	return `Fix ${path}, or stop the machines that use socket::${name} and delete it, then run the command again.`;
 }
 
 /** `STATE_ERROR` for registry files a lookup can't use. Never "not found": the file is
@@ -780,8 +789,13 @@ export function listNamedSockets(): SocketEntry[] {
 /** Every named socket, plus each registry file that can't be used, for a listing that shows
  *  the working links and names the broken ones (as `list` does an unreadable
  *  `machine.json`, #165). A missing registry directory is an empty registry; one that can't
- *  be read throws `STATE_ERROR`. */
-export function scanNamedSockets(): { sockets: SocketEntry[]; unreadable: UnreadableSocket[] } {
+ *  be read throws `STATE_ERROR`.
+ *
+ *  `diskOnly` skips this process's recent writes ({@link OWN_WRITE_GRACE_MS}, Windows), so
+ *  a file damaged within a second of this process writing it is still reported: `doctor`
+ *  asks what is on disk, not what this process last wrote (#418 review). */
+export function scanNamedSockets(opts: { diskOnly?: boolean } = {}): { sockets: SocketEntry[]; unreadable: UnreadableSocket[] } {
+	const ownWrite = (name: string) => (opts.diskOnly ? undefined : recentOwnWrite(name));
 	const dir = registryDirPath();
 	const found = new Map<string, SocketEntry>();
 	const unreadable: UnreadableSocket[] = [];
@@ -807,14 +821,14 @@ export function scanNamedSockets(): { sockets: SocketEntry[]; unreadable: Unread
 			unreadable.push({ name, path, problem: "has no valid link name", fix: `Delete or rename ${path}, then run the command again.` });
 			continue;
 		}
-		const entry = recentOwnWrite(name) ?? readEntry(name);
+		const entry = ownWrite(name) ?? readEntry(name);
 		if (!entry) continue;
 		if ("problem" in entry) unreadable.push(entry);
 		else found.set(name, entry);
 	}
 	// A directory scan right after a write can miss the new file on Bun for Windows.
 	for (const name of _writtenAt.keys()) {
-		const entry = found.has(name) ? undefined : recentOwnWrite(name);
+		const entry = found.has(name) || unreadable.some((u) => u.name === name) ? undefined : ownWrite(name);
 		if (entry) found.set(name, entry);
 	}
 	return { sockets: Array.from(found.values(), copyEntry), unreadable };
@@ -831,7 +845,7 @@ export interface SocketRegistryProblem {
 
 export function findSocketRegistryProblems(): SocketRegistryProblem[] {
 	try {
-		return scanNamedSockets().unreadable.map(({ path, problem, fix }) => ({ detail: `${path} ${problem}`, fix }));
+		return scanNamedSockets({ diskOnly: true }).unreadable.map(({ path, problem, fix }) => ({ detail: `${path} ${problem}`, fix }));
 	} catch (e) {
 		if (!(e instanceof QuickCHRError) || e.code !== "STATE_ERROR") throw e;
 		return [{ detail: e.message, fix: e.installHint ?? "" }];
@@ -849,33 +863,21 @@ export function findSocketRegistryProblems(): SocketRegistryProblem[] {
  *  without a readable `machine.json` is still listed and still refuses (it may be a start
  *  in progress); `quickchr remove <machine>` clears it.
  *
- *  A registry file that exists but can't be used (#418) has no members anyone can read,
- *  and a start or a lookup of the link refuses it. If it is a regular file, it is
- *  deleted, like an unreadable `machine.json` (#165); anything else at that path is
- *  `STATE_ERROR`. */
+ *  A registry file that exists but can't be used (#418) is `STATE_ERROR` too, and is left
+ *  alone: quickchr can't read which machines hold the link, and deleting it unlinks
+ *  endpoint sockets a running machine may still use. The error names the file and says
+ *  to fix it, or to stop the machines on the link and delete it. */
 export function removeNamedSocket(name: string): boolean {
 	return removeNamedSocketPruning(name);
 }
 
 /** {@link removeNamedSocket}, calling `onPrune` with each dead member it drops — before it
- *  refuses, too, since the prune is persisted either way — and `onUnreadable` with what was
- *  wrong with an unreadable entry it deleted. Internal: the CLI's `networks sockets remove`
- *  uses it to say what it dropped. One lock covers the prune and the removal, so a member
- *  that dies between them can't be dropped without being named. */
-export function removeNamedSocketPruning(
-	name: string,
-	onPrune?: (member: string) => void,
-	onUnreadable?: (problem: string) => void,
-): boolean {
+ *  refuses, too, since the prune is persisted either way. Internal: the CLI's
+ *  `networks sockets remove` uses it to say what it dropped. One lock covers the prune and
+ *  the removal, so a member that dies between them can't be dropped without being named. */
+export function removeNamedSocketPruning(name: string, onPrune?: (member: string) => void): boolean {
 	return withEntryLock(name, () => {
-		const read = readEntry(name);
-		if (read && "problem" in read) {
-			let isFile = false;
-			try { isFile = lstatSync(read.path).isFile(); } catch { /* not ours to delete */ }
-			if (!isFile) throw unreadableEntriesError([read]);
-			onUnreadable?.(read.problem);
-			return removeEntry(name);
-		}
+		const read = reloadEntry(name);
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
 		// `remote.path` then names nothing — so removing a link out from under running
 		// machines breaks it immediately and silently. Members are dropped on

@@ -63,13 +63,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 ### Fixed
 
 - A named-socket registry file that exists but can't be used (unreadable, not JSON, not a
-  named-socket record, or a directory at `networks/<link>.json`) no longer reads as a
-  missing link. A lookup or a start on that link is now `STATE_ERROR` naming the file and
-  the fix, where before `networks sockets create` or a start's auto-create silently wrote
-  over it. `networks sockets` lists it as `unreadable` with the fix, and
-  `networks sockets remove <link>` clears it. The library's `listNamedSockets()` throws
-  `STATE_ERROR` instead of leaving it out. `doctor` reports an unreadable registry
-  directory or entry as an error instead of `ok`. (#418)
+  named-socket record, a record with no port or group to launch, a directory at
+  `networks/<link>.json`, or a symlink to a missing file) no longer reads as a missing
+  link. A lookup, a start or a `create` on that link is now `STATE_ERROR` naming the file
+  and the fix. Before, `networks sockets create` or a start's auto-create silently wrote
+  over the file, and `networks sockets remove` deleted it even when its endpoints still
+  named running machines. `networks sockets` lists it as `unreadable` with the fix, and
+  `remove` refuses it. The library's `listNamedSockets()` throws `STATE_ERROR` instead of
+  leaving it out. `doctor` reports an unreadable registry directory or entry as an error
+  instead of `ok`. (#418)
 
 ### Documentation
 

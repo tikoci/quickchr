@@ -1997,11 +1997,13 @@ dropped, since it may be a start in progress: `quickchr remove <name>` clears it
 prunes dead members (`stop`, `remove` and `clean` still release their own machine's
 membership as usual): `list` and the library lookups only read.
 
-A registry file that exists but can't be used (not JSON, say, or a directory at
-`networks/<link>.json`) is never treated as a missing link. `networks sockets` shows it
-as `unreadable` with its fix. A start on that link, or a `create` of the same name,
-fails with `STATE_ERROR` and leaves the file alone. `networks sockets remove <link>`
-deletes it if it is a regular file, and `quickchr doctor` reports it as an error.
+A registry file that exists but can't be used (not JSON, say, a record with no port, or
+a directory at `networks/<link>.json`) is never treated as a missing link.
+`networks sockets` shows it as `unreadable` with its fix. A start on that link, a
+`create` of the same name, and `networks sockets remove` all fail with `STATE_ERROR` and
+leave the file alone, and `quickchr doctor` reports it as an error. quickchr can't tell
+which machines are on such a link, so it won't delete it: fix the file, or stop the
+machines that use the link and delete the file yourself.
 
 Joining a link takes a registry lock, so `quickchr start a & quickchr start b &` is
 safe: without it both machines claim the same endpoint and are handed the same socket

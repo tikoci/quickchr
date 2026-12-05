@@ -3506,11 +3506,7 @@ async function handleSockets(argv: string[]) {
 			process.exit(1);
 		}
 		// Name each dead member dropped (#352), before the result or the refusal.
-		const removed = removeNamedSocketPruning(
-			name,
-			(member) => console.error(staleMemberMessage(member)),
-			(problem) => console.error(`registry file ${problem}; its members can't be read, so none were checked`),
-		);
+		const removed = removeNamedSocketPruning(name, (member) => console.error(staleMemberMessage(member)));
 		if (removed) {
 			console.log(`Removed named socket: ${bold(name)}`);
 		} else {
