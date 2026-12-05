@@ -1308,6 +1308,11 @@ function resolveSocketNamed(
 		);
 	}
 	if (entry.mode === "mcast") {
+		refuseMcastOnWindows(
+			ctx,
+			`Named socket "${name}" is a UDP multicast link`,
+			`For two machines, remove it and recreate it with 'quickchr networks sockets create ${name} --mode listen-connect'. An N-way segment needs a Linux host.`,
+		);
 		return {
 			qemuNetdevArgs: [
 				"-netdev", mcastNetdev(config.id, `${entry.mcastGroup}:${entry.port}`),
@@ -1568,11 +1573,31 @@ function resolveSocketConnect(
 	};
 }
 
+/** UDP multicast is refused on Windows before spawn, as `dgram` is. QEMU's
+ *  `net_socket_mcast_create()` binds its socket to the group address, which Winsock
+ *  refuses, so QEMU exits at startup (`can't bind ip=<group> to socket: Unknown error`;
+ *  windows-latest, QEMU 11.1.0, #338's lab). The bind comes before `localaddr=` is read,
+ *  so the loopback confinement (#409) cannot help, and no QEMU version is known to differ. */
+function refuseMcastOnWindows(ctx: ResolutionContext, what: string, fix: string): void {
+	if (ctx.platform.os !== "win32") return;
+	throw new QuickCHRError(
+		"NETWORK_UNAVAILABLE",
+		`${what}, which QEMU cannot open on Windows: it binds the socket to the multicast group address, and Winsock refuses that bind. UDP multicast works on Linux only.`,
+		fix,
+	);
+}
+
 function resolveSocketMcast(
 	config: NetworkConfig,
 	group: string,
 	port: number,
+	ctx: ResolutionContext,
 ): ResolvedNetwork {
+	refuseMcastOnWindows(
+		ctx,
+		`socket:mcast:${group}:${port} is UDP multicast`,
+		"For two machines use a listen-connect link: 'quickchr networks sockets create <name> --mode listen-connect', then 'socket::<name>'. An N-way segment needs a Linux host.",
+	);
 	return {
 		qemuNetdevArgs: [
 			"-netdev", mcastNetdev(config.id, `${group}:${port}`),
@@ -1633,7 +1658,7 @@ export function resolveNetworkConfig(
 				resolved = resolveSocketConnect(config, spec.port);
 				break;
 			case "socket-mcast":
-				resolved = resolveSocketMcast(config, spec.group, spec.port);
+				resolved = resolveSocketMcast(config, spec.group, spec.port, ctx);
 				break;
 			case "tap":
 				resolved = resolveTap(config, spec.ifname, ctx);

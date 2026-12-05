@@ -159,9 +159,15 @@ docs do not say any of it.
   blocked. Interfaces up, addresses assigned, 100% loss, nothing logged anywhere — and
   quickchr cannot detect it, because the failure lives in the host kernel and, for a
   sandboxed guest, is per-process.
-- **`mcast` does not start on Windows.** QEMU binds the socket to the group address,
-  which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000: can't bind ip=230.0.0.1 to
-  socket: Unknown error`, and QEMU exits (windows-latest, QEMU 11.1.0, #338's lab).
+- **`mcast` does not start on Windows, so quickchr refuses it there.** QEMU binds the
+  socket to the group address, which Winsock refuses: `-netdev socket,…,mcast=230.0.0.1:4000:
+  can't bind ip=230.0.0.1 to socket: Unknown error`, and QEMU exits (windows-latest, QEMU
+  11.1.0, #338's lab). The bind comes before `localaddr=` is read, so #409's loopback pin
+  changes nothing. Resolution throws `NETWORK_UNAVAILABLE` on `win32` for a named `mcast`
+  link and a raw `socket:mcast:`, before spawn, as for `dgram`; create still succeeds
+  (with a warning), since the registry is not per-platform.
+- **`mcast` works on Linux only.** Windows is refused (above); macOS starts and carries
+  nothing (warned at create, cannot be detected).
 - **An `mcast` member hears its own frames.** QEMU sets `IP_MULTICAST_LOOP=1` so that
   several QEMUs on one host can share a group, and the sender gets each frame back too: a
   capture of the guest's inbound frames holds its own requests (ubuntu-latest, QEMU 10.2.1,

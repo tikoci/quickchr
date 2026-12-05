@@ -295,6 +295,29 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 			expect(resolved(result).qemuNetdevArgs[1]).toBe("socket,id=net0,mcast=230.0.0.1:4002,localaddr=127.0.0.1");
 		});
 
+		test("an mcast socket on Windows is refused before spawn, and names listen-connect", () => {
+			// QEMU binds the group address and Winsock refuses it, so QEMU would exit at
+			// startup with "can't bind ip=…" — refused here instead, as dgram is.
+			createNamedSocket("win-mcast", { mode: "mcast", port: 4003 });
+			expect(() =>
+				resolveNetworkConfig(cfg({ type: "socket", name: "win-mcast" }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+					machine: "chr1",
+				}),
+			).toThrow(/Named socket "win-mcast" is a UDP multicast link, which QEMU cannot open on Windows/);
+			let caught: unknown;
+			try {
+				resolveNetworkConfig(cfg({ type: "socket", name: "win-mcast" }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+				});
+			} catch (e) {
+				caught = e;
+			}
+			expect(caught).toBeInstanceOf(QuickCHRError);
+			expect((caught as QuickCHRError).code).toBe("NETWORK_UNAVAILABLE");
+			expect((caught as QuickCHRError).installHint).toContain("--mode listen-connect");
+		});
+
 		// Before #158 the role came from `entry.members.length === 0` at resolve time.
 		// `registerSocketMembers()` runs *before* `resolveAllNetworks()`, so the starting
 		// machine had always added itself by then and `isFirst` was never true: every
@@ -578,6 +601,14 @@ const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
 			);
 			const netdev = resolved(result).qemuNetdevArgs[1];
 			expect(netdev).toBe("socket,id=net0,mcast=230.0.0.1:4001,localaddr=127.0.0.1");
+		});
+
+		test("direct mcast on Windows is refused before spawn", () => {
+			expect(() =>
+				resolveNetworkConfig(cfg({ type: "socket-mcast", group: "230.0.0.1", port: 4001 }), {
+					platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+				}),
+			).toThrow(/socket:mcast:230.0.0.1:4001 is UDP multicast, which QEMU cannot open on Windows/);
 		});
 	});
 

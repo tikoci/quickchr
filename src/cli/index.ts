@@ -3556,8 +3556,9 @@ Transports:
                    version quickchr can't read, the listening machine must be
                    started first, and must not restart under a running peer.
                    The Windows default.
-  mcast            UDP multicast on loopback — the only N-way segment, but broken on macOS
-                   and in UDP-blocked sandboxes, and silent when it fails.
+  mcast            UDP multicast on loopback — the only N-way segment. Linux only:
+                   refused on Windows, and broken on macOS and in UDP-blocked
+                   sandboxes, where it fails silently.
 
 Aliases: quickchr net`);
 }

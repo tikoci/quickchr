@@ -28,7 +28,7 @@ management; you add a *second* NIC for L2.)
 |---|---|---|---|
 | `user` | ❌ | no | management only (hostfwd) |
 | `socket-connect` / `socket-listen` (TCP) | ✅ **all platforms** | no | host is a TCP peer; QEMU streams length-prefixed frames; both are loopback-only: `socket-listen` binds `127.0.0.1` and `socket-connect` dials it |
-| `socket-mcast` (`socket:mcast:…`, or a named socket created `--mode mcast`) | ✅ Linux · ❌ **macOS** | no | multi-VM L2 segment; macOS host capture & VM-to-VM both fail (see caveat) |
+| `socket-mcast` (`socket:mcast:…`, or a named socket created `--mode mcast`) | ✅ Linux · ❌ **macOS** · ❌ **Windows** | no | multi-VM L2 segment; macOS host capture & VM-to-VM both fail (see caveat); refused on Windows, where QEMU cannot open it |
 | `socket::<name>` — a named link, in its two-machine transports: a unix datagram pair (default on macOS/Linux) or a TCP loopback pair (default on Windows) | ❌ | no | VM-to-VM only in both: a datagram pair addresses exactly its peer, and a `listen=` netdev accepts one peer and then stops accepting, so the host cannot join either. Carries MNDP *between* the two machines on every platform. For a host-visible named link use `--mode mcast` (row above) |
 | `vmnet-shared` / `bridged` (macOS) | ✅ | yes¹ | host is on the bridge; sniff the `bridgeN` iface |
 | `tap` (Linux) | ✅ | yes¹ | host owns the tap; sniff it |

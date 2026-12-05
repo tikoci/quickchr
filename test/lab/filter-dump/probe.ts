@@ -73,7 +73,7 @@ const FD10G = { speed: 10000, duplex: "full" } as const;
 
 /** Known transport failures, matched by platform and error, so they don't fail the probe. */
 const KNOWN_FAILURES: Record<string, RegExp> =
-	platform() === "win32" ? { mcast: /can't bind ip=/ } : platform() === "darwin" ? { mcast: /timed out waiting for first ping/ } : {};
+	platform() === "win32" ? { mcast: /cannot open on Windows|can't bind ip=/ } : platform() === "darwin" ? { mcast: /timed out waiting for first ping/ } : {};
 const expectFail = new Set((opt["expect-fail"] ?? "").split(",").filter(Boolean));
 
 /** Unexpected failures; any entry makes the probe exit 1 after writing results.json. */

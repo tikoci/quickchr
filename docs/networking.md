@@ -67,7 +67,9 @@ Multicast variant (any number of VMs, no listen/connect asymmetry):
 > without `localaddr=`: two CHRs on one group don't reach each other, nor do three,
 > and a host listener gets no frames. (Measured on macOS 26.6, QEMU 11.1.1, in #409.
 > `SO_REUSEPORT`, the earlier suspect, is not the cause.)
-> It works on **Linux** (and CI) — *unless* the host blocks unconnected UDP sends. A
+> **On Windows quickchr refuses mcast before QEMU starts:** QEMU's bind to the group
+> address is refused by Winsock there (`can't bind ip=…`), and QEMU exits at startup.
+> So mcast works on **Linux** only (and CI) — *unless* the host blocks unconnected UDP sends. A
 > seccomp-filtered sandbox that returns `EPERM` for `sendto()` on an `AF_INET` datagram
 > socket refuses the frames while the group still joins cleanly, producing the identical
 > silent 100% loss on Linux. Verified in

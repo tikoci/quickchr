@@ -209,9 +209,10 @@ From TypeScript, `createNamedSocket("lab-switch", { mode })` and
 created either way is yours: it outlives its machines, so remove it after them
 ([MANUAL §7](../MANUAL.md#named-l2-sockets)).
 
-**Prefer the default unless you need three or more machines.** `mcast` does not work
-on macOS (QEMU binds its socket to the group address, and macOS refuses sends from it) and does not work where UDP is blocked, and
-in both cases it fails *silently* — interfaces up, addresses assigned, 100% loss,
+**Prefer the default unless you need three or more machines.** `mcast` works on Linux
+only. It is refused on Windows, where QEMU cannot open it. It does not work on macOS (QEMU
+binds its socket to the group address, and macOS refuses sends from it) or where UDP is
+blocked, and in both of those cases it fails *silently* — interfaces up, addresses assigned, 100% loss,
 nothing logged.
 
 Low-level equivalents, if you want the raw netdev rather than a registered name:

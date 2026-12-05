@@ -21,8 +21,9 @@ import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./n
  *    restarted listener gets its peer back. On QEMU 7.2, or a version quickchr can't
  *    read, it is the legacy `socket` pair: the listener starts first thereafter, and
  *    a listener that restarts strands its connector. The Windows default.
- *  - `mcast` — UDP multicast, the only N-way segment. Broken on macOS and in
- *    sandboxes that block UDP, and it fails *silently* in both (see DESIGN.md).
+ *  - `mcast` — UDP multicast, the only N-way segment. Works on Linux only: refused
+ *    on Windows before spawn (QEMU cannot open it there), and broken on macOS and in
+ *    sandboxes that block UDP, where it fails *silently* (see DESIGN.md).
  */
 export type SocketMode = "mcast" | "listen-connect" | "dgram";
 

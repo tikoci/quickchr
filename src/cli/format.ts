@@ -189,18 +189,30 @@ export function formatRestUrl(httpPort: number, user: string, password: string):
 /** What `networks sockets create --mode mcast` says at create time — and the wizard,
  *  when it puts a machine on an existing mcast link. Plain text; the caller adds color.
  *
- *  The caveat belongs here, not in a doc: mcast fails with no error anywhere —
- *  interfaces up, addresses assigned, 100% loss. `warning` is set only on macOS, where
- *  the mcast netdev cannot send at all (#167, measured with 2 and 3 CHRs in #409); everywhere else the note covers
- *  the sandbox permission block (#169) and says the group is loopback-only (#409). */
+ *  UDP multicast works on Linux only. `warning` is set everywhere else: on Windows QEMU
+ *  cannot open the netdev and the start is refused before spawn; on macOS it starts but
+ *  cannot send at all (#167, measured with 2 and 3 CHRs in #409), and that failure is
+ *  silent. The caveat belongs here, not in a doc, because the macOS and sandbox failures
+ *  leave no error anywhere — interfaces up, addresses assigned, 100% loss. The note
+ *  covers the sandbox permission block (#169) and says the group is loopback-only (#409). */
 export function mcastCreateCaveat(platform: NodeJS.Platform = process.platform): { warning?: string; note: string[] } {
+	// Windows has no unix datagram link (AF_UNIX there has no SOCK_DGRAM).
+	const pair = platform === "win32" ? "listen-connect" : "dgram";
 	const note = [
-		"UDP multicast is the only N-way segment, and the only one that fails",
-		"silently. It is refused in sandboxes that block unconnected UDP sends",
-		"(some Linux CI). The group is joined and sent on loopback (127.0.0.1),",
-		"not your LAN NIC; other machines on this host that use the same group",
-		"and port join this segment. Prefer 'dgram' for two machines.",
+		"UDP multicast is the only N-way segment, and works on Linux only. It fails",
+		"silently in sandboxes that block unconnected UDP sends (some Linux CI).",
+		"The group is joined and sent on loopback (127.0.0.1), not your LAN NIC;",
+		"other machines on this host that use the same group and port join this",
+		`segment. Prefer '${pair}' for two machines.`,
 	];
+	if (platform === "win32") {
+		return {
+			warning: "On Windows, QEMU cannot open a UDP multicast netdev (Winsock refuses its bind to\n"
+				+ "  the group address), so a machine on this link is refused at start.\n"
+				+ "  For two machines use 'listen-connect'.",
+			note,
+		};
+	}
 	if (platform !== "darwin") return { note };
 	return {
 		warning: "On macOS, QEMU's UDP multicast netdev carries no frames at all, not even between\n"

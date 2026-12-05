@@ -1123,6 +1123,15 @@ labs, neither reproduces the other, and fixing either leaves the other intact. R
 "mcast is broken" as one story is how the sandbox finding ended up attached to a macOS
 issue in the first place.
 
+**Windows is a third, louder failure, and is refused.** QEMU's group bind is refused by
+Winsock outright (`can't bind ip=<group> to socket`), so QEMU exits at startup rather than
+running deaf. Unlike the other two it is a property of the platform alone, so it is
+refused at resolution, before spawn, exactly as `dgram` is on Windows: the start fails
+with `NETWORK_UNAVAILABLE` naming `listen-connect`, instead of `SPAWN_FAILED` quoting
+QEMU. That leaves **Linux as the only platform where `mcast` works**; macOS cannot be
+refused the same way only because nothing there fails until frames go missing, so it is
+warned at create time instead.
+
 **`mcast` stays opt-in either way.** Fixing both removes specific causes of silent failure,
 but neither overturns the asymmetry that chose the `dgram` default — and the sandbox lab is
 itself the cleanest evidence for that default, since `dgram` carried frames in the exact

@@ -1745,7 +1745,7 @@ What a capture shows, and doesn't:
 - **A `user` NIC's capture includes quickchr's own REST traffic** when it is the
   management NIC.
 - **Windows**: only `listen-connect` and `user` NICs, since `dgram` doesn't exist
-  there and `mcast` doesn't start.
+  there and `mcast` is refused.
 - **Timestamps** are host UTC to within about a second (quickchr runs QEMU with
   `TZ=UTC`), and each machine's files are off by a different fraction, so align
   two ends on a frame both captured. They come from the VM's virtual clock, which
@@ -1911,10 +1911,14 @@ you never have to open a file under the data dir to find out what your link is.
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
-| `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **and the only one that fails silently** |
+| `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
 
-`mcast` is worth the note it prints at create time. Two separate hazards, both with the
-same signature — interfaces up, addresses assigned, 100% packet loss, nothing logged:
+`mcast` works on Linux only. On Windows a machine on an mcast link is refused at start
+(`NETWORK_UNAVAILABLE`), before QEMU runs: QEMU binds its multicast socket to the group
+address, and Winsock refuses that bind outright, so QEMU could not start. `create` warns
+there. Everywhere else it is worth the note it prints at create time. Two separate
+hazards, both with the same signature — interfaces up, addresses assigned, 100% packet
+loss, nothing logged:
 
 - **It does not work on macOS at all**, not even between two machines, and `create`
   warns there. QEMU binds its multicast socket to the group address, and macOS refuses

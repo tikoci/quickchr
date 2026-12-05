@@ -144,15 +144,22 @@ describe("networks sockets create", () => {
 		expect(mcast.stdout).not.toContain("not confined");
 	});
 
-	test("the mcast caveat warns on macOS only, and the warning names #167 (#409)", () => {
+	test("the mcast caveat warns everywhere but Linux, which is the only platform it works on (#409)", () => {
 		const mac = mcastCreateCaveat("darwin");
 		expect(mac.warning).toContain("macOS");
 		expect(mac.warning).toContain("#167");
 		expect(mac.warning).toContain("dgram");
-		for (const os of ["linux", "win32"] as const) {
-			const other = mcastCreateCaveat(os);
-			expect(other.warning).toBeUndefined();
-			expect(other.note.join(" ")).toContain("127.0.0.1");
+		const win = mcastCreateCaveat("win32");
+		expect(win.warning).toContain("Windows");
+		expect(win.warning).toContain("refused at start");
+		expect(win.warning).toContain("listen-connect");
+		// Windows has no dgram link, so the note must not recommend one there.
+		expect(win.note.join(" ")).not.toContain("'dgram'");
+		const linux = mcastCreateCaveat("linux");
+		expect(linux.warning).toBeUndefined();
+		for (const caveat of [mac, win, linux]) {
+			expect(caveat.note.join(" ")).toContain("127.0.0.1");
+			expect(caveat.note.join(" ")).toContain("Linux only");
 		}
 	});
 
@@ -247,6 +254,25 @@ describe("a start that cannot resolve does not keep the endpoint it claimed", ()
 		_resetSocketCache();
 		expect(getNamedSocket("win-link")?.endpoints).toEqual([null, null]);
 		expect(getNamedSocket("win-link")?.members).toEqual([]);
+	});
+
+	test("an mcast link on Windows drops the membership it took", async () => {
+		const { registerAndResolveNetworks } = await import("../../src/lib/quickchr.ts");
+		createNamedSocket("win-mcast", { mode: "mcast" });
+
+		const state = {
+			name: "chr1",
+			networks: [{ specifier: { type: "socket" as const, name: "win-mcast" }, id: "net0" }],
+		} as unknown as Parameters<typeof registerAndResolveNetworks>[0];
+
+		expect(() =>
+			registerAndResolveNetworks(state, {
+				platform: { os: "win32", hostArch: "x64", packageManager: "winget", accelAvailable: [] },
+			}, ""),
+		).toThrow(/cannot open on Windows/);
+
+		_resetSocketCache();
+		expect(getNamedSocket("win-mcast")?.members).toEqual([]);
 	});
 
 	test("a successful resolution keeps the claim", async () => {
