@@ -29,13 +29,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `PORT_CONFLICT`. Existing machines keep their saved forwards. (#407, #57)
 - **Multicast links join and send on loopback.** An `mcast` named socket and a raw
   `socket:mcast:<group>:<port>` now pass `localaddr=127.0.0.1` to QEMU, so the group is
-  joined and sent on `lo` instead of the LAN NIC. Another host on your LAN using the
-  same group no longer joins the segment through quickchr, and on Linux a host firewall
-  no longer drops the frames as inbound traffic. A host-side listener should join the
+  joined and sent on `lo` instead of the LAN NIC, and on Linux a host firewall no
+  longer drops the frames as inbound traffic. This confines quickchr's joins and sends,
+  not every receive: on Linux, while any process on this host has the same group joined
+  on the NIC (another program, or a member still running from an older quickchr), LAN
+  frames for that group still reach the members, and restarting quickchr's members does
+  not remove that other process's membership. A host-side listener should join the
   group on `127.0.0.1` explicitly; quickchr no longer joins it on the NIC. Stop every
-  member of an existing mcast link and start them together: on Linux, a member still
-  running from an older quickchr keeps the group joined on the NIC, and the new
-  members receive LAN frames through it. On macOS,
+  member of an existing mcast link and start them together. On macOS,
   `networks sockets create --mode mcast`, and the wizard when it joins an mcast link,
   now warn that mcast carries no frames there, not even between two machines: QEMU's
   socket can't send on macOS (#167). On Windows a machine on an mcast link (named or raw
