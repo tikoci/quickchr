@@ -91,15 +91,15 @@ type PortOwner = { machine: string; label: string };
 
 /** The part of a machine the receive-slot check reads. `portBase` is optional so an
  *  in-flight creation's reservation can stand in for a machine. */
-export type ReceiveCheckMachine = Pick<MachineState, "name" | "ports" | "receivePorts"> & { portBase?: number | undefined };
+export type ReceiveCheckMachine = Pick<MachineState, "name" | "ports" | "receivePorts"> & { portBase?: number | undefined; extraPortBases?: number[] | undefined };
 
 /** Every host port a machine holds: its whole port block (services, auto extras and,
- *  on Windows, QEMU's own monitor/serial/QGA TCP sockets at +6..+8), explicit forwards,
- *  and receive slots. */
-function machinePorts(m: Pick<ReceiveCheckMachine, "ports" | "receivePorts" | "portBase">): Array<[number, string]> {
+ *  on Windows, QEMU's own monitor/serial/QGA TCP sockets at +6..+8) and any extra
+ *  blocks (#407), explicit forwards, and receive slots. */
+function machinePorts(m: Pick<ReceiveCheckMachine, "ports" | "receivePorts" | "portBase" | "extraPortBases">): Array<[number, string]> {
 	const out: Array<[number, string]> = [];
-	if (m.portBase) {
-		for (let i = 0; i < PORTS_PER_BLOCK; i++) out.push([m.portBase + i, `port block ${m.portBase}–${m.portBase + PORTS_PER_BLOCK - 1}`]);
+	for (const base of [...(m.portBase ? [m.portBase] : []), ...(m.extraPortBases ?? [])]) {
+		for (let i = 0; i < PORTS_PER_BLOCK; i++) out.push([base + i, `port block ${base}–${base + PORTS_PER_BLOCK - 1}`]);
 	}
 	for (const p of Object.values(m.ports ?? {})) out.push([p.host, `forward "${p.name}"`]);
 	for (const r of m.receivePorts ?? []) out.push([r.port, `receive "${r.name}"`]);
@@ -134,9 +134,10 @@ export function validateReceivePorts(
 	ownReceive: ReceivePort[],
 	machines: ReceiveCheckMachine[],
 	ownPortBase?: number,
+	ownExtraPortBases?: number[] | undefined,
 ): void {
 	const taken = new Map<number, PortOwner>();
-	for (const [port, label] of machinePorts({ ports: ownPorts, portBase: ownPortBase })) taken.set(port, { machine: ownName, label });
+	for (const [port, label] of machinePorts({ ports: ownPorts, portBase: ownPortBase, extraPortBases: ownExtraPortBases })) taken.set(port, { machine: ownName, label });
 	const requestedNames = new Set(requested.map((r) => r.name));
 	for (const r of ownReceive) {
 		if (!requestedNames.has(r.name)) taken.set(r.port, { machine: ownName, label: `receive "${r.name}"` });
@@ -176,7 +177,7 @@ export function validateReceivePorts(
  * being removed.
  */
 export function planReceiveChange(
-	machine: Pick<MachineState, "name" | "ports" | "portBase" | "receivePorts">,
+	machine: Pick<MachineState, "name" | "ports" | "portBase" | "extraPortBases" | "receivePorts">,
 	add: ReceivePort[],
 	remove: string[],
 	machines: ReceiveCheckMachine[],
@@ -195,7 +196,7 @@ export function planReceiveChange(
 			);
 		}
 	}
-	validateReceivePorts(fresh, machine.name, machine.ports, kept, machines, machine.portBase);
+	validateReceivePorts(fresh, machine.name, machine.ports, kept, machines, machine.portBase, machine.extraPortBases);
 	return [...kept, ...fresh];
 }
 

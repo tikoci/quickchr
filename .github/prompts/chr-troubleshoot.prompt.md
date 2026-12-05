@@ -43,7 +43,7 @@ Common flags:
 - `--cpu=N` — vCPU count
 - `--mem=N` — RAM in MB
 - `--no-background` / `--fg` — foreground (attach console)
-- `--port-base=N` — override starting port (default 9100)
+- `--port-base=N` — override starting port (default: first free block from 8810)
 - `--add-user=admin:pass` — create a user post-boot
 - `--disable-admin` — disable default admin account
 - `--dry-run` — show what would run, don't start
@@ -56,25 +56,25 @@ bun run dev -- list
 
 ## Step 3 — Connect to the Instance
 
-Ports are allocated in blocks of 10 starting at 9100:
+Ports are allocated in blocks of 10; on an empty host the first is 8810 (machines made before 0.9 keep 9100-range blocks — `list` shows the real ports):
 
 | Service  | Default Port | Offset |
 |----------|-------------|--------|
-| HTTP REST | 9100       | +0     |
-| HTTPS    | 9101        | +1     |
-| SSH      | 9102        | +2     |
-| API      | 9103        | +3     |
-| API-SSL  | 9104        | +4     |
-| WinBox   | 9105        | +5     |
+| HTTP REST | 8810       | +0     |
+| HTTPS    | 8811        | +1     |
+| SSH      | 8812        | +2     |
+| API      | 8813        | +3     |
+| API-SSL  | 8814        | +4     |
+| WinBox   | 8815        | +5     |
 
 Connect via SSH:
 ```sh
-ssh admin@127.0.0.1 -p 9102
+ssh admin@127.0.0.1 -p 8812
 ```
 
 Hit the REST API:
 ```sh
-curl -u admin: http://127.0.0.1:9100/rest/system/resource
+curl -u admin: http://127.0.0.1:8810/rest/system/resource
 ```
 
 ## Step 4 — Troubleshooting Checklist
@@ -131,8 +131,8 @@ Common monitor commands:
 ### REST API not responding after boot
 
 - Default credentials: `admin` / `` (empty password)
-- RouterOS REST API listens on port 80 (guest), forwarded to 9100 (host)
-- Try: `curl -v -u admin: http://127.0.0.1:9100/rest/system/identity`
+- RouterOS REST API listens on port 80 (guest), forwarded to the block's +0 (8810 for the first machine)
+- Try: `curl -v -u admin: http://127.0.0.1:8810/rest/system/identity`
 
 ## Step 5 — Cleanup
 

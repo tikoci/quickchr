@@ -163,71 +163,50 @@ function whoAnswers(port: number, timeoutMs: number): Promise<Answer> {
 	});
 }
 /**
- * Automatic forwards take offsets +6, +7, +8 of the port block. On Windows those are
- * also QEMU's monitor, serial and QGA TCP sockets (#57), and Windows lets both bind
- * the same port, so nothing fails at startup. This checks who actually answers on each
- * forward, and that quickchr still reaches its own monitor.
- *
- * Grounded on windows-latest, QEMU 11.1.0 (integration.yml runs 44915869197 and
- * 44918428359): QEMU's sockets win. +6 answers with the monitor banner, +7 is the
- * guest's serial console (the request is typed in as a login), +8 accepts and is silent. Linux and macOS (Unix sockets for
- * IPC) reach RouterOS on all three.
+ * Automatic forwards stay off +6..+8 of the port block on every OS (#407). On Windows
+ * those ports are QEMU's monitor, serial and QGA TCP sockets, and Windows let a
+ * forward bind them too, so nothing failed at startup: QEMU's socket simply won
+ * (#57, grounded on windows-latest, QEMU 11.1.0, integration.yml runs 44915869197 and
+ * 44918428359 — +6 answered with the monitor banner, +7 was the guest's serial console,
+ * +8 accepted and was silent). Now the first extra takes +9 and the rest a second
+ * whole block, so RouterOS answers on every forward and the monitor still answers.
  */
-describe.skipIf(SKIP)("automatic forwards on the Windows IPC offsets (#57)", () => {
+describe.skipIf(SKIP)("automatic forwards stay off the IPC offsets (#407)", () => {
 	const NAME = "integration-forward-ipc";
 
 	beforeAll(async () => { await cleanupMachine(NAME); });
 	afterAll(async () => { await cleanupMachine(NAME); });
 
-	test("who answers on +6..+8: RouterOS, or on Windows QEMU's own sockets (#57); the monitor still answers", async () => {
+	test("three auto extras land on +9 and a second block, RouterOS answers on each, the monitor still answers", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 		const { monitorCommand } = await import("../../src/lib/channels.ts");
 		const { parseUsernetTable } = await import("../../src/lib/diagnostics.ts");
-		const names = ["ipc6", "ipc7", "ipc8"];
+		const names = ["auto1", "auto2", "auto3"];
 		const extraPorts = names.map((name) => ({ name, host: 0, guest: 80, proto: "tcp" as const }));
 		const instance = await QuickCHR.start({ ...imageTarget(), name: NAME, background: true, extraPorts });
 		try {
 			const base = instance.state.portBase;
+			const [second = 0] = instance.state.extraPortBases ?? [];
 			const hosts = names.map((name) => instance.state.ports[name]?.host);
-			// The premise: automatic extras take +6, +7, +8 of the block.
-			expect(hosts).toEqual([base + 6, base + 7, base + 8]);
+			expect(instance.state.extraPortBases).toHaveLength(1);
+			expect(hosts).toEqual([base + 9, second, second + 1]);
 
-			// QEMU itself has all three forwards, whatever answers on the ports.
 			// On Windows the FD column is a hex socket handle — the probe found the parser
 			// dropping those rows (diagnostics.ts).
 			const usernet = parseUsernetTable(await monitorCommand(instance.state.machineDir, "info usernet", 5_000, base));
 			for (const host of hosts) {
 				expect(usernet.some((r) => r.proto === "TCP" && r.state === "HOST_FORWARD" && r.srcPort === host && r.dstPort === 80)).toBe(true);
 			}
+			for (const offset of [6, 7, 8]) {
+				expect(usernet.some((r) => r.state === "HOST_FORWARD" && r.srcPort === base + offset)).toBe(false);
+			}
 
 			const answers: Answer[] = [];
 			for (const host of hosts) answers.push(await whoAnswers(host as number, 5_000));
 			const monitor = await monitorCommand(instance.state.machineDir, "info status", 5_000, base);
-			console.log(`[#57 probe] platform=${process.platform} portBase=${base}`);
-			for (const [i, a] of answers.entries()) console.log(`[#57 probe] ${names[i]} (+${6 + i}): ${a.reason}${a.connected ? "" : " (never connected)"} ${JSON.stringify(a.text)}`);
-			console.log(`[#57 probe] monitor "info status": ${JSON.stringify(monitor.slice(0, 200))}`);
+			console.log(`[#407 probe] platform=${process.platform} portBase=${base} extraPortBases=${JSON.stringify(instance.state.extraPortBases)}`);
+			for (const [i, a] of answers.entries()) console.log(`[#407 probe] ${names[i]} (${hosts[i]}): ${a.reason}${a.connected ? "" : " (never connected)"} ${JSON.stringify(a.text)}`);
 			expect(monitor).toContain("VM status: running");
-
-			if (process.platform === "win32") {
-				// Known #57 behaviour, asserted exactly so a different failure is not
-				// mistaken for it (runs 44915869197, 44918428359). When #57 moves extras
-				// off +6..+8 this goes red: delete this branch so Windows takes the
-				// assertions below like everyone else.
-				const [mon, serial, qga] = answers;
-				// +6: QEMU's monitor greets before any request.
-				expect(mon?.reason).toBe("line");
-				expect(mon?.text).toStartWith("QEMU ");
-				expect(mon?.text).toContain("monitor");
-				// +7: the guest's serial console, at its login prompt, echoes the request
-				// back as a typed login name.
-				expect(serial?.reason).toBe("line");
-				expect(serial?.text).toStartWith("GET / HTTP/1.0");
-				// +8: QGA accepts the connection and says nothing to an HTTP request.
-				expect(qga?.connected).toBe(true);
-				expect(qga?.reason).toBe("timeout");
-				expect(qga?.text).toBe("");
-				return;
-			}
 			for (const a of answers) {
 				expect(a.reason).toBe("line");
 				expect(a.text).toStartWith("HTTP/1.");

@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { connect } from "node:net";
 import type { Arch, ChannelTcpEndpoint, QgaCommand } from "./types.ts";
-import { QuickCHRError } from "./types.ts";
+import { IPC_BLOCK_OFFSETS, QuickCHRError } from "./types.ts";
 import { qgaProbe, qgaRawCommand } from "./qga.ts";
 import { qgaKvmWarning } from "./platform.ts";
 import { newMonitorPhaseTimings, summarizeMonitorPhases } from "./diagnostics.ts";
@@ -40,8 +40,7 @@ export function channelEndpoint(
 	portBase?: number,
 ): string | ChannelTcpEndpoint {
 	if (process.platform === "win32" && portBase !== undefined) {
-		const OFFSETS: Record<string, number> = { monitor: 6, serial: 7, qga: 8 };
-		return { host: "127.0.0.1", port: portBase + (OFFSETS[channel] ?? 6) };
+		return { host: "127.0.0.1", port: portBase + IPC_BLOCK_OFFSETS[channel] };
 	}
 	return channelPath(machineDir, channel);
 }
