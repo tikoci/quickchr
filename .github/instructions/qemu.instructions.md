@@ -66,6 +66,10 @@ network boot entry.
 - Never put `romfile=` on the `-device` itself (`deviceArgs()`): a per-device property
   beats every `-global`, so `--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`
   could no longer restore the ROM. That passthrough is the only way back; there is no flag.
+- The `-global` misses `virtio-net-pci-transitional`/`-non-transitional` (separate types);
+  a `--qemu-arg` NIC of those types needs its own `romfile=`.
+- A snapshot loads only under the ROM setting it was saved with. Check monitor responses
+  with `monitorReportedError()`: `loadvm` puts the reason first and `Error:` second.
 - **Machines with no `nicOptionRom`** keep the ROM for their lifetime. `loadvm` of a
   snapshot taken with it fails without it (`Unknown ramblock "…/virtio-net-pci.rom"`).
 - Raw QEMU in tests and labs that adds its own `virtio-net-pci` should pass `romfile=` so

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanMonitorResponse } from "../../src/lib/channels.ts";
+import { cleanMonitorResponse, monitorReportedError } from "../../src/lib/channels.ts";
 
 // Anchor tests for QEMU monitor response cleaning (issue #31): the monitor
 // echoes the typed command as incremental ANSI-laden fragments before the
@@ -11,6 +11,12 @@ import { cleanMonitorResponse } from "../../src/lib/channels.ts";
 // echo: each keystroke renders as `text ESC[K` + ESC[D backspaces.
 const SAVEVM_ERROR =
 	"s[K[Dsa[K[D[Dsav[K[D[D[Dsavevm baseline[K\r\nError: Device 'pflash1' is writable but does not support snapshots";
+
+// QEMU 11.1.2: loadvm of a snapshot taken with the NIC option ROM, in a VM started
+// without it (#327). The reason comes first; the Error line is second.
+const LOADVM_ROM_MISMATCH =
+	"l[K[Dloadvm s1[K\r\nUnknown ramblock \"0000:00:02.0/virtio-net-pci.rom\", cannot accept migration\r\n" +
+	"Error: error while loading state for instance 0x0 of device 'ram': Failed to load vmstate version_id: 4, ret: -22";
 
 const INFO_SNAPSHOTS_EMPTY =
 	"i[K[Din[K[D[Dinfo snapshots[K\r\nThere is no snapshot available.";
@@ -40,5 +46,23 @@ describe("cleanMonitorResponse", () => {
 
 	test("empty response (successful savevm) cleans to empty string", () => {
 		expect(cleanMonitorResponse("savevm ok[K\r\n")).toBe("");
+	});
+});
+
+describe("monitorReportedError", () => {
+	test("an Error line after a reason line is a failure (#327 ROM mismatch)", () => {
+		const cleaned = cleanMonitorResponse(LOADVM_ROM_MISMATCH);
+		expect(cleaned.startsWith("Unknown ramblock")).toBe(true);
+		expect(monitorReportedError(cleaned)).toBe(true);
+	});
+
+	test("an Error line first is a failure (#31)", () => {
+		expect(monitorReportedError(cleanMonitorResponse(SAVEVM_ERROR))).toBe(true);
+	});
+
+	test("success output and an 'error' mid-line are not failures", () => {
+		expect(monitorReportedError("")).toBe(false);
+		expect(monitorReportedError(cleanMonitorResponse(INFO_SNAPSHOTS_EMPTY))).toBe(false);
+		expect(monitorReportedError("snapshot has no error state\nok")).toBe(false);
 	});
 });

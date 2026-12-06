@@ -217,7 +217,9 @@ export function diskDeviceArgs(disk: { path: string; format: string }, index: nu
  *  lookup and the ROM BAR.
  *
  *  A `-global`, not a per-device `romfile=`, for two reasons: it also covers a NIC a
- *  `--qemu-arg` adds, and a later `-global virtio-net-pci.romfile=efi-virtio.rom` in
+ *  `--qemu-arg` adds as `virtio-net-pci` or `-nic …,model=virtio` (not the
+ *  `virtio-net-pci-transitional`/`-non-transitional` variants, which are separate types
+ *  and still load `efi-virtio.rom`; QEMU 8.2.2 and 11.1.2), and a later `-global virtio-net-pci.romfile=efi-virtio.rom` in
  *  `--qemu-arg` (always last) wins, so a lab that wants firmware network boot back needs
  *  no flag. On arm64 the ROM is dead weight either way: EDK2 uses its own VirtioNetDxe, and
  *  its network stack does not load at all under TCG's `cortex-a710`, which has no RNG

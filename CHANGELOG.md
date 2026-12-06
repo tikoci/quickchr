@@ -94,6 +94,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- **`snapshot load` no longer reports success when QEMU rejected the snapshot.** The
+  check read only the first line of QEMU's reply, and `loadvm` can put the reason
+  first and `Error:` on the next line (for example `Unknown ramblock` when the NIC
+  option ROM setting differs from the one the snapshot was taken with). `snapshot save`
+  and `snapshot delete` now check every line too. (#327)
+
 - **`quickchr networks --json` and `networks sockets --json` no longer fail as an unknown
   subcommand.** The subcommand is now the first positional argument, not the first
   argument.
