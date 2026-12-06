@@ -5,6 +5,7 @@ import {
 	buildNetworkArgs,
 	buildQemuArgs,
 	buildQemuErrorMessage,
+	nicOptionRomArgs,
 	spawnQemu,
 	stopQemu,
 	stopMachineByName,
@@ -36,6 +37,7 @@ function makeConfig(overrides: Partial<QemuLaunchConfig> = {}): QemuLaunchConfig
 		background: true,
 		// A machine created before fixed PCI slots (#257); pci-layout.test.ts covers layout 1.
 		pciLayout: undefined,
+		nicOptionRom: undefined,
 		...overrides,
 	};
 }
@@ -882,5 +884,41 @@ describe("cleanupQemuSockets", () => {
 
 	test("is a no-op when sockets are absent (does not throw)", () => {
 		expect(() => cleanupQemuSockets(dir)).not.toThrow();
+	});
+});
+
+describe("NIC option ROM (#327)", () => {
+	test("a machine that records nicOptionRom: false gets an empty romfile -global", () => {
+		expect(nicOptionRomArgs(false)).toEqual(["-global", "virtio-net-pci.romfile="]);
+	});
+
+	test("a machine created before #327 keeps QEMU's ROM, so its snapshots still load", () => {
+		expect(nicOptionRomArgs(undefined)).toEqual([]);
+		expect(nicOptionRomArgs(true)).toEqual([]);
+	});
+
+	test("the -global precedes every NIC and --qemu-arg, so a later -global can restore the ROM", async () => {
+		const restore = ["-global", "virtio-net-pci.romfile=efi-virtio.rom"];
+		for (const arch of ["x86", "arm64"] as const) {
+			let args: string[];
+			try {
+				args = await buildQemuArgs(makeConfig({ arch, nicOptionRom: false, qemuArgs: restore }));
+			} catch (e: unknown) {
+				const code = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
+				if (code === "MISSING_QEMU" || code === "MISSING_FIRMWARE") {
+					console.log(`Skipping ${arch}: ${code}`);
+					continue;
+				}
+				throw e;
+			}
+			const off = args.indexOf("virtio-net-pci.romfile=");
+			expect(off).toBeGreaterThan(0);
+			expect(args[off - 1]).toBe("-global");
+			const firstNic = args.findIndex((a) => a.startsWith("virtio-net-pci,"));
+			expect(firstNic).toBeGreaterThan(off);
+			// The device itself carries no romfile, or it would beat any -global.
+			expect(args.filter((a) => a.startsWith("virtio-net-pci,")).every((a) => !a.includes("romfile"))).toBe(true);
+			expect(args.lastIndexOf("virtio-net-pci.romfile=efi-virtio.rom")).toBeGreaterThan(firstNic);
+		}
 	});
 });

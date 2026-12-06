@@ -36,6 +36,7 @@ const platform = await detectPlatform();
 const argv = await buildQemuArgs({
 	arch: state.arch,
 	pciLayout: state.pciLayout,
+	nicOptionRom: state.nicOptionRom,
 	machineDir: state.machineDir,
 	bootDisk: { path: disk, format },
 	mem: state.mem,

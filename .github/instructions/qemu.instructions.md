@@ -56,6 +56,24 @@ applyTo: "src/lib/qemu.ts,src/lib/channels.ts,src/lib/platform.ts"
   the last occurrence. This is what lets `--qemu-arg` passthrough (#213) go
   last with no machine-prop merging code — quickchr keeps emitting `-M pc`.
 
+## NIC option ROM (#327)
+
+Machines created since #327 record `nicOptionRom: false`, and `buildQemuArgs()`
+emits `-global virtio-net-pci.romfile=` (`nicOptionRomArgs()`) before the NICs. No
+NIC loads iPXE's `efi-virtio.rom`, so `ipxe-qemu` isn't needed and x86 SeaBIOS has no
+network boot entry.
+
+- Never put `romfile=` on the `-device` itself (`deviceArgs()`): a per-device property
+  beats every `-global`, so `--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`
+  could no longer restore the ROM. That passthrough is the only way back; there is no flag.
+- **Machines with no `nicOptionRom`** keep the ROM for their lifetime. `loadvm` of a
+  snapshot taken with it fails without it (`Unknown ramblock "…/virtio-net-pci.rom"`).
+- Raw QEMU in tests and labs that adds its own `virtio-net-pci` should pass `romfile=` so
+  it doesn't need `ipxe-qemu` either.
+- arm64 network boot comes from EDK2, not the ROM, and needs an RNG-capable CPU. TCG's
+  `cortex-a710` has none, so there's no network boot today. See DESIGN.md decision 14
+  before changing the arm64 `-cpu`.
+
 ## PCI slot layout (#257)
 
 `src/lib/pci-layout.ts` owns the table; `buildQemuArgs()` applies it when the machine

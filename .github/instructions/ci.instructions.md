@@ -1299,12 +1299,15 @@ Two consequences:
    is the single owner of runner logic.
 2. Install the right apt/brew packages directly in the job's `Install QEMU + tools` step.
    Required Linux apt packages by platform:
-   - **x86_64**: `qemu-system-x86 qemu-utils ipxe-qemu sshpass`
-   - **aarch64**: `qemu-system-arm qemu-system-x86 qemu-utils qemu-efi-aarch64 ipxe-qemu sshpass`
-   - **`ipxe-qemu` is mandatory** on every Linux runner — it provides `efi-virtio.rom`
-     which `virtio-net-pci` needs. Missing it produces:
-     `qemu-system-aarch64: -device virtio-net-pci,netdev=net0: failed to find romfile "efi-virtio.rom"`
-     and QEMU exits before boot.
+   - **x86_64**: `qemu-system-x86 qemu-utils sshpass`
+   - **aarch64**: `qemu-system-arm qemu-system-x86 qemu-utils qemu-efi-aarch64 sshpass`
+   - **`ipxe-qemu` is not needed** (#327). quickchr's NICs carry `romfile=` (empty), so
+     QEMU never looks up `efi-virtio.rom`. If a job shows
+     `-device virtio-net-pci,…: failed to find romfile "efi-virtio.rom"`, something added a
+     NIC without it: a machine created before #327 (no `nicOptionRom` in machine.json), or
+     raw QEMU in a test that left out `romfile=`. Ubuntu's `qemu-system-x86` still pulls
+     `ipxe-qemu` in as a dependency, so only a job without `qemu-system-x86` (the arm64
+     examples job) actually runs without it. The `lab.yml` jobs keep it: the PXE labs need it.
 3. Verify `platform.ts` `EFI_CODE_PATHS` contains the firmware path for that distro/OS.
 4. Decide where the new platform runs regularly: add it to `sweep.yml`'s weekly `all`
    alias coverage (automatic once it's in the plan table) and, only if it is fast and

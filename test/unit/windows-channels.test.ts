@@ -30,6 +30,7 @@ ssh: { name: "ssh", host: 9102, guest: 22, proto: "tcp" },
 return {
 arch: "x86",
 pciLayout: undefined,
+nicOptionRom: undefined,
 machineDir,
 bootDisk: { path: join(machineDir, "disk.img"), format: "raw" },
 mem: 512,

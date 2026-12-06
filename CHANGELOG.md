@@ -67,6 +67,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
+- **New machines boot without QEMU's iPXE network ROM, so `ipxe-qemu` is no longer
+  needed.** Every `virtio-net-pci` NIC gets an empty `romfile`, recorded as
+  `nicOptionRom: false` in machine.json. A normal boot is unchanged. On x86, a disk that
+  fails to boot no longer falls through to network boot. Existing machines keep the ROM,
+  because a VM snapshot taken with it won't load without it. Recreate a machine to drop
+  it. To get firmware network boot back, add
+  `--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`. (#327)
+
 - **Tables are borderless.** `list`, `networks interfaces`, `networks sockets`, `disk`,
   `cache list` and the machine picker shown by `stop`/`start`/`remove`/… with no name
   all use aligned columns with upper-case headers and no `│`/`┼` characters. A script

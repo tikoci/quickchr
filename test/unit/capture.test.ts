@@ -293,6 +293,7 @@ describe("files", () => {
 			const err = await buildAndSpawnQemu(state, {
 				arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
 				pciLayout: undefined,
+				nicOptionRom: undefined,
 				ports: {}, networks, background: true, portBase: state.portBase, accel: "tcg",
 			}).then(() => undefined, (e: unknown) => e);
 			expect(err).toBeInstanceOf(QuickCHRError);
@@ -398,6 +399,7 @@ describe("files", () => {
 			const err = await buildAndSpawnQemu(state, {
 				arch: "x86", machineDir: state.machineDir, bootDisk: { path: join(state.machineDir, "disk.img"), format: "raw" }, mem: 256, cpu: 1,
 				pciLayout: undefined,
+				nicOptionRom: undefined,
 				ports: {}, networks, background: false, portBase: state.portBase, accel: "tcg",
 			}).then(() => undefined, (e: unknown) => e);
 			expect(err).toBeInstanceOf(QuickCHRError);

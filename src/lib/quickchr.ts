@@ -2766,6 +2766,7 @@ async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaun
 		portBase: state.portBase,
 		qemuArgs: state.qemuArgs,
 		pciLayout: state.pciLayout,
+		nicOptionRom: state.nicOptionRom,
 	};
 }
 
@@ -3607,6 +3608,7 @@ export class QuickCHR {
 				bootDiskFormat: diskArtifacts.bootDisk.format,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 				pciLayout: PCI_LAYOUT_VERSION,
+				nicOptionRom: false,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3907,6 +3909,7 @@ export class QuickCHR {
 				bootDiskFormat: diskOpts.bootDiskFormat,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 				pciLayout: PCI_LAYOUT_VERSION,
+				nicOptionRom: false,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3997,6 +4000,7 @@ export class QuickCHR {
 			bootDiskFormat: bootDisk.format,
 			qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 			pciLayout: PCI_LAYOUT_VERSION,
+			nicOptionRom: false,
 			createdAt: new Date().toISOString(),
 			status: "running",
 			machineDir,
@@ -4032,6 +4036,7 @@ export class QuickCHR {
 			qemuArgs: state.qemuArgs,
 			frozen: opts.frozen,
 			pciLayout: state.pciLayout,
+			nicOptionRom: state.nicOptionRom,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
@@ -4493,6 +4498,7 @@ export class QuickCHR {
 			qemuArgs: effectiveQemuArgs,
 			frozen: launch?.frozen,
 			pciLayout: state.pciLayout,
+			nicOptionRom: state.nicOptionRom,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
