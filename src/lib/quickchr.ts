@@ -2826,6 +2826,14 @@ export function refreshMachineState(state: MachineState): void {
  *  It cannot reopen or close a window by accident. Every caller requires a running
  *  machine, and a running machine has `lastStartedAt`, so the window was already shut
  *  before this wrote anything. */
+/** Record the accelerator a newly spawned QEMU runs under. `lastBootMs` belongs to the
+ *  previous boot; it is dropped when the accelerator changed, so `list` never pairs a
+ *  KVM boot time with a TCG VM. */
+function recordLaunchAccel(state: MachineState, accel: string): void {
+	if (state.lastAccel !== accel) state.lastBootMs = undefined;
+	state.lastAccel = accel;
+}
+
 /** The first save after a spawn. If it fails — `saveMachine()` refuses with
  *  `STATE_ERROR` when Windows keeps the old file locked — the record does not name this
  *  QEMU, and the caller's error path releases the lock and claims. Stop the process
@@ -3164,6 +3172,9 @@ async function applyDeviceMode(
 	}
 
 	if (requiresPowerCycle) {
+		// The replacement QEMU launches under `accel`; record it with the new pid, which
+		// hardRebootMachine() saves.
+		recordLaunchAccel(machineState, accel);
 		const rebootMethod = await hardRebootMachine(machineState, launchConfig, log);
 		log.status(`  Device-mode power-cycled via ${rebootMethod === "monitor" ? "QEMU monitor quit" : "process terminate"}`);
 
@@ -4079,12 +4090,11 @@ export class QuickCHR {
 		state.lastStartedAt = new Date().toISOString();
 		// Frozen skips the boot wait entirely and returns after the spawn
 		// early-exit check — by construction it can never produce BOOT_TIMEOUT.
-		// It also skips the post-boot lastAccel recording below, so record the
-		// launch accelerator here for continue()'s resume timeout.
-		if (opts.frozen) {
-			state.frozen = true;
-			state.lastAccel = accel;
-		}
+		if (opts.frozen) state.frozen = true;
+		// The running QEMU's accelerator, recorded with its pid: frozen and no-wait
+		// launches return before the post-boot recording, and continue() and the
+		// device-mode window read it for the VM that is running now (#421 review).
+		recordLaunchAccel(state, accel);
 
 		await saveSpawnedState(state, pid);
 		unpersistedSocketClaim = undefined;
@@ -4555,9 +4565,9 @@ export class QuickCHR {
 		// machine rebooted normally still listing as frozen).
 		state.frozen = launch?.frozen ? true : undefined;
 		state.paused = undefined;
-		// Frozen returns before the post-boot lastAccel recording below, so a
-		// frozen relaunch records the launch accelerator for continue().
-		if (launch?.frozen) state.lastAccel = accel;
+		// Frozen and no-wait launches return before the post-boot recording below;
+		// record the running QEMU's accelerator with its pid (#421 review).
+		recordLaunchAccel(state, accel);
 		await saveSpawnedState(state, pid);
 		unpersistedSocketClaim = undefined;
 

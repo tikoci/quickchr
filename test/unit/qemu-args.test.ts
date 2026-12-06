@@ -770,6 +770,18 @@ describe("stopQemu", () => {
 		expect(p.signals).toEqual(["SIGTERM", "SIGKILL"]);
 	});
 
+	test("a refused signal is a typed error, so a sweep can report it and go on", async () => {
+		const refuse = (code: string) => ({
+			kill: () => { throw Object.assign(new Error(code), { code }); },
+			liveness: () => "alive" as const,
+		});
+		const denied = await stopQemu(1234, { io: refuse("EPERM") }).catch((e: unknown) => e);
+		expect((denied as QuickCHRError).code).toBe("PERMISSION_DENIED");
+		const other = await stopQemu(1234, { io: refuse("EINVAL") }).catch((e: unknown) => e);
+		expect((other as QuickCHRError).code).toBe("PROCESS_FAILED");
+		expect((other as Error).message).toContain("SIGTERM");
+	});
+
 	test("a process that exits on SIGTERM is not sent SIGKILL", async () => {
 		const signals: string[] = [];
 		const io = {

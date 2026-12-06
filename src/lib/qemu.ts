@@ -651,12 +651,16 @@ export async function stopQemu(pid: number, opts: StopQemuOptions = {}): Promise
 	if (state === "dead") return false;
 	if (state === "foreign") throw foreignQemuError(pid);
 
-	// Only "already gone" is ignored; a signal that was refused is the caller's error.
+	// Only "already gone" is ignored. A refused signal is a typed error, so a caller
+	// such as `stop --all` can report it and go on (#425 review).
 	const signal = (sig: NodeJS.Signals) => {
 		try {
 			kill(pid, sig);
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ESRCH") return;
+			if (code === "EPERM") throw foreignQemuError(pid);
+			throw new QuickCHRError("PROCESS_FAILED", `Could not send ${sig} to QEMU (PID ${pid}): ${error instanceof Error ? error.message : String(error)}`);
 		}
 	};
 
