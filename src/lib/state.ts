@@ -12,7 +12,7 @@ import { networkModeToConfigs } from "./network.ts";
 import { assertPathSafeName, canonicalName, isPathSafeName } from "./names.ts";
 import { pidLiveness } from "./pid.ts";
 import { renameWithRetry } from "./rename.ts";
-import { deleteInstanceCredentials, getInstanceCredentials, isStoredUser, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { isStoredUser, saveInstanceCredentials, snapshotInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { acquireLockNow, type HeldLock, legacyMachineLockPath, machineLockPath } from "./lock.ts";
 
 /** Get the quickchr data directory root. Override with QUICKCHR_DATA_DIR env var.
@@ -130,7 +130,7 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 	const target = machineJsonPath(state.name);
 	const user = state.user;
 	const hasPassword = user !== undefined && !isStoredUser(user);
-	const previous = hasPassword ? getInstanceCredentials(state.name) : null;
+	const restoreCredentials = hasPassword ? snapshotInstanceCredentials(state.name) : undefined;
 	const body = JSON.stringify({ ...state, user: user ? { name: user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true } : undefined }, null, "\t") + "\n";
 	// A replacement keeps the file's mode and, when
 	// root saves a user's machine, its owner — what writing in place used to preserve.
@@ -173,8 +173,7 @@ export function saveMachine(state: MachineState, io: SaveMachineIo = {}): void {
 		// went wrong — with the failed restore added to it.
 		if (credentialsWritten) {
 			try {
-				if (previous) saveInstanceCredentials(state.name, previous.user, previous.password);
-				else deleteInstanceCredentials(state.name);
+				restoreCredentials?.();
 			} catch (restoreErr) {
 				const reason = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
 				const note = ` Restoring the earlier stored login for machine "${state.name}" also failed (${reason}), ` +

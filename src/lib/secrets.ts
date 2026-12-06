@@ -158,6 +158,18 @@ export function secretDeleteMatchingSync(service: string, matches: (name: string
 	});
 }
 
+/** Replace every entry `matches` accepts with `entries`, in one serialized update (config
+ *  file only, no OS keychain). For putting a set of entries back exactly as they were. */
+export function secretReplaceMatchingSync(service: string, matches: (name: string) => boolean, entries: Record<string, string>): void {
+	mutateConfigStore(service, (store) => {
+		for (const name of Object.keys(store)) if (matches(name)) delete store[name];
+		for (const [name, value] of Object.entries(entries)) {
+			Object.defineProperty(store, name, { value, writable: true, enumerable: true, configurable: true });
+		}
+		return { changed: true, result: undefined };
+	});
+}
+
 /** Delete a secret from the config file only (no OS keychain). */
 export function secretDeleteSync(service: string, name: string): boolean {
 	return secretDeleteMatchingSync(service, (key) => key === name) > 0;

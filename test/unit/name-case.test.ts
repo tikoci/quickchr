@@ -13,12 +13,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalName, caseCollisions } from "../../src/lib/names.ts";
 import { claimNewMachine, QuickCHR, registerAndResolveNetworks } from "../../src/lib/quickchr.ts";
-import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, saveInstanceCredentials, snapshotInstanceCredentials } from "../../src/lib/credentials.ts";
 import { assertNicPropertiesUnchanged } from "../../src/lib/network.ts";
 import { createLogger } from "../../src/lib/log.ts";
 import {
 	_resetSocketCache,
 	_setMcastHostPlatform,
+	_setOwnWriteGraceMs,
 	createNamedSocket,
 	getNamedSocket,
 	getSocketSlot,
@@ -28,7 +29,7 @@ import {
 	resolveSocketName,
 } from "../../src/lib/socket-registry.ts";
 import * as registry from "../../src/lib/socket-registry.ts";
-import { secretNamesSync } from "../../src/lib/secrets.ts";
+import { secretGetSync, secretNamesSync } from "../../src/lib/secrets.ts";
 import { resolveMachineName } from "../../src/lib/state.ts";
 import { PCI_LAYOUT_VERSION } from "../../src/lib/pci-layout.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
@@ -485,7 +486,7 @@ describe("review findings (#417)", () => {
 		}
 	});
 
-	test("old spellings holding different credentials answer nothing", () => {
+	test("old spellings holding different credentials answer nothing, and a delete removes them", () => {
 		const home = process.env.HOME;
 		process.env.HOME = join(dataDir, "home");
 		try {
@@ -493,32 +494,67 @@ describe("review findings (#417)", () => {
 			saveInstanceCredentials("LAB", "admin", "two");
 			saved("Lab");
 			expect(getInstanceCredentials("Lab")).toBeNull();
-			// Nothing returned them, so no caller could restore them after a failed reset or
-			// removal: a delete leaves them as they were.
-			const before = secretNamesSync("com.quickchr.instance").sort();
 			deleteInstanceCredentials("Lab");
-			expect(secretNamesSync("com.quickchr.instance").sort()).toEqual(before);
+			expect(secretNamesSync("com.quickchr.instance")).toEqual([]);
 		} finally {
 			if (home === undefined) delete process.env.HOME;
 			else process.env.HOME = home;
 		}
 	});
 
-	test("a failed removal puts an old-spelling login back, as the saved spelling", () => {
+	test("a failed reset or removal puts every entry back as it was, conflicting spellings included", () => {
 		const home = process.env.HOME;
 		process.env.HOME = join(dataDir, "home");
 		try {
-			saveInstanceCredentials("lab", "admin", "secret");
+			saveInstanceCredentials("lab", "admin", "old");
 			saved("Lab");
+			saveInstanceCredentials("Lab", "admin", "new");
+			const store = () => Object.fromEntries(secretNamesSync("com.quickchr.instance").sort().map((k) => [k, secretGetSync("com.quickchr.instance", k)]));
+			const before = store();
+			expect(Object.keys(before)).toHaveLength(2);
 			// What removeUnderLock() and resetGuestToFactory() do around the step that fails.
-			const credentials = getInstanceCredentials("Lab");
+			const restore = snapshotInstanceCredentials("Lab");
 			deleteInstanceCredentials("Lab");
 			expect(getInstanceCredentials("Lab")).toBeNull();
-			if (credentials) saveInstanceCredentials("Lab", credentials.user, credentials.password);
-			expect(getInstanceCredentials("lab")).toEqual({ user: "admin", password: "secret" });
+			saveInstanceCredentials("Lab", "admin", "written-since");
+			restore();
+			expect(store()).toEqual(before);
+			expect(getInstanceCredentials("Lab")).toEqual({ user: "admin", password: "new" });
 		} finally {
 			if (home === undefined) delete process.env.HOME;
 			else process.env.HOME = home;
 		}
+	});
+
+	describe("the Windows own-write cache", () => {
+		beforeEach(() => _setOwnWriteGraceMs(60_000));
+		afterEach(() => _setOwnWriteGraceMs(undefined));
+		const portOnDisk = (dir: string, port: number) => {
+			const path = join(dir, "networks", "Sw.json");
+			const entry = JSON.parse(readFileSync(path, "utf8"));
+			writeFileSync(path, JSON.stringify({ ...entry, port }));
+		};
+
+		test("a stale read under the link's lock doesn't replace this process's fresh write", () => {
+			const written = createNamedSocket("Sw", { mode: "listen-connect" });
+			portOnDisk(dataDir, 4999); // what a stale Windows read could return
+			removeSocketMember("Sw", "nobody"); // a locked reload that writes nothing
+			expect(getNamedSocket("Sw")?.port).toBe(written.port);
+		});
+
+		test("a read in another data directory doesn't come back as this one's own write", () => {
+			const written = createNamedSocket("Sw", { mode: "listen-connect" });
+			const other = mkdtempSync(join(tmpdir(), "qchr-417-other-"));
+			try {
+				process.env.QUICKCHR_DATA_DIR = other;
+				mkdirSync(join(other, "networks"), { recursive: true });
+				writeFileSync(join(other, "networks", "Sw.json"), JSON.stringify({ name: "Sw", mode: "listen-connect", port: 4999, createdAt: "2026-12-01T00:00:00.000Z", members: [], endpoints: [null, null] }));
+				expect(getNamedSocket("Sw")?.port).toBe(4999);
+			} finally {
+				process.env.QUICKCHR_DATA_DIR = dataDir;
+				rmSync(other, { recursive: true, force: true });
+			}
+			expect(getNamedSocket("Sw")?.port).toBe(written.port);
+		});
 	});
 });

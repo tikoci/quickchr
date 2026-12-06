@@ -89,7 +89,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, snapshotInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -850,7 +850,7 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	// still agree, not after the disk is already factory-fresh (#323). A disk step that
 	// fails before the guest's boot disk is gone puts the login back, since that guest
 	// survives; once the disk is erased, the login is stale and stays deleted.
-	const credentials = getInstanceCredentials(state.name);
+	const restoreCredentials = snapshotInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
 	let guestErased = false;
 	try {
@@ -868,8 +868,8 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 		if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
 		await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
 	} catch (err) {
-		if (credentials && !guestErased) {
-			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the reset error says what failed */ }
+		if (!guestErased) {
+			try { restoreCredentials(); } catch { /* the reset error says what failed */ }
 		}
 		throw err;
 	}
@@ -1470,14 +1470,12 @@ async function removeUnderLock(state: MachineState): Promise<void> {
 	// frees it, a same-named `add` may store its own. A removal that fails leaves the
 	// machine, so its login comes back with it — for a never-booted machine the store
 	// holds the only copy of the pending `--add-user` password (#323).
-	const credentials = getInstanceCredentials(state.name);
+	const restoreCredentials = snapshotInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
 	try {
 		removeState(state.name);
 	} catch (err) {
-		if (credentials) {
-			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the removal error says what failed */ }
-		}
+		try { restoreCredentials(); } catch { /* the removal error says what failed */ }
 		throw err;
 	}
 }

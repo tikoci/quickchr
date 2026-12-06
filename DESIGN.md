@@ -1384,12 +1384,18 @@ default tree. Every alias must name this machine alone. The fallback is read-onl
 the entry to the resolved key could overwrite a newer password saved concurrently. The
 next save writes the resolved key, and that key wins from then on. If alias keys hold
 different credentials, nothing is returned. `deleteInstanceCredentials()` deletes the
-aliases only when they agree, because those are what a failed reset or removal restores
-(as the resolved key). Aliases that differ are left as they were.
+resolved key and every alias, so no older login answers afterwards. A reset, a removal,
+or a `saveMachine()` that fails puts the store back with `snapshotInstanceCredentials()`.
+The snapshot records each raw entry first, and restoring it replaces them all in one
+locked store update. Restoring only the one login `getInstanceCredentials()` returned
+would lose an alias that holds a different login.
 
-On Windows, the own-write cache records the registry directory of each write. A read in
-another directory that replaces the cached copy also drops that marker, so
-`recentOwnWrite()` never returns one directory's entry as another's. If the machines directory can't be listed
+On Windows, the own-write cache records the registry directory of each write. A disk read
+never replaces a recent own write to the same directory, because the read may be stale.
+A locked read-modify-write still works from the disk copy it read, and its save replaces
+both the cached copy and the marker. A read in another directory drops the marker along
+with the cached copy, so `recentOwnWrite()` never returns one directory's entry as
+another's. `_setOwnWriteGraceMs()` lets the unit tests exercise these paths on every OS. If the machines directory can't be listed
 (search permission only), `resolveMachineName()` returns the name as given, as the lookup did
 before.
 

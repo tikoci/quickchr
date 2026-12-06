@@ -144,7 +144,13 @@ const _writtenAt: Map<string, { at: number; dir: string }> = new Map();
  *  process wrote within this window — on Windows only. POSIX reads its own writes, so
  *  there the disk always wins. On Windows a link another process removes within a second
  *  of this one writing it can still be seen here for the rest of that second. */
-const OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
+let OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
+
+/** Override the own-write grace window, so the Windows-only cache paths run in tests on
+ *  every host. `undefined` restores the platform's default. Exported for tests only. */
+export function _setOwnWriteGraceMs(ms: number | undefined): void {
+	OWN_WRITE_GRACE_MS = ms ?? (process.platform === "win32" ? 1_000 : 0);
+}
 
 /** This process's own copy of an entry it wrote moments ago, else `undefined`. */
 function recentOwnWrite(name: string): SocketEntry | undefined {
@@ -154,13 +160,15 @@ function recentOwnWrite(name: string): SocketEntry | undefined {
 	return _cache.get(name);
 }
 
-/** Put a copy read from disk in the cache. A write marker from another registry
- *  directory goes with the copy it vouched for, so {@link recentOwnWrite} never returns
- *  this directory's entry as that one's (#417 review). A marker for this directory stays:
- *  it is what keeps a stale Windows read from replacing a fresh own write. */
+/** Put a copy read from disk in the cache. A recent own write to this registry directory
+ *  stays instead: on Windows the read may be stale, and its marker vouches for the copy
+ *  this process wrote, not for the read (#417 review). The caller still gets the read. A
+ *  locked read-modify-write works from the disk, and its save replaces both. A marker from
+ *  another registry directory goes with the copy it vouched for, so
+ *  {@link recentOwnWrite} never returns this directory's entry as that one's. */
 function cacheRead(name: string, entry: SocketEntry | undefined): void {
-	const written = _writtenAt.get(name);
-	if (written !== undefined && written.dir !== registryDirPath()) _writtenAt.delete(name);
+	if (recentOwnWrite(name)) return;
+	_writtenAt.delete(name);
 	if (entry) _cache.set(name, entry);
 	else _cache.delete(name);
 }

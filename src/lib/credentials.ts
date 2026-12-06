@@ -14,7 +14,7 @@
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync } from "./secrets.ts";
+import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
@@ -227,17 +227,37 @@ export function saveInstanceCredentials(
 	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
 }
 
-/** Delete stored credentials for a CHR instance (config file, not keychain). */
+/** Delete stored credentials for a CHR instance (config file, not keychain): the saved
+ *  spelling's entry and any saved under another spelling before #417, so no older login
+ *  answers afterwards. */
 export function deleteInstanceCredentials(machineName: string): void {
-	machineName = resolveMachineName(machineName);
-	const key = instanceKey(machineName);
-	// And entries saved under another spelling before #417, when they agree: those are what
-	// getInstanceCredentials() returned, so a caller that restores it after a failed
-	// reset or removal puts the login back. Entries that differ are left alone. No caller
-	// could restore them, and nothing reads them (#417 review).
-	const alias = instanceAliases(machineName);
-	const aliases = new Set(alias.credentials === null ? [] : alias.keys);
-	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || aliases.has(name) || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
+	const isOurs = instanceKeyMatcher(resolveMachineName(machineName));
+	secretDeleteMatchingSync(INSTANCE_SERVICE, isOurs);
+}
+
+/** Record every store entry {@link deleteInstanceCredentials} would remove for the machine,
+ *  and return a function that puts exactly those entries back, removing any written since.
+ *  A reset, removal or state save that fails restores the store with it. Restoring the
+ *  one login `getInstanceCredentials()` returned would lose an entry under another
+ *  spelling that holds a different login (#417 review). */
+export function snapshotInstanceCredentials(machineName: string): () => void {
+	const saved = resolveMachineName(machineName);
+	const isOurs = instanceKeyMatcher(saved);
+	const entries: Record<string, string> = {};
+	for (const key of secretNamesSync(INSTANCE_SERVICE)) {
+		if (!isOurs(key)) continue;
+		const value = secretGetSync(INSTANCE_SERVICE, key);
+		if (value !== null) entries[key] = value;
+	}
+	return () => secretReplaceMatchingSync(INSTANCE_SERVICE, instanceKeyMatcher(saved), entries);
+}
+
+/** Whether a store key holds the machine `saved`'s login: its scoped key, a legacy
+ *  unscoped one in the default tree, or one saved under another spelling. */
+function instanceKeyMatcher(saved: string): (key: string) => boolean {
+	const key = instanceKey(saved);
+	const aliases = new Set(aliasKeys(saved));
+	return (name) => name === key || aliases.has(name) || (!process.env.QUICKCHR_DATA_DIR && name === saved);
 }
 
 /** Remove every credential key that names the same orphan directory. */
