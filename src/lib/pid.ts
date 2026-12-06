@@ -91,21 +91,42 @@ export async function processStats(
 	const argv = opts.argv ?? processStatsArgv(pids, platform);
 	if (!argv) return new Map();
 	let proc: ReturnType<typeof Bun.spawn> | undefined;
+	let reader: { cancel(): Promise<void> } | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// The deadline covers the whole call: output *and* exit. A helper that prints its
+	// row and then stalls, or ignores SIGTERM, must not keep the CLI alive after `list`
+	// has printed, so a timed-out child gets SIGKILL, its pipe is cancelled, and the
+	// handle is unref'd.
+	const abandon = () => {
+		try { proc?.kill("SIGKILL"); } catch { /* already gone */ }
+		reader?.cancel().catch(() => {});
+		proc?.unref();
+	};
 	try {
 		proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-		const read = new Response(proc.stdout as ReadableStream).text();
+		const r = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+		reader = r;
+		const read = (async () => {
+			const chunks: Uint8Array[] = [];
+			for (;;) {
+				const { done, value } = await r.read();
+				if (done) break;
+				chunks.push(value);
+			}
+			return Buffer.concat(chunks).toString("utf8");
+		})();
+		const finished = Promise.all([read, proc.exited]).then(([out]) => out);
 		const timedOut = new Promise<null>((resolve) => {
 			timer = setTimeout(() => resolve(null), opts.timeoutMs ?? PROCESS_STATS_TIMEOUT_MS);
 		});
-		const stdout = await Promise.race([read, timedOut]);
+		const stdout = await Promise.race([finished, timedOut]);
 		if (stdout === null) {
-			proc.kill();
+			abandon();
 			return new Map();
 		}
 		return platform === "win32" ? parseWindowsStats(stdout) : parsePsStats(stdout);
 	} catch {
-		proc?.kill();
+		abandon();
 		return new Map();
 	} finally {
 		clearTimeout(timer);

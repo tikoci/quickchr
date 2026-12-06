@@ -132,6 +132,23 @@ describe("processStats — host CPU and RSS (#405)", () => {
 		expect(Date.now() - started).toBeLessThan(5_000);
 	});
 
+	// What matters is the CLI process exiting, not just the promise settling: a helper
+	// that prints its row, closes nothing, ignores SIGTERM and stalls must not hold the
+	// parent open. Measured on a whole `bun` process, the way `list --stats` runs.
+	test.skipIf(process.platform === "win32")("a helper that prints, then stalls ignoring SIGTERM, cannot keep the process alive", async () => {
+		const pidModule = join(import.meta.dir, "../../src/lib/pid.ts");
+		const stall = `trap '' TERM; echo "1 0.0 4"; exec sleep 30`;
+		const script = `const { processStats } = await import(${JSON.stringify(pidModule)});
+const m = await processStats([1], { argv: ["sh", "-c", ${JSON.stringify(stall)}], timeoutMs: 200 });
+console.log(m.size);`;
+		const started = Date.now();
+		const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
+		const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		expect(code).toBe(0);
+		expect(out.trim()).toBe("0");
+		expect(Date.now() - started).toBeLessThan(4_000);
+	}, 15_000);
+
 	// Runs on every OS, so the required Windows unit job exercises the PowerShell path.
 	test("reads this process", async () => {
 		const m = await processStats([process.pid]);
