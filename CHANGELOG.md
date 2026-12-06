@@ -67,13 +67,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Changed
 
-- **New machines boot without QEMU's iPXE network ROM, so `ipxe-qemu` is no longer
-  needed.** Every `virtio-net-pci` NIC gets an empty `romfile`, recorded as
+- **New machines boot without QEMU's iPXE network ROM, so they don't need
+  `ipxe-qemu`.** Every `virtio-net-pci` NIC gets an empty `romfile`, recorded as
   `nicOptionRom: false` in machine.json. A normal boot is unchanged. On x86, a disk that
   fails to boot no longer falls through to network boot. Existing machines keep the ROM,
-  because a VM snapshot taken with it won't load without it. Recreate a machine to drop
-  it. To get firmware network boot back, add
-  `--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`. (#327)
+  because a VM snapshot taken with it won't load without it, so they still need
+  `ipxe-qemu` installed. Recreate a machine to drop it. To put the ROM back, add
+  `--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`. On x86 that
+  restores iPXE network boot. On arm64 the ROM plays no part in network boot (EDK2
+  does its own), and quickchr's TCG CPU runs none. (#327)
 
 - **Tables are borderless.** `list`, `networks interfaces`, `networks sockets`, `disk`,
   `cache list` and the machine picker shown by `stop`/`start`/`remove`/… with no name
