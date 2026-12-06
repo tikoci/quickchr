@@ -6,9 +6,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, openSync, closeSync, writeSync, renameSync, statSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError } from "./types.ts";
-import { getDataDir, getMachineDir, isOrphanMachineDir } from "./state.ts";
+import { getDataDir, getMachineDir, isOrphanMachineDir, listMachineNames } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
-import { assertValidResourceName, assertPathSafeName, isPathSafeName } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, canonicalName, caseCollisions, isPathSafeName } from "./names.ts";
 
 /** Transport a named socket uses to carry guest frames.
  *
@@ -129,8 +129,10 @@ export function _setMcastHostPlatform(platform: NodeJS.Platform | undefined): vo
 // object + `in`-operator approach silently failed on windows-latest under Bun (CI #1).
 const _cache: Map<string, SocketEntry> = new Map();
 
-/** When this process last wrote each entry, for {@link recentOwnWrite}. */
-const _writtenAt: Map<string, number> = new Map();
+/** When this process last wrote each entry, and into which registry directory, for
+ *  {@link recentOwnWrite}. A library caller can switch `QUICKCHR_DATA_DIR` between calls,
+ *  and a write to one tree must not show up in another's lookups. */
+const _writtenAt: Map<string, { at: number; dir: string }> = new Map();
 
 /** How long after this process writes an entry its own copy outranks the disk.
  *
@@ -142,13 +144,33 @@ const _writtenAt: Map<string, number> = new Map();
  *  process wrote within this window — on Windows only. POSIX reads its own writes, so
  *  there the disk always wins. On Windows a link another process removes within a second
  *  of this one writing it can still be seen here for the rest of that second. */
-const OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
+let OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
+
+/** Override the own-write grace window, so the Windows-only cache paths run in tests on
+ *  every host. `undefined` restores the platform's default. Exported for tests only. */
+export function _setOwnWriteGraceMs(ms: number | undefined): void {
+	OWN_WRITE_GRACE_MS = ms ?? (process.platform === "win32" ? 1_000 : 0);
+}
 
 /** This process's own copy of an entry it wrote moments ago, else `undefined`. */
 function recentOwnWrite(name: string): SocketEntry | undefined {
-	const at = _writtenAt.get(name);
-	if (at === undefined || OWN_WRITE_GRACE_MS === 0 || Date.now() - at > OWN_WRITE_GRACE_MS) return undefined;
+	const written = _writtenAt.get(name);
+	if (written === undefined || OWN_WRITE_GRACE_MS === 0 || Date.now() - written.at > OWN_WRITE_GRACE_MS) return undefined;
+	if (written.dir !== registryDirPath()) return undefined;
 	return _cache.get(name);
+}
+
+/** Put a copy read from disk in the cache. A recent own write to this registry directory
+ *  stays instead: on Windows the read may be stale, and its marker vouches for the copy
+ *  this process wrote, not for the read (#417 review). The caller still gets the read. A
+ *  locked read-modify-write works from the disk, and its save replaces both. A marker from
+ *  another registry directory goes with the copy it vouched for, so
+ *  {@link recentOwnWrite} never returns this directory's entry as that one's. */
+function cacheRead(name: string, entry: SocketEntry | undefined): void {
+	if (recentOwnWrite(name)) return;
+	_writtenAt.delete(name);
+	if (entry) _cache.set(name, entry);
+	else _cache.delete(name);
 }
 
 /** Reset in-memory socket cache. Exported for test cleanup only. */
@@ -226,7 +248,7 @@ function saveEntry(entry: SocketEntry): void {
 	writeFileSync(tmp, JSON.stringify(entry, null, "\t") + "\n");
 	renameSync(tmp, target);
 	_cache.set(entry.name, entry);
-	_writtenAt.set(entry.name, Date.now());
+	_writtenAt.set(entry.name, { at: Date.now(), dir: registryDirPath() });
 }
 
 /** How long to wait for another process to finish its read-modify-write. The critical
@@ -256,8 +278,16 @@ const _heldLocks = new Set<string>();
  *  endpoint. The window is microseconds; a crashed holder is still reclaimed. */
 const LOCK_STALE_GRACE_MS = 500;
 
+/** The lock file for link `name`, keyed by its case-folded spelling (#417): `Sw` and `sw`
+ *  are one link, so a create or a first join of either spelling must wait for the other,
+ *  or both would write a record. */
+function entryLockPath(name: string): string {
+	assertPathSafeName(name, "named socket");
+	return join(registryDirPath(), `${name.toLowerCase()}.json.lock`);
+}
+
 function withEntryLock<T>(name: string, fn: () => T): T {
-	const lockPath = `${socketPath(name)}.lock`;
+	const lockPath = entryLockPath(name);
 	// Reentrant within a process: removeSocketMember() deletes an exhausted
 	// auto-created link through removeNamedSocket(), which takes the same lock.
 	if (_heldLocks.has(lockPath)) return fn();
@@ -339,6 +369,63 @@ function withRegistryLock<T>(fn: () => T): T {
 	return withEntryLock(REGISTRY_LOCK_NAME, fn);
 }
 
+/** The on-disk spelling of the link called `name`, ignoring case (#417): `socket::LAB`
+ *  finds `lab.json` on every OS, as machine names do (`resolveMachineName()`). `name` as
+ *  given when no link matches, or when the registry can't be listed (the lookup that
+ *  follows reports that). Throws `STATE_ERROR` when two registry files differ only in case
+ *  and neither is spelled exactly `name`. Every exported call that takes a link name
+ *  resolves it first, so locks, reads, writes and endpoint paths all use one spelling. */
+export function resolveSocketName(name: string): string {
+	if (typeof name !== "string") return name;
+	let files: string[];
+	try {
+		files = readdirSync(registryDirPath());
+	} catch {
+		return name;
+	}
+	const names = files.filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length));
+	// On Windows a scan can miss a file this process wrote moments ago. Skipped where there
+	// is no grace window: a long-lived process has written every link it ever made.
+	if (OWN_WRITE_GRACE_MS > 0) {
+		const listed = new Set(names);
+		for (const own of _writtenAt.keys()) if (!listed.has(own) && recentOwnWrite(own)) names.push(own);
+	}
+	return canonicalName(name, names, "named socket");
+}
+
+/** Whether two spellings name one link (#417). Spellings that differ only in case are one
+ *  link while the registry holds at most one file spelled that way. A case-sensitive
+ *  filesystem can keep two legacy links, `Sw` and `sw`: then each is reached only by its
+ *  exact spelling, and any other spelling is ambiguous (`resolveSocketName()` refuses it),
+ *  so it is no match. A registry that exists but can't be listed can't tell, so only an
+ *  exact spelling matches. Read-only. */
+export function sameSocketLink(a: string, b: string): boolean {
+	if (a === b) return true;
+	const folded = a.toLowerCase();
+	if (folded !== b.toLowerCase()) return false;
+	let files: string[];
+	try {
+		files = readdirSync(registryDirPath());
+	} catch (e) {
+		// No registry yet holds no links, so nothing to tell apart.
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+		return false;
+	}
+	return files.filter((f) => f.endsWith(".json") && f.slice(0, -".json".length).toLowerCase() === folded).length <= 1;
+}
+
+/** Registry files whose link names differ only in case, for `doctor` (#417). Only a
+ *  case-sensitive filesystem can hold them. Read-only; empty when the registry can't be
+ *  listed (`findSocketRegistryProblems()` reports that). */
+export function socketNameCaseCollisions(): string[][] {
+	try {
+		const names = readdirSync(registryDirPath()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length));
+		return caseCollisions(names);
+	} catch {
+		return [];
+	}
+}
+
 /** Read an entry straight from disk, bypassing the in-memory cache.
  *
  *  The cache is a write-through workaround for Bun's Windows FS caching, and it is
@@ -375,8 +462,7 @@ function readEntry(name: string, opts: { cache?: boolean } = {}): SocketEntry | 
 	// otherwise replace this process's fresh own write, and with it the port that write
 	// reserved (#418 review).
 	if (opts.cache === false) return read;
-	if (read) _cache.set(name, read);
-	else _cache.delete(name);
+	cacheRead(name, read);
 	return read;
 }
 
@@ -479,7 +565,7 @@ function recordNamesFile(name: string, recordName: unknown): boolean {
 	try {
 		const file = socketPath(name);
 		const named = socketPath(recordName);
-		return sameSingleFile(file, named) && sameSingleFile(`${file}.lock`, `${named}.lock`);
+		return sameSingleFile(file, named) && sameSingleFile(entryLockPath(name), entryLockPath(recordName));
 	} catch {
 		return false;
 	}
@@ -595,7 +681,24 @@ export function createNamedSocket(name: string, opts?: NamedSocketOptions): Sock
 			`For two machines use 'quickchr networks sockets create ${name} --mode listen-connect' (the Windows default). An N-way segment needs a Linux host.`,
 		);
 	}
+	// Names are case-insensitive (#417): `create LAB` beside a saved `lab` is a duplicate on
+	// every OS, not a second link on Linux and the same file on macOS and Windows.
+	const onDisk = resolveSocketName(name);
+	if (onDisk !== name) {
+		throw new QuickCHRError(
+			"STATE_ERROR",
+			`Named socket "${name}" already exists as "${onDisk}" — named socket names are case-insensitive.`,
+		);
+	}
 	return withEntryLock(name, () => {
+		// Again under the folded lock (#417): another spelling created while this one waited.
+		const created = resolveSocketName(name);
+		if (created !== name) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Named socket "${name}" already exists as "${created}" — named socket names are case-insensitive.`,
+			);
+		}
 		// This process's own recent write first (Windows only; see OWN_WRITE_GRACE_MS): a
 		// stale disk read there would pass the check, and the create would overwrite a live
 		// link and drop its members. Erring toward refusal is the safe direction. Cache
@@ -772,6 +875,7 @@ function createEntry(
  *  Read from disk each time, so a link another process created, changed or removed is
  *  seen as it now is; see {@link OWN_WRITE_GRACE_MS} for the one exception. */
 export function getNamedSocket(name: string): SocketEntry | undefined {
+	name = resolveSocketName(name);
 	const recent = recentOwnWrite(name);
 	if (recent) return copyEntry(recent);
 	const entry = reloadEntry(name);
@@ -881,7 +985,10 @@ export function removeNamedSocket(name: string): boolean {
  *  `networks sockets remove` uses it to say what it dropped. One lock covers the prune and
  *  the removal, so a member that dies between them can't be dropped without being named. */
 export function removeNamedSocketPruning(name: string, onPrune?: (member: string) => void): boolean {
-	return withEntryLock(name, () => {
+	return withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const read = reloadEntry(name);
 		// Removing the entry also unlinks the endpoint sockets, and a peer's
 		// `remote.path` then names nothing — so removing a link out from under running
@@ -954,12 +1061,40 @@ function assertEndpointPathsFit(name: string): void {
 /** Slot this machine holds on a two-member socket, or `undefined` for `mcast`. */
 export function getSocketSlot(entry: SocketEntry, machineName: string): number | undefined {
 	if (!entry.endpoints) return undefined;
-	const slot = entry.endpoints.indexOf(machineName);
+	const slot = entry.endpoints.findIndex(memberMatcher(machineName));
 	return slot === -1 ? undefined : slot;
 }
 
+/** Whether a registry member is the machine `machineName` (#417): the same spelling, or a
+ *  spelling that differs only in case and is not a machine of its own. An older start on
+ *  macOS or Windows could record `lab` for the machine saved as `Lab`; that member is
+ *  still this machine's, or a restart would be refused its own end, or take a second one.
+ *  On a case-sensitive filesystem that holds both `Lab` and `lab`, each is its own
+ *  machine and only an exact match counts. So does a variant more than one saved machine
+ *  answers to, and any variant when the machines directory can't be listed. */
+function memberMatcher(machineName: string): (member: string | null) => boolean {
+	let onDisk: string[] | undefined;
+	return (member) => {
+		if (member === null) return false;
+		if (member === machineName) return true;
+		if (typeof member !== "string" || member.toLowerCase() !== machineName.toLowerCase()) return false;
+		if (onDisk === undefined) {
+			// Unlisted, a case variant may be another legacy machine: match only the exact
+			// spelling, so this machine never drops or takes that one's membership.
+			try { onDisk = listMachineNames(); } catch { return false; }
+		}
+		// Only a variant that this machine alone answers to: with `Lab` and `lab` both
+		// saved, a member `LAB` could be either one's, so neither takes it.
+		const folded = member.toLowerCase();
+		return !onDisk.includes(member) && onDisk.filter((n) => n.toLowerCase() === folded).length === 1;
+	};
+}
+
 export function addSocketMember(name: string, machineName: string): void {
-	withEntryLock(name, () => {
+	withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntryForWrite(name, `add ${machineName}`);
 		if (!entry) {
 			throw new QuickCHRError("STATE_ERROR", `Named socket "${name}" not found`);
@@ -982,11 +1117,15 @@ export function joinNamedSocket(
 	machineName: string,
 	opts?: { autoCreated?: boolean; onPrune?: (member: string) => void },
 ): SocketEntry {
-	return withEntryLock(name, () => {
+	return withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntryForWrite(name, `add ${machineName}`) ??
 			createEntry(name, { autoCreated: opts?.autoCreated ?? false });
-		if (entry.endpoints && !entry.endpoints.includes(machineName) && !entry.endpoints.includes(null)) {
-			for (const member of pruneEntry(name, entry, (m) => m !== machineName)) opts?.onPrune?.(member);
+		const isThis = memberMatcher(machineName);
+		if (entry.endpoints && !entry.endpoints.some(isThis) && !entry.endpoints.includes(null)) {
+			for (const member of pruneEntry(name, entry, (m) => !isThis(m))) opts?.onPrune?.(member);
 		}
 		claimEndpoint(entry, machineName);
 		return entry;
@@ -1076,6 +1215,18 @@ export function findSocketMemberIssues(): SocketMemberIssue[] {
 /** Give `machineName` an endpoint and persist. Caller holds the entry lock. */
 function claimEndpoint(entry: SocketEntry, machineName: string): void {
 	let changed = false;
+	// An older spelling of this machine (#417) is rewritten to the saved one, so the
+	// record holds one spelling per machine from here on.
+	const isThis = memberMatcher(machineName);
+	const respell = (m: string | null) => (m !== null && m !== machineName && isThis(m) ? machineName : m);
+	if (entry.endpoints?.some((m) => m !== respell(m))) {
+		entry.endpoints = entry.endpoints.map(respell);
+		changed = true;
+	}
+	if (entry.members.some((m) => m !== respell(m))) {
+		entry.members = [...new Set(entry.members.map((m) => respell(m) as string))];
+		changed = true;
+	}
 	// `mcast` has no endpoints and no cap; the slot array *is* the capacity.
 	if (entry.endpoints && !entry.endpoints.includes(machineName)) {
 		const free = entry.endpoints.indexOf(null);
@@ -1099,15 +1250,19 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 }
 
 export function removeSocketMember(name: string, machineName: string): void {
-	withEntryLock(name, () => {
+	withEntryLock(resolveSocketName(name), () => {
+		// Again under the lock, which is keyed by the folded name (#417): a link created in
+		// another spelling while this call waited is the one to use.
+		name = resolveSocketName(name);
 		const entry = reloadEntry(name);
 		// Nothing to write when the link doesn't list the machine — such as the rollback of
 		// a start whose join was refused.
-		if (!entry || !holdersOf(entry).includes(machineName)) return;
+		const isThis = memberMatcher(machineName);
+		if (!entry || !holdersOf(entry).some(isThis)) return;
 		if (!recordNamesFile(name, entry.name)) throw misnamedEntryError(name, entry.name, `drop ${machineName}`);
-		entry.members = entry.members.filter((m) => m !== machineName);
+		entry.members = entry.members.filter((m) => !isThis(m));
 		if (entry.endpoints) {
-			entry.endpoints = entry.endpoints.map((m) => (m === machineName ? null : m));
+			entry.endpoints = entry.endpoints.map((m) => (isThis(m) ? null : m));
 		}
 		if (entry.members.length === 0 && entry.autoCreated) {
 			// removeEntry, not removeNamedSocket: the in-use guard there re-reads from
@@ -1135,7 +1290,7 @@ function readEntryStrict(name: string): SocketEntry | undefined {
 	if (entry === undefined) return undefined;
 	if (typeof entry === "string") throw bad(entry);
 	if (!recordNamesFile(name, entry.name)) throw bad(`names the link "${entry.name}", not "${name}"`);
-	_cache.set(name, entry);
+	cacheRead(name, entry);
 	return entry;
 }
 

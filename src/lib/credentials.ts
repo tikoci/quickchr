@@ -14,10 +14,10 @@
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
+import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getDataDir } from "./state.ts";
+import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
 import { credentialInput } from "./credential-input.ts";
 import { QuickCHRError, type MachineState } from "./types.ts";
 
@@ -158,7 +158,45 @@ function scopedInstance(key: string): [string, string] | null {
  *  and don't require keychain-level security.  Avoids blocking macOS auth dialogs
  *  in non-interactive contexts (tests, background processes). */
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
-	return readInstanceCredentials(machineName, true);
+	// Keyed by the saved spelling: machine names are case-insensitive (#417).
+	const saved = resolveMachineName(machineName);
+	return readInstanceCredentials(saved, true) ?? instanceAliases(saved).credentials;
+}
+
+/** Entries saved before #417 under another spelling of the machine `saved` (`lab` for the
+ *  saved `Lab`), and the credentials they agree on. `null` credentials when there are
+ *  none, or when they differ: there's no telling which one is current. The lookup is
+ *  read-only. The next save writes the saved spelling, and that entry wins from then on. */
+function instanceAliases(saved: string): { keys: string[]; credentials: InstanceCredentials | null } {
+	const keys = aliasKeys(saved);
+	const values = new Set<string>();
+	for (const key of keys) {
+		const parsed = parseInstanceCredentials(secretGetSync(INSTANCE_SERVICE, key));
+		if (parsed !== null) values.add(JSON.stringify(parsed));
+	}
+	const credentials = values.size === 1 ? JSON.parse([...values][0] as string) as InstanceCredentials : null;
+	return { keys, credentials };
+}
+
+/** Store keys saved before #417 under another spelling of the machine `saved`: in this
+ *  data directory, or legacy unscoped keys in the default one (as `readInstanceCredentials()`
+ *  allows). A spelling that is a saved machine of its own, or that another saved machine
+ *  also answers to, is not this one's. */
+function aliasKeys(saved: string): string[] {
+	const folded = saved.toLowerCase();
+	let machines: string[];
+	try {
+		machines = listMachineNames();
+	} catch {
+		return [];
+	}
+	if (machines.filter((n) => n.toLowerCase() === folded).length !== 1) return [];
+	const isAlias = (name: string) => name !== saved && name.toLowerCase() === folded && !machines.includes(name);
+	const dir = dataDirIdentity();
+	return secretNamesSync(INSTANCE_SERVICE).filter((key) => {
+		const scoped = scopedInstance(key);
+		return scoped ? scoped[0] === dir && isAlias(scoped[1]) : !process.env.QUICKCHR_DATA_DIR && isAlias(key);
+	});
 }
 
 function readInstanceCredentials(machineName: string, allowLegacy: boolean): InstanceCredentials | null {
@@ -166,6 +204,10 @@ function readInstanceCredentials(machineName: string, allowLegacy: boolean): Ins
 	// an override must supply its credentials again rather than borrow another tree's.
 	const raw = secretGetSync(INSTANCE_SERVICE, instanceKey(machineName))
 		?? (allowLegacy && !process.env.QUICKCHR_DATA_DIR ? secretGetSync(INSTANCE_SERVICE, machineName) : null);
+	return parseInstanceCredentials(raw);
+}
+
+function parseInstanceCredentials(raw: string | null): InstanceCredentials | null {
 	if (!raw) return null;
 	try {
 		const parsed = JSON.parse(raw) as { user?: string; password?: string };
@@ -182,13 +224,40 @@ export function saveInstanceCredentials(
 	user: string,
 	password: string,
 ): void {
-	secretSetSync(INSTANCE_SERVICE, instanceKey(machineName), JSON.stringify({ user, password }));
+	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
 }
 
-/** Delete stored credentials for a CHR instance (config file, not keychain). */
+/** Delete stored credentials for a CHR instance (config file, not keychain): the saved
+ *  spelling's entry and any saved under another spelling before #417, so no older login
+ *  answers afterwards. */
 export function deleteInstanceCredentials(machineName: string): void {
-	const key = instanceKey(machineName);
-	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
+	const isOurs = instanceKeyMatcher(resolveMachineName(machineName));
+	secretDeleteMatchingSync(INSTANCE_SERVICE, isOurs);
+}
+
+/** Record every store entry {@link deleteInstanceCredentials} would remove for the machine,
+ *  and return a function that puts exactly those entries back, removing any written since.
+ *  A reset, removal or state save that fails restores the store with it. Restoring the
+ *  one login `getInstanceCredentials()` returned would lose an entry under another
+ *  spelling that holds a different login (#417 review). */
+export function snapshotInstanceCredentials(machineName: string): () => void {
+	const saved = resolveMachineName(machineName);
+	const isOurs = instanceKeyMatcher(saved);
+	const entries: Record<string, string> = {};
+	for (const key of secretNamesSync(INSTANCE_SERVICE)) {
+		if (!isOurs(key)) continue;
+		const value = secretGetSync(INSTANCE_SERVICE, key);
+		if (value !== null) entries[key] = value;
+	}
+	return () => secretReplaceMatchingSync(INSTANCE_SERVICE, instanceKeyMatcher(saved), entries);
+}
+
+/** Whether a store key holds the machine `saved`'s login: its scoped key, a legacy
+ *  unscoped one in the default tree, or one saved under another spelling. */
+function instanceKeyMatcher(saved: string): (key: string) => boolean {
+	const key = instanceKey(saved);
+	const aliases = new Set(aliasKeys(saved));
+	return (name) => name === key || aliases.has(name) || (!process.env.QUICKCHR_DATA_DIR && name === saved);
 }
 
 /** Remove every credential key that names the same orphan directory. */

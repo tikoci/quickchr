@@ -1682,7 +1682,9 @@ export async function cmdStart(argv: string[]) {
 	// `--fg --no-wait` and `--fg --frozen` skip both foreground blocks so start()
 	// refuses the pair before any I/O.
 	if (!opts.background && opts.wait !== false && !opts.frozen && opts.name) {
-		const runningMachine = QuickCHR.list().find((m) => m.name === opts.name && m.status === "running");
+		// The saved spelling: `start lab --fg` attaches to a running `Lab` (#417).
+		const saved = target?.state.name ?? opts.name;
+		const runningMachine = QuickCHR.list().find((m) => m.name === saved && m.status === "running");
 		if (runningMachine) {
 			const { assertProvisioningWindow, withRecordedLicenseLevel } = await import("../lib/provisioning-window.ts");
 			assertProvisioningWindow(runningMachine, { ...opts, license: withRecordedLicenseLevel(opts.license, runningMachine.license) });
@@ -2657,7 +2659,8 @@ async function applyQemuArgsChange(name: string, qemuArgs: string[], clear: bool
 		console.error(`Machine "${name}" is running — stop it first: qemuArgs apply at boot, so 'set' only records them on a stopped machine.`);
 		process.exit(1);
 	}
-	const current = loadMachine(name);
+	// The saved spelling, not the typed one: names are case-insensitive (#417).
+	const current = loadMachine(instance.state.name);
 	if (!current) {
 		console.error(machineNotFoundMessage(name));
 		process.exit(1);

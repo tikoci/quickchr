@@ -133,6 +133,11 @@ export function secretGetSync(service: string, name: string): string | null {
 	return readConfigStore(service)[name] ?? null;
 }
 
+/** The names of every secret in the config file (no OS keychain). */
+export function secretNamesSync(service: string): string[] {
+	return Object.keys(readConfigStore(service));
+}
+
 /** Store a secret in the config file only (no OS keychain). */
 export function secretSetSync(service: string, name: string, value: string): void {
 	mutateConfigStore(service, (store) => {
@@ -150,6 +155,18 @@ export function secretDeleteMatchingSync(service: string, matches: (name: string
 			if (matches(name)) { delete store[name]; count++; }
 		}
 		return { changed: count > 0, result: count };
+	});
+}
+
+/** Replace every entry `matches` accepts with `entries`, in one serialized update (config
+ *  file only, no OS keychain). For putting a set of entries back exactly as they were. */
+export function secretReplaceMatchingSync(service: string, matches: (name: string) => boolean, entries: Record<string, string>): void {
+	mutateConfigStore(service, (store) => {
+		for (const name of Object.keys(store)) if (matches(name)) delete store[name];
+		for (const [name, value] of Object.entries(entries)) {
+			Object.defineProperty(store, name, { value, writable: true, enumerable: true, configurable: true });
+		}
+		return { changed: true, result: undefined };
 	});
 }
 

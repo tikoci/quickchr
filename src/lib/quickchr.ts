@@ -34,7 +34,7 @@ import type {
 	StartOptions,
 } from "./types.ts";
 import { QuickCHRError, ARCHES, CHANNELS, SERVICE_IDS, QUICKCHR_DESCRIPTOR_VERSION, HOST_GATEWAY_IP, PORTS_PER_BLOCK } from "./types.ts";
-import { assertValidResourceName, assertPathSafeName, shellQuote } from "./names.ts";
+import { assertValidResourceName, assertPathSafeName, caseCollisions, shellQuote } from "./names.ts";
 import packageJson from "../../package.json";
 import { bunRuntimeCheck, detectPlatform, requireQemu, requireFirmware, getQemuVersion, probeQemuVersion, getQemuInstallHint, isCrossArchEmulation, hostChrArch, accelTimeoutFactor, detectAccel, accelNote, resolveAccelOverrideWithSource, accelSourceLabel, findQemuImg, qgaKvmWarning, detectSocketVmnet, findCommandOnPath, accelDoctorCheck, proxyDoctorCheck } from "./platform.ts";
 import {
@@ -60,6 +60,7 @@ import {
 	getMachineDir,
 	getMachinesDir,
 	listMachineNames,
+	resolveMachineName,
 	isOrphanMachineDir,
 	listOrphanMachineDirs,
 	refreshAllStatuses,
@@ -88,13 +89,14 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, snapshotInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
-import { getNamedSocket, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember } from "./socket-registry.ts";
+import { getNamedSocket, resolveSocketName, sameSocketLink, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
+import type { SocketEntry } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -362,6 +364,32 @@ function getSocketNamedNetworks(state: MachineState): string[] {
 		.map((n) => (n.specifier as { type: "socket"; name: string }).name);
 }
 
+/** Refuse a machine with two NICs on one named pair link (#417 review). The machine holds
+ *  one end of it, so both NICs would bind the same endpoint. Names are case-insensitive,
+ *  so `socket::SW` and `socket::sw` are one link, unless the registry holds two legacy
+ *  links spelled that way (`sameSocketLink()`). `mcast` is a segment with no ends, and is
+ *  left alone. */
+function assertNoLinkTwice(state: MachineState): void {
+	const names = getSocketNamedNetworks(state);
+	for (let j = 1; j < names.length; j++) {
+		const name = names[j] as string;
+		const first = names.slice(0, j).find((earlier) => sameSocketLink(earlier, name));
+		if (first === undefined) continue;
+		const link = resolveSocketName(name);
+		if (getNamedSocket(link)?.mode === "mcast") continue;
+		throw linkTwiceError(state, link, first, name);
+	}
+}
+
+function linkTwiceError(state: MachineState, link: string, first: string, second: string): QuickCHRError {
+	return new QuickCHRError(
+		"INVALID_NETWORK",
+		`Machine "${state.name}" has two NICs on named socket "${link}" (socket::${first} and socket::${second}). ` +
+		"Socket names are case-insensitive, and a machine holds one end of a pair link, so both NICs would bind the same endpoint.",
+		`Give the machine one NIC on socket::${link}: recreate it, or remove the other NIC from its networks.`,
+	);
+}
+
 /** Refuse a start that a named socket has no room for, before any I/O.
  *
  *  Only a *new* member is refused: a machine already holding an endpoint is simply
@@ -377,7 +405,8 @@ export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressL
 	for (const { name } of named) {
 		const entry = getNamedSocket(name);
 		if (!entry?.endpoints) continue;
-		if (opts.name && entry.endpoints.includes(opts.name)) continue;
+		// getSocketSlot, not includes(): an older spelling of this machine holds its end too (#417).
+		if (opts.name && getSocketSlot(entry, opts.name) !== undefined) continue;
 		if (entry.endpoints.includes(null)) continue;
 		const held = entry.endpoints.filter((m): m is string => m !== null && !isDeadMember(m));
 		if (held.length < entry.endpoints.length) continue;
@@ -622,12 +651,18 @@ class SpawnedQemuStillRunning extends QuickCHRError {
 /** Join every named socket the machine uses, pushing each link it joined onto `joined`
  *  as it goes, so a caller rolling back a failed start releases only those. */
 function registerSocketMembers(state: MachineState, logger: ProgressLogger, joined: string[] = []): void {
+	assertNoLinkTwice(state);
+	// The check above reads the registry before any join. A legacy link removed meanwhile
+	// (`sw` beside `Sw`) makes a later spelling join the other one, so check the links
+	// the joins actually returned as well.
+	const joinedAs = new Map<string, string>();
 	for (const name of getSocketNamedNetworks(state)) {
+		let entry: SocketEntry;
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
 			// both pass a test-then-create, and both then claim the same endpoint slot.
 			// A full link first drops holders whose machine no longer exists (#352).
-			joinNamedSocket(name, state.name, {
+			entry = joinNamedSocket(name, state.name, {
 				autoCreated: true,
 				onPrune: (member) => logger.warn(staleMemberMessage(member)),
 			});
@@ -641,7 +676,11 @@ function registerSocketMembers(state: MachineState, logger: ProgressLogger, join
 			// happen, and the rollback must not act on a record quickchr refused (#352).
 			if (e instanceof QuickCHRError && (e.code === "NETWORK_UNAVAILABLE" || e.code === "STATE_ERROR")) throw e;
 			console.warn(`Warning: failed to register socket member "${state.name}" on "${name}": ${e instanceof Error ? e.message : String(e)}`);
+			continue;
 		}
+		const first = joinedAs.get(entry.name);
+		if (first !== undefined && entry.mode !== "mcast") throw linkTwiceError(state, entry.name, first, name);
+		joinedAs.set(entry.name, name);
 	}
 }
 
@@ -811,7 +850,7 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 	// still agree, not after the disk is already factory-fresh (#323). A disk step that
 	// fails before the guest's boot disk is gone puts the login back, since that guest
 	// survives; once the disk is erased, the login is stale and stays deleted.
-	const credentials = getInstanceCredentials(state.name);
+	const restoreCredentials = snapshotInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
 	let guestErased = false;
 	try {
@@ -829,8 +868,8 @@ async function resetGuestToFactory(state: MachineState): Promise<void> {
 		if (format === "qcow2") rmSync(join(state.machineDir, "disk.img"), { force: true });
 		await ensureConfiguredDisks(state.machineDir, state.bootSize, state.extraDisks, format, { booted: false });
 	} catch (err) {
-		if (credentials && !guestErased) {
-			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the reset error says what failed */ }
+		if (!guestErased) {
+			try { restoreCredentials(); } catch { /* the reset error says what failed */ }
 		}
 		throw err;
 	}
@@ -1431,14 +1470,12 @@ async function removeUnderLock(state: MachineState): Promise<void> {
 	// frees it, a same-named `add` may store its own. A removal that fails leaves the
 	// machine, so its login comes back with it — for a never-booted machine the store
 	// holds the only copy of the pending `--add-user` password (#323).
-	const credentials = getInstanceCredentials(state.name);
+	const restoreCredentials = snapshotInstanceCredentials(state.name);
 	deleteInstanceCredentials(state.name);
 	try {
 		removeState(state.name);
 	} catch (err) {
-		if (credentials) {
-			try { saveInstanceCredentials(state.name, credentials.user, credentials.password); } catch { /* the removal error says what failed */ }
-		}
+		try { restoreCredentials(); } catch { /* the removal error says what failed */ }
 		throw err;
 	}
 }
@@ -3365,6 +3402,17 @@ export async function claimNewMachine(
 		subject: "The port allocator",
 	});
 	try {
+		// Under the allocation lock, which every create holds while it makes its directory:
+		// another process may have created this name in another spelling since the caller
+		// resolved it (#417). Names are case-insensitive, so that is this machine.
+		const variant = listMachineNames().find((n) => n !== name && n.toLowerCase() === name.toLowerCase());
+		if (variant !== undefined) {
+			throw new QuickCHRError(
+				"MACHINE_EXISTS",
+				`Machine "${name}" already exists as "${variant}" — machine names are case-insensitive.`,
+				`Use 'quickchr start ${shellQuote(variant)}' to start it, or pick another name.`,
+			);
+		}
 		const picked = await pickNewMachineResources(name, opts);
 		const machineDir = getMachineDir(name);
 		const lockOpts = {
@@ -3426,6 +3474,19 @@ export class QuickCHR {
 		opts = normalizeStartOptions(opts);
 		// add() always creates, so the full name rules apply before any I/O.
 		if (opts.name !== undefined) assertValidResourceName(opts.name, "machine");
+		// Names are case-insensitive (#417): on macOS and Windows `add lab` with a saved `Lab`
+		// would otherwise create into Lab's own directory. Before any I/O, like the check
+		// above; the exact-spelling clash is refused further down, after orphan handling.
+		if (opts.name !== undefined) {
+			const onDisk = resolveMachineName(opts.name);
+			if (onDisk !== opts.name) {
+				throw new QuickCHRError(
+					"MACHINE_EXISTS",
+					`Machine "${opts.name}" already exists as "${onDisk}" — machine names are case-insensitive.`,
+					`Use 'quickchr start ${shellQuote(onDisk)}' to start it, or pick another name.`,
+				);
+			}
+		}
 		// A saved machine whose every boot would be refused is no machine (#344). Before
 		// the channel lookup, so the refusal needs no network and writes nothing.
 		assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
@@ -3596,6 +3657,11 @@ export class QuickCHR {
 		if (opts.name?.startsWith("-")) {
 			throw new QuickCHRError("INVALID_NAME", `Invalid machine name "${opts.name}" — names cannot start with "-" (it would be read as a flag)`);
 		}
+		// Names are case-insensitive (#417): `start lab` with a saved `Lab` is that machine,
+		// on every OS. Resolved once, here, so every check below — the existing-machine
+		// lookup, the new-machine checks, socket membership — sees the on-disk spelling.
+		// Before, the new-machine checks ran against a machine that already existed.
+		if (opts.name !== undefined) opts = { ...opts, name: resolveMachineName(opts.name) };
 
 		if (opts.wait === false && opts.background === false) {
 			throw new QuickCHRError(
@@ -4546,7 +4612,8 @@ export class QuickCHR {
 
 	/** Get an instance handle for an existing machine by name. */
 	static get(name: string): ChrInstance | null {
-		const state = loadMachine(name);
+		// Case-insensitive (#417): `get("lab")` finds a saved `Lab` on every OS.
+		const state = loadMachine(resolveMachineName(name));
 		if (!state) return null;
 
 		// Refresh PID status — patching only the status fields (see markMachineStopped).
@@ -4584,6 +4651,7 @@ export class QuickCHR {
 		// Explicit, before the predicate: this deletes a directory tree, and `join()`
 		// turns ".." into the data dir itself. Say why rather than answering `false`.
 		assertPathSafeName(name, "machine");
+		name = resolveMachineName(name);
 		if (!isOrphanMachineDir(name)) return false;
 
 		// A create still in flight is indistinguishable from an orphan by directory
@@ -4857,6 +4925,21 @@ export class QuickCHR {
 					detail: `${listMachineNames().length} machine(s), no orphans`,
 				});
 			}
+		}
+
+		// Names that differ only in case (#417). Names are case-insensitive, so only an exact
+		// spelling reaches either of them; only a case-sensitive filesystem can hold both.
+		const quoted = (group: string[]) => group.map((n) => `"${n}"`).join(" and ");
+		const collisionLines = [
+			...(existsSync(getMachinesDir()) ? caseCollisions(listMachineNames()) : []).map((g) => `  machines ${quoted(g)}`),
+			...socketNameCaseCollisions().map((g) => `  named sockets ${quoted(g)}`),
+		];
+		if (collisionLines.length > 0) {
+			checks.push({
+				label: "Names that differ only in case",
+				status: "warn",
+				detail: `${collisionLines.join("\n")}\nNames are case-insensitive, so quickchr reaches each of these only by its exact spelling. Remove or recreate all but one under a distinct name.`,
+			});
 		}
 
 		// A named-socket registry quickchr can't read (#418). An error, not a warning: a

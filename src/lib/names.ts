@@ -94,3 +94,40 @@ export function shellQuote(value: string): string {
 	if (value.length > 0 && /^[A-Za-z0-9._:=@,+/-]+$/.test(value)) return value;
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
+
+/** The spelling of `name` among `existing`, ignoring case (#417).
+ *
+ *  Machine and socket names are case-insensitive on every OS. The default filesystems on
+ *  macOS and Windows fold case, so `Lab` and `lab` already open one directory there, and
+ *  exact-spelling matches kept producing bugs that only showed on those hosts: `start lab`
+ *  with a saved `Lab` took the new-machine path and ran its checks against the wrong
+ *  options. Resolving every lookup the same way everywhere means Linux CI sees what macOS
+ *  and Windows users see.
+ *
+ *  An exact match wins. Otherwise the one entry that matches ignoring case is returned, so
+ *  `lab` finds `Lab`. Two or more such entries can only exist on a case-sensitive
+ *  filesystem, from before names were case-insensitive; then there is no right answer and
+ *  this throws `STATE_ERROR` naming them, so the caller uses an exact spelling. A name with
+ *  no match is returned as given: it is new. */
+export function canonicalName(name: string, existing: readonly string[], kind: string): string {
+	if (existing.includes(name)) return name;
+	const folded = name.toLowerCase();
+	const matches = existing.filter((n) => n.toLowerCase() === folded);
+	if (matches.length === 0) return name;
+	if (matches.length === 1) return matches[0] as string;
+	throw new QuickCHRError(
+		"STATE_ERROR",
+		`${kind[0]?.toUpperCase()}${kind.slice(1)} name "${name}" matches ${matches.map((m) => `"${m}"`).join(" and ")}, which differ only in case. ${kind[0]?.toUpperCase()}${kind.slice(1)} names are case-insensitive, so quickchr can't tell which one you mean.`,
+		`Use one of those exact spellings, and remove or recreate the others under distinct names.`,
+	);
+}
+
+/** Groups of `names` that differ only in case, for `doctor` (#417). Empty when none do. */
+export function caseCollisions(names: readonly string[]): string[][] {
+	const groups = new Map<string, string[]>();
+	for (const name of names) {
+		const key = name.toLowerCase();
+		groups.set(key, [...(groups.get(key) ?? []), name]);
+	}
+	return [...groups.values()].filter((g) => g.length > 1).map((g) => g.sort());
+}

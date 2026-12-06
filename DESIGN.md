@@ -1307,6 +1307,98 @@ port of a link still in use, so the next `mcast` link got the same group and por
 review). Across processes, `portsInUse()` still can't learn the port of an unparseable file;
 that predates #418.
 
+### Names are case-insensitive on every OS (#417, decided 2026-12-05)
+
+The default filesystems on macOS (APFS) and Windows fold case, so `Lab` and `lab`
+open one machine directory or one registry file. quickchr compared names by exact
+spelling, and that kept producing bugs seen only on those hosts. `start lab` with a saved
+`Lab` took the new-machine path and ran its checks (boot-wait reachability, capture dirs,
+Windows' mcast refusal) against a machine that already existed. `add lab` created into
+Lab's own directory. Sites were patched one at a time (`sameMachineDir()`,
+`recordNamesFile()`).
+
+**Decision: one rule everywhere, rather than following the filesystem.** Following the
+filesystem would make behaviour differ by host, and Linux CI could never catch the
+macOS/Windows cases. The cost is that Linux users lose names that differ only in case.
+
+- `canonicalName(name, existing, kind)` (`names.ts`) is the one resolver. An exact match
+  wins. Otherwise the single entry that matches ignoring case is returned. Two or more such
+  entries with no exact match is `STATE_ERROR` naming them. No match returns the name as
+  given (it is new). Letting an exact spelling win is what keeps two legacy Linux names
+  that differ only in case reachable, including by the `remove` that clears one of them.
+- `resolveMachineName()` (`state.ts`, from the directory listing) and `resolveSocketName()`
+  (`socket-registry.ts`, from the registry's `*.json` files, plus this process's recent
+  Windows writes to the same registry directory) feed it. Every public entry point resolves once at the top: `start`, `add`,
+  `get`, `removeOrphan`, and each exported registry call. After that, the code sees only
+  the on-disk spelling. Named-socket endpoint paths use the link's spelling, so machines
+  on `socket::LAB` and `socket::lab` share one pair of ends.
+- Creation refuses a name that differs only in case from an existing one: `add` with
+  `MACHINE_EXISTS` before any I/O, `createNamedSocket()` with `STATE_ERROR`. Generated
+  machine names skip a slot taken in another case.
+- `doctor` warns, under "Names that differ only in case", about machines or links that
+  differ only in case. Only a case-sensitive filesystem can hold them.
+
+Concurrent creates in two spellings (found in review):
+
+- **Links:** the registry's entry lock is keyed by the case-folded name
+  (`<name lowercased>.json.lock`), so `Sw`, `sw` and `SW` wait for each other. Each locked
+  call re-resolves the name once it holds the lock. A create that waited while another
+  spelling was created is then refused, and a first join joins that link instead of
+  auto-creating a second one.
+- **Machines:** `claimNewMachine()` checks for a variant in another case under the
+  allocation lock, which every create holds while it makes its directory.
+
+More consequences of one link name (also found in review):
+
+- **One NIC per pair link.** A machine with two NICs on one pair link, such as
+  `socket::SW` and `socket::sw`, is refused (`INVALID_NETWORK`), since both NICs would bind
+  the machine's one endpoint. `mcast` is exempt.
+- **NIC property checks.** A restated NIC property compares link names case-insensitively
+  (`sameTransport()`).
+- **Two legacy links stay two.** Both checks above ask `sameSocketLink()`. Spellings that
+  differ only in case are one link while the registry holds at most one file spelled that
+  way. A case-sensitive filesystem can keep `Sw.json` and `sw.json` from before #417, and
+  each is reached by its exact spelling. A NIC on each is allowed, and a restatement naming
+  the other one, or a third spelling the resolver refuses as ambiguous, is a different
+  transport. A registry directory that exists but can't be listed can't tell spellings
+  apart, so only an exact spelling matches. That check reads the registry before the joins, so
+  `registerSocketMembers()` also checks the links the joins actually returned: if `sw` is
+  removed in between, the `sw` NIC joins `Sw`, and the start is refused.
+
+Registry members are machine names. An older start on macOS or Windows could record `lab`
+for the machine saved as `Lab`, so a member counts as this machine when it matches exactly,
+or when it differs only in case and is not a saved machine of its own (`memberMatcher()`).
+A join rewrites such a member to the saved spelling. On a case-sensitive filesystem that
+holds both `Lab` and `lab`, only an exact match counts. A case variant counts only when it
+names exactly one saved machine: with `Lab` and `lab` both saved, a member `LAB` is neither
+one's. If the machines directory can't be listed, only an exact match counts. A variant
+might be another legacy machine's, and dropping its membership could remove an
+auto-created link that machine still uses. Removal still matches by
+directory identity (`sameMachineDir()`, #351).
+
+Instance credentials are keyed by the resolved spelling. Before #417, the exported helpers
+keyed by whatever spelling the caller passed. When the resolved key is missing,
+`getInstanceCredentials()` falls back to keys saved under another spelling (`aliasKeys()`).
+Those keys are scoped to this data directory, and old unscoped keys are used only in the
+default tree. Every alias must name this machine alone. The fallback is read-only: copying
+the entry to the resolved key could overwrite a newer password saved concurrently. The
+next save writes the resolved key, and that key wins from then on. If alias keys hold
+different credentials, nothing is returned. `deleteInstanceCredentials()` deletes the
+resolved key and every alias, so no older login answers afterwards. A reset, a removal,
+or a `saveMachine()` that fails puts the store back with `snapshotInstanceCredentials()`.
+The snapshot records each raw entry first, and restoring it replaces them all in one
+locked store update. Restoring only the one login `getInstanceCredentials()` returned
+would lose an alias that holds a different login.
+
+On Windows, the own-write cache records the registry directory of each write. A disk read
+never replaces a recent own write to the same directory, because the read may be stale.
+A locked read-modify-write still works from the disk copy it read, and its save replaces
+both the cached copy and the marker. A read in another directory drops the marker along
+with the cached copy, so `recentOwnWrite()` never returns one directory's entry as
+another's. `_setOwnWriteGraceMs()` lets the unit tests exercise these paths on every OS. If the machines directory can't be listed
+(search permission only), `resolveMachineName()` returns the name as given, as the lookup did
+before.
+
 ### NIC link properties are opt-in and per NIC (#335, decided 2026-11-29)
 
 `speed` and `duplex` live on each `NetworkConfig`, not in the transport specifier and not in
