@@ -540,6 +540,42 @@ describe("review findings (#417)", () => {
 		}
 	});
 
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"remove() that fails keeps both logins as they were; one that succeeds deletes both",
+		async () => {
+			const home = process.env.HOME;
+			process.env.HOME = join(dataDir, "home");
+			const trashDir = join(dataDir, ".removing");
+			try {
+				saveInstanceCredentials("lab", "admin", "old");
+				saved("Lab");
+				saveInstanceCredentials("Lab", "admin", "new");
+				const store = () => Object.fromEntries(secretNamesSync("com.quickchr.instance").sort().map((k) => [k, secretGetSync("com.quickchr.instance", k)]));
+				const before = store();
+				expect(Object.keys(before)).toHaveLength(2);
+				// The removal's rename into .removing fails, as in machine-lock-concurrency.test.ts.
+				mkdirSync(trashDir, { recursive: true });
+				chmodSync(trashDir, 0o500);
+				try {
+					await QuickCHR.get("lab")?.remove();
+					expect.unreachable("the removal should have failed");
+				} catch (e) {
+					expect((e as QuickCHRError).code).toBe("STATE_ERROR");
+				} finally {
+					chmodSync(trashDir, 0o700);
+				}
+				expect(store()).toEqual(before);
+				await QuickCHR.get("lab")?.remove();
+				expect(readdirSync(join(dataDir, "machines"))).toEqual([]);
+				expect(store()).toEqual({});
+			} finally {
+				if (home === undefined) delete process.env.HOME;
+				else process.env.HOME = home;
+			}
+		},
+		15_000,
+	);
+
 	describe("the Windows own-write cache", () => {
 		beforeEach(() => _setOwnWriteGraceMs(60_000));
 		afterEach(() => _setOwnWriteGraceMs(undefined));
