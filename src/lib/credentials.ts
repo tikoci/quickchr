@@ -14,10 +14,10 @@
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync } from "./secrets.ts";
+import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync, secretNamesSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { getDataDir, resolveMachineName } from "./state.ts";
+import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
 import { credentialInput } from "./credential-input.ts";
 import { QuickCHRError, type MachineState } from "./types.ts";
 
@@ -161,18 +161,38 @@ export function getInstanceCredentials(machineName: string): InstanceCredentials
 	// Keyed by the saved spelling: machine names are case-insensitive (#417).
 	const saved = resolveMachineName(machineName);
 	const found = readInstanceCredentials(saved, true);
-	if (found !== null || saved === machineName) return found;
-	// Before #417 a caller could save under another spelling of the machine (`lab` for the
-	// saved `Lab`). That spelling isn't a machine of its own, or it would have resolved to
-	// itself, so its entry is this machine's: move it to the saved spelling.
-	const alias = readInstanceCredentials(machineName, true);
-	if (alias !== null) {
-		try {
-			secretSetSync(INSTANCE_SERVICE, instanceKey(saved), JSON.stringify(alias));
-			deleteInstanceKeys(machineName);
-		} catch { /* the alias still answers next time */ }
+	if (found !== null) return found;
+	// Before #417 a caller could save under another spelling (`lab` for the saved `Lab`).
+	// Read-only: the next save writes the saved spelling, and that entry then wins.
+	const aliases = new Set<string>();
+	for (const key of aliasKeys(saved)) {
+		const parsed = parseInstanceCredentials(secretGetSync(INSTANCE_SERVICE, key));
+		if (parsed !== null) aliases.add(JSON.stringify(parsed));
 	}
-	return alias;
+	// Two spellings holding different credentials: there's no telling which is current.
+	if (aliases.size !== 1) return null;
+	return JSON.parse([...aliases][0] as string) as InstanceCredentials;
+}
+
+/** Store keys saved before #417 under another spelling of the machine `saved`: in this
+ *  data directory, or legacy unscoped keys in the default one (as `readInstanceCredentials()`
+ *  allows). A spelling that is a saved machine of its own, or that another saved machine
+ *  also answers to, is not this one's. */
+function aliasKeys(saved: string): string[] {
+	const folded = saved.toLowerCase();
+	let machines: string[];
+	try {
+		machines = listMachineNames();
+	} catch {
+		return [];
+	}
+	if (machines.filter((n) => n.toLowerCase() === folded).length !== 1) return [];
+	const isAlias = (name: string) => name !== saved && name.toLowerCase() === folded && !machines.includes(name);
+	const dir = dataDirIdentity();
+	return secretNamesSync(INSTANCE_SERVICE).filter((key) => {
+		const scoped = scopedInstance(key);
+		return scoped ? scoped[0] === dir && isAlias(scoped[1]) : !process.env.QUICKCHR_DATA_DIR && isAlias(key);
+	});
 }
 
 function readInstanceCredentials(machineName: string, allowLegacy: boolean): InstanceCredentials | null {
@@ -180,6 +200,10 @@ function readInstanceCredentials(machineName: string, allowLegacy: boolean): Ins
 	// an override must supply its credentials again rather than borrow another tree's.
 	const raw = secretGetSync(INSTANCE_SERVICE, instanceKey(machineName))
 		?? (allowLegacy && !process.env.QUICKCHR_DATA_DIR ? secretGetSync(INSTANCE_SERVICE, machineName) : null);
+	return parseInstanceCredentials(raw);
+}
+
+function parseInstanceCredentials(raw: string | null): InstanceCredentials | null {
 	if (!raw) return null;
 	try {
 		const parsed = JSON.parse(raw) as { user?: string; password?: string };
@@ -201,15 +225,11 @@ export function saveInstanceCredentials(
 
 /** Delete stored credentials for a CHR instance (config file, not keychain). */
 export function deleteInstanceCredentials(machineName: string): void {
-	const saved = resolveMachineName(machineName);
-	deleteInstanceKeys(saved);
-	// An entry saved under the given spelling before #417 (see getInstanceCredentials()).
-	if (saved !== machineName) deleteInstanceKeys(machineName);
-}
-
-function deleteInstanceKeys(machineName: string): void {
+	machineName = resolveMachineName(machineName);
 	const key = instanceKey(machineName);
-	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
+	// And entries saved under another spelling before #417 (see getInstanceCredentials()).
+	const aliases = new Set(aliasKeys(machineName));
+	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || aliases.has(name) || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
 }
 
 /** Remove every credential key that names the same orphan directory. */

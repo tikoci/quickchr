@@ -1327,8 +1327,8 @@ macOS/Windows cases. The cost is that Linux users lose names that differ only in
   given (it is new). Letting an exact spelling win is what keeps two legacy Linux names
   that differ only in case reachable, including by the `remove` that clears one of them.
 - `resolveMachineName()` (`state.ts`, from the directory listing) and `resolveSocketName()`
-  (`socket-registry.ts`, from the registry's `*.json` files, plus this process's Windows
-  own writes) feed it. Every public entry point resolves once at the top: `start`, `add`,
+  (`socket-registry.ts`, from the registry's `*.json` files, plus this process's recent
+  Windows writes to the same registry directory) feed it. Every public entry point resolves once at the top: `start`, `add`,
   `get`, `removeOrphan`, and each exported registry call. After that, the code sees only
   the on-disk spelling. Named-socket endpoint paths use the link's spelling, so machines
   on `socket::LAB` and `socket::lab` share one pair of ends.
@@ -1359,22 +1359,30 @@ More consequences of one link name (also found in review):
   differ only in case are one link unless the registry holds a file for each. A
   case-sensitive filesystem can keep `Sw.json` and `sw.json` from before #417; each is
   reached by its exact spelling, so a NIC on each is allowed and a restatement naming the
-  other one is a different transport.
+  other one is a different transport. That check reads the registry before the joins, so
+  `registerSocketMembers()` also checks the links the joins actually returned: if `sw` is
+  removed in between, the `sw` NIC joins `Sw`, and the start is refused.
 
 Registry members are machine names. An older start on macOS or Windows could record `lab`
 for the machine saved as `Lab`, so a member counts as this machine when it matches exactly,
 or when it differs only in case and is not a saved machine of its own (`memberMatcher()`).
 A join rewrites such a member to the saved spelling. On a case-sensitive filesystem that
-holds both `Lab` and `lab`, only an exact match counts. So does a machines directory that
-can't be listed: the case variant might be another legacy machine, and dropping its
-membership could remove an auto-created link it still uses. Removal still matches by
+holds both `Lab` and `lab`, only an exact match counts. A case variant counts only when it
+names exactly one saved machine: with `Lab` and `lab` both saved, a member `LAB` is neither
+one's. If the machines directory can't be listed, only an exact match counts. A variant
+might be another legacy machine's, and dropping its membership could remove an
+auto-created link that machine still uses. Removal still matches by
 directory identity (`sameMachineDir()`, #351).
 
-Instance credentials are keyed by the resolved spelling. Before #417 the exported helpers
-keyed by whatever spelling the caller passed, so `getInstanceCredentials()` falls back to the
-given spelling when the resolved key is missing, and moves that entry to the resolved key.
-The given spelling can't be another machine's: it would have resolved to itself.
-`deleteInstanceCredentials()` deletes both. If the machines directory can't be listed
+Instance credentials are keyed by the resolved spelling. Before #417, the exported helpers
+keyed by whatever spelling the caller passed. When the resolved key is missing,
+`getInstanceCredentials()` falls back to keys saved under another spelling (`aliasKeys()`).
+Those keys are scoped to this data directory, and old unscoped keys are used only in the
+default tree. Every alias must name this machine alone. The fallback is read-only: copying
+the entry to the resolved key could overwrite a newer password saved concurrently. The
+next save writes the resolved key, and that key wins from then on. If alias keys hold
+different credentials, nothing is returned. `deleteInstanceCredentials()` deletes the
+aliases too. If the machines directory can't be listed
 (search permission only), `resolveMachineName()` returns the name as given, as the lookup did
 before.
 

@@ -129,8 +129,10 @@ export function _setMcastHostPlatform(platform: NodeJS.Platform | undefined): vo
 // object + `in`-operator approach silently failed on windows-latest under Bun (CI #1).
 const _cache: Map<string, SocketEntry> = new Map();
 
-/** When this process last wrote each entry, for {@link recentOwnWrite}. */
-const _writtenAt: Map<string, number> = new Map();
+/** When this process last wrote each entry, and into which registry directory, for
+ *  {@link recentOwnWrite}. A library caller can switch `QUICKCHR_DATA_DIR` between calls,
+ *  and a write to one tree must not show up in another's lookups. */
+const _writtenAt: Map<string, { at: number; dir: string }> = new Map();
 
 /** How long after this process writes an entry its own copy outranks the disk.
  *
@@ -146,8 +148,9 @@ const OWN_WRITE_GRACE_MS = process.platform === "win32" ? 1_000 : 0;
 
 /** This process's own copy of an entry it wrote moments ago, else `undefined`. */
 function recentOwnWrite(name: string): SocketEntry | undefined {
-	const at = _writtenAt.get(name);
-	if (at === undefined || OWN_WRITE_GRACE_MS === 0 || Date.now() - at > OWN_WRITE_GRACE_MS) return undefined;
+	const written = _writtenAt.get(name);
+	if (written === undefined || OWN_WRITE_GRACE_MS === 0 || Date.now() - written.at > OWN_WRITE_GRACE_MS) return undefined;
+	if (written.dir !== registryDirPath()) return undefined;
 	return _cache.get(name);
 }
 
@@ -226,7 +229,7 @@ function saveEntry(entry: SocketEntry): void {
 	writeFileSync(tmp, JSON.stringify(entry, null, "\t") + "\n");
 	renameSync(tmp, target);
 	_cache.set(entry.name, entry);
-	_writtenAt.set(entry.name, Date.now());
+	_writtenAt.set(entry.name, { at: Date.now(), dir: registryDirPath() });
 }
 
 /** How long to wait for another process to finish its read-modify-write. The critical
@@ -1044,8 +1047,8 @@ export function getSocketSlot(entry: SocketEntry, machineName: string): number |
  *  macOS or Windows could record `lab` for the machine saved as `Lab`; that member is
  *  still this machine's, or a restart would be refused its own end, or take a second one.
  *  On a case-sensitive filesystem that holds both `Lab` and `lab`, each is its own
- *  machine and only an exact match counts. So does a machines directory that can't be
- *  listed. */
+ *  machine and only an exact match counts. So does a variant more than one saved machine
+ *  answers to, and any variant when the machines directory can't be listed. */
 function memberMatcher(machineName: string): (member: string | null) => boolean {
 	let onDisk: string[] | undefined;
 	return (member) => {
@@ -1057,7 +1060,10 @@ function memberMatcher(machineName: string): (member: string | null) => boolean 
 			// spelling, so this machine never drops or takes that one's membership.
 			try { onDisk = listMachineNames(); } catch { return false; }
 		}
-		return !onDisk.includes(member);
+		// Only a variant that this machine alone answers to: with `Lab` and `lab` both
+		// saved, a member `LAB` could be either one's, so neither takes it.
+		const folded = member.toLowerCase();
+		return !onDisk.includes(member) && onDisk.filter((n) => n.toLowerCase() === folded).length === 1;
 	};
 }
 

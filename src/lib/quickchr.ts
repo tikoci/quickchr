@@ -96,6 +96,7 @@ import { qgaExec } from "./qga.ts";
 import { consoleExec, CONSOLE_LOGIN_COST_MS } from "./console.ts";
 import { restRequest, restGet, restPost } from "./rest.ts";
 import { getNamedSocket, resolveSocketName, sameSocketLink, joinNamedSocket, removeSocketMember, releaseSocketMemberships, getSocketSlot, staleMemberMessage, findSocketMemberIssues, findSocketRegistryProblems, isDeadMember, socketNameCaseCollisions } from "./socket-registry.ts";
+import type { SocketEntry } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
@@ -376,13 +377,17 @@ function assertNoLinkTwice(state: MachineState): void {
 		if (first === undefined) continue;
 		const link = resolveSocketName(name);
 		if (getNamedSocket(link)?.mode === "mcast") continue;
-		throw new QuickCHRError(
-			"INVALID_NETWORK",
-			`Machine "${state.name}" has two NICs on named socket "${link}" (socket::${first} and socket::${name}). ` +
-			"Socket names are case-insensitive, and a machine holds one end of a pair link, so both NICs would bind the same endpoint.",
-			`Give the machine one NIC on socket::${link}: recreate it, or remove the other NIC from its networks.`,
-		);
+		throw linkTwiceError(state, link, first, name);
 	}
+}
+
+function linkTwiceError(state: MachineState, link: string, first: string, second: string): QuickCHRError {
+	return new QuickCHRError(
+		"INVALID_NETWORK",
+		`Machine "${state.name}" has two NICs on named socket "${link}" (socket::${first} and socket::${second}). ` +
+		"Socket names are case-insensitive, and a machine holds one end of a pair link, so both NICs would bind the same endpoint.",
+		`Give the machine one NIC on socket::${link}: recreate it, or remove the other NIC from its networks.`,
+	);
 }
 
 /** Refuse a start that a named socket has no room for, before any I/O.
@@ -647,12 +652,17 @@ class SpawnedQemuStillRunning extends QuickCHRError {
  *  as it goes, so a caller rolling back a failed start releases only those. */
 function registerSocketMembers(state: MachineState, logger: ProgressLogger, joined: string[] = []): void {
 	assertNoLinkTwice(state);
+	// The check above reads the registry before any join. A legacy link removed meanwhile
+	// (`sw` beside `Sw`) makes a later spelling join the other one, so check the links
+	// the joins actually returned as well.
+	const joinedAs = new Map<string, string>();
 	for (const name of getSocketNamedNetworks(state)) {
+		let entry: SocketEntry;
 		try {
 			// Create-if-missing and join under one registry lock: two concurrent starts
 			// both pass a test-then-create, and both then claim the same endpoint slot.
 			// A full link first drops holders whose machine no longer exists (#352).
-			joinNamedSocket(name, state.name, {
+			entry = joinNamedSocket(name, state.name, {
 				autoCreated: true,
 				onPrune: (member) => logger.warn(staleMemberMessage(member)),
 			});
@@ -666,7 +676,11 @@ function registerSocketMembers(state: MachineState, logger: ProgressLogger, join
 			// happen, and the rollback must not act on a record quickchr refused (#352).
 			if (e instanceof QuickCHRError && (e.code === "NETWORK_UNAVAILABLE" || e.code === "STATE_ERROR")) throw e;
 			console.warn(`Warning: failed to register socket member "${state.name}" on "${name}": ${e instanceof Error ? e.message : String(e)}`);
+			continue;
 		}
+		const first = joinedAs.get(entry.name);
+		if (first !== undefined && entry.mode !== "mcast") throw linkTwiceError(state, entry.name, first, name);
+		joinedAs.set(entry.name, name);
 	}
 }
 

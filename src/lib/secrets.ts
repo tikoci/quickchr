@@ -133,6 +133,11 @@ export function secretGetSync(service: string, name: string): string | null {
 	return readConfigStore(service)[name] ?? null;
 }
 
+/** The names of every secret in the config file (no OS keychain). */
+export function secretNamesSync(service: string): string[] {
+	return Object.keys(readConfigStore(service));
+}
+
 /** Store a secret in the config file only (no OS keychain). */
 export function secretSetSync(service: string, name: string, value: string): void {
 	mutateConfigStore(service, (store) => {
