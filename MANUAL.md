@@ -552,11 +552,21 @@ repeat the original command rather than to run a bare `start`.
 
 ### Inspection
 
-#### `list [name]` (alias `ls`, `status`)
+#### `list [name] [--json] [--stats]` (alias `ls`, `status`)
 
 Without a name: tabular summary of every machine. With a name: detailed
 view including credentials and connection tips. `--json` for
-machine-readable output. A machine held by `start --frozen` shows
+machine-readable output.
+
+`--stats` adds the host CPU% and resident memory (RSS) of each running QEMU, as `CPU` and
+`RSS` columns in the table, a `Host use:` line in the detail view, and a `stats` key in
+`--json` (`{ "cpuPercent", "rssBytes" }`, or `null` for a machine that is not running).
+It costs one `ps` call for all rows (PowerShell's `Get-Process` on Windows), and only
+when the flag is given. CPU% is of one core, so a busy multi-vCPU machine can pass 100.
+It is the lifetime average on Linux and Windows, and `ps`'s recent average on macOS.
+
+Tables throughout the CLI are aligned columns with upper-case headers and no border
+characters, so they copy, `grep` and `awk` cleanly and fit a narrow terminal. A machine held by `start --frozen` shows
 `(frozen)` in the table and a `Frozen:` line with its gdb socket path in
 the detail view; single-machine `--json` carries `frozen` (and the recorded
 `qemuArgs`) alongside the other fields.
@@ -609,10 +619,17 @@ can connect without reading quickchr's secret store. Treat `quickchr env` and
 `quickchr inspect` output like password material: avoid commits, public issue
 comments, and unredacted CI logs.
 
-#### `disk [name]`
+#### `disk [name] [--json]`
 
 Shows stored disk layout. With `qemu-img` installed, also reports
 virtual + actual sizes for each disk.
+
+`--json` (with a name) prints one object:
+`{ "name", "qemuImg", "disks": [{ "id", "format", "path", "exists", "virtualSize", "actualSize" }] }`.
+`id` is `boot`, then `disk1`, `disk2`… for `--add-disk` disks. Sizes are bytes, or `null`
+without `qemu-img` or before the disk file exists (extra disks are created at first
+start). Without a name, `--json` prints the machine list as
+`[{ "name", "status", "version", "arch" }]`, the same rows the text form offers to pick from.
 
 #### `logs <name> [--follow] [-n N]`
 
@@ -627,6 +644,17 @@ named L2 sockets and the transport each one uses; `networks sockets create <name
 registers a new link, taking `--mode` to pick that transport (the default needs no
 port at all). The library form is `createNamedSocket()` / `removeNamedSocket()` from the
 package root — see §7 "Named L2 sockets".
+
+`--json` works on `networks`, `networks interfaces` and all three `networks sockets` forms,
+and prints one document on stdout, with the same exit code as the text form:
+
+| Command | `--json` output |
+|---|---|
+| `networks` | `{ platform, socketVmnet, interfaces, specifiers, sockets }`. `socketVmnet` is `null` off macOS or when it is not installed. `specifiers` lists each form with `available`; on macOS each managed `bridged:<iface>` socket is its own entry, and the generic `bridged:<iface>` is available only as root (native vmnet) |
+| `networks interfaces` | array of `{ device, name, mac?, alias?, active? }` |
+| `networks sockets` | array of registry entries, each with `transport`. An entry that cannot be used is `{ name, status: "unreadable", path, problem, fix }`, as in `list --json` |
+| `networks sockets create <n>` | the new entry, with `transport` (the macOS mcast warning goes to stderr) |
+| `networks sockets remove <n>` | `{ name, removed: true }`; exit 1 and empty stdout when not found |
 
 **Managed host networks (macOS).** `shared` and `bridged:<iface>` need a root network
 service. quickchr installs one per network, and only that step needs sudo:
@@ -779,7 +807,8 @@ Internal qcow2 snapshots of the boot disk **and every `--add-disk` disk**
 (see §13). `save`, `load` and `delete` require the machine running (they go
 through the QEMU monitor's `savevm`/`loadvm`/`delvm`). `list` works in either
 state (uses `qemu-img info` on `boot.qcow2` when stopped). Requires
-`bootDiskFormat: qcow2`.
+`bootDiskFormat: qcow2`. With `--json`, `list` prints the snapshot array, `save` the new
+snapshot, and `load`/`delete` `{ machine, snapshot, action: "loaded" | "deleted" }`.
 
 ### Meta
 
@@ -989,6 +1018,10 @@ quickchr settings get default-arch            # print one key's resolved value
 quickchr settings reset default-channel       # delete one managed line
 quickchr settings reset                       # clear all managed lines
 ```
+
+Every subcommand takes `--json`: `print` gives `{ file, settings }`, `get` one entry,
+`set` `{ key, previous, value }` (`previous` is `null` when the key was not in the file),
+and `reset` `{ cleared: [keys] }`.
 
 Credentials (`--add-user`, `MIKROTIK_WEB_ACCOUNT`/`MIKROTIK_WEB_PASSWORD`) are
 never stored here — `settings` only manages the 7 keys above, and does not

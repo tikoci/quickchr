@@ -61,6 +61,16 @@ and flag arity for free; it has to opt into the other two.
   `centrs --quickchr` because quickchr's `exec` is a raw `/rest/execute` pipe with no
   command validation.
 
+**`--json` and tables (#403, #405).** A read command's `--json` prints exactly one JSON
+document on stdout: no ANSI, no tips, no picker, with the exit code its text form has.
+Usage errors and warnings go to stderr. An entry that cannot be read is a row with
+`status: "unreadable"` (`list`, `networks sockets`), never dropped. Parse it with
+`flagBool(flags, "json")`, not `flags.json === true`, and find a subcommand as the first
+*positional*, not `argv[0]`, so `cmd --json` is not read as a subcommand named `--json`.
+Every table goes through `table()` in `src/cli/format.ts` (borderless, upper-case headers),
+and anything dimmed on stdout uses `format.ts`'s `dim()`, which respects `NO_COLOR` and
+pipes. A raw `\x1b[2m` is only for the interactive console.
+
 **Nothing quickchr creates may require `rm -rf` on the data dir to clear.** A failed
 `add` removes the directory it made; `remove` clears a directory with no readable
 `machine.json`; `doctor` names `quickchr remove <name>`. Resource names
