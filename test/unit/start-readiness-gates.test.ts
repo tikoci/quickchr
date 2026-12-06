@@ -344,6 +344,19 @@ describe("boot-timeout launch routing (#189)", () => {
 	}
 });
 
+describe("boot respawn over a QEMU that will not stop (#145)", () => {
+	test("skips the respawn and keeps the machine recorded as running", async () => {
+		const proc = Bun.spawn([process.execPath, join(import.meta.dir, "helpers/respawn-stop-failure-worker.ts")], {
+			env: { ...process.env },
+			stdout: "pipe", stderr: "pipe",
+		});
+		const [stdout, stderr, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+		// The retry's own warning is expected output; a failed expectation is not.
+		expect({ exit, failed: /error:|expect\(/.test(stdout + stderr) }).toEqual({ exit: 0, failed: false });
+		expect(stderr).toContain("respawning QEMU once");
+	});
+});
+
 describe("start() of an existing machine honors timeoutExtra (#291)", () => {
 	for (const kind of ["added", "pending", "booted"]) {
 		test(kind, async () => {

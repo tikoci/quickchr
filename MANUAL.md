@@ -1454,10 +1454,11 @@ afterAll(async () => { await chr?.remove(); });
   lock (up to 60 s); the boot itself, `defaultBootTimeout(arch, withPackages, accel)`
   plus `timeoutExtra`; on KVM or HVF, a second boot of the same length, because a boot
   that misses REST is respawned once; and, after a timeout, the failure report (up to
-  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL, and up to 5 s more for QEMU to exit). The `"tcg"`
-  budget is at least two KVM or HVF boots, so the timeout above covers every
-  accelerator: `timeoutExtra` counted twice for the respawn, and 300 s for the lock,
-  the report and the stop.
+  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL, and up to 5 s
+  more for QEMU to exit). On KVM or HVF the respawn first stops the wedged QEMU the
+  same way. The `"tcg"` budget is at least two KVM or HVF boots, so the timeout above
+  covers every accelerator: `timeoutExtra` counted twice for the respawn, and 300 s for
+  the lock, the report and both stops.
   `remove()` waits up to the boot budget for an operation already in progress, then
   stops QEMU.
 - **Pass `arch`, or ask `hostChrArch()`,** when your timeouts depend on it. The default

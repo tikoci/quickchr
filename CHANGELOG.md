@@ -100,12 +100,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   After a SIGKILL they used to carry on straight away, so they could delete or reset a
   disk, or relaunch on it, while QEMU still held it; on Windows the process keeps its
   file handles until it is fully gone. A QEMU still running 5 s after the SIGKILL is now
-  a `PROCESS_FAILED` error, and the machine is not marked stopped. (#145)
-- **Device-mode changes on slow TCG guests are no longer lost to an early power cut.**
-  quickchr waited 2 s for RouterOS to start blocking on the update request, then killed
-  QEMU at once. On a slow guest that was before RouterOS had committed the change. It
-  now waits a further settle period before the kill, and under TCG both waits are 4 s.
-  (#421)
+  a `PROCESS_FAILED` error, and the machine is not marked stopped; `stop --all` reports
+  it and goes on to the other machines. The boot retry no longer respawns over a QEMU
+  that would not stop, and a start whose first save failed keeps the directory of a
+  QEMU it could not stop. On Linux, a QEMU left as a zombie (exited, not yet reaped by its parent) counts as exited.
+  (#145)
+- **Device-mode waits longer before the power cut, so a slow TCG guest is less likely
+  to lose the change.** quickchr took a request still open after 2 s as RouterOS waiting
+  for the power-cycle and killed QEMU. On a slow guest that could be before RouterOS had
+  committed the change. It now watches the request for 4 s, or 8 s when the VM runs under
+  TCG, and handles any answer inside that window. The result is still checked after the
+  reboot. (#421)
 - **`snapshot load` no longer reports success when QEMU rejected the snapshot.** The
   check read only the first line of QEMU's reply, and `loadvm` can put the reason
   first and `Error:` on the next line (for example `Unknown ramblock` when the NIC

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
 	describeDeviceModeChange,
-	deviceModeTimings,
+	deviceModeConfirmWindowMs,
 	FACTORY_AUTH_HEADER,
 	formatDeviceModeFlags,
 	formatDeviceModeSelection,
@@ -446,14 +446,12 @@ describe("device-mode auth is the caller's, not a hard-coded admin (#176)", () =
 	});
 });
 
-describe("deviceModeTimings (#421)", () => {
-	test("hardware acceleration keeps the 2 s pending race and adds a 2 s settle", () => {
-		for (const accel of ["kvm", "hvf", "whpx"]) {
-			expect(deviceModeTimings(accel)).toEqual({ pendingMs: 2000, settleMs: 2000 });
-		}
+describe("deviceModeConfirmWindowMs (#421)", () => {
+	test("hardware acceleration watches the update request for 4 s before the power cut", () => {
+		for (const accel of ["kvm", "hvf", "whpx"]) expect(deviceModeConfirmWindowMs(accel)).toBe(4000);
 	});
 
-	test("TCG doubles both, so a slow guest has committed the change before the power cut", () => {
-		expect(deviceModeTimings("tcg")).toEqual({ pendingMs: 4000, settleMs: 4000 });
+	test("TCG watches it for 8 s, so a slow guest has committed the change first", () => {
+		expect(deviceModeConfirmWindowMs("tcg")).toBe(8000);
 	});
 });

@@ -104,7 +104,9 @@ describe("CLI `quickchr settings`", () => {
 
 		const afterReset = await runQuickchr(["settings", "get", "default-channel"]);
 		expect(afterReset.stdout.trim()).toBe("stable");
-	});
+		// Room for every call's own limit, so a hang reports through the diagnostic above
+		// rather than Bun's test limit killing the call first.
+	}, 4 * CALL_TIMEOUT_MS + 2_000);
 
 	test("an invalid set value fails with a clear error and non-zero exit", async () => {
 		const { stderr, exitCode } = await runQuickchr(["settings", "set", "default-arch", "bogus"]);

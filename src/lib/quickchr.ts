@@ -100,7 +100,7 @@ import type { SocketEntry } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
-	deviceModeTimings,
+	deviceModeConfirmWindowMs,
 	FACTORY_AUTH_HEADER,
 	formatDeviceModeFlags,
 	formatDeviceModeSelection,
@@ -639,11 +639,17 @@ function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[
  *  stopped, release its socket slots, or delete its directory. */
 class SpawnedQemuStillRunning extends QuickCHRError {
 	readonly pid: number;
-	constructor(pid: number, failure: QuickCHRError, name: string) {
+	/** `recorded`: false when the machine's state could not be saved with this pid, so
+	 *  only the error names the process. */
+	constructor(pid: number, failure: QuickCHRError, name: string, recorded = true) {
 		super(
 			failure.code,
-			`${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`,
-			`Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim(),
+			recorded
+				? `${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`
+				: `${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}"'s state could not be saved with that pid.`,
+			recorded
+				? `Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim()
+				: `End process ${pid}, then start the machine again. ${failure.installHint ?? ""}`.trim(),
 		);
 		this.pid = pid;
 	}
@@ -2828,7 +2834,14 @@ export async function saveSpawnedState(state: MachineState, pid: number): Promis
 	try {
 		saveMachine(state);
 	} catch (err) {
-		try { await stopQemu(pid); } catch { /* best effort */ }
+		try {
+			await stopQemu(pid);
+		} catch {
+			// Still running and untracked: say so, so the caller keeps its claims and does
+			// not clean the directory up as an orphan under a live QEMU (#145).
+			const failure = err instanceof QuickCHRError ? err : new QuickCHRError("STATE_ERROR", String(err));
+			throw new SpawnedQemuStillRunning(pid, failure, state.name, false);
+		}
 		throw err;
 	}
 }
@@ -3033,9 +3046,11 @@ async function applyDeviceMode(
 	authHeader: string,
 ): Promise<void> {
 	const httpPort = toChrPorts(machineState.ports).http;
-	const accel = await detectAccel(machineState.arch);
+	// The power-cycled QEMU launches with the launch config's accelerator; the window
+	// before the cut belongs to the VM running now, which may differ (#421 review).
+	const accel = launchConfig.accel ?? await detectAccel(machineState.arch);
 	const bootTimeout = defaultBootTimeout(machineState.arch, undefined, accel);
-	const timings = deviceModeTimings(accel);
+	const confirmWindowMs = deviceModeConfirmWindowMs(machineState.lastAccel ?? accel);
 	await waitForDeviceModeApi(httpPort, 60_000, authHeader);
 	log.status(`Applying device-mode (${formatDeviceModeSelection(resolvedDeviceMode)})...`);
 
@@ -3065,15 +3080,15 @@ async function applyDeviceMode(
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const request = startDeviceModeUpdate(httpPort, resolvedDeviceMode, authHeader);
 		// RouterOS blocks this connection while waiting for hard power-cycle confirmation.
-		// We race against `pendingMs`: if still pending then, RouterOS has entered the
-		// blocking state and we can confirm by killing QEMU. If it resolves sooner
-		// ("returned early"), RouterOS hasn't committed the pending change yet — check
-		// state and retry.
+		// We race it against `confirmWindowMs` (#421): if still pending then, RouterOS is
+		// taken to be waiting for the power-cycle and we confirm by killing QEMU. If it
+		// resolves sooner ("returned early"), RouterOS hasn't committed the pending
+		// change yet — check state and retry.
 		const outcome = await Promise.race([
 			request
 				.then((response) => ({ state: "resolved" as const, response }))
 				.catch((error: unknown) => ({ state: "rejected" as const, error })),
-			Bun.sleep(timings.pendingMs).then(() => ({ state: "pending" as const })),
+			Bun.sleep(confirmWindowMs).then(() => ({ state: "pending" as const })),
 		]);
 
 		if (outcome.state === "rejected") {
@@ -3149,8 +3164,6 @@ async function applyDeviceMode(
 	}
 
 	if (requiresPowerCycle) {
-		// Let a slow guest finish handling the request before the power is cut (#421).
-		await Bun.sleep(timings.settleMs);
 		const rebootMethod = await hardRebootMachine(machineState, launchConfig, log);
 		log.status(`  Device-mode power-cycled via ${rebootMethod === "monitor" ? "QEMU monitor quit" : "process terminate"}`);
 
@@ -4097,7 +4110,18 @@ export class QuickCHR {
 			logger.warn(
 				`CHR "${name}" did not reach REST within ${bootTimeout / 1000}s (accel=${accel}) — respawning QEMU once.`,
 			);
-			try { await stopQemu(pid); } catch { /* ignore */ }
+			try {
+				await stopQemu(pid);
+			} catch (stopErr) {
+				// The wedged QEMU did not exit, so it still holds the disk and the ports: no
+				// respawn over it. The machine stays recorded as running with its pid (#145).
+				const detail = stopErr instanceof Error ? stopErr.message : String(stopErr);
+				throw new SpawnedQemuStillRunning(
+					pid,
+					new QuickCHRError("BOOT_TIMEOUT", `CHR "${name}" did not reach REST within ${bootTimeout / 1000}s, and the respawn was skipped: ${detail}`),
+					name,
+				);
+			}
 			cleanupQemuSockets(machineDir);
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
@@ -4208,7 +4232,7 @@ export class QuickCHR {
 			// `dirCreatedHere` is the difference from add(): start() also starts machines
 			// that already exist, and a directory this call did not create is never ours
 			// to delete, whatever state it is in.
-			if (dirCreatedHere && isOrphanMachineDir(name)) {
+			if (dirCreatedHere && !(err instanceof SpawnedQemuStillRunning) && isOrphanMachineDir(name)) {
 				try { removeState(name); } catch { /* best effort */ }
 			}
 			throw err;

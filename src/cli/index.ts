@@ -1851,9 +1851,10 @@ async function cmdStop(argv: string[]) {
 			console.log("No running instances.");
 			return;
 		}
-		// One machine owned by another user (#259) must not stop the sweep: report it,
-		// stop the rest, and exit nonzero so nothing reads as all-stopped.
-		let denied = 0;
+		// One machine owned by another user (#259), or one whose QEMU survived SIGKILL
+		// (#145), must not stop the sweep: report it, stop the rest, and exit nonzero so
+		// nothing reads as all-stopped.
+		let failed = 0;
 		for (const m of machines) {
 			const instance = QuickCHR.get(m.name);
 			if (!instance) continue;
@@ -1861,12 +1862,12 @@ async function cmdStop(argv: string[]) {
 				await instance.stop();
 				console.log(`${statusIcon("stopped")} ${bold(m.name)} stopped`);
 			} catch (e) {
-				if (!(e instanceof QuickCHRError) || e.code !== "PERMISSION_DENIED") throw e;
-				denied++;
+				if (!(e instanceof QuickCHRError) || (e.code !== "PERMISSION_DENIED" && e.code !== "PROCESS_FAILED")) throw e;
+				failed++;
 				console.error(`${statusIcon("error")} ${bold(m.name)}: ${e.message}${e.installHint ? `\n  Hint: ${e.installHint}` : ""}`);
 			}
 		}
-		if (denied > 0) process.exit(1);
+		if (failed > 0) process.exit(1);
 		return;
 	}
 

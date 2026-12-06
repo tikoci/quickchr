@@ -586,4 +586,29 @@ describe("receive slots — final Codex review fixes (#303)", () => {
 		await expect(saveSpawnedState(state, child.pid)).rejects.toBeDefined();
 		expect(await Promise.race([child.exited.then(() => "exited"), Bun.sleep(6000).then(() => "running")])).toBe("exited");
 	}, 15_000);
+
+	test("a failed save whose QEMU cannot be stopped says the process is still running (#145)", async () => {
+		const { saveSpawnedState } = await import("../../src/lib/quickchr.ts");
+		const pid = 999_999_997;
+		const realKill = process.kill;
+		// The spawned QEMU is one this process cannot stop (stopQemu throws).
+		process.kill = ((target: number, signal?: string | number) => {
+			if (target === pid) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+			return realKill(target, signal);
+		}) as typeof process.kill;
+		const blocker = join(TEST_DIR, "not-a-dir-2");
+		mkdirSync(TEST_DIR, { recursive: true });
+		writeFileSync(blocker, "");
+		try {
+			const state = baseState("beta", { machineDir: join(blocker, "beta"), pid });
+			const err = await saveSpawnedState(state, pid).catch((e: unknown) => e);
+			// The start path keeps its claims and its directory for this error, rather than
+			// cleaning up an "orphan" under a live QEMU.
+			expect((err as Error).constructor.name).toBe("SpawnedQemuStillRunning");
+			expect((err as { pid?: number }).pid).toBe(pid);
+			expect((err as Error).message).toContain("could not be saved");
+		} finally {
+			process.kill = realKill;
+		}
+	});
 });
