@@ -463,6 +463,13 @@ export interface MachineConfig {
 	 *  #257): every disk, NIC and the QGA channel at a fixed slot. Absent on machines created
 	 *  before it, which keep QEMU's own placement for their lifetime. */
 	pciLayout?: number | undefined;
+	/** Whether the machine's `virtio-net-pci` NICs load QEMU's iPXE option ROM
+	 *  (`efi-virtio.rom`, #327). Machines created since #327 record `false`: no ROM, so no
+	 *  x86 SeaBIOS network boot and no `ipxe-qemu` package needed (arm64 network boot is
+	 *  EDK2's own, and depends on the CPU: DESIGN.md decision 14). Absent on machines created
+	 *  before it, which keep the ROM for their lifetime: a VM snapshot taken with the ROM
+	 *  does not load without it (`Unknown ramblock "…/virtio-net-pci.rom"`). */
+	nicOptionRom?: boolean | undefined;
 }
 
 /** One provisioning step, as recorded on {@link ProvisioningRecord.steps}. */

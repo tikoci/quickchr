@@ -82,7 +82,7 @@ import { bootDiskFormatOf, bootDiskPath, cleanDiskFiles, ensureConfiguredDisks, 
 import { formatLinkChanges, normalizeLinkChanges, resolveLinkTargets, setLinkCommand, setLinkFailure, type LinkChange, type LinkTarget } from "./link.ts";
 import { CHARDEV_LIST_COMMAND, FAULT_SNAPSHOT_COMMAND, faultIds, faultInPlace, formatFaultChanges, normalizeFaultChanges, parseChardevList, parseFilters, planFaultSteps, resolveFaultTargets, sinkState, type FaultChange, type FaultStep, type FaultTarget, type FilterInfo } from "./fault.ts";
 import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureFiles, formatCaptureChanges, normalizeCaptureChanges, removeIfEmpty, reserveCaptureFiles, resolveCaptureTargets, type CaptureChange, type CaptureTarget } from "./capture.ts";
-import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS } from "./channels.ts";
+import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS, monitorReportedError } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
 import { ensureEmptySshConfig, provision } from "./provision.ts";
@@ -2297,7 +2297,7 @@ function createInstance(state: MachineState): ChrInstance {
 
 				const snapName = name ?? new Date().toISOString().replace(/:/g, "-").replace(/\..+$/, "Z");
 				const out = await monitorCommand(state.machineDir, `savevm ${snapName}`, MONITOR_SAVEVM_TIMEOUT_MS, state.portBase);
-				if (/^error[:\s]/i.test(out)) {
+				if (monitorReportedError(out)) {
 					throw new QuickCHRError("PROCESS_FAILED", `savevm failed: ${out.trim()}`);
 				}
 
@@ -2335,7 +2335,7 @@ function createInstance(state: MachineState): ChrInstance {
 				// A guest held before the load (pause(), --frozen) stays held if it fails.
 				const wasHeld = await guestRunState(state) === "held";
 				const out = await monitorCommand(state.machineDir, `loadvm ${name}`, MONITOR_LOADVM_TIMEOUT_MS, state.portBase);
-				if (/^error[:\s]/i.test(out)) {
+				if (monitorReportedError(out)) {
 					if (wasHeld) throw new QuickCHRError("PROCESS_FAILED", `loadvm failed: ${out.trim()}`);
 					// A failed loadvm leaves the VM in "paused (restore-vm)" — resume
 					// it so the guest isn't wedged (REST dead) on top of the error.
@@ -2362,7 +2362,7 @@ function createInstance(state: MachineState): ChrInstance {
 				}
 
 				const out = await monitorCommand(state.machineDir, `delvm ${name}`, MONITOR_DELVM_TIMEOUT_MS, state.portBase);
-				if (/^error[:\s]/i.test(out)) {
+				if (monitorReportedError(out)) {
 					throw new QuickCHRError("PROCESS_FAILED", `delvm failed: ${out.trim()}`);
 				}
 			},
@@ -2766,6 +2766,7 @@ async function buildLaunchConfigFromState(state: MachineState): Promise<QemuLaun
 		portBase: state.portBase,
 		qemuArgs: state.qemuArgs,
 		pciLayout: state.pciLayout,
+		nicOptionRom: state.nicOptionRom,
 	};
 }
 
@@ -3607,6 +3608,7 @@ export class QuickCHR {
 				bootDiskFormat: diskArtifacts.bootDisk.format,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 				pciLayout: PCI_LAYOUT_VERSION,
+				nicOptionRom: false,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3907,6 +3909,7 @@ export class QuickCHR {
 				bootDiskFormat: diskOpts.bootDiskFormat,
 				qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 				pciLayout: PCI_LAYOUT_VERSION,
+				nicOptionRom: false,
 				createdAt: new Date().toISOString(),
 				status: "stopped",
 				machineDir,
@@ -3997,6 +4000,7 @@ export class QuickCHR {
 			bootDiskFormat: bootDisk.format,
 			qemuArgs: opts.qemuArgs?.length ? [...opts.qemuArgs] : undefined,
 			pciLayout: PCI_LAYOUT_VERSION,
+			nicOptionRom: false,
 			createdAt: new Date().toISOString(),
 			status: "running",
 			machineDir,
@@ -4032,6 +4036,7 @@ export class QuickCHR {
 			qemuArgs: state.qemuArgs,
 			frozen: opts.frozen,
 			pciLayout: state.pciLayout,
+			nicOptionRom: state.nicOptionRom,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);
@@ -4493,6 +4498,7 @@ export class QuickCHR {
 			qemuArgs: effectiveQemuArgs,
 			frozen: launch?.frozen,
 			pciLayout: state.pciLayout,
+			nicOptionRom: state.nicOptionRom,
 		};
 
 		await assertSocketVmnetReachable(launchConfig.networks);

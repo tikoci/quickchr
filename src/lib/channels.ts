@@ -70,6 +70,16 @@ export const MONITOR_SAVEVM_TIMEOUT_MS = 120_000;
 export const MONITOR_LOADVM_TIMEOUT_MS = 120_000;
 export const MONITOR_DELVM_TIMEOUT_MS = 60_000;
 
+/** Whether a cleaned `savevm`/`loadvm`/`delvm` response reports failure: an `Error:` at
+ *  the start of **any** line. QEMU can print a reason first and the `Error:` after it.
+ *  A `loadvm` of a snapshot taken with a NIC option ROM, into a VM without one (#327),
+ *  returns `Unknown ramblock "…/virtio-net-pci.rom", cannot accept migration` and then
+ *  `Error: error while loading state …` on the next line. A check anchored at the
+ *  start of the string reported that load as a success. */
+export function monitorReportedError(cleaned: string): boolean {
+	return /^error[:\s]/im.test(cleaned);
+}
+
 /** Strip ANSI escapes and the monitor's per-character command echo, leaving
  *  just the response body. The echo hid real errors from callers: QEMU renders
  *  the typed command as incremental `cmd\x1b[K\x1b[D…` fragments before the

@@ -554,15 +554,15 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # ipxe-qemu provides efi-virtio.rom (needed by virtio-net-pci); harmless on
-      # x86, mandatory on arm64. qemu-efi-aarch64 = UEFI firmware for virt machine.
+      # No ipxe-qemu: quickchr's NICs carry an empty romfile= (#327).
+      # qemu-efi-aarch64 = UEFI firmware for virt machine.
       - name: Install QEMU + tools (Linux x86)
         if: ${{ matrix.id == 'linux-x86' }}
         run: |
           set -eo pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-x86 qemu-utils ipxe-qemu sshpass
+            qemu-system-x86 qemu-utils sshpass
 
       - name: Install QEMU + tools (Linux arm64)
         if: ${{ matrix.id == 'linux-arm64' }}
@@ -570,7 +570,7 @@ jobs:
           set -eo pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-arm qemu-system-x86 qemu-utils qemu-efi-aarch64 ipxe-qemu sshpass
+            qemu-system-arm qemu-system-x86 qemu-utils qemu-efi-aarch64 sshpass
 
       - name: Install QEMU + tools (macOS)
         if: ${{ runner.os == 'macOS' }}
@@ -1484,7 +1484,7 @@ jobs:
           set -eo pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-x86 qemu-utils ipxe-qemu sshpass
+            qemu-system-x86 qemu-utils sshpass
 
       - name: Install QEMU + tools (Linux arm64)
         if: ${{ matrix.id == 'linux-arm64' }}
@@ -1492,7 +1492,7 @@ jobs:
           set -eo pipefail
           sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu sshpass
+            qemu-system-arm qemu-utils qemu-efi-aarch64 sshpass
 
       - name: Install QEMU + tools (macOS)
         if: ${{ runner.os == 'macOS' }}

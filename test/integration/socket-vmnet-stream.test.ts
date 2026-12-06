@@ -84,7 +84,7 @@ describe.skipIf(SKIP)("socket_vmnet NICs over -netdev stream (real QEMU)", () =>
 		if (!qemuBin) throw new Error(`no QEMU binary for ${hostArch}`);
 		const nicArgs = socketPaths.flatMap((path, i) => [
 			"-netdev", socketVmnetNetdev(`net${i + 1}`, path, qemuVersion),
-			"-device", `virtio-net-pci,netdev=net${i + 1}`,
+			"-device", `virtio-net-pci,netdev=net${i + 1},romfile=`,
 		]);
 		return Bun.spawn(
 			[

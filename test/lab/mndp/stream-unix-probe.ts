@@ -171,6 +171,7 @@ async function main() {
 		const qemuArgs = await buildQemuArgs({
 			arch: state.arch,
 			pciLayout: state.pciLayout,
+			nicOptionRom: state.nicOptionRom,
 			machineDir,
 			bootDisk: { path: join(machineDir, bootFmt === "qcow2" ? "boot.qcow2" : "disk.img"), format: bootFmt },
 			mem: state.mem,

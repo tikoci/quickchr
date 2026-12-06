@@ -54,6 +54,10 @@ export interface QemuLaunchConfig {
 	 *  created before fixed slots. Required, so every launch path has to pass the
 	 *  machine's value: one that left it out would silently boot the old layout. */
 	pciLayout: number | undefined;
+	/** The machine's `nicOptionRom` (#327). `false`: no NIC option ROM. `undefined`: a
+	 *  machine created before #327, which keeps QEMU's iPXE ROM so its VM snapshots still
+	 *  load. Required for the same reason as `pciLayout`. */
+	nicOptionRom: boolean | undefined;
 }
 
 /** Build the full QEMU command-line arguments array. */
@@ -133,6 +137,7 @@ export async function buildQemuArgs(config: QemuLaunchConfig): Promise<string[]>
 	}
 
 	// Networking
+	args.push(...nicOptionRomArgs(config.nicOptionRom));
 	buildNetworkArgs(args, ports, networks, layout !== undefined ? nicSlot : undefined);
 
 	// Display
@@ -201,6 +206,26 @@ export function diskDeviceArgs(disk: { path: string; format: string }, index: nu
 		"-drive", `file=${disk.path},format=${disk.format},if=none,id=${id}`,
 		"-device", `virtio-blk-pci,drive=${id},addr=${pciAddr(slot)}`,
 	];
+}
+
+/** Argv that keeps QEMU's iPXE option ROM off every `virtio-net-pci` (#327).
+ *
+ *  By default each `virtio-net-pci` loads `efi-virtio.rom` from the `ipxe-qemu` package
+ *  (QEMU exits with `failed to find romfile "efi-virtio.rom"` without it), and that ROM
+ *  is what gives x86 SeaBIOS a network boot entry. CHR boots from disk, so the ROM only
+ *  matters when the disk fails, and then it costs time. An empty `romfile` drops the
+ *  lookup and the ROM BAR.
+ *
+ *  A `-global`, not a per-device `romfile=`, for two reasons: it also covers a NIC a
+ *  `--qemu-arg` adds as `virtio-net-pci` or `-nic …,model=virtio` (not the
+ *  `virtio-net-pci-transitional`/`-non-transitional` variants, which are separate types
+ *  and still load `efi-virtio.rom`; QEMU 8.2.2 and 11.1.2), and a later `-global virtio-net-pci.romfile=efi-virtio.rom` in
+ *  `--qemu-arg` (always last) wins, so a lab that wants firmware network boot back needs
+ *  no flag. On arm64 the ROM is dead weight either way: EDK2 uses its own VirtioNetDxe, and
+ *  its network stack does not load at all under TCG's `cortex-a710`, which has no RNG
+ *  (#329, `test/lab/pxe-netinstall/REPORT.md`). */
+export function nicOptionRomArgs(nicOptionRom: boolean | undefined): string[] {
+	return nicOptionRom === false ? ["-global", "virtio-net-pci.romfile="] : [];
 }
 
 /** Build networking arguments from a `NetworkConfig` array.

@@ -53,6 +53,7 @@ function config(overrides: Partial<QemuLaunchConfig> = {}): QemuLaunchConfig {
 		background: true,
 		accel: "tcg",
 		pciLayout: PCI_LAYOUT_VERSION,
+		nicOptionRom: false,
 		...overrides,
 	};
 }

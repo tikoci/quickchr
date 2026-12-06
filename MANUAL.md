@@ -327,7 +327,12 @@ stopped.
 Ordering is load-bearing — passthrough goes last, so a conflicting option
 resolves last-wins (a duplicate `-M pc,...` merges over quickchr's `-M pc`;
 measured on QEMU 11.1.2). A bad element surfaces as `SPAWN_FAILED` with the
-QEMU log tail. Lab escape hatch for QEMU surface quickchr does not model —
+QEMU log tail. A `-global` you pass overrides quickchr's own: a new machine's
+NICs have no iPXE option ROM (#327), and
+`--qemu-arg=-global --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom` restores
+it (needs `ipxe-qemu` on Debian/Ubuntu). A snapshot taken with the ROM restored loads
+only while the override is in place; without it `snapshot load` fails with
+`Unknown ramblock "…virtio-net-pci.rom"`. Lab escape hatch for QEMU surface quickchr does not model —
 e.g. capturing the CHR PC speaker (x86 only) to a WAV file:
 
 ```sh
