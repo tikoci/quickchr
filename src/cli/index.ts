@@ -2811,14 +2811,14 @@ async function cmdDisk(argv: string[]) {
 	const asJson = flagBool(flags, "json");
 
 	if (!name) {
-		// The picker is a prompt for a human, not a result: under --json it is a usage
-		// error on stderr, so stdout never carries something that is not the document.
-		if (asJson) {
-			console.error("Usage: quickchr disk <name> [--json]");
-			process.exit(1);
-		}
 		const { QuickCHR } = await import("../lib/quickchr.ts");
 		const machines = QuickCHR.list();
+		// The picker's rows as the document, exit 0 like the text form; the tip that
+		// follows the text picker has no place in it.
+		if (asJson) {
+			console.log(JSON.stringify(machines.map((m) => ({ name: m.name, status: m.status, version: m.version, arch: m.arch })), null, 2));
+			return;
+		}
 		await printMachineListWithTip("disk", machines, undefined, false);
 		return;
 	}
@@ -3031,7 +3031,14 @@ async function showNetworkOverview(asJson = false) {
 		// something not set up (shared without its socket_vmnet daemon).
 		const specifiers: Array<{ specifier: string; available: boolean }> = [{ specifier: "user", available: true }];
 		if (platform.os === "darwin") {
-			specifiers.push({ specifier: "shared", available: sharedUp }, { specifier: "bridged:<iface>", available: true });
+			// A bridge is usable through a managed socket_vmnet socket that accepts (listed
+			// per interface), or natively as root; without either, `bridged:<iface>` is
+			// refused at start, so it is not reported available.
+			specifiers.push({ specifier: "shared", available: sharedUp });
+			for (const p of probed.filter((p) => p.specifier.startsWith("bridged:"))) {
+				specifiers.push({ specifier: p.specifier, available: p.probe.state === "accepting" });
+			}
+			specifiers.push({ specifier: "bridged:<iface>", available: process.getuid?.() === 0 });
 		}
 		specifiers.push(
 			{ specifier: "socket::<name>", available: true },
@@ -4615,7 +4622,8 @@ Show disk details (format, virtual size, actual size) for an instance.
               Omit to list all instances.
   --json      One object: { name, qemuImg, disks: [{ id, format, path, exists,
               virtualSize, actualSize }] }. Sizes are bytes, or null without
-              qemu-img or before the disk exists. Requires <name>.
+              qemu-img or before the disk exists. Without <name>: the
+              machines as [{ name, status, version, arch }].
 
 Install qemu-img to include virtual/actual size details in the output.`);
 			break;

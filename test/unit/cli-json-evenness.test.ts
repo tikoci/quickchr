@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { table } from "../../src/cli/format.ts";
-import { parsePsStats, parseWindowsStats, processStats } from "../../src/lib/pid.ts";
+import { parsePsStats, parseWindowsStats, processStats, processStatsArgv } from "../../src/lib/pid.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-cli-json-evenness");
@@ -35,6 +35,12 @@ async function runQuickchr(args: string[], env: Record<string, string | undefine
 		proc.exited,
 	]);
 	return { stdout, stderr, exitCode };
+}
+
+/** Drop the color codes format.ts emits, so a table test means the same in a color
+ *  terminal (header bolded) as in a pipe. */
+function plain(text: string): string {
+	return text.replaceAll(`${ESC}[1m`, "").replaceAll(`${ESC}[2m`, "").replaceAll(`${ESC}[0m`, "");
 }
 
 /** One JSON document on stdout, and nothing else in it. */
@@ -75,10 +81,9 @@ afterAll(() => {
 
 describe("table() — borderless columns (#405)", () => {
 	test("no border characters, upper-case headers, two-space gaps, no trailing spaces", () => {
-		const out = table(["Name", "Mode", "Members"], [["lab", "dgram", "a, b"], ["longer-name", "mcast", ""]]);
+		const out = plain(table(["Name", "Mode", "Members"], [["lab", "dgram", "a, b"], ["longer-name", "mcast", ""]]));
 		expect(out).not.toMatch(/[│┼─|]/);
 		const lines = out.split("\n");
-		// NO_COLOR or a pipe: bold() is a no-op, so the header is plain text.
 		expect(lines[0]).toBe("NAME         MODE   MEMBERS");
 		expect(lines[1]).toBe("lab          dgram  a, b");
 		expect(lines[2]).toBe("longer-name  mcast");
@@ -87,12 +92,12 @@ describe("table() — borderless columns (#405)", () => {
 
 	test("an ANSI-colored cell does not widen its column", () => {
 		const out = table(["A", "B"], [["\x1b[2mx\x1b[0m", "1"], ["yy", "2"]]);
-		const rows = out.split("\n").slice(1).map((l) => l.replaceAll("\x1b[2m", "").replaceAll("\x1b[0m", ""));
+		const rows = plain(out).split("\n").slice(1);
 		expect(rows).toEqual(["x   1", "yy  2"]);
 	});
 
 	test("indent prefixes every line", () => {
-		const out = table(["Disk"], [["boot"]], { indent: "  " });
+		const out = plain(table(["Disk"], [["boot"]], { indent: "  " }));
 		expect(out.split("\n")).toEqual(["  DISK", "  boot"]);
 	});
 });
@@ -112,8 +117,18 @@ describe("processStats — host CPU and RSS (#405)", () => {
 		expect(m.get(77)).toEqual({ cpuPercent: 50, rssBytes: 1000 });
 	});
 
-	test("no pids, no spawn", async () => {
-		expect((await processStats([])).size).toBe(0);
+	test("no valid pid, no command to run", () => {
+		expect(processStatsArgv([])).toBeNull();
+		expect(processStatsArgv([0, -1, 1.5])).toBeNull();
+		expect(processStatsArgv([7, 7, 9], "linux")).toEqual(["ps", "-o", "pid=,%cpu=,rss=", "-p", "7,9"]);
+		expect(processStatsArgv([7], "win32")?.[0]).toBe("powershell.exe");
+	});
+
+	test.skipIf(process.platform === "win32")("a stalled tool is killed at the timeout, not waited on", async () => {
+		const started = Date.now();
+		const m = await processStats([1], { argv: ["sleep", "30"], timeoutMs: 200 });
+		expect(m.size).toBe(0);
+		expect(Date.now() - started).toBeLessThan(5_000);
 	});
 
 	test.skipIf(process.platform === "win32")("reads this process", async () => {
@@ -171,12 +186,11 @@ describe("disk --json (#403)", () => {
 		expect(r.stdout).toBe("");
 	});
 
-	test("no name under --json is a usage error, not the picker", async () => {
+	test("no name under --json: the picker's rows as a document, exit 0 like the text form", async () => {
 		await stoppedMachine("lab1");
 		const r = await runQuickchr(["disk", "--json"]);
-		expect(r.exitCode).toBe(1);
-		expect(r.stdout).toBe("");
-		expect(r.stderr).toContain("Usage: quickchr disk <name>");
+		expect(r.exitCode).toBe(0);
+		expect(parseDoc(r.stdout)).toEqual([{ name: "lab1", status: "stopped", version: "7.24.4", arch: "x86" }]);
 	});
 
 	test("the picker is plain text in a pipe even without NO_COLOR", async () => {

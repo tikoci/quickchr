@@ -61,21 +61,53 @@ export function parseWindowsStats(stdout: string): Map<number, ProcessStats> {
  *  PowerShell's `Get-Process` on Windows. A pid that is gone, or that the OS will not
  *  describe, is simply absent from the map; so is everything when the tool is missing.
  *  Never throws — this feeds an optional display column. */
-export async function processStats(pids: number[], platform: NodeJS.Platform = process.platform): Promise<Map<number, ProcessStats>> {
+/** The command {@link processStats} runs, or `null` when there is nothing to ask:
+ *  no valid pid means no spawn at all. */
+export function processStatsArgv(pids: number[], platform: NodeJS.Platform = process.platform): string[] | null {
 	const wanted = [...new Set(pids.filter((p) => Number.isInteger(p) && p > 0))];
-	if (wanted.length === 0) return new Map();
-	const argv = platform === "win32"
+	if (wanted.length === 0) return null;
+	return platform === "win32"
 		? [
 			"powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
 			`Get-Process -Id ${wanted.join(",")} -ErrorAction SilentlyContinue | ForEach-Object { try { "{0} {1} {2} {3}" -f $_.Id, $_.TotalProcessorTime.TotalSeconds, $_.WorkingSet64, ((Get-Date) - $_.StartTime).TotalSeconds } catch {} }`,
 		]
 		: ["ps", "-o", "pid=,%cpu=,rss=", "-p", wanted.join(",")];
+}
+
+/** How long {@link processStats} waits for `ps` / PowerShell before giving up. A cold
+ *  PowerShell start is the slow case (~1 s); a stall must not hang `list`. */
+export const PROCESS_STATS_TIMEOUT_MS = 5_000;
+
+/** CPU and memory for a set of pids, in one OS call: `ps` on Linux and macOS,
+ *  PowerShell's `Get-Process` on Windows. A pid that is gone, or that the OS will not
+ *  describe, is simply absent from the map; so is everything when the tool is missing,
+ *  fails, or does not answer within `timeoutMs` (it is killed, and the read abandoned).
+ *  Never throws — this feeds an optional display column. `argv` is for tests. */
+export async function processStats(
+	pids: number[],
+	opts: { platform?: NodeJS.Platform; timeoutMs?: number; argv?: string[] } = {},
+): Promise<Map<number, ProcessStats>> {
+	const platform = opts.platform ?? process.platform;
+	const argv = opts.argv ?? processStatsArgv(pids, platform);
+	if (!argv) return new Map();
+	let proc: ReturnType<typeof Bun.spawn> | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-		const stdout = await new Response(proc.stdout).text();
-		await proc.exited;
+		proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+		const read = new Response(proc.stdout as ReadableStream).text();
+		const timedOut = new Promise<null>((resolve) => {
+			timer = setTimeout(() => resolve(null), opts.timeoutMs ?? PROCESS_STATS_TIMEOUT_MS);
+		});
+		const stdout = await Promise.race([read, timedOut]);
+		if (stdout === null) {
+			proc.kill();
+			return new Map();
+		}
 		return platform === "win32" ? parseWindowsStats(stdout) : parsePsStats(stdout);
 	} catch {
+		proc?.kill();
 		return new Map();
+	} finally {
+		clearTimeout(timer);
 	}
 }

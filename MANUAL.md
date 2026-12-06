@@ -628,7 +628,8 @@ virtual + actual sizes for each disk.
 `{ "name", "qemuImg", "disks": [{ "id", "format", "path", "exists", "virtualSize", "actualSize" }] }`.
 `id` is `boot`, then `disk1`, `disk2`… for `--add-disk` disks. Sizes are bytes, or `null`
 without `qemu-img` or before the disk file exists (extra disks are created at first
-start). Without a name, `--json` is a usage error (exit 1) rather than the machine picker.
+start). Without a name, `--json` prints the machine list as
+`[{ "name", "status", "version", "arch" }]`, the same rows the text form offers to pick from.
 
 #### `logs <name> [--follow] [-n N]`
 
@@ -649,7 +650,7 @@ and prints one document on stdout, with the same exit code as the text form:
 
 | Command | `--json` output |
 |---|---|
-| `networks` | `{ platform, socketVmnet, interfaces, specifiers, sockets }`. `socketVmnet` is `null` off macOS or when it is not installed. `specifiers` lists each form with `available` |
+| `networks` | `{ platform, socketVmnet, interfaces, specifiers, sockets }`. `socketVmnet` is `null` off macOS or when it is not installed. `specifiers` lists each form with `available`; on macOS each managed `bridged:<iface>` socket is its own entry, and the generic `bridged:<iface>` is available only as root (native vmnet) |
 | `networks interfaces` | array of `{ device, name, mac?, alias?, active? }` |
 | `networks sockets` | array of registry entries, each with `transport`. An entry that cannot be used is `{ name, status: "unreadable", path, problem, fix }`, as in `list --json` |
 | `networks sockets create <n>` | the new entry, with `transport` (the macOS mcast warning goes to stderr) |
