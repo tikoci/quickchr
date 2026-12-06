@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
 	describeDeviceModeChange,
+	deviceModeTimings,
 	FACTORY_AUTH_HEADER,
 	formatDeviceModeFlags,
 	formatDeviceModeSelection,
@@ -442,5 +443,17 @@ describe("device-mode auth is the caller's, not a hard-coded admin (#176)", () =
 		await startDeviceModeUpdate(port, resolveDeviceModeOptions({ mode: "rose" }), managed);
 
 		expect(authorization).toBe(managed);
+	});
+});
+
+describe("deviceModeTimings (#421)", () => {
+	test("hardware acceleration keeps the 2 s pending race and adds a 2 s settle", () => {
+		for (const accel of ["kvm", "hvf", "whpx"]) {
+			expect(deviceModeTimings(accel)).toEqual({ pendingMs: 2000, settleMs: 2000 });
+		}
+	});
+
+	test("TCG doubles both, so a slow guest has committed the change before the power cut", () => {
+		expect(deviceModeTimings("tcg")).toEqual({ pendingMs: 4000, settleMs: 4000 });
 	});
 });

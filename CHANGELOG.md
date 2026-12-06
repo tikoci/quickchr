@@ -96,6 +96,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- **`stop`, `remove`, `clean` and the device-mode power-cycle wait for QEMU to exit.**
+  After a SIGKILL they used to carry on straight away, so they could delete or reset a
+  disk, or relaunch on it, while QEMU still held it; on Windows the process keeps its
+  file handles until it is fully gone. A QEMU still running 5 s after the SIGKILL is now
+  a `PROCESS_FAILED` error, and the machine is not marked stopped. (#145)
+- **Device-mode changes on slow TCG guests are no longer lost to an early power cut.**
+  quickchr waited 2 s for RouterOS to start blocking on the update request, then killed
+  QEMU at once. On a slow guest that was before RouterOS had committed the change. It
+  now waits a further settle period before the kill, and under TCG both waits are 4 s.
+  (#421)
 - **`snapshot load` no longer reports success when QEMU rejected the snapshot.** The
   check read only the first line of QEMU's reply, and `loadvm` can put the reason
   first and `Error:` on the next line (for example `Unknown ramblock` when the NIC

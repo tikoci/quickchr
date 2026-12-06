@@ -6,8 +6,16 @@ const TEST_DIR = join(import.meta.dir, ".tmp-cli-settings-test");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const originalHome = process.env.HOME;
 
+/** A settings command takes ~40 ms. One `settings set`/`get`/`reset` round-trip once hung
+ *  until Bun's 5 s test limit killed it (exit 143, ci.yml run 47699820000, #424), which named
+ *  neither the call nor what it was doing. Each call gets its own limit, inside the test's,
+ *  and a call that hits it fails with its arguments, time and output. */
+const CALL_TIMEOUT_MS = 3_000;
+
 async function runQuickchr(args: string[]) {
+	const started = Date.now();
 	const proc = Bun.spawn(["bun", CLI, ...args], {
+		timeout: CALL_TIMEOUT_MS,
 		env: {
 			...process.env,
 			QUICKCHR_DATA_DIR: TEST_DIR,
@@ -23,6 +31,12 @@ async function runQuickchr(args: string[]) {
 		new Response(proc.stderr).text(),
 		proc.exited,
 	]);
+	if (proc.signalCode) {
+		throw new Error(
+			`quickchr ${args.join(" ")} was killed (${proc.signalCode}) after ${Date.now() - started} ms` +
+				`; stdout: ${stdout.trim() || "(empty)"}; stderr: ${stderr.trim() || "(empty)"}`,
+		);
+	}
 	return { stdout, stderr, exitCode };
 }
 

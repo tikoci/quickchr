@@ -420,3 +420,17 @@ export function mergeDeviceModeOptions(
 		disable: disable.size > 0 ? [...disable].sort() : undefined,
 	};
 }
+
+/**
+ * How long `applyDeviceMode()` waits around the blocking `/system/device-mode/update`
+ * (#421). `pendingMs`: a request still open after this long is taken as RouterOS waiting
+ * for the power-cycle. `settleMs`: once it is, a further wait before QEMU is killed, so a
+ * guest still handling the request has committed it. Both double under TCG: a slow
+ * Windows TCG guest (72 s first boot) lost the change when QEMU was killed ~4 s after the
+ * POST. RouterOS holds the request open ~5 min, so the extra wait costs seconds only.
+ * Neither retries the update: `attempt-count` survives reboots.
+ */
+export function deviceModeTimings(accel: string): { pendingMs: number; settleMs: number } {
+	const factor = accel === "tcg" ? 2 : 1;
+	return { pendingMs: 2000 * factor, settleMs: 2000 * factor };
+}

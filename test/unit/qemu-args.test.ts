@@ -14,6 +14,7 @@ import {
 	type QemuLaunchConfig,
 } from "../../src/lib/qemu.ts";
 import type { MachineState, PortMapping } from "../../src/lib/types.ts";
+import { QuickCHRError } from "../../src/lib/types.ts";
 import { requireQemu } from "../../src/lib/platform.ts";
 
 // These tests verify QEMU arg generation without spawning QEMU.
@@ -733,6 +734,50 @@ describe("stopQemu", () => {
 		// A PID this large is virtually guaranteed not to exist
 		const result = await stopQemu(999_999_999);
 		expect(result).toBe(false);
+	});
+
+	// #145: SIGKILL is asynchronous, so the stop is only done once the process is gone.
+	/** A process that ignores SIGTERM and stays listed for `checksAfterKill` liveness
+	 *  checks after a SIGKILL ("never": it survives the kill). */
+	function fakeProcess(checksAfterKill: number | "never") {
+		const signals: NodeJS.Signals[] = [];
+		let checksSinceKill = 0;
+		const io = {
+			kill: (_pid: number, signal: NodeJS.Signals) => { signals.push(signal); },
+			liveness: () => {
+				if (!signals.includes("SIGKILL")) return "alive" as const;
+				checksSinceKill++;
+				return checksAfterKill !== "never" && checksSinceKill > checksAfterKill ? "dead" as const : "alive" as const;
+			},
+		};
+		return { signals, io, checksSinceKill: () => checksSinceKill };
+	}
+
+	test("waits for the process to be gone after SIGKILL before reporting a stop", async () => {
+		const p = fakeProcess(2);
+		expect(await stopQemu(1234, { termWaitMs: 0, killWaitMs: 2000, io: p.io })).toBe(true);
+		expect(p.signals).toEqual(["SIGTERM", "SIGKILL"]);
+		// Two checks still saw it, the third saw it gone: the old code returned after none.
+		expect(p.checksSinceKill()).toBe(3);
+	});
+
+	test("a process still alive after the SIGKILL wait is PROCESS_FAILED, not a stop", async () => {
+		const p = fakeProcess("never");
+		const err = await stopQemu(1234, { termWaitMs: 0, killWaitMs: 150, io: p.io }).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(QuickCHRError);
+		expect((err as QuickCHRError).code).toBe("PROCESS_FAILED");
+		expect((err as Error).message).toContain("PID 1234");
+		expect(p.signals).toEqual(["SIGTERM", "SIGKILL"]);
+	});
+
+	test("a process that exits on SIGTERM is not sent SIGKILL", async () => {
+		const signals: string[] = [];
+		const io = {
+			kill: (_pid: number, signal: NodeJS.Signals) => { signals.push(signal); },
+			liveness: () => (signals.length > 0 ? "dead" as const : "alive" as const),
+		};
+		expect(await stopQemu(1234, { io })).toBe(true);
+		expect(signals).toEqual(["SIGTERM"]);
 	});
 });
 

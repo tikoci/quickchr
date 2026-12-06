@@ -100,6 +100,7 @@ import type { SocketEntry } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
+	deviceModeTimings,
 	FACTORY_AUTH_HEADER,
 	formatDeviceModeFlags,
 	formatDeviceModeSelection,
@@ -3034,6 +3035,7 @@ async function applyDeviceMode(
 	const httpPort = toChrPorts(machineState.ports).http;
 	const accel = await detectAccel(machineState.arch);
 	const bootTimeout = defaultBootTimeout(machineState.arch, undefined, accel);
+	const timings = deviceModeTimings(accel);
 	await waitForDeviceModeApi(httpPort, 60_000, authHeader);
 	log.status(`Applying device-mode (${formatDeviceModeSelection(resolvedDeviceMode)})...`);
 
@@ -3063,14 +3065,15 @@ async function applyDeviceMode(
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const request = startDeviceModeUpdate(httpPort, resolvedDeviceMode, authHeader);
 		// RouterOS blocks this connection while waiting for hard power-cycle confirmation.
-		// We race against 2s: if still pending at 2s, RouterOS has entered blocking state
-		// and we can confirm by killing QEMU. If it resolves in <2s ("returned early"),
-		// RouterOS hasn't committed the pending change yet — check state and retry.
+		// We race against `pendingMs`: if still pending then, RouterOS has entered the
+		// blocking state and we can confirm by killing QEMU. If it resolves sooner
+		// ("returned early"), RouterOS hasn't committed the pending change yet — check
+		// state and retry.
 		const outcome = await Promise.race([
 			request
 				.then((response) => ({ state: "resolved" as const, response }))
 				.catch((error: unknown) => ({ state: "rejected" as const, error })),
-			Bun.sleep(2000).then(() => ({ state: "pending" as const })),
+			Bun.sleep(timings.pendingMs).then(() => ({ state: "pending" as const })),
 		]);
 
 		if (outcome.state === "rejected") {
@@ -3146,6 +3149,8 @@ async function applyDeviceMode(
 	}
 
 	if (requiresPowerCycle) {
+		// Let a slow guest finish handling the request before the power is cut (#421).
+		await Bun.sleep(timings.settleMs);
 		const rebootMethod = await hardRebootMachine(machineState, launchConfig, log);
 		log.status(`  Device-mode power-cycled via ${rebootMethod === "monitor" ? "QEMU monitor quit" : "process terminate"}`);
 

@@ -460,7 +460,9 @@ quickchr set sw2 --link ether2=up
 #### `stop [name | --all]`
 
 Power cut: sends SIGTERM to QEMU, waits up to 5 seconds, then SIGKILL if
-needed. This does not request a guest shutdown; pending RouterOS changes
+needed, and returns once QEMU has exited. A QEMU still running 5 seconds
+after the SIGKILL fails the stop with `PROCESS_FAILED`, and the machine is
+not marked stopped. This does not request a guest shutdown; pending RouterOS changes
 may be lost. Updates `state.status = "stopped"` and unregisters socket-named
 networks. Listing-mode if no name and not `--all`.
 
@@ -1452,7 +1454,7 @@ afterAll(async () => { await chr?.remove(); });
   lock (up to 60 s); the boot itself, `defaultBootTimeout(arch, withPackages, accel)`
   plus `timeoutExtra`; on KVM or HVF, a second boot of the same length, because a boot
   that misses REST is respawned once; and, after a timeout, the failure report (up to
-  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL). The `"tcg"`
+  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL, and up to 5 s more for QEMU to exit). The `"tcg"`
   budget is at least two KVM or HVF boots, so the timeout above covers every
   accelerator: `timeoutExtra` counted twice for the respawn, and 300 s for the lock,
   the report and the stop.
