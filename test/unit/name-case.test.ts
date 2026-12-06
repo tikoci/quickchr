@@ -147,6 +147,20 @@ describe("machine names (#417)", () => {
 		expect(readdirSync(join(dataDir, "machines"))).toEqual(["Lab"]);
 	});
 
+	test("remove lab removes the saved Lab", async () => {
+		saved("Lab");
+		const instance = QuickCHR.get("lab");
+		expect(instance?.state.name).toBe("Lab");
+		await instance?.remove();
+		expect(readdirSync(join(dataDir, "machines"))).toEqual([]);
+	});
+
+	test("removing a leftover directory finds it in another case", () => {
+		mkdirSync(join(dataDir, "machines", "Lab"), { recursive: true });
+		expect(QuickCHR.removeOrphan("lab")).toBe(true);
+		expect(readdirSync(join(dataDir, "machines"))).toEqual([]);
+	});
+
 	test("the #416 report: Windows' mcast refusal for a new machine doesn't hit a saved one", async () => {
 		// `start --name lab --add-network socket:mcast:…` with a saved `Lab` (no mcast NIC)
 		// used to take the new-machine path and be refused with INVALID_NETWORK.
