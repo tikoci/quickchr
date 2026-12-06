@@ -14,7 +14,7 @@
  * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteSync, secretDeleteMatchingSync, secretNamesSync } from "./secrets.ts";
+import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
