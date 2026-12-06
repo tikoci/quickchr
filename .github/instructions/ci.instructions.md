@@ -1301,8 +1301,10 @@ Two consequences:
    Required Linux apt packages by platform:
    - **x86_64**: `qemu-system-x86 qemu-utils sshpass`
    - **aarch64**: `qemu-system-arm qemu-system-x86 qemu-utils qemu-efi-aarch64 sshpass`
-   - **`ipxe-qemu` is not needed** (#327). quickchr's NICs carry `romfile=` (empty), so
-     QEMU never looks up `efi-virtio.rom`. If a job shows
+   - **`ipxe-qemu` is not needed** (#327). On machines created since #327, quickchr emits
+     `-global virtio-net-pci.romfile=` (empty), so QEMU never looks up `efi-virtio.rom`
+     (unless a `--qemu-arg` restores the ROM, or adds a `virtio-net-pci-transitional` or
+     `-non-transitional` NIC, which the `-global` doesn't reach). If a job shows
      `-device virtio-net-pci,…: failed to find romfile "efi-virtio.rom"`, something added a
      NIC without it: a machine created before #327 (no `nicOptionRom` in machine.json), or
      raw QEMU in a test that left out `romfile=`. Ubuntu's `qemu-system-x86` still pulls
