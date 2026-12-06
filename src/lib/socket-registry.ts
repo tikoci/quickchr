@@ -154,6 +154,17 @@ function recentOwnWrite(name: string): SocketEntry | undefined {
 	return _cache.get(name);
 }
 
+/** Put a copy read from disk in the cache. A write marker from another registry
+ *  directory goes with the copy it vouched for, so {@link recentOwnWrite} never returns
+ *  this directory's entry as that one's (#417 review). A marker for this directory stays:
+ *  it is what keeps a stale Windows read from replacing a fresh own write. */
+function cacheRead(name: string, entry: SocketEntry | undefined): void {
+	const written = _writtenAt.get(name);
+	if (written !== undefined && written.dir !== registryDirPath()) _writtenAt.delete(name);
+	if (entry) _cache.set(name, entry);
+	else _cache.delete(name);
+}
+
 /** Reset in-memory socket cache. Exported for test cleanup only. */
 export function _resetSocketCache(): void {
 	_cache.clear();
@@ -375,19 +386,24 @@ export function resolveSocketName(name: string): string {
 }
 
 /** Whether two spellings name one link (#417). Spellings that differ only in case are one
- *  link, except when the registry holds a file for each: a case-sensitive filesystem can
- *  keep two legacy links `Sw` and `sw`, and each is reached only by its exact spelling.
- *  Read-only. A registry that can't be listed counts as holding neither. */
+ *  link while the registry holds at most one file spelled that way. A case-sensitive
+ *  filesystem can keep two legacy links, `Sw` and `sw`: then each is reached only by its
+ *  exact spelling, and any other spelling is ambiguous (`resolveSocketName()` refuses it),
+ *  so it is no match. A registry that exists but can't be listed can't tell, so only an
+ *  exact spelling matches. Read-only. */
 export function sameSocketLink(a: string, b: string): boolean {
 	if (a === b) return true;
-	if (a.toLowerCase() !== b.toLowerCase()) return false;
+	const folded = a.toLowerCase();
+	if (folded !== b.toLowerCase()) return false;
 	let files: string[];
 	try {
 		files = readdirSync(registryDirPath());
-	} catch {
-		return true;
+	} catch (e) {
+		// No registry yet holds no links, so nothing to tell apart.
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+		return false;
 	}
-	return !(files.includes(`${a}.json`) && files.includes(`${b}.json`));
+	return files.filter((f) => f.endsWith(".json") && f.slice(0, -".json".length).toLowerCase() === folded).length <= 1;
 }
 
 /** Registry files whose link names differ only in case, for `doctor` (#417). Only a
@@ -438,8 +454,7 @@ function readEntry(name: string, opts: { cache?: boolean } = {}): SocketEntry | 
 	// otherwise replace this process's fresh own write, and with it the port that write
 	// reserved (#418 review).
 	if (opts.cache === false) return read;
-	if (read) _cache.set(name, read);
-	else _cache.delete(name);
+	cacheRead(name, read);
 	return read;
 }
 
@@ -1267,7 +1282,7 @@ function readEntryStrict(name: string): SocketEntry | undefined {
 	if (entry === undefined) return undefined;
 	if (typeof entry === "string") throw bad(entry);
 	if (!recordNamesFile(name, entry.name)) throw bad(`names the link "${entry.name}", not "${name}"`);
-	_cache.set(name, entry);
+	cacheRead(name, entry);
 	return entry;
 }
 

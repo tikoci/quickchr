@@ -28,6 +28,7 @@ import {
 	resolveSocketName,
 } from "../../src/lib/socket-registry.ts";
 import * as registry from "../../src/lib/socket-registry.ts";
+import { secretNamesSync } from "../../src/lib/secrets.ts";
 import { resolveMachineName } from "../../src/lib/state.ts";
 import { PCI_LAYOUT_VERSION } from "../../src/lib/pci-layout.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
@@ -355,7 +356,25 @@ describe("review findings (#417)", () => {
 		// And a restatement naming the other one is a different transport, not the same NIC.
 		const savedNetworks = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
 		expect(caught(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNetworks as never, "m")).code).toBe("INVALID_NETWORK");
+		// So is a third spelling, which names neither: the resolver refuses it as ambiguous.
+		expect(caught(() => assertNicPropertiesUnchanged([{ type: "socket", name: "SW", speed: 1000 }] as never, savedNetworks as never, "m")).code).toBe("INVALID_NETWORK");
 	});
+
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"with the registry unlisted, only an exact spelling restates a NIC",
+		() => {
+			createNamedSocket("Sw", { mode: "listen-connect" });
+			const savedNetworks = [{ specifier: { type: "socket" as const, name: "Sw" }, id: "net0", speed: 1000 }];
+			const networks = join(dataDir, "networks");
+			chmodSync(networks, 0o300); // traversable, not listable
+			try {
+				expect(caught(() => assertNicPropertiesUnchanged([{ type: "socket", name: "sw", speed: 1000 }] as never, savedNetworks as never, "m")).code).toBe("INVALID_NETWORK");
+				expect(() => assertNicPropertiesUnchanged([{ type: "socket", name: "Sw", speed: 1000 }] as never, savedNetworks as never, "m")).not.toThrow();
+			} finally {
+				chmodSync(networks, 0o755);
+			}
+		},
+	);
 
 	test.skipIf(caseInsensitiveFs() || process.platform === "win32" || process.getuid?.() === 0)(
 		"with the machines directory unlisted, a case-variant member is left alone",
@@ -474,6 +493,29 @@ describe("review findings (#417)", () => {
 			saveInstanceCredentials("LAB", "admin", "two");
 			saved("Lab");
 			expect(getInstanceCredentials("Lab")).toBeNull();
+			// Nothing returned them, so no caller could restore them after a failed reset or
+			// removal: a delete leaves them as they were.
+			const before = secretNamesSync("com.quickchr.instance").sort();
+			deleteInstanceCredentials("Lab");
+			expect(secretNamesSync("com.quickchr.instance").sort()).toEqual(before);
+		} finally {
+			if (home === undefined) delete process.env.HOME;
+			else process.env.HOME = home;
+		}
+	});
+
+	test("a failed removal puts an old-spelling login back, as the saved spelling", () => {
+		const home = process.env.HOME;
+		process.env.HOME = join(dataDir, "home");
+		try {
+			saveInstanceCredentials("lab", "admin", "secret");
+			saved("Lab");
+			// What removeUnderLock() and resetGuestToFactory() do around the step that fails.
+			const credentials = getInstanceCredentials("Lab");
+			deleteInstanceCredentials("Lab");
+			expect(getInstanceCredentials("Lab")).toBeNull();
+			if (credentials) saveInstanceCredentials("Lab", credentials.user, credentials.password);
+			expect(getInstanceCredentials("lab")).toEqual({ user: "admin", password: "secret" });
 		} finally {
 			if (home === undefined) delete process.env.HOME;
 			else process.env.HOME = home;

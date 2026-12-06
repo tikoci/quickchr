@@ -1356,10 +1356,12 @@ More consequences of one link name (also found in review):
 - **NIC property checks.** A restated NIC property compares link names case-insensitively
   (`sameTransport()`).
 - **Two legacy links stay two.** Both checks above ask `sameSocketLink()`. Spellings that
-  differ only in case are one link unless the registry holds a file for each. A
-  case-sensitive filesystem can keep `Sw.json` and `sw.json` from before #417; each is
-  reached by its exact spelling, so a NIC on each is allowed and a restatement naming the
-  other one is a different transport. That check reads the registry before the joins, so
+  differ only in case are one link while the registry holds at most one file spelled that
+  way. A case-sensitive filesystem can keep `Sw.json` and `sw.json` from before #417, and
+  each is reached by its exact spelling. A NIC on each is allowed, and a restatement naming
+  the other one, or a third spelling the resolver refuses as ambiguous, is a different
+  transport. A registry directory that exists but can't be listed can't tell spellings
+  apart, so only an exact spelling matches. That check reads the registry before the joins, so
   `registerSocketMembers()` also checks the links the joins actually returned: if `sw` is
   removed in between, the `sw` NIC joins `Sw`, and the start is refused.
 
@@ -1382,7 +1384,12 @@ default tree. Every alias must name this machine alone. The fallback is read-onl
 the entry to the resolved key could overwrite a newer password saved concurrently. The
 next save writes the resolved key, and that key wins from then on. If alias keys hold
 different credentials, nothing is returned. `deleteInstanceCredentials()` deletes the
-aliases too. If the machines directory can't be listed
+aliases only when they agree, because those are what a failed reset or removal restores
+(as the resolved key). Aliases that differ are left as they were.
+
+On Windows, the own-write cache records the registry directory of each write. A read in
+another directory that replaces the cached copy also drops that marker, so
+`recentOwnWrite()` never returns one directory's entry as another's. If the machines directory can't be listed
 (search permission only), `resolveMachineName()` returns the name as given, as the lookup did
 before.
 

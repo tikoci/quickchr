@@ -160,18 +160,22 @@ function scopedInstance(key: string): [string, string] | null {
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
 	// Keyed by the saved spelling: machine names are case-insensitive (#417).
 	const saved = resolveMachineName(machineName);
-	const found = readInstanceCredentials(saved, true);
-	if (found !== null) return found;
-	// Before #417 a caller could save under another spelling (`lab` for the saved `Lab`).
-	// Read-only: the next save writes the saved spelling, and that entry then wins.
-	const aliases = new Set<string>();
-	for (const key of aliasKeys(saved)) {
+	return readInstanceCredentials(saved, true) ?? instanceAliases(saved).credentials;
+}
+
+/** Entries saved before #417 under another spelling of the machine `saved` (`lab` for the
+ *  saved `Lab`), and the credentials they agree on. `null` credentials when there are
+ *  none, or when they differ: there's no telling which one is current. The lookup is
+ *  read-only. The next save writes the saved spelling, and that entry wins from then on. */
+function instanceAliases(saved: string): { keys: string[]; credentials: InstanceCredentials | null } {
+	const keys = aliasKeys(saved);
+	const values = new Set<string>();
+	for (const key of keys) {
 		const parsed = parseInstanceCredentials(secretGetSync(INSTANCE_SERVICE, key));
-		if (parsed !== null) aliases.add(JSON.stringify(parsed));
+		if (parsed !== null) values.add(JSON.stringify(parsed));
 	}
-	// Two spellings holding different credentials: there's no telling which is current.
-	if (aliases.size !== 1) return null;
-	return JSON.parse([...aliases][0] as string) as InstanceCredentials;
+	const credentials = values.size === 1 ? JSON.parse([...values][0] as string) as InstanceCredentials : null;
+	return { keys, credentials };
 }
 
 /** Store keys saved before #417 under another spelling of the machine `saved`: in this
@@ -227,8 +231,12 @@ export function saveInstanceCredentials(
 export function deleteInstanceCredentials(machineName: string): void {
 	machineName = resolveMachineName(machineName);
 	const key = instanceKey(machineName);
-	// And entries saved under another spelling before #417 (see getInstanceCredentials()).
-	const aliases = new Set(aliasKeys(machineName));
+	// And entries saved under another spelling before #417, when they agree: those are what
+	// getInstanceCredentials() returned, so a caller that restores it after a failed
+	// reset or removal puts the login back. Entries that differ are left alone. No caller
+	// could restore them, and nothing reads them (#417 review).
+	const alias = instanceAliases(machineName);
+	const aliases = new Set(alias.credentials === null ? [] : alias.keys);
 	secretDeleteMatchingSync(INSTANCE_SERVICE, name => name === key || aliases.has(name) || (!process.env.QUICKCHR_DATA_DIR && name === machineName));
 }
 
