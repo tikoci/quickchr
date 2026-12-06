@@ -1840,6 +1840,12 @@ async function cmdShutdown(argv: string[]) {
 	}
 }
 
+/** An `--all` sweep reports these for one machine and carries on with the rest:
+ *  another user's QEMU (#259), or one that survived SIGKILL (#145). */
+function isSweepSkippable(e: unknown): e is QuickCHRError {
+	return e instanceof QuickCHRError && (e.code === "PERMISSION_DENIED" || e.code === "PROCESS_FAILED");
+}
+
 async function cmdStop(argv: string[]) {
 	const { flags, positional } = parseFlags(argv);
 	const { QuickCHR } = await import("../lib/quickchr.ts");
@@ -1862,7 +1868,7 @@ async function cmdStop(argv: string[]) {
 				await instance.stop();
 				console.log(`${statusIcon("stopped")} ${bold(m.name)} stopped`);
 			} catch (e) {
-				if (!(e instanceof QuickCHRError) || (e.code !== "PERMISSION_DENIED" && e.code !== "PROCESS_FAILED")) throw e;
+				if (!isSweepSkippable(e)) throw e;
 				failed++;
 				console.error(`${statusIcon("error")} ${bold(m.name)}: ${e.message}${e.installHint ? `\n  Hint: ${e.installHint}` : ""}`);
 			}
@@ -2300,13 +2306,22 @@ async function cmdRemove(argv: string[]) {
 			console.log("No instances.");
 			return;
 		}
+		// Same as `stop --all`: one machine whose QEMU survived SIGKILL (#145) or belongs to
+		// another user (#259) is reported, the rest are still removed, and the exit is nonzero.
+		let failed = 0;
 		for (const m of machines) {
 			const instance = QuickCHR.get(m.name);
-			if (instance) {
+			if (!instance) continue;
+			try {
 				await instance.remove();
 				console.log(`${statusIcon("stopped")} ${bold(m.name)} removed`);
+			} catch (e) {
+				if (!isSweepSkippable(e)) throw e;
+				failed++;
+				console.error(`${statusIcon("error")} ${bold(m.name)}: ${e.message}${e.installHint ? `\n  Hint: ${e.installHint}` : ""}`);
 			}
 		}
+		if (failed > 0) process.exit(1);
 		return;
 	}
 
@@ -2353,13 +2368,20 @@ async function cmdClean(argv: string[]) {
 			console.log("No instances.");
 			return;
 		}
+		let failed = 0;
 		for (const m of machines) {
 			const instance = QuickCHR.get(m.name);
-			if (instance) {
+			if (!instance) continue;
+			try {
 				await instance.clean();
 				console.log(`${statusIcon("stopped")} ${bold(m.name)} reset to fresh image.`);
+			} catch (e) {
+				if (!isSweepSkippable(e)) throw e;
+				failed++;
+				console.error(`${statusIcon("error")} ${bold(m.name)}: ${e.message}${e.installHint ? `\n  Hint: ${e.installHint}` : ""}`);
 			}
 		}
+		if (failed > 0) process.exit(1);
 		return;
 	}
 

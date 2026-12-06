@@ -2693,6 +2693,7 @@ async function waitForBootWithProgress(
 async function hardRebootMachine(
 	state: MachineState,
 	launchConfig: QemuLaunchConfig,
+	accel: string,
 	log: ProgressLogger,
 ): Promise<"monitor" | "signal"> {
 	if (!state.pid) {
@@ -2735,6 +2736,9 @@ async function hardRebootMachine(
 	// so a frozen or paused marker from before must not survive it.
 	state.frozen = undefined;
 	state.paused = undefined;
+	// Only now: if the old QEMU would not die, it is still the one running and its
+	// accelerator and boot time still describe it.
+	recordLaunchAccel(state, accel);
 	await saveSpawnedState(state, pid);
 
 	return method;
@@ -2816,21 +2820,12 @@ export function refreshMachineState(state: MachineState): void {
 	Object.assign(state, fresh);
 }
 
-/** Add one step to the provisioning record, keeping whatever is already there.
- *
- *  `recordProvisioning()` stamps a whole first-boot run; this is for a step applied on
- *  its own afterwards — `setDeviceMode()` and `installPackage()`.
- *  `steps` accumulates and `at` moves to now, which is what `ProvisioningRecord`
- *  promises: the last time quickchr applied provisioning to this disk.
- *
- *  It cannot reopen or close a window by accident. Every caller requires a running
- *  machine, and a running machine has `lastStartedAt`, so the window was already shut
- *  before this wrote anything. */
 /** Record the accelerator a newly spawned QEMU runs under. `lastBootMs` belongs to the
- *  previous boot; it is dropped when the accelerator changed, so `list` never pairs a
- *  KVM boot time with a TCG VM. */
+ *  previous boot, so it is dropped: a boot that waits for REST measures its own, and a
+ *  no-wait or frozen one has none. Keeping it would pair the new `lastStartedAt` with a
+ *  stale time (a wrong `readyAt` in failure captures), or a KVM time with a TCG VM. */
 function recordLaunchAccel(state: MachineState, accel: string): void {
-	if (state.lastAccel !== accel) state.lastBootMs = undefined;
+	state.lastBootMs = undefined;
 	state.lastAccel = accel;
 }
 
@@ -2854,6 +2849,16 @@ export async function saveSpawnedState(state: MachineState, pid: number): Promis
 	}
 }
 
+/** Add one step to the provisioning record, keeping whatever is already there.
+ *
+ *  `recordProvisioning()` stamps a whole first-boot run; this is for a step applied on
+ *  its own afterwards — `setDeviceMode()` and `installPackage()`.
+ *  `steps` accumulates and `at` moves to now, which is what `ProvisioningRecord`
+ *  promises: the last time quickchr applied provisioning to this disk.
+ *
+ *  It cannot reopen or close a window by accident. Every caller requires a running
+ *  machine, and a running machine has `lastStartedAt`, so the window was already shut
+ *  before this wrote anything. */
 function recordProvisioningStep(state: MachineState, step: ProvisioningStep): void {
 	const steps = [...new Set([...(state.provisioning?.steps ?? []), step])];
 	const record = { at: new Date().toISOString(), steps };
@@ -3172,10 +3177,9 @@ async function applyDeviceMode(
 	}
 
 	if (requiresPowerCycle) {
-		// The replacement QEMU launches under `accel`; record it with the new pid, which
-		// hardRebootMachine() saves.
-		recordLaunchAccel(machineState, accel);
-		const rebootMethod = await hardRebootMachine(machineState, launchConfig, log);
+		// The replacement QEMU launches under `accel`; hardRebootMachine() records it with
+		// the new pid once that spawn succeeds.
+		const rebootMethod = await hardRebootMachine(machineState, launchConfig, accel, log);
 		log.status(`  Device-mode power-cycled via ${rebootMethod === "monitor" ? "QEMU monitor quit" : "process terminate"}`);
 
 		const rebooted = await waitForBootWithProgress(instance, bootTimeout, log, "  Waiting for CHR to reboot after device-mode power-cycle...");

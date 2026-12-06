@@ -100,8 +100,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   After a SIGKILL they used to carry on straight away, so they could delete or reset a
   disk, or relaunch on it, while QEMU still held it; on Windows the process keeps its
   file handles until it is fully gone. A QEMU still running 5 s after the SIGKILL is now
-  a `PROCESS_FAILED` error, and the machine is not marked stopped; `stop --all` reports
-  it and goes on to the other machines. The boot retry no longer respawns over a QEMU
+  a `PROCESS_FAILED` error, and the machine is not marked stopped; `stop --all`,
+  `remove --all` and `clean --all` report it, go on to the other machines, and exit
+  nonzero. `shutdown()` passes that error through instead of a generic `STATE_ERROR`. The boot retry no longer respawns over a QEMU
   that would not stop, and a start whose first save failed keeps the directory of a
   QEMU it could not stop. On Linux, a QEMU left as a zombie (exited, not yet reaped by its parent) counts as exited.
   (#145)

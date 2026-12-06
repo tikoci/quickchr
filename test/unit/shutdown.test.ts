@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { shutdownGuest, validateShutdownTimeout } from "../../src/lib/shutdown.ts";
+import { QuickCHRError } from "../../src/lib/types.ts";
 
 describe("bounded guest shutdown (#143)", () => {
 	test("rejects invalid or overflowing HTTP timer budgets", () => {
@@ -57,6 +58,12 @@ describe("bounded guest shutdown (#143)", () => {
 	test("a failed hard stop is a typed error, not a stopped result", async () => {
 		await expect(shutdownGuest(1, async () => {}, () => true, async () => { throw new Error("denied"); }))
 			.rejects.toMatchObject({ code: "STATE_ERROR" });
+	});
+
+	test("a typed hard-stop error reaches the caller unchanged", async () => {
+		const killFailed = new QuickCHRError("PROCESS_FAILED", "QEMU (PID 42) was still running 5000 ms after SIGKILL");
+		await expect(shutdownGuest(1, async () => {}, () => true, async () => { throw killFailed; }))
+			.rejects.toBe(killFailed);
 	});
 
 	test("a kill that returns while the process survives is not success", async () => {

@@ -278,7 +278,8 @@ describe("lifecycle operations take the machine lock (#181)", () => {
 				if (pid === qemu.pid && signal !== 0) throw new Error("signal denied");
 				return kill(pid, signal);
 			};
-			await expect(instance.shutdown({ timeoutMs: 1 })).rejects.toMatchObject({ code: "STATE_ERROR" });
+			// stopQemu's own error comes through, as `stop` reports it, rather than a generic one.
+			await expect(instance.shutdown({ timeoutMs: 1 })).rejects.toMatchObject({ code: "PROCESS_FAILED", message: expect.stringContaining("signal denied") });
 			expect(instance.state.status).toBe("running");
 			expect(instance.state.pid).toBe(qemu.pid);
 			expect(loadMachine(state.name)?.status).toBe("running");

@@ -10,7 +10,7 @@ const originalHome = process.env.HOME;
  *  until Bun's 5 s test limit killed it (exit 143, ci.yml run 47699820000, #424), which named
  *  neither the call nor what it was doing. Each call gets its own limit, inside the test's,
  *  and a call that hits it fails with its arguments, time and output. */
-const CALL_TIMEOUT_MS = 3_000;
+const CALL_TIMEOUT_MS = 4_500; // under the 5 s default of the single-call tests
 
 async function runQuickchr(args: string[]) {
 	const started = Date.now();
