@@ -18,3 +18,64 @@ export function pidLiveness(pid: number): PidLiveness {
 		return (error as NodeJS.ErrnoException).code === "EPERM" ? "foreign" : "dead";
 	}
 }
+
+/** Host-side resource use of one process, as the OS reports it (#405). */
+export interface ProcessStats {
+	/** CPU use as a percentage of one core, so a busy multi-vCPU QEMU can exceed 100.
+	 *  On Linux and Windows this is the average over the process's lifetime; on macOS
+	 *  it is `ps`'s decaying recent average. */
+	cpuPercent: number;
+	/** Resident set size (Windows: working set), in bytes. */
+	rssBytes: number;
+}
+
+/** Parse `ps -o pid=,%cpu=,rss=` output. `rss` is in KiB on Linux and macOS. */
+export function parsePsStats(stdout: string): Map<number, ProcessStats> {
+	const out = new Map<number, ProcessStats>();
+	for (const line of stdout.split("\n")) {
+		const [pid, cpu, rss] = line.trim().split(/\s+/);
+		const p = Number(pid);
+		const c = Number(cpu?.replace(",", "."));
+		const r = Number(rss);
+		if (!Number.isInteger(p) || p <= 0 || !Number.isFinite(c) || !Number.isFinite(r)) continue;
+		out.set(p, { cpuPercent: c, rssBytes: r * 1024 });
+	}
+	return out;
+}
+
+/** Parse the `<pid> <cpu-seconds> <working-set-bytes> <elapsed-seconds>` lines that
+ *  {@link processStats} asks PowerShell for on Windows. */
+export function parseWindowsStats(stdout: string): Map<number, ProcessStats> {
+	const out = new Map<number, ProcessStats>();
+	for (const line of stdout.split(/\r?\n/)) {
+		const [pid, cpuSec, ws, elapsed] = line.trim().split(/\s+/).map((v) => Number(v.replace(",", ".")));
+		if (pid === undefined || !Number.isInteger(pid) || pid <= 0) continue;
+		if (![cpuSec, ws, elapsed].every((v) => v !== undefined && Number.isFinite(v))) continue;
+		const cpuPercent = (elapsed as number) > 0 ? ((cpuSec as number) / (elapsed as number)) * 100 : 0;
+		out.set(pid, { cpuPercent: Math.round(cpuPercent * 10) / 10, rssBytes: ws as number });
+	}
+	return out;
+}
+
+/** CPU and memory for a set of pids, in one OS call: `ps` on Linux and macOS,
+ *  PowerShell's `Get-Process` on Windows. A pid that is gone, or that the OS will not
+ *  describe, is simply absent from the map; so is everything when the tool is missing.
+ *  Never throws — this feeds an optional display column. */
+export async function processStats(pids: number[], platform: NodeJS.Platform = process.platform): Promise<Map<number, ProcessStats>> {
+	const wanted = [...new Set(pids.filter((p) => Number.isInteger(p) && p > 0))];
+	if (wanted.length === 0) return new Map();
+	const argv = platform === "win32"
+		? [
+			"powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+			`Get-Process -Id ${wanted.join(",")} -ErrorAction SilentlyContinue | ForEach-Object { try { "{0} {1} {2} {3}" -f $_.Id, $_.TotalProcessorTime.TotalSeconds, $_.WorkingSet64, ((Get-Date) - $_.StartTime).TotalSeconds } catch {} }`,
+		]
+		: ["ps", "-o", "pid=,%cpu=,rss=", "-p", wanted.join(",")];
+	try {
+		const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+		const stdout = await new Response(proc.stdout).text();
+		await proc.exited;
+		return platform === "win32" ? parseWindowsStats(stdout) : parsePsStats(stdout);
+	} catch {
+		return new Map();
+	}
+}

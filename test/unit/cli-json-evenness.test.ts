@@ -1,0 +1,255 @@
+/** The CLI's read commands answer `--json` the same way (#403), and its tables are
+ *  borderless columns with an optional host-stats column in `list` (#405).
+ *
+ *  Each `--json` case pins the top-level keys and that stdout is one parseable document
+ *  with no ANSI; the exit code is the text mode's. */
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { table } from "../../src/cli/format.ts";
+import { parsePsStats, parseWindowsStats, processStats } from "../../src/lib/pid.ts";
+import type { MachineState } from "../../src/lib/types.ts";
+
+const TEST_DIR = join(import.meta.dir, ".tmp-cli-json-evenness");
+const CLI = join(import.meta.dir, "../../src/cli/index.ts");
+const ESC = "\x1b";
+
+async function runQuickchr(args: string[], env: Record<string, string | undefined> = {}) {
+	const proc = Bun.spawn(["bun", CLI, ...args], {
+		env: {
+			...process.env,
+			QUICKCHR_DATA_DIR: TEST_DIR,
+			HOME: TEST_DIR,
+			NO_COLOR: "1",
+			QUICKCHR_NO_PROMPT: "1",
+			QUICKCHR_NO_TIPS: "1",
+			...env,
+		},
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [stdout, stderr, exitCode] = await Promise.all([
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+		proc.exited,
+	]);
+	return { stdout, stderr, exitCode };
+}
+
+/** One JSON document on stdout, and nothing else in it. */
+function parseDoc(stdout: string): unknown {
+	expect(stdout).not.toContain(ESC);
+	return JSON.parse(stdout);
+}
+
+async function stoppedMachine(name: string, extra: Partial<MachineState> = {}): Promise<void> {
+	const state: MachineState = {
+		name,
+		version: "7.24.4",
+		arch: "x86",
+		cpu: 1,
+		mem: 512,
+		networks: [{ specifier: "user", id: "net0" }],
+		ports: { http: { name: "http", host: 8810, guest: 80, proto: "tcp" } },
+		packages: [],
+		portBase: 8810,
+		excludePorts: [],
+		extraPorts: [],
+		createdAt: new Date().toISOString(),
+		status: "stopped",
+		machineDir: join(TEST_DIR, "machines", name),
+		...extra,
+	};
+	await Bun.write(join(state.machineDir, "machine.json"), JSON.stringify(state, null, "\t"));
+}
+
+beforeEach(() => {
+	rmSync(TEST_DIR, { recursive: true, force: true });
+	mkdirSync(TEST_DIR, { recursive: true });
+});
+
+afterAll(() => {
+	rmSync(TEST_DIR, { recursive: true, force: true });
+});
+
+describe("table() — borderless columns (#405)", () => {
+	test("no border characters, upper-case headers, two-space gaps, no trailing spaces", () => {
+		const out = table(["Name", "Mode", "Members"], [["lab", "dgram", "a, b"], ["longer-name", "mcast", ""]]);
+		expect(out).not.toMatch(/[│┼─|]/);
+		const lines = out.split("\n");
+		// NO_COLOR or a pipe: bold() is a no-op, so the header is plain text.
+		expect(lines[0]).toBe("NAME         MODE   MEMBERS");
+		expect(lines[1]).toBe("lab          dgram  a, b");
+		expect(lines[2]).toBe("longer-name  mcast");
+		for (const l of lines) expect(l).toBe(l.trimEnd());
+	});
+
+	test("an ANSI-colored cell does not widen its column", () => {
+		const out = table(["A", "B"], [["\x1b[2mx\x1b[0m", "1"], ["yy", "2"]]);
+		const rows = out.split("\n").slice(1).map((l) => l.replaceAll("\x1b[2m", "").replaceAll("\x1b[0m", ""));
+		expect(rows).toEqual(["x   1", "yy  2"]);
+	});
+
+	test("indent prefixes every line", () => {
+		const out = table(["Disk"], [["boot"]], { indent: "  " });
+		expect(out.split("\n")).toEqual(["  DISK", "  boot"]);
+	});
+});
+
+describe("processStats — host CPU and RSS (#405)", () => {
+	test("parses ps output, rss in KiB", () => {
+		const m = parsePsStats("  123  12.5  2048\n  456   0.0 1024\ngarbage\n");
+		expect(m.get(123)).toEqual({ cpuPercent: 12.5, rssBytes: 2048 * 1024 });
+		expect(m.get(456)).toEqual({ cpuPercent: 0, rssBytes: 1024 * 1024 });
+		expect(m.size).toBe(2);
+	});
+
+	test("parses the Windows line as lifetime CPU% of one core", () => {
+		// 30 s of CPU over 60 s of life is 50%; a comma decimal (de-DE) parses too.
+		const m = parseWindowsStats("4242 30 104857600 60\r\n77 1,5 1000 3\r\n");
+		expect(m.get(4242)).toEqual({ cpuPercent: 50, rssBytes: 104857600 });
+		expect(m.get(77)).toEqual({ cpuPercent: 50, rssBytes: 1000 });
+	});
+
+	test("no pids, no spawn", async () => {
+		expect((await processStats([])).size).toBe(0);
+	});
+
+	test.skipIf(process.platform === "win32")("reads this process", async () => {
+		const m = await processStats([process.pid]);
+		const own = m.get(process.pid);
+		expect(own).toBeDefined();
+		expect(own?.rssBytes).toBeGreaterThan(0);
+	});
+});
+
+describe("list --stats (#405)", () => {
+	test("table gains CPU and RSS columns, '-' for a stopped machine, no box drawing", async () => {
+		await stoppedMachine("lab1");
+		const plain = await runQuickchr(["list"]);
+		expect(plain.exitCode).toBe(0);
+		expect(plain.stdout).not.toMatch(/[│┼]/);
+		expect(plain.stdout).not.toContain("CPU");
+
+		const r = await runQuickchr(["list", "--stats"]);
+		expect(r.exitCode).toBe(0);
+		const [header, row] = r.stdout.split("\n");
+		expect(header).toMatch(/PID\s+CPU\s+RSS$/);
+		expect(row).toMatch(/-\s+-\s+-$/);
+	});
+
+	test("--json carries stats only when asked", async () => {
+		await stoppedMachine("lab1");
+		const without = parseDoc((await runQuickchr(["list", "--json"])).stdout) as Record<string, unknown>[];
+		expect(without[0]).not.toHaveProperty("stats");
+		const withStats = parseDoc((await runQuickchr(["list", "--json", "--stats"])).stdout) as Record<string, unknown>[];
+		expect(withStats[0]?.stats).toBeNull();
+		const one = parseDoc((await runQuickchr(["list", "lab1", "--json", "--stats"])).stdout) as Record<string, unknown>;
+		expect(one.stats).toBeNull();
+	});
+});
+
+describe("disk --json (#403)", () => {
+	test("one document: name, qemuImg, disks[]", async () => {
+		await stoppedMachine("lab1", { extraDisks: ["1G"] } as Partial<MachineState>);
+		const r = await runQuickchr(["disk", "lab1", "--json"]);
+		expect(r.exitCode).toBe(0);
+		const doc = parseDoc(r.stdout) as { name: string; qemuImg: boolean; disks: Record<string, unknown>[] };
+		expect(Object.keys(doc).sort()).toEqual(["disks", "name", "qemuImg"]);
+		expect(doc.name).toBe("lab1");
+		expect(doc.disks.map((d) => d.id)).toEqual(["boot", "disk1"]);
+		expect(Object.keys(doc.disks[0] ?? {}).sort()).toEqual(["actualSize", "exists", "format", "id", "path", "virtualSize"]);
+		// Nothing on disk in this fixture: sizes are null, not 0.
+		expect(doc.disks[0]?.exists).toBe(false);
+		expect(doc.disks[0]?.virtualSize).toBeNull();
+	});
+
+	test("missing machine exits 1 with nothing on stdout, like the text form", async () => {
+		const r = await runQuickchr(["disk", "ghost", "--json"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stdout).toBe("");
+	});
+
+	test("no name under --json is a usage error, not the picker", async () => {
+		await stoppedMachine("lab1");
+		const r = await runQuickchr(["disk", "--json"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stdout).toBe("");
+		expect(r.stderr).toContain("Usage: quickchr disk <name>");
+	});
+
+	test("the picker is plain text in a pipe even without NO_COLOR", async () => {
+		await stoppedMachine("lab1");
+		const r = await runQuickchr(["disk"], { NO_COLOR: undefined });
+		expect(r.exitCode).toBe(0);
+		expect(r.stdout).toContain("lab1");
+		expect(r.stdout).not.toContain(ESC);
+	});
+});
+
+describe("networks --json (#403)", () => {
+	test("overview: platform, socketVmnet, interfaces, specifiers, sockets", async () => {
+		const r = await runQuickchr(["networks", "--json"]);
+		expect(r.exitCode).toBe(0);
+		const doc = parseDoc(r.stdout) as Record<string, unknown>;
+		expect(Object.keys(doc).sort()).toEqual(["interfaces", "platform", "socketVmnet", "sockets", "specifiers"]);
+		expect(Array.isArray(doc.interfaces)).toBe(true);
+		expect(doc.sockets).toEqual([]);
+		const specs = doc.specifiers as { specifier: string; available: boolean }[];
+		expect(specs[0]).toEqual({ specifier: "user", available: true });
+	});
+
+	test("interfaces: an array", async () => {
+		const r = await runQuickchr(["networks", "interfaces", "--json"]);
+		expect(r.exitCode).toBe(0);
+		expect(Array.isArray(parseDoc(r.stdout))).toBe(true);
+	});
+
+	test("sockets: list, create, remove", async () => {
+		const empty = await runQuickchr(["networks", "sockets", "--json"]);
+		expect(empty.exitCode).toBe(0);
+		expect(parseDoc(empty.stdout)).toEqual([]);
+
+		const created = await runQuickchr(["networks", "sockets", "create", "lab", "--mode", "listen-connect", "--port", "47011", "--json"]);
+		expect(created.exitCode).toBe(0);
+		const entry = parseDoc(created.stdout) as Record<string, unknown>;
+		expect(entry).toMatchObject({ name: "lab", mode: "listen-connect", port: 47011, members: [] });
+		expect(typeof entry.transport).toBe("string");
+
+		const listed = parseDoc((await runQuickchr(["networks", "sockets", "--json"])).stdout) as Record<string, unknown>[];
+		expect(listed.map((s) => s.name)).toEqual(["lab"]);
+		expect(listed[0]).toHaveProperty("transport");
+
+		const removed = await runQuickchr(["networks", "sockets", "remove", "lab", "--json"]);
+		expect(removed.exitCode).toBe(0);
+		expect(parseDoc(removed.stdout)).toEqual({ name: "lab", removed: true });
+
+		const again = await runQuickchr(["networks", "sockets", "remove", "lab", "--json"]);
+		expect(again.exitCode).toBe(1);
+		expect(again.stdout).toBe("");
+	});
+
+	test("an unreadable registry entry is a row, as list --json shows a bad machine.json", async () => {
+		mkdirSync(join(TEST_DIR, "networks"), { recursive: true });
+		writeFileSync(join(TEST_DIR, "networks", "broken.json"), "{not json");
+		const r = await runQuickchr(["networks", "sockets", "--json"]);
+		expect(r.exitCode).toBe(0);
+		const rows = parseDoc(r.stdout) as Record<string, unknown>[];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ name: "broken", status: "unreadable" });
+		expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["fix", "name", "path", "problem", "status"]);
+	});
+});
+
+describe("settings set/reset --json", () => {
+	test("set and reset each print one document", async () => {
+		const set = await runQuickchr(["settings", "set", "default-channel", "testing", "--json"]);
+		expect(set.exitCode).toBe(0);
+		expect(parseDoc(set.stdout)).toEqual({ key: "default-channel", previous: null, value: "testing" });
+
+		const reset = await runQuickchr(["settings", "reset", "default-channel", "--json"]);
+		expect(reset.exitCode).toBe(0);
+		expect(parseDoc(reset.stdout)).toEqual({ cleared: ["default-channel"] });
+	});
+});

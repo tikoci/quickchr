@@ -237,7 +237,7 @@ describe("networks sockets create", () => {
 		await runQuickchr(["networks", "sockets", "create", "lab"]);
 		const list = await runQuickchr(["networks", "sockets"]);
 		expect(list.exitCode).toBe(0);
-		expect(list.stdout).toContain("Transport");
+		expect(list.stdout).toContain("TRANSPORT");
 		expect(list.stdout).toContain("lab");
 	});
 });

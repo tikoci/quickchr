@@ -774,7 +774,7 @@ async function attachSerial(name: string, machineDir: string): Promise<void> {
 }
 
 /** Print a machine table with a tip line — used when a command gets no name argument. */
-function printMachineListWithTip(
+async function printMachineListWithTip(
 	tipCommand: string,
 	machines: Array<{ name: string; status: string; version: string; arch: string }>,
 	hintFn?: (m: { name: string; status: string }) => string | undefined,
@@ -784,26 +784,14 @@ function printMachineListWithTip(
 		console.log("No matching instances.");
 		return;
 	}
-	const rows = machines.map((m) => ({
-		name: m.name,
-		status: m.status,
-		version: m.version,
-		arch: m.arch,
-		hint: hintFn?.(m),
-	}));
-	const [wName, wStatus, wVersion, wArch] = [
-		Math.max(4, ...rows.map((r) => r.name.length)),
-		Math.max(6, ...rows.map((r) => r.status.length)),
-		Math.max(7, ...rows.map((r) => r.version.length)),
-		Math.max(4, ...rows.map((r) => r.arch.length)),
-	];
-	const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - s.length));
-	const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
-	console.log(dim(`  ${pad("NAME", wName)}  ${pad("STATUS", wStatus)}  ${pad("VERSION", wVersion)}  ${pad("ARCH", wArch)}`));
-	for (const r of rows) {
-		const extra = r.hint ? `  ${dim(r.hint)}` : "";
-		console.log(`  ${pad(r.name, wName)}  ${pad(r.status, wStatus)}  ${pad(r.version, wVersion)}  ${pad(r.arch, wArch)}${extra}`);
-	}
+	// format.ts's dim(), not a raw escape: this listing is stdout, and a pipe or
+	// NO_COLOR must get plain text.
+	const { dim, table } = await import("./format.ts");
+	const rows = machines.map((m) => {
+		const hint = hintFn?.(m);
+		return [m.name, m.status, m.version, m.arch, hint ? dim(hint) : ""];
+	});
+	console.log(table(["Name", "Status", "Version", "Arch", ""], rows, { indent: "  " }));
 	console.log();
 	console.log(allowAll
 		? `${dim("tip:")}  quickchr ${tipCommand} <name>  or  quickchr ${tipCommand} --all`
@@ -928,7 +916,7 @@ async function cmdExec(argv: string[]) {
 	if (!name || commandParts.length === 0) {
 		const running = await getRunningMachines();
 		if (running.length > 0) {
-			printMachineListWithTip("exec", running, undefined, false);
+			await printMachineListWithTip("exec", running, undefined, false);
 			console.log(`\nUsage: quickchr exec <name> <command...>`);
 		} else {
 			console.error("Usage: quickchr exec <name> <command...>\n  Run a RouterOS CLI command on a running instance.");
@@ -996,7 +984,7 @@ Options:
 	if (!name || !operation) {
 		const running = await getRunningMachines();
 		if (running.length > 0) {
-			printMachineListWithTip("qga", running.filter((m) => m.arch !== "arm64"), undefined, false);
+			await printMachineListWithTip("qga", running.filter((m) => m.arch !== "arm64"), undefined, false);
 		}
 		console.log(`\n${USAGE}`);
 		process.exit(1);
@@ -1573,7 +1561,7 @@ export async function cmdStart(argv: string[]) {
 	if (!hasExplicitTarget) {
 		const { QuickCHR } = await import("../lib/quickchr.ts");
 		const stopped = QuickCHR.list().filter((m) => m.status !== "running");
-		printMachineListWithTip("start", stopped);
+		await printMachineListWithTip("start", stopped);
 		return;
 	}
 
@@ -1886,7 +1874,7 @@ async function cmdStop(argv: string[]) {
 
 	if (!name) {
 		const running = QuickCHR.list().filter((m) => m.status === "running");
-		printMachineListWithTip("stop", running);
+		await printMachineListWithTip("stop", running);
 		return;
 	}
 
@@ -1902,14 +1890,26 @@ async function cmdStop(argv: string[]) {
 async function cmdList(argv: string[] = []) {
 	const { flags, positional } = parseFlags(argv);
 	const asJson = flagBool(flags, "json");
+	// Host CPU/RSS of each running QEMU (#405): one `ps` call for every row, and only
+	// when asked, so a plain `list` never spawns anything.
+	const withStats = flagBool(flags, "stats");
 	const name = positional[0];
 
 	const { QuickCHR } = await import("../lib/quickchr.ts");
 	const { isMachineForeign } = await import("../lib/state.ts");
 	const { ownerCommand } = await import("../lib/qemu.ts");
+	const { processStats } = await import("../lib/pid.ts");
+	type Stats = { cpuPercent: number; rssBytes: number };
+	const statsFor = async (ms: Array<{ status: string; pid?: number | undefined }>): Promise<Map<number, Stats>> => {
+		if (!withStats) return new Map();
+		return processStats(ms.filter((m) => m.status === "running" && m.pid).map((m) => m.pid as number));
+	};
+	const statOf = (stats: Map<number, Stats>, m: { status: string; pid?: number | undefined }): Stats | null =>
+		m.status === "running" && m.pid ? stats.get(m.pid) ?? null : null;
+	const formatCpu = (st: Stats | null) => (st ? `${st.cpuPercent.toFixed(1)}%` : "-");
 
 	if (name) {
-		const { statusIcon, bold, dim, link, formatPorts, formatReceive, formatNetworks, machineNotFoundMessage, resolveDisplayCredentials, formatRestUrl, formatSshCommand } = await import("./format.ts");
+		const { statusIcon, bold, dim, link, formatBytes, formatPorts, formatReceive, formatNetworks, machineNotFoundMessage, resolveDisplayCredentials, formatRestUrl, formatSshCommand } = await import("./format.ts");
 		const { captureFilesOf } = await import("../lib/capture.ts");
 		const { describeDrop } = await import("../lib/fault.ts");
 
@@ -1921,6 +1921,7 @@ async function cmdList(argv: string[] = []) {
 
 		const s = instance.state;
 		const foreign = isMachineForeign(s);
+		const stats = withStats ? statOf(await statsFor([s]), s) : null;
 		// Faults live only in the running QEMU (#369). `null` when it can't be asked
 		// (another user's QEMU, a monitor that doesn't answer); a stopped machine has none.
 		let faults: Record<string, NicFault> | null = {};
@@ -1956,6 +1957,7 @@ async function cmdList(argv: string[] = []) {
 				createdAt: s.createdAt,
 				lastStartedAt: s.lastStartedAt ?? null,
 				credentials: creds,
+				...(withStats ? { stats } : {}),
 			}, null, 2));
 			return;
 		}
@@ -1970,6 +1972,7 @@ async function cmdList(argv: string[] = []) {
 		if (faults === null) console.log(`  Faults:     ${dim("unknown (QEMU's monitor could not be asked)")}`);
 		for (const [port, f] of Object.entries(faults ?? {})) console.log(`  Fault:      ${port} ${describeDrop(f.drop)} (carrier untouched)`);
 		console.log(`  Status:     ${s.status}${s.pid ? ` (PID ${s.pid}${foreign ? ", owned by another user" : ""})` : ""}`);
+		if (withStats) console.log(`  Host use:   ${stats ? `CPU ${formatCpu(stats)}, RSS ${formatBytes(stats.rssBytes)}` : "-"}`);
 		if (s.frozen) {
 			console.log(`  Frozen:     yes — awaiting quickchr continue`);
 			console.log(`  GDB:        ${dim(join(s.machineDir, "gdb.sock"))}`);
@@ -2002,7 +2005,7 @@ async function cmdList(argv: string[] = []) {
 		return;
 	}
 
-	const { table, statusIcon, formatPorts, formatNetworks, dim } = await import("./format.ts");
+	const { table, statusIcon, formatBytes, formatPorts, formatNetworks, dim } = await import("./format.ts");
 	const machines = QuickCHR.list();
 	// A machine whose state went bad keeps its place in the listing. It still holds a
 	// disk image, and `list` is where anyone looks first — deferring it to `doctor`
@@ -2019,27 +2022,38 @@ async function cmdList(argv: string[] = []) {
 		return;
 	}
 
+	const stats = await statsFor(machines);
+
 	if (asJson) {
 		const { captureFilesOf } = await import("../lib/capture.ts");
 		console.log(JSON.stringify([
-			...machines.map((m) => ({ ...m, foreign: isMachineForeign(m), captures: captureFilesOf(m.networks ?? []) })),
+			...machines.map((m) => ({
+				...m,
+				foreign: isMachineForeign(m),
+				captures: captureFilesOf(m.networks ?? []),
+				...(withStats ? { stats: statOf(stats, m) } : {}),
+			})),
 			...unreadable.map((u) => ({ name: u.name, status: "unreadable", error: u.error })),
 		], null, 2));
 		return;
 	}
 
-	const headers = ["", "Name", "Version", "Arch", "Network", "Ports", "PID"];
-	const rows = machines.map((m) => [
-		statusIcon(m.status),
-		`${m.name}${m.frozen ? " (frozen)" : ""}${m.paused ? " (paused)" : ""}${isMachineForeign(m) ? " (other user)" : ""}`,
-		m.version,
-		m.arch,
-		formatNetworks(m.networks ?? []),
-		formatPorts(m.ports),
-		m.pid ? String(m.pid) : dim("—"),
-	]);
+	const headers = ["", "Name", "Version", "Arch", "Network", "Ports", "PID", ...(withStats ? ["CPU", "RSS"] : [])];
+	const rows = machines.map((m) => {
+		const st = statOf(stats, m);
+		return [
+			statusIcon(m.status),
+			`${m.name}${m.frozen ? " (frozen)" : ""}${m.paused ? " (paused)" : ""}${isMachineForeign(m) ? " (other user)" : ""}`,
+			m.version,
+			m.arch,
+			formatNetworks(m.networks ?? []),
+			formatPorts(m.ports),
+			m.pid ? String(m.pid) : "-",
+			...(withStats ? [formatCpu(st), st ? formatBytes(st.rssBytes) : "-"] : []),
+		];
+	});
 	for (const u of unreadable) {
-		rows.push([statusIcon("error"), u.name, dim("unreadable"), dim("—"), dim("—"), dim("—"), dim("—")]);
+		rows.push([statusIcon("error"), u.name, dim("unreadable"), "-", "-", "-", "-", ...(withStats ? ["-", "-"] : [])]);
 	}
 
 	console.log(table(headers, rows));
@@ -2299,7 +2313,7 @@ async function cmdRemove(argv: string[]) {
 
 	if (!name) {
 		const machines = QuickCHR.list();
-		printMachineListWithTip("remove", machines, (m) => m.status === "running" ? "(stop first)" : undefined);
+		await printMachineListWithTip("remove", machines, (m) => m.status === "running" ? "(stop first)" : undefined);
 		return;
 	}
 
@@ -2352,7 +2366,7 @@ async function cmdClean(argv: string[]) {
 
 	if (!name) {
 		const machines = QuickCHR.list();
-		printMachineListWithTip("clean", machines);
+		await printMachineListWithTip("clean", machines);
 		return;
 	}
 
@@ -2792,20 +2806,26 @@ async function cmdLicense(argv: string[]) {
 
 
 async function cmdDisk(argv: string[]) {
-	const { positional } = parseFlags(argv);
+	const { flags, positional } = parseFlags(argv);
 	const name = positional[0];
+	const asJson = flagBool(flags, "json");
 
 	if (!name) {
+		// The picker is a prompt for a human, not a result: under --json it is a usage
+		// error on stderr, so stdout never carries something that is not the document.
+		if (asJson) {
+			console.error("Usage: quickchr disk <name> [--json]");
+			process.exit(1);
+		}
 		const { QuickCHR } = await import("../lib/quickchr.ts");
 		const machines = QuickCHR.list();
-		printMachineListWithTip("disk", machines, undefined, false);
+		await printMachineListWithTip("disk", machines, undefined, false);
 		return;
 	}
 
 	const { QuickCHR } = await import("../lib/quickchr.ts");
-	const { bold, dim, machineNotFoundMessage } = await import("./format.ts");
+	const { bold, dim, formatBytes, machineNotFoundMessage, table } = await import("./format.ts");
 	const { bootDiskFormatOf, bootDiskPath, getDiskInfo } = await import("../lib/disk.ts");
-	const { join } = await import("node:path");
 	const { existsSync } = await import("node:fs");
 	const { findQemuImg } = await import("../lib/platform.ts");
 
@@ -2818,46 +2838,42 @@ async function cmdDisk(argv: string[]) {
 	const state = machine.state;
 	const qemuImg = findQemuImg();
 
-	const formatSize = (bytes: number) => {
-		if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-		if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-		return `${(bytes / 1024).toFixed(1)} KB`;
+	// Sizes come from `qemu-img info`; `null` when it is not installed, the file is not
+	// there yet (an extra disk is created at first start), or qemu-img could not read it.
+	const describe = async (id: string, format: string, path: string) => {
+		const exists = existsSync(path);
+		let virtualSize: number | null = null;
+		let actualSize: number | null = null;
+		if (qemuImg && exists) {
+			try {
+				const info = await getDiskInfo(path);
+				virtualSize = info.virtualSize;
+				actualSize = info.actualSize;
+			} catch { /* sizes stay null */ }
+		}
+		return { id, format, path, exists, virtualSize, actualSize };
 	};
 
-	console.log(bold(`Disks for ${name}\n`));
-
-	// Boot disk
 	const bootFormat = bootDiskFormatOf(state);
-	const bootPath = bootDiskPath(state.machineDir, bootFormat);
-
-	if (qemuImg && existsSync(bootPath)) {
-		try {
-			const info = await getDiskInfo(bootPath);
-			console.log(`  boot    ${bootFormat.padEnd(6)}  virtual: ${formatSize(info.virtualSize).padEnd(10)}  actual: ${formatSize(info.actualSize)}`);
-		} catch {
-			console.log(`  boot    ${bootFormat.padEnd(6)}  ${bootPath}`);
-		}
-	} else {
-		console.log(`  boot    ${bootFormat.padEnd(6)}  ${bootPath}`);
+	const disks = [await describe("boot", bootFormat, bootDiskPath(state.machineDir, bootFormat))];
+	for (let i = 0; i < (state.extraDisks?.length ?? 0); i++) {
+		disks.push(await describe(`disk${i + 1}`, "qcow2", join(state.machineDir, `disk${i + 1}.qcow2`)));
 	}
 
-	// Extra disks
-	if (state.extraDisks && state.extraDisks.length > 0) {
-		for (let i = 0; i < state.extraDisks.length; i++) {
-			const diskPath = join(state.machineDir, `disk${i + 1}.qcow2`);
-			const label = `disk${i + 1}`;
-			if (qemuImg && existsSync(diskPath)) {
-				try {
-					const info = await getDiskInfo(diskPath);
-					console.log(`  ${label.padEnd(6)}  qcow2   virtual: ${formatSize(info.virtualSize).padEnd(10)}  actual: ${formatSize(info.actualSize)}`);
-				} catch {
-					console.log(`  ${label.padEnd(6)}  qcow2   ${diskPath}`);
-				}
-			} else {
-				console.log(`  ${label.padEnd(6)}  qcow2   ${dim("(not created)")}`);
-			}
-		}
+	if (asJson) {
+		console.log(JSON.stringify({ name: state.name, qemuImg: qemuImg !== undefined, disks }, null, 2));
+		return;
 	}
+
+	console.log(bold(`Disks for ${state.name}\n`));
+	const rows = disks.map((d) => [
+		d.id,
+		d.format,
+		d.virtualSize === null ? "-" : formatBytes(d.virtualSize),
+		d.actualSize === null ? "-" : formatBytes(d.actualSize),
+		d.exists ? dim(d.path) : dim("(not created)"),
+	]);
+	console.log(table(["Disk", "Format", "Virtual", "Actual", "Path"], rows, { indent: "  " }));
 
 	if (!qemuImg) {
 		console.log(dim(`\n  (install qemu-img for disk size details)`));
@@ -2869,7 +2885,7 @@ async function cmdSnapshot(argv: string[]) {
 	const name = positional[0];
 	const subcmd = positional[1] ?? "list";
 	const snapName = positional[2];
-	const jsonOutput = flags.json === true;
+	const jsonOutput = flagBool(flags, "json");
 
 	if (!name || name === "help" || name === "--help" || name === "-h") {
 		printCommandHelp("snapshot");
@@ -2930,7 +2946,8 @@ async function cmdSnapshot(argv: string[]) {
 				process.exit(1);
 			}
 			await instance.snapshot.load(snapName);
-			if (!jsonOutput) console.log(`Loaded snapshot ${bold(snapName)}`);
+			if (jsonOutput) console.log(JSON.stringify({ machine: instance.state.name, snapshot: snapName, action: "loaded" }, null, 2));
+			else console.log(`Loaded snapshot ${bold(snapName)}`);
 			break;
 		}
 		case "delete":
@@ -2947,7 +2964,8 @@ async function cmdSnapshot(argv: string[]) {
 				process.exit(1);
 			}
 			await instance.snapshot.delete(snapName);
-			if (!jsonOutput) console.log(`Deleted snapshot ${bold(snapName)}`);
+			if (jsonOutput) console.log(JSON.stringify({ machine: instance.state.name, snapshot: snapName, action: "deleted" }, null, 2));
+			else console.log(`Deleted snapshot ${bold(snapName)}`);
 			break;
 		}
 		default:
@@ -2958,37 +2976,41 @@ async function cmdSnapshot(argv: string[]) {
 }
 
 async function cmdNetworks(argv: string[]) {
-	const subcmd = argv[0];
+	// The subcommand is the first positional, not argv[0]: `networks --json` is the
+	// overview with a flag, not a subcommand named "--json".
+	const { flags, positional } = parseFlags(argv);
+	const subcmd = positional[0];
+	const rest = subcmd === undefined ? argv : argv.filter((_, i) => i !== argv.indexOf(subcmd));
 
-	if (subcmd === "help" || subcmd === "--help" || subcmd === "-h") {
+	if (subcmd === "help") {
 		showNetworksHelp();
 		return;
 	}
 
 	if (subcmd === "interfaces") {
-		await showInterfaces();
+		await showInterfaces(flagBool(flags, "json"));
 		return;
 	}
 
 	if (subcmd === "sockets") {
-		await handleSockets(argv.slice(1));
+		await handleSockets(rest);
 		return;
 	}
 
 	if (subcmd === "create" || subcmd === "status" || subcmd === "restart" || subcmd === "remove") {
-		await handleManagedNetworks(subcmd, argv.slice(1));
+		await handleManagedNetworks(subcmd, rest);
 		return;
 	}
 
-	if (subcmd && subcmd !== "--help") {
+	if (subcmd) {
 		console.error(`Unknown networks subcommand: ${subcmd}\nRun 'quickchr networks help' for usage.`);
 		process.exit(1);
 	}
 
-	await showNetworkOverview();
+	await showNetworkOverview(flagBool(flags, "json"));
 }
 
-async function showNetworkOverview() {
+async function showNetworkOverview(asJson = false) {
 	const { detectPlatform, detectPhysicalInterfaces } = await import("../lib/platform.ts");
 	const { scanNamedSockets } = await import("../lib/socket-registry.ts");
 	const { describeSocketTransport, probeSocketVmnetSockets, describeSocketVmnetProbe } = await import("../lib/network.ts");
@@ -3002,6 +3024,34 @@ async function showNetworkOverview() {
 	const sharedUp = probed.some((s) => s.specifier === "shared" && s.probe.state === "accepting");
 
 	const osLabel = platform.os === "darwin" ? "macOS" : platform.os === "linux" ? "Linux" : "Windows";
+
+	if (asJson) {
+		// The same facts as the text, without the prose. `specifiers` lists the forms a
+		// machine can be given on this host; `available` is false for one that needs
+		// something not set up (shared without its socket_vmnet daemon).
+		const specifiers: Array<{ specifier: string; available: boolean }> = [{ specifier: "user", available: true }];
+		if (platform.os === "darwin") {
+			specifiers.push({ specifier: "shared", available: sharedUp }, { specifier: "bridged:<iface>", available: true });
+		}
+		specifiers.push(
+			{ specifier: "socket::<name>", available: true },
+			{ specifier: "socket:listen:<port>", available: true },
+			{ specifier: "socket:connect:<port>", available: true },
+			{ specifier: "socket:mcast:<group>:<port>", available: platform.os === "linux" },
+		);
+		console.log(JSON.stringify({
+			platform: { os: platform.os, hostArch: platform.hostArch },
+			socketVmnet: platform.os !== "darwin" || !vmnet ? null : {
+				daemon: vmnet.daemon ?? null,
+				client: vmnet.client ?? null,
+				sockets: probed.map((p) => ({ specifier: p.specifier, path: p.path, state: p.probe.state, text: describeSocketVmnetProbe(p.probe) })),
+			},
+			interfaces,
+			specifiers,
+			sockets: socketsJson(sockets, unreadable, describeSocketTransport),
+		}, null, 2));
+		return;
+	}
 
 	console.log(bold("Network Capabilities:\n"));
 
@@ -3396,11 +3446,30 @@ async function notServingError(net: import("../lib/vmnet-service.ts").ManagedNet
 	);
 }
 
-async function showInterfaces() {
+/** `networks sockets --json` and the overview's `sockets` key: one array, a working link
+ *  as its registry entry plus `transport`, and an entry that cannot be used as
+ *  `{ name, status: "unreadable", path, problem, fix }` — the shape `list --json` gives
+ *  an unreadable machine.json (#165, #418). */
+function socketsJson(
+	sockets: import("../lib/socket-registry.ts").SocketEntry[],
+	unreadable: Array<{ name: string; path: string; problem: string; fix: string }>,
+	describe: (s: import("../lib/socket-registry.ts").SocketEntry) => string,
+) {
+	return [
+		...sockets.map((s) => ({ ...s, transport: describe(s) })),
+		...unreadable.map((u) => ({ name: u.name, status: "unreadable", path: u.path, problem: u.problem, fix: u.fix })),
+	];
+}
+
+async function showInterfaces(asJson = false) {
 	const { detectPhysicalInterfaces } = await import("../lib/platform.ts");
 	const { table, dim } = await import("./format.ts");
 
 	const interfaces = detectPhysicalInterfaces();
+	if (asJson) {
+		console.log(JSON.stringify(interfaces, null, 2));
+		return;
+	}
 	if (interfaces.length === 0) {
 		console.log("No physical interfaces detected.");
 		return;
@@ -3421,13 +3490,19 @@ async function handleSockets(argv: string[]) {
 	const { describeSocketTransport } = await import("../lib/network.ts");
 	const { bold, dim, mcastCreateCaveat, table: fmtTable } = await import("./format.ts");
 
-	const action = argv[0];
+	const { flags: allFlags, positional: allPositional } = parseFlags(argv);
+	const action = allPositional[0];
+	const asJson = flagBool(allFlags, "json");
 
 	if (!action) {
 		// The working links, plus a row for each registry file that can't be used (#418),
 		// as `list` shows an unreadable machine.json (#165): exit 0, since the listing
 		// itself succeeded, but never "No named sockets." while a broken entry is there.
 		const { sockets, unreadable } = scanNamedSockets();
+		if (asJson) {
+			console.log(JSON.stringify(socketsJson(sockets, unreadable, describeSocketTransport), null, 2));
+			return;
+		}
 		if (sockets.length === 0 && unreadable.length === 0) {
 			console.log("No named sockets.");
 			return;
@@ -3447,8 +3522,8 @@ async function handleSockets(argv: string[]) {
 	}
 
 	if (action === "create") {
-		const { flags, positional } = parseFlags(argv.slice(1));
-		const name = positional[0];
+		const flags = allFlags;
+		const name = allPositional[1];
 		if (!name) {
 			console.error("Usage: quickchr networks sockets create <name> [--mode dgram|listen-connect|mcast] [--port <n>] [--group <addr>]");
 			process.exit(1);
@@ -3492,6 +3567,15 @@ async function handleSockets(argv: string[]) {
 			port,
 			mcastGroup: group,
 		});
+		if (asJson) {
+			// The mcast caveat still reaches a script, on stderr, where it cannot break the document.
+			if (entry.mode === "mcast") {
+				const caveat = mcastCreateCaveat();
+				if (caveat.warning) console.warn(`Warning: ${caveat.warning}`);
+			}
+			console.log(JSON.stringify({ ...entry, transport: describeSocketTransport(entry) }, null, 2));
+			return;
+		}
 		console.log(`Created named socket: ${bold(entry.name)} (${entry.mode})`);
 		console.log(`  Transport: ${describeSocketTransport(entry)}`);
 		if (entry.mode === "mcast") {
@@ -3503,7 +3587,7 @@ async function handleSockets(argv: string[]) {
 	}
 
 	if (action === "remove") {
-		const name = argv[1];
+		const name = allPositional[1];
 		if (!name) {
 			console.error("Usage: quickchr networks sockets remove <name>");
 			process.exit(1);
@@ -3511,7 +3595,8 @@ async function handleSockets(argv: string[]) {
 		// Name each dead member dropped (#352), before the result or the refusal.
 		const removed = removeNamedSocketPruning(name, (member) => console.error(staleMemberMessage(member)));
 		if (removed) {
-			console.log(`Removed named socket: ${bold(name)}`);
+			if (asJson) console.log(JSON.stringify({ name, removed: true }, null, 2));
+			else console.log(`Removed named socket: ${bold(name)}`);
 		} else {
 			console.error(`Named socket "${name}" not found.`);
 			process.exit(1);
@@ -3532,6 +3617,11 @@ Usage:
   quickchr networks sockets             List named sockets
   quickchr networks sockets create <n>  Create a named socket
   quickchr networks sockets remove <n>  Remove a named socket
+
+  --json on any of the five above prints one JSON document: the overview as
+  { platform, socketVmnet, interfaces, specifiers, sockets }; interfaces and
+  sockets as arrays (an unusable registry entry is a row with
+  status: "unreadable"); create as the new entry; remove as { name, removed }.
 
 Managed host networks (macOS):
   quickchr networks status [<net>]      Service and socket state       no sudo
@@ -3825,7 +3915,7 @@ async function cmdCache(argv: string[]) {
 		case "list":
 		case "ls": {
 			const { entries, unmanagedBytes } = cacheInventory();
-			if (flags.json === true) {
+			if (flagBool(flags, "json")) {
 				console.log(JSON.stringify(entries, null, 2));
 				return;
 			}
@@ -3834,29 +3924,17 @@ async function cmdCache(argv: string[]) {
 				if (unmanagedBytes > 0) console.log(`Other files: ${formatSize(unmanagedBytes)} (not written by quickchr; never pruned)`);
 				return;
 			}
+			const { table } = await import("./format.ts");
 			const now = Date.now();
-			const rows = entries.map((e) => ({
-				basename: e.basename,
-				version: e.version,
-				arch: e.arch,
-				size: formatSize(e.sizeBytes),
-				age: formatAge(now - e.mtimeMs),
-				inUse: e.inUse ? "yes" : "no",
-			}));
-			const widths = {
-				basename: Math.max(8, ...rows.map((r) => r.basename.length)),
-				version: Math.max(7, ...rows.map((r) => r.version.length)),
-				arch: Math.max(4, ...rows.map((r) => r.arch.length)),
-				size: Math.max(8, ...rows.map((r) => r.size.length)),
-				age: Math.max(3, ...rows.map((r) => r.age.length)),
-			};
-			const header = `${"BASENAME".padEnd(widths.basename)}  ${"VERSION".padEnd(widths.version)}  ${"ARCH".padEnd(widths.arch)}  ${"SIZE".padEnd(widths.size)}  ${"AGE".padEnd(widths.age)}  IN-USE`;
-			console.log(header);
-			for (const r of rows) {
-				console.log(
-					`${r.basename.padEnd(widths.basename)}  ${r.version.padEnd(widths.version)}  ${r.arch.padEnd(widths.arch)}  ${r.size.padEnd(widths.size)}  ${r.age.padEnd(widths.age)}  ${r.inUse}`,
-				);
-			}
+			const rows = entries.map((e) => [
+				e.basename,
+				e.version,
+				e.arch,
+				formatSize(e.sizeBytes),
+				formatAge(now - e.mtimeMs),
+				e.inUse ? "yes" : "no",
+			]);
+			console.log(table(["Basename", "Version", "Arch", "Size", "Age", "In-use"], rows));
 			const total = entries.reduce((s, e) => s + e.sizeBytes, 0);
 			console.log(`\nTotal: ${countEntries(entries.length)}, ${formatSize(total)}`);
 			if (unmanagedBytes > 0) console.log(`Other files: ${formatSize(unmanagedBytes)} (not written by quickchr; never pruned)`);
@@ -3924,7 +4002,7 @@ async function cmdSettings(argv: string[]) {
 
 	const { settingsFilePath, settingsGet, settingsSet, settingsReset, settingsPrint } = await import("../lib/settings.ts");
 	const { formatSizeBytes } = await import("../lib/cache.ts");
-	const asJson = flags.json === true;
+	const asJson = flagBool(flags, "json");
 
 	const displayValue = (key: string, value: unknown): string => {
 		if (value === undefined) return "(unset)";
@@ -3968,12 +4046,20 @@ async function cmdSettings(argv: string[]) {
 				process.exit(1);
 			}
 			const result = settingsSet(key, value);
+			if (asJson) {
+				console.log(JSON.stringify({ key: result.key, previous: result.previous ?? null, value: result.value }, null, 2));
+				break;
+			}
 			console.log(`${result.key}: ${displayValue(result.key, result.previous)} -> ${displayValue(result.key, result.value)}`);
 			break;
 		}
 		case "reset": {
 			const key = positional[1];
 			const result = settingsReset(key);
+			if (asJson) {
+				console.log(JSON.stringify(result, null, 2));
+				break;
+			}
 			console.log(
 				result.cleared.length === 0
 					? key
@@ -4108,7 +4194,7 @@ Commands:
   reset <name>            In-place power cycle: same QEMU, RouterOS cold-boots
   stop [<name>|--all]     Power cut — print list if no name
   shutdown <name>         Request guest shutdown, then bounded hard-stop fallback
-  list [<name>] [--json]  List all instances, or detail for one
+  list [<name>] [--json]  List all instances, or detail for one (--stats: host CPU/RSS)
   status                  Alias for list
   inspect <name> [--json] Print running machine descriptor as JSON
   env <name> [--json]     Print subprocess environment for a running machine
@@ -4121,9 +4207,9 @@ Commands:
   get <name> [group]      Show machine config (license, device-mode, admin)
   set <name> [flags]      Change a booted machine (license, packages, device-mode, receive)
   license <name>          Deprecated — use 'set <name> --license'
-  disk <name>             Show disk details for an instance
+  disk <name> [--json]    Show disk details for an instance
   snapshot <name> [cmd]   Manage snapshots (list/save/load/delete)
-  networks                Network discovery & socket management
+  networks [--json]       Network discovery & socket management
   cache [add|key|list|prune|clear] Manage cached CHR images and packages
   settings [print|get|set|reset]  Manage quickchr's own global settings (quickchr.env)
   completions             Manage shell completions (Tab completion)
@@ -4445,19 +4531,24 @@ readiness is a BOOT_TIMEOUT, and QEMU is left running with its links.`);
   Preserves disks and credentials. Use stop for immediate teardown.`);
 			break;
 		case "status":
-			console.log(`quickchr status [<name>] [--json]
+			console.log(`quickchr status [<name>] [--json] [--stats]
 
 Alias for 'quickchr list'. See 'quickchr help list'.`);
 			break;
 		case "list":
 		case "ls":
-			console.log(`quickchr list [<name>] [--json]
+			console.log(`quickchr list [<name>] [--json] [--stats]
 
 List all CHR instances or show detailed info for one.
 
   <name>      Show detailed status for a specific instance.
               Omit to list all instances in a table.
   --json      Output JSON (array of all machines, or object for one).
+  --stats     Add host CPU% and RSS of each running QEMU ('-' when stopped).
+              One 'ps' call (PowerShell on Windows), made only with this flag.
+              CPU% is of one core, so it can pass 100; it is the lifetime
+              average on Linux and Windows, ps's recent average on macOS.
+              With --json: a "stats" key, { cpuPercent, rssBytes } or null.
 
 'quickchr status' is an alias for this command.`);
 			break;
@@ -4516,12 +4607,15 @@ Machine name completions are always up to date — the scripts call quickchr
 at completion time to list your machines.`);
 			break;
 		case "disk":
-			console.log(`quickchr disk <name>
+			console.log(`quickchr disk <name> [--json]
 
 Show disk details (format, virtual size, actual size) for an instance.
 
   <name>      Show disks for a specific instance.
-	              Omit to list all instances.
+              Omit to list all instances.
+  --json      One object: { name, qemuImg, disks: [{ id, format, path, exists,
+              virtualSize, actualSize }] }. Sizes are bytes, or null without
+              qemu-img or before the disk exists. Requires <name>.
 
 Install qemu-img to include virtual/actual size details in the output.`);
 			break;
@@ -4544,7 +4638,8 @@ Subcommands:
   delete <snap-name>  Delete a snapshot. Machine must be running.
 
 Options:
-  --json              Machine-readable JSON output.
+  --json              Machine-readable JSON output: the snapshot list, the saved
+                      snapshot, or { machine, snapshot, action } for load/delete.
 
 Requires qcow2 boot disk (--boot-disk-format=qcow2 or --boot-size=<size>).
 Alias: quickchr snap`);
@@ -4784,8 +4879,10 @@ Precedence (highest wins): CLI flag > QUICKCHR_<KEY> env var > quickchr.env > bu
 Subcommands:
   print [key] [--json]     Show resolved value + source for one/all keys.
   get <key> [--json]       Print one key's resolved value.
-  set <key> <value>        Validate and write a value to quickchr.env.
-  reset [key]              Delete one managed line, or all managed lines.
+  set <key> <value> [--json]  Validate and write a value to quickchr.env.
+                           --json: { key, previous, value }.
+  reset [key] [--json]     Delete one managed line, or all managed lines.
+                           --json: { cleared: [keys] }.
 
 Credentials (--add-user, MIKROTIK_WEB_ACCOUNT/PASSWORD) are never stored here.`);
 			break;

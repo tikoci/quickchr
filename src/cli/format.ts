@@ -78,25 +78,32 @@ export function cyan(text: string): string {
 	return `${col.cyan}${text}${col.reset}`;
 }
 
-/** Format a simple table with columns. */
-export function table(headers: string[], rows: string[][]): string {
+/** Aligned columns with no border characters (#405): upper-case headers, two spaces
+ *  between columns, no trailing padding. The one table style the CLI prints, so its
+ *  output copies, greps and `awk`s the same everywhere, and fits a narrow terminal.
+ *  Widths are measured without ANSI, so a colored cell does not skew its column.
+ *  `indent` prefixes every line. */
+export function table(headers: string[], rows: string[][], opts: { indent?: string } = {}): string {
+	const indent = opts.indent ?? "";
 	const widths = headers.map((h, i) =>
 		Math.max(h.length, ...rows.map((r) => stripAnsi(r[i] ?? "").length)),
 	);
+	const line = (cells: string[]) => {
+		const padded = cells.map((cell, i) => {
+			if (i === cells.length - 1) return cell;
+			return cell + " ".repeat(Math.max(0, (widths[i] ?? 0) - stripAnsi(cell).length));
+		});
+		return `${indent}${padded.join("  ")}`.trimEnd();
+	};
+	const headerLine = line(headers.map((h) => h.toUpperCase()));
+	return [bold(headerLine), ...rows.map(line)].join("\n");
+}
 
-	const sep = widths.map((w) => "─".repeat(w + 2)).join("┼");
-	const headerLine = headers
-		.map((h, i) => ` ${bold(h.padEnd(widths[i] ?? 0))} `)
-		.join("│");
-	const dataLines = rows.map((row) =>
-		row.map((cell, i) => {
-			const stripped = stripAnsi(cell);
-			const padding = (widths[i] ?? 0) - stripped.length;
-			return ` ${cell}${" ".repeat(Math.max(0, padding))} `;
-		}).join("│"),
-	);
-
-	return [headerLine, sep, ...dataLines].join("\n");
+/** Bytes as a short human size (KB, MB, GB), for table cells. */
+export function formatBytes(bytes: number): string {
+	if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+	if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 /** Strip ANSI escape codes for width calculation. */

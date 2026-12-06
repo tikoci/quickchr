@@ -54,7 +54,24 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   saved with an mcast NIC fails with `NETWORK_UNAVAILABLE` before QEMU runs. UDP multicast
   works on Linux only. (#409, #344)
 
+### Added
+
+- **`--json` on the remaining read commands.** `disk <name>`, `networks`, `networks
+  interfaces` and `networks sockets` (list, `create`, `remove`) print one JSON document,
+  like `list`, `get` and `networks status`. `snapshot load`/`delete` and `settings
+  set`/`reset` now print a document under `--json` too, instead of nothing or text.
+  See MANUAL §3 for each shape. (#403)
+- **`list --stats`.** Adds the host CPU% and RSS of each running QEMU as table columns,
+  a detail-view line, and a `stats` key in `--json`; `-` / `null` for a stopped machine.
+  One `ps` call (PowerShell on Windows), only with the flag. (#405)
+
 ### Changed
+
+- **Tables are borderless.** `list`, `networks interfaces`, `networks sockets`, `disk`,
+  `cache list` and the machine picker shown by `stop`/`start`/`remove`/… with no name
+  all use aligned columns with upper-case headers and no `│`/`┼` characters. A script
+  that matched the old box drawing or mixed-case headers (`Name`, `Transport`) needs
+  updating; prefer `--json`. Stopped rows show `-` rather than `—`. (#405)
 
 - The port allocator skips used or reserved blocks without probing them, and gives up
   (`PORT_CONFLICT`, suggesting `--port-base`) only after 40 probed blocks or when every
@@ -68,6 +85,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   port check, then freed by `remove`. (#407)
 
 ### Fixed
+
+- **`quickchr networks --json` and `networks sockets --json` no longer fail as an unknown
+  subcommand.** The subcommand is now the first positional argument, not the first
+  argument.
+- **The machine picker no longer writes ANSI escapes into a pipe.** `quickchr stop`,
+  `disk`, `remove`… with no name printed a dimmed header with raw escape codes even
+  with `NO_COLOR` set or stdout redirected.
 
 - A named-socket registry file that exists but can't be used (unreadable, not JSON, not a
   named-socket record, a record with no port or group to launch, a directory at
