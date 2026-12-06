@@ -13,10 +13,11 @@ import type { MachineState } from "../../src/lib/types.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-cli-json-evenness");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
+const NO_HOST_NETWORK = join(import.meta.dir, "helpers/no-host-network-preload.ts");
 const ESC = "\x1b";
 
-async function runQuickchr(args: string[], env: Record<string, string | undefined> = {}) {
-	const proc = Bun.spawn(["bun", CLI, ...args], {
+async function runQuickchr(args: string[], env: Record<string, string | undefined> = {}, preload: string[] = []) {
+	const proc = Bun.spawn(["bun", ...preload.flatMap((p) => ["--preload", p]), CLI, ...args], {
 		env: {
 			...process.env,
 			QUICKCHR_DATA_DIR: TEST_DIR,
@@ -131,7 +132,8 @@ describe("processStats — host CPU and RSS (#405)", () => {
 		expect(Date.now() - started).toBeLessThan(5_000);
 	});
 
-	test.skipIf(process.platform === "win32")("reads this process", async () => {
+	// Runs on every OS, so the required Windows unit job exercises the PowerShell path.
+	test("reads this process", async () => {
 		const m = await processStats([process.pid]);
 		const own = m.get(process.pid);
 		expect(own).toBeDefined();
@@ -152,6 +154,21 @@ describe("list --stats (#405)", () => {
 		const [header, row] = r.stdout.split("\n");
 		expect(header).toMatch(/PID\s+CPU\s+RSS$/);
 		expect(row).toMatch(/-\s+-\s+-$/);
+	});
+
+	test("a running machine gets real numbers, in the table and in --json", async () => {
+		// This test process stands in for the QEMU: `list` only asks whether the pid is
+		// alive, and the stats call reads it like any other (PowerShell on Windows).
+		await stoppedMachine("live", { status: "running", pid: process.pid });
+		const doc = parseDoc((await runQuickchr(["list", "--json", "--stats"])).stdout) as Record<string, unknown>[];
+		const stats = doc[0]?.stats as { cpuPercent: number; rssBytes: number } | null;
+		expect(stats).not.toBeNull();
+		expect(stats?.rssBytes).toBeGreaterThan(0);
+		expect(stats?.cpuPercent).toBeGreaterThanOrEqual(0);
+
+		const r = await runQuickchr(["list", "--stats"]);
+		expect(r.exitCode).toBe(0);
+		expect(r.stdout.split("\n")[1]).toMatch(/\d+\.\d%\s+\d+\.\d (KB|MB|GB)$/);
 	});
 
 	test("--json carries stats only when asked", async () => {
@@ -204,7 +221,7 @@ describe("disk --json (#403)", () => {
 
 describe("networks --json (#403)", () => {
 	test("overview: platform, socketVmnet, interfaces, specifiers, sockets", async () => {
-		const r = await runQuickchr(["networks", "--json"]);
+		const r = await runQuickchr(["networks", "--json"], {}, [NO_HOST_NETWORK]);
 		expect(r.exitCode).toBe(0);
 		const doc = parseDoc(r.stdout) as Record<string, unknown>;
 		expect(Object.keys(doc).sort()).toEqual(["interfaces", "platform", "socketVmnet", "sockets", "specifiers"]);
@@ -215,7 +232,7 @@ describe("networks --json (#403)", () => {
 	});
 
 	test("interfaces: an array", async () => {
-		const r = await runQuickchr(["networks", "interfaces", "--json"]);
+		const r = await runQuickchr(["networks", "interfaces", "--json"], {}, [NO_HOST_NETWORK]);
 		expect(r.exitCode).toBe(0);
 		expect(Array.isArray(parseDoc(r.stdout))).toBe(true);
 	});
