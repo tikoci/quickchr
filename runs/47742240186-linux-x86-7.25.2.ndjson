@@ -1,0 +1,3 @@
+{"kind":"boot","ts":"2026-12-07T03:26:14.458Z","run_id":"47742240186","sha":"f5729155a50b2bbec426ced39cc99be029e2bd4c","platform":"linux-x86","host":"linux","name":"integration-anchor","version":"7.25.2","arch":"x86","accel":"kvm","boot_ms":23777}
+{"kind":"test-file","ts":"2026-12-07T03:26:20.409Z","run_id":"47742240186","sha":"f5729155a50b2bbec426ced39cc99be029e2bd4c","platform":"linux-x86","host":"linux","file":"anchor.test.ts","duration_s":26,"status":"pass","outcome":"pass"}
+{"kind":"suite","ts":"2026-12-07T03:26:20.409Z","run_id":"47742240186","sha":"f5729155a50b2bbec426ced39cc99be029e2bd4c","platform":"linux-x86","host":"linux","scope":"filtered","conclusion":"pass","target":"7.25.2","files":1,"failed":0}
