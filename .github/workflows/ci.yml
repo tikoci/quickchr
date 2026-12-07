@@ -7,8 +7,9 @@ name: CI
 # Integration tests do NOT run here — they run on every push to main via
 # main.yml (linux/x86_64 + linux/aarch64, full suite) and on the weekly sweep.
 # The `integration-freshness` job keeps that honest: a PR can only merge while
-# the latest completed integration run on main is green, so a red main blocks
-# all PRs until fixed instead of rotting quietly in the Actions list.
+# the latest completed main.yml run AND the latest ci.yml run on main are green
+# (#397), so a red main blocks all PRs until fixed instead of rotting quietly in
+# the Actions list.
 #
 # Need integration signal for THIS branch before merging? Dispatch the reusable
 # unit directly (see ci.instructions.md "Integration"):
@@ -196,13 +197,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read # list main.yml workflow runs (top-level block would strip this)
+      actions: read # list main.yml + ci.yml workflow runs (top-level block would strip this)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
         with:
           bun-version-file: .bun-version
-      - name: Check latest main integration run
+      - name: Check latest main.yml + ci.yml runs on main
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

@@ -289,8 +289,12 @@ with a layered design:
   on every push to `main`; examples are part of the
   default flow, not a weekly extra. The **freshness gate** (`scripts/ci-freshness.ts`) makes this honest:
   PRs merge only while the latest completed main run is green, so a red main visibly
-  blocks everything instead of rotting in the Actions list. Superseded push runs cancel;
-  cancelled runs carry no signal (the gate skips them).
+  blocks everything instead of rotting in the Actions list. Since #397 the gate also reads
+  the latest `ci.yml` run on `main`: a red fast gate on `main` once went unseen for six weeks
+  because only `main.yml` was read. Superseded push runs cancel; cancelled runs carry no
+  signal (the gate skips them). Cancelling is allowed only because `main.yml` is test-only:
+  its `ci-data` push runs in the `main-metrics.yml` follower, which never cancels (#279,
+  house rule `tikoci-ci`: data and history-writing jobs never cancel).
 - **`sweep.yml`** — weekly sweep of the four `all` platforms (linux-x86, linux-arm64,
   macos-arm64, windows-x86) plus examples smoke. The sweep applies the integration
   smoke subset to windows-x86 to cap weekly cost. With `tcg-smoke: true`, that leg

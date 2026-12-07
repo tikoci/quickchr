@@ -8,9 +8,9 @@ name: Release
 #
 # What it does (prepare job → publish job):
 #   1. Refuses to run off main; refuses a missing changelog promotion:
-#      - Integration freshness: latest completed main.yml run on main must be
-#        GREEN (scripts/ci-freshness.ts — same gate PRs see). No suite re-run:
-#        main is kept continuously release-able instead.
+#      - Integration freshness: latest completed main.yml and ci.yml runs on
+#        main must be GREEN (scripts/ci-freshness.ts — same gate PRs see). No
+#        suite re-run: main is kept continuously release-able instead.
 #      - package.json's committed version is the release version.
 #      - CHANGELOG.md must already have a non-empty `## [X.Y.Z]` section for
 #        that version (it becomes the notes).

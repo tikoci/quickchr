@@ -4,6 +4,7 @@ import {
 	parseTimingFile,
 	resolvedTargetVersion,
 	type TestedVersions,
+	metricsFileName,
 } from "../../scripts/ci-metrics.ts";
 
 // Anchor tests for the CI metrics pipeline (scripts/ci-metrics.ts, issue #30):
@@ -168,5 +169,51 @@ describe("resolvedTargetVersion", () => {
 	test("a channel target is the modal boot version", () => {
 		const records = parse(metricsNdjson({ target: "testing", boots: ["7.23.1", "7.20.7", "7.23.1"] }));
 		expect(resolvedTargetVersion(records)).toBe("7.23.1");
+	});
+});
+
+describe("metricsFileName: artifact fields never steer the ci-data write (#279)", () => {
+	const suite = { kind: "suite", run_id: "123", platform: "linux-x86", target: "7.25.2" };
+	// The override applies to every record, so these tests reach the identity
+	// guards themselves, not the mixed-record guard.
+	const leg = (over: Record<string, unknown> = {}) => [{ kind: "boot", run_id: "123", platform: "linux-x86", ...over }, { ...suite, ...over }];
+
+	test("a normal leg names runs/<run>-<platform>-<target>.ndjson", () => {
+		expect(metricsFileName(leg(), "123")).toEqual({ ok: true, file: "123-linux-x86-7.25.2.ndjson" });
+	});
+
+	test("a record from another run is refused when the folded run is known", () => {
+		const r = metricsFileName(leg({ run_id: "999" }), "123");
+		expect(r.ok).toBe(false);
+	});
+
+	test("a path separator in run_id or platform is refused", () => {
+		expect(metricsFileName(leg({ run_id: "../x" })).ok).toBe(false);
+		expect(metricsFileName(leg({ platform: "../../etc" })).ok).toBe(false);
+		expect(metricsFileName(leg({ platform: "a/b" })).ok).toBe(false);
+		expect(metricsFileName(leg({ platform: ".." })).ok).toBe(false);
+	});
+
+	test("a local run (no expected run id) still folds", () => {
+		expect(metricsFileName(leg({ run_id: "local" }))).toEqual({ ok: true, file: "local-linux-x86-7.25.2.ndjson" });
+	});
+
+	test("a later record from another run or platform is refused, not just the first", () => {
+		const forged = [{ kind: "boot", run_id: "123", platform: "linux-x86" }, { ...suite, run_id: "999" }];
+		expect(metricsFileName(forged, "123").ok).toBe(false);
+		const otherPlatform = [{ kind: "boot", run_id: "123", platform: "linux-x86" }, { ...suite, platform: "macos-arm64" }];
+		expect(metricsFileName(otherPlatform, "123").ok).toBe(false);
+	});
+
+	test("a non-object or untyped line is refused, not thrown on", () => {
+		for (const bad of [false, 0, "", null, [1]]) {
+			expect(metricsFileName([...leg(), bad], "123").ok).toBe(false);
+		}
+		expect(metricsFileName([null], "123").ok).toBe(false);
+		expect(metricsFileName([{ kind: "boot", run_id: 123, platform: "linux-x86" }]).ok).toBe(false);
+	});
+
+	test("no records → refused", () => {
+		expect(metricsFileName([]).ok).toBe(false);
 	});
 });

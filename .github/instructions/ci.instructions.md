@@ -104,6 +104,8 @@ The repo has several workflows, each with a distinct purpose:
 |----------|------|---------|---------|
 | **CI** | `ci.yml` | push/PR to `main`, `workflow_dispatch` | Fast quality gate (~3-5 min, no QEMU): lint, unit, Windows unit, PR freshness gate |
 | **Main Integration** | `main.yml` | push to `main` (except docs-only — `paths-ignore`), `workflow_dispatch` | The continuous integration-test signal: full suite on linux/x86_64 + linux/aarch64 |
+| **Main metrics → ci-data** | `main-metrics.yml` | `workflow_run` (each completed `main.yml` run), `workflow_dispatch` (`run-id`, backfill) | Folds a `main.yml` run's metrics into `ci-data` in a run nothing cancels (#279) |
+| **ci-data push** | `ci-data.yml` | `workflow_call` only | The one fold-and-push of an integration run's metrics; called by `integration.yml`'s `aggregate` and by `main-metrics.yml` |
 | **Weekly Sweep** | `sweep.yml` | schedule (Mon 05:37 UTC), `workflow_dispatch` | `all` platforms (linux-x86, linux-arm64, macos-arm64, windows-x86) + examples smoke. Windows runs the integration smoke subset. macos-x86 runs by explicit integration dispatch (#305). |
 | **Integration** | `integration.yml` | `workflow_dispatch`, `workflow_call` | THE reusable integration unit — any platform × RouterOS target × test filter |
 | **PowerShell Lint** | `lint-powershell.yml` | push/PR touching `examples/**/*.ps1` or `PSScriptAnalyzerSettings.psd1`, `workflow_call` | PSScriptAnalyzer over the `.ps1` example mirrors |
@@ -127,23 +129,43 @@ docs-only pushes, which produce no run (see below).
 linux/x86_64 + linux/aarch64** (the release bar) on every push to `main`, delegating to
 `integration.yml`. Examples are part of the per-push flow, not a weekly extra. Superseded pushes are
 cancelled (their signal is stale by definition — a cancelled run never counts as red).
+That is allowed only because `main.yml` is **test-only** (house rule, `tikoci-ci`: data and
+history-writing jobs never cancel). Its `ci-data` push used to run inside it, where a newer push
+could cancel it mid-flight; it now runs in **`main-metrics.yml`**, a `workflow_run` follower with
+`cancel-in-progress: false` + `queue: max` (#279). A `main.yml` run that was itself cancelled
+records nothing — its cancelled legs would assemble a `fail` suite record.
 Pushes touching only docs (`**.md`, `LICENSE` via `paths-ignore`) produce no run at
 all — docs are validated by `ci.yml` on the PR instead (#218).
 
 The **`integration-freshness`** job in `ci.yml` (PR-only, a required branch-protection
-check) is the honesty contract for that arrangement: it queries the latest completed
-`main.yml` run on `main` (skipping cancelled/skipped runs) and
+check) is the honesty contract for that arrangement — the `main`-health check. It reads the
+latest completed run on `main` of **both** `main.yml` (integration) **and** `ci.yml` (lint,
+unit, Windows unit), skipping cancelled/skipped runs and `pull_request` runs, and
 
-- **PASSES** when that run is green — with a note if `main`'s tip is newer than that
-  run (a newer run in flight, or a docs-only push that produced no run);
-- **FAILS** when that run is red, with the run URL. A red `main` therefore visibly blocks
-  ALL PRs until someone fixes it — the failure cannot rot quietly in the Actions list.
+- **PASSES** when both are green — with a note if `main`'s tip is newer than a run (a
+  newer run in flight, or a docs-only push that produced no `main.yml` run);
+- **FAILS** when either is red, naming the workflow and the run URL. A red `main` therefore
+  visibly blocks ALL PRs until someone fixes it — the failure cannot rot quietly in the
+  Actions list.
+
+`ci.yml` was added in #397: `main` once stayed red on `ci.yml` for six weeks over one cspell
+word because the gate read only the green `main.yml`. `ci.yml` cancels superseded runs on every
+ref, which the house rule allows because this check skips cancelled runs. A red that is a
+flake clears by re-running the failed job on `main` (the run's conclusion updates).
 
 Verdict logic lives in `scripts/ci-freshness.ts` (unit-tested in
 `test/unit/ci-freshness.test.ts`). **Override path** when the gate blocks you: fix `main`
-first (usual case), or — if your PR *is* the fix — validate it by dispatching
-`integration.yml` on your branch, then merge with an admin override; the next `main` push
-turns the gate green again. Never "fix" the gate by weakening the verdict logic.
+first (usual case), or — if your PR *is* the fix — validate it (its own `ci.yml` run for a
+fast-gate fix; an `integration.yml` dispatch on your branch for an integration fix), then
+merge with an admin override; the next `main` push turns the gate green again.
+
+**The check is a snapshot.** It reads `main` when the PR's `ci.yml` job runs, and branch
+protection does not require PRs to be up to date (`strict: false`), so nothing re-runs it when
+`main` changes. A PR checked while `main` was green stays green after `main` goes red, and a PR
+checked while `main` was red stays red after `main` recovers. Once `main` is green again,
+re-run the PR's `Integration freshness` job (`gh run rerun <run-id> --failed`, or push) before
+merging. It scans up to 250 recent completed runs per workflow for one that isn't cancelled
+or skipped, so a busy day of superseded pushes can't hide the last real verdict. Never "fix" the gate by weakening the verdict logic.
 
 ### Weekly Sweep (sweep.yml)
 
@@ -172,7 +194,7 @@ prepare (gate: main-only + Integration freshness green
 ```
 
 The integration bar is the freshness gate: the latest completed `main.yml` run on `main`
-must be green — the same full x86+arm64 suite the old publish pipeline re-ran, but paid
+(and, since #397, the latest `ci.yml` run on `main`) must be green — the same full x86+arm64 suite the old publish pipeline re-ran, but paid
 continuously on every push (except docs-only pushes, which produce no run) instead of
 at release time (arm64 gate lineage: #15/#16).
 
@@ -477,9 +499,9 @@ no error. Today's `macos-x86` case would not trip it (the scheduler only reads `
 contract is one platform away from breaking. The ledger is therefore a **separate file**, and that
 jq is untouched.
 
-**Permissions.** The integration job needs `checks: write`; the aggregate job needs `checks: write`
-plus `actions: read`. Reusable-workflow permissions are capped by the calling job, so `main.yml` and
-`sweep.yml` grant both — a caller that forgets them gets warnings and an empty ledger, not a red run.
+**Permissions.** The integration job needs `checks: write`; the aggregate job (`ci-data.yml`) needs
+`checks: write` plus `actions: read`. Reusable-workflow permissions are capped by the calling job, so
+`main.yml`, `main-metrics.yml` and `sweep.yml` grant both — a caller that forgets them gets warnings and an empty ledger, not a red run.
 
 **Job-name coupling.** The jobs API exposes no matrix values, so matching a job to a planned leg
 goes through the display-name string. `integrationJobName()` in `ci-leg-ledger.ts` is its one home,
@@ -550,8 +572,8 @@ never a second run, never affecting pass/fail:
 2. Each integration job runs `bun scripts/ci-metrics.ts assemble` (always, even on failure):
    boot-log + `integration-timing.txt` → `metrics.ndjson` (boot / test-file / suite records)
    + a boot-timing table in the job summary.
-3. When `collect-metrics` is on (default for dispatches; main.yml, sweep.yml and
-   ros-versions dispatches pass it explicitly), the `aggregate` job pushes each platform's
+3. When `collect-metrics` is on (default for dispatches; sweep.yml and ros-versions
+   dispatches pass it explicitly), the `aggregate` job pushes each platform's
    `metrics.ndjson` to the **`ci-data` orphan branch** as `runs/<run_id>-<platform>-<target>.ndjson`
    and folds suite records into `tested-versions.json`
    (`{version: {platform: {run_id, date, conclusion}}}`). Only `scope=full` runs mark a
@@ -562,7 +584,24 @@ never a second run, never affecting pass/fail:
    per-run files (they are the source of truth):
    `git worktree add /tmp/ci-data ci-data && bun scripts/ci-metrics.ts refold --data /tmp/ci-data`
    — then commit/push the regenerated `tested-versions.json` on `ci-data`. Callers must grant `contents: write` (reusable-workflow permissions are
-   capped by the calling job). **The aggregate job is best-effort by contract**: a
+   capped by the calling job). The fold and push live in the reusable **`ci-data.yml`**:
+   `integration.yml`'s `aggregate` job calls it in-run, and **`main-metrics.yml`** calls it
+   for `main.yml`, which passes `collect-metrics: false` because it cancels superseded pushes
+   and a data push must not be cancellable (#279). (`main.yml` still grants `contents: write`:
+   GitHub checks a nested job's requested permissions against the caller's grant even when
+   that job will be skipped, and rejects the whole run otherwise.) The follower downloads the
+   source run's `<prefix>-logs-*` artifacts and its `<prefix>-plan` artifact (the plan job's
+   matrix; the in-run call also receives the matrix as an input, so a failed best-effort plan
+   upload costs nothing there), and `ci-leg-ledger.ts` reads the source run from
+   `SOURCE_RUN_ID`/`SOURCE_RUN_ATTEMPT`/`SOURCE_SHA`/`SOURCE_EVENT`. The follower holds a
+   write token, so it folds only `main.yml` runs on `main` in this repository (push or
+   dispatch), only the attempt that completed (a rerun that already started folds on its own
+   completion), and `ci-metrics.ts` refuses a record whose `run_id` isn't the folded run or
+   whose `run_id`/`platform` couldn't be a filename (`metricsFileName`). Backfill a run whose
+   fold failed with `gh workflow run main-metrics.yml -f run-id=<main.yml run id>`. Re-folding
+   never duplicates a record (everything is keyed by leg, version/platform or run id), but it
+   rewrites that run's ledger entry with a new `ts`, so it can make a new commit.
+   **The aggregate job is best-effort by contract**: a
    fold/push failure emits a `::warning::` and the job stays green — the one deliberate
    exception to "red is red", because a metrics hiccup redding main.yml would make the
    PR freshness gate block every PR over side-band data. The raw metrics remain in the
@@ -609,7 +648,8 @@ gh workflow run release.yml -f npm-tag=latest          # ...or straight to `late
 ```
 
 `release.yml` (`workflow_dispatch` only, main-only) publishes the committed version:
-1. **Gates**: latest `main.yml` integration run green (freshness — no suite re-run) and
+1. **Gates**: latest `main.yml` integration run and latest `ci.yml` run on `main` green
+   (freshness — no suite re-run) and
    `CHANGELOG.md` has a non-empty `## [X.Y.Z]` section matching `package.json`. Plus a
    quick `bun test test/unit/` and checks that the tag, GitHub Release, and npm version
    are unused.
