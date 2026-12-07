@@ -1549,11 +1549,13 @@ export const LICENSE_LEVELS: LicenseLevel[] = ["p1", "p10", "p-unlimited"];
 export type LicenseLevelInput = LicenseLevel | "unlimited";
 
 /** Options passed to /system/license/renew.
- *  `account` and `password` are optional here. As `StartOptions.license`, omitted ones
- *  resolve from env vars (MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD) or the saved
- *  credential file (~/.config/quickchr/com.quickchr.mikrotik-web.json), never from the
- *  OS keychain. `ChrInstance.license()` does no lookup: it sends what it is given, so
- *  pass both, e.g. from `getStoredCredentials()`.
+ *  `account` and `password` are optional here. As `StartOptions.license`: with both
+ *  omitted, the pair comes from both MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD env
+ *  vars (or their _FILE forms), else the saved credential file
+ *  (~/.config/quickchr/com.quickchr.mikrotik-web.json); with one given, only its env
+ *  var may supply the other, never the saved file. Never the OS keychain.
+ *  `ChrInstance.license()` does no lookup: it sends what it is given, so pass both,
+ *  e.g. from `getStoredCredentials()`.
  */
 export interface LicenseOptions {
 	account?: string | undefined;

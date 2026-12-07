@@ -25,14 +25,30 @@ const SRC = join(import.meta.dir, "..", "..", "src");
 const TEST_DIR = join(import.meta.dir, ".tmp-license-no-keychain");
 const HOME = join(TEST_DIR, "home");
 const ENV_KEYS = ["QUICKCHR_DATA_DIR", "HOME", "MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
-// `Bun.secrets`, `Bun?.secrets`, `Bun["secrets"]`, `Bun?.["secrets"]`, `{ secrets } = Bun`,
-// `import { secrets } from "bun"` (also `secrets as x`), `require("bun").secrets`.
-const KEYCHAIN_ACCESS = new RegExp([
-	/\bBun\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'`]secrets["'`]\s*\])/.source,
-	/\{[^}]*\bsecrets\b[^}]*\}\s*=\s*(?:globalThis\s*\.\s*)?Bun\b/.source,
-	/\bimport\s*(?:type\s*)?\{[^}]*\bsecrets\b[^}]*\}\s*from\s*["'`]bun["'`]/.source,
-	/\brequire\s*\(\s*["'`]bun["'`]\s*\)\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'`]secrets["'`]\s*\])/.source,
-].join("|"));
+const BUN_MODULE = String.raw`require\s*\(\s*["'${"`"}]bun["'${"`"}]\s*\)`;
+const FROM_BUN = String.raw`from\s*["'${"`"}]bun["'${"`"}]`;
+
+/** Whether `source` reaches Bun's secrets API: through `Bun`, `globalThis.Bun`,
+ *  `require("bun")` or any name bound to the module (`import * as b`, `import b`,
+ *  `const b = require("bun")` / `= Bun`), by member access (`.secrets`, `?.secrets`,
+ *  `["secrets"]`, `?.["secrets"]`), a named import (`import { secrets as s } from "bun"`)
+ *  or a destructure (`const { secrets } = Bun`). A binding that only *renames to*
+ *  `secrets` (`import { file as secrets }`) is not a reference. */
+function reachesKeychain(source: string): boolean {
+	const receivers = [String.raw`(?:globalThis\s*\.\s*)?\bBun\b`, BUN_MODULE];
+	const binding = new RegExp(String.raw`\bimport\s*(?:\*\s*as\s+)?([A-Za-z_$][\w$]*)\s*${FROM_BUN}|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:globalThis\s*\.\s*)?Bun\b|${BUN_MODULE})`, "g");
+	for (const m of source.matchAll(binding)) receivers.push(String.raw`\b${(m[1] ?? m[2] as string).replace(/\$/g, "\\$")}\b`);
+	const member = String.raw`\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'${"`"}]secrets["'${"`"}]\s*\])`;
+	if (receivers.some((r) => new RegExp(r + member).test(source))) return true;
+	// The imported or destructured name is the first identifier of each specifier.
+	const firstNames = (list: string) => list.split(",").map((spec) => spec.trim().replace(/^type\s+/, "").split(/[\s:]/)[0]);
+	const lists = [
+		...source.matchAll(new RegExp(String.raw`\bimport\s*(?:type\s*)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*${FROM_BUN}`, "g")),
+		...source.matchAll(new RegExp(String.raw`\{([^}]*)\}\s*=\s*(?:(?:globalThis\s*\.\s*)?Bun\b|${BUN_MODULE})`, "g")),
+	];
+	return lists.some((m) => firstNames(m[1] as string).includes("secrets"));
+}
+
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 function sourceFiles(dir: string): string[] {
@@ -46,20 +62,28 @@ function sourceFiles(dir: string): string[] {
 describe("the OS keychain is never referenced", () => {
 	test("no file under src/ reaches Bun's secrets API", () => {
 		const offenders = sourceFiles(SRC)
-			.filter((path) => KEYCHAIN_ACCESS.test(readFileSync(path, "utf8")))
+			.filter((path) => reachesKeychain(readFileSync(path, "utf8")))
 			.map((path) => relative(SRC, path));
 		expect(offenders).toEqual([]);
 	});
 
 	test("the guard's pattern catches each access form", () => {
 		for (const form of [
-			"await Bun.secrets.get(x)", "Bun?.secrets", 'Bun["secrets"]', 'Bun?.["secrets"]',
-			"const { secrets } = Bun;", "const { file, secrets } = globalThis.Bun",
-			'import { secrets } from "bun";', "import { $, secrets as s } from 'bun'", 'require("bun").secrets',
+			"await Bun.secrets.get(x)", "Bun?.secrets", 'Bun["secrets"]', 'Bun?.["secrets"]', "globalThis.Bun.secrets",
+			"const { secrets } = Bun;", "const { file, secrets: s } = globalThis.Bun", 'const { secrets } = require("bun")',
+			'import { secrets } from "bun";', "import { $, secrets as s } from 'bun'", 'import { type secrets } from "bun"',
+			'require("bun").secrets', 'require("bun")?.["secrets"]',
+			'import * as bun from "bun"; await bun.secrets.get(x)', 'import B from "bun"; B?.secrets',
+			'const b = require("bun"); b["secrets"]', "const B = Bun; B.secrets",
 		]) {
-			expect(KEYCHAIN_ACCESS.test(form)).toBe(true);
+			expect({ form, hit: reachesKeychain(form) }).toEqual({ form, hit: true });
 		}
-		expect(KEYCHAIN_ACCESS.test("no OS keychain (Bun's `secrets` API)")).toBe(false);
+		for (const clean of [
+			"no OS keychain (Bun's `secrets` API)", 'import { file as secrets } from "bun"',
+			"const { file: secrets } = Bun", "secretGetSync(service, name)", "const secrets = loadStore()",
+		]) {
+			expect({ clean, hit: reachesKeychain(clean) }).toEqual({ clean, hit: false });
+		}
 	});
 });
 

@@ -2200,15 +2200,20 @@ booting when none are found.
 #### Moving off the OS keychain
 
 Credentials an earlier quickchr saved to the OS keychain are no longer read, and are not
-migrated. Run `quickchr set <name> --license` once on a terminal, type the account and
-password, and accept the offer to save them.
+migrated. Save them again once, on a terminal:
 
-`set --license` prompts only when nothing else supplies credentials. If it prints
-`Using stored credentials (config file …)` instead, it found a pair in
-`com.quickchr.mikrotik-web.json` that an earlier version wrote when the keychain was
-unavailable, possibly an older one. Check that it is current. If not, move that file
-aside and unset any `MIKROTIK_WEB_*` variables (and their `_FILE` forms) in that shell,
-then run the command again. After that, delete the old keychain entry
+1. In that shell, unset `MIKROTIK_WEB_ACCOUNT`, `MIKROTIK_WEB_PASSWORD`,
+   `MIKROTIK_WEB_ACCOUNT_FILE` and `MIKROTIK_WEB_PASSWORD_FILE`. A complete env pair is
+   used silently, with no prompt and nothing saved.
+2. If `~/.config/quickchr/com.quickchr.mikrotik-web.json` exists, an earlier version
+   wrote it when the keychain was unavailable, and its pair may be older than the one in
+   the keychain. If you aren't sure it is current, move it aside. Otherwise
+   `set --license` prints `Using stored credentials (config file …)` and uses it without
+   prompting.
+3. Run `quickchr set <name> --license`, type the account and password, and accept the
+   offer to save them.
+
+After that, delete the old keychain entry
 (service `com.quickchr.mikrotik-web`, names `account` and `password`) if you want it
 gone; quickchr neither reads nor removes it:
 

@@ -100,6 +100,17 @@ describe("renewLicense sends the RouterOS spelling", () => {
 
 describe("licenseFromStartFlags — start passes only what was typed", () => {
 	const parse = (...argv: string[]) => licenseFromStartFlags(parseFlags(argv).flags);
+	const KEYS = ["MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
+	const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+	beforeEach(() => {
+		for (const key of KEYS) delete process.env[key];
+	});
+	afterEach(() => {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
 
 	test("no license flag, no license request", () => {
 		expect(parse("lab")).toBeUndefined();
@@ -117,17 +128,6 @@ describe("licenseFromStartFlags — start passes only what was typed", () => {
 	});
 
 	describe("half a credential pair", () => {
-		const KEYS = ["MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
-		const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
-		beforeEach(() => {
-			for (const key of KEYS) delete process.env[key];
-		});
-		afterEach(() => {
-			for (const [key, value] of Object.entries(saved)) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		});
 
 		test("the other half comes from its own env var, as before #261", () => {
 			process.env.MIKROTIK_WEB_PASSWORD = "env-pw";
