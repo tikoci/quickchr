@@ -193,9 +193,13 @@ describe("descriptor() — v1 shape", () => {
 	});
 
 	test("ssh: verified managed key advertises private-key batch auth", async () => {
+		const keyDir = join(TEST_DIR, "keys");
+		mkdirSync(keyDir, { recursive: true });
+		const privateKeyPath = join(keyDir, "id_ed25519");
+		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
 		const state = baseState("router", {
 			managedSshKey: {
-				privateKeyPath: "/tmp/fake/id_ed25519",
+				privateKeyPath,
 				algorithm: "ed25519",
 				batchVerified: true,
 				verifiedAt: "2026-01-01T00:02:00.000Z",
@@ -207,9 +211,28 @@ describe("descriptor() — v1 shape", () => {
 		expect(ssh?.available).toBe(true);
 		if (ssh?.available) {
 			expect(ssh.auth.batchModes).toEqual(["private-key"]);
-			expect(ssh.auth.privateKeyPath).toBe("/tmp/fake/id_ed25519");
+			expect(ssh.auth.privateKeyPath).toBe(privateKeyPath);
 			expect(ssh.auth.modes).toContain("private-key");
 			expect(ssh.auth.username).toBe("quickchr");
+		}
+	});
+
+	test("ssh: a verified record whose private key file is gone is not advertised", async () => {
+		const state = baseState("router", {
+			managedSshKey: {
+				privateKeyPath: join(TEST_DIR, "missing", "id_ed25519"),
+				algorithm: "ed25519",
+				batchVerified: true,
+				verifiedAt: "2026-01-01T00:02:00.000Z",
+			},
+		});
+		writeMachine(state);
+		const descriptor = await QuickCHR.get("router")?.descriptor();
+		const ssh = descriptor?.services.ssh;
+		expect(ssh?.available).toBe(true);
+		if (ssh?.available) {
+			expect(ssh.auth.batchModes).toEqual([]);
+			expect(ssh.auth.privateKeyPath).toBeUndefined();
 		}
 	});
 

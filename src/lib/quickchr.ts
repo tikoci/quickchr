@@ -122,7 +122,7 @@ import {
 } from "./provisioning-window.ts";
 import type { LicenseOptions } from "./types.ts";
 import type { ReceivePort } from "./types.ts";
-import type { SecureLoginResult } from "./types.ts";
+import type { ManagedSshKey, SecureLoginResult } from "./types.ts";
 import { normalizeReceivePort, planReceiveChange, receiveEndpoints, validateReceivePorts, type ReceiveCheckMachine } from "./receive-spec.ts";
 import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
@@ -1679,7 +1679,9 @@ function createInstance(state: MachineState): ChrInstance {
 		const sshPM = state.ports.ssh;
 		const sshUsername = state.user?.name ?? "admin";
 		const managedKey = state.managedSshKey;
-		const batchVerified = managedKey?.batchVerified === true;
+		// A verified record is advertised only while its private key file exists: a key
+		// deleted on the host no longer logs in, whatever the record says.
+		const batchVerified = managedKey?.batchVerified === true && existsSync(managedKey.privateKeyPath);
 		const sshModes: Array<"private-key" | "agent-or-config" | "password"> = [];
 		if (managedKey) sshModes.push("private-key");
 		sshModes.push("agent-or-config");
@@ -2120,44 +2122,46 @@ function createInstance(state: MachineState): ChrInstance {
 			// guest between creating `quickchr` and recording it. State is re-read under the
 			// lock — this handle's snapshot may predate another process's stop/start.
 			return withMachineLock(state, "secure-login", async () => {
-				assertSecureLoginApplicable(state);
-				// A paused guest never answers REST, and this call would hold the lock that
-				// `continue()` needs while it waited.
-				assertNotPaused(state, "set --secure-login");
-				// Re-read under the lock, like `sshPort`, rather than the handle's snapshot.
-				const { http: httpPort, ssh: sshPort } = toChrPorts(state.ports);
-
-				// The stored login, never a guess (#280). With nothing stored, the machine is
-				// still on the factory login — which is what every other call resolves to —
-				// unless quickchr itself disabled admin, in which case there is nothing to try.
-				const hasStoredLogin = !!state.user || !!getInstanceCredentials(state.name);
-				if (!hasStoredLogin && state.disableAdmin) {
-					throw new QuickCHRError(
-						"STATE_ERROR",
-						`Machine "${state.name}" has no stored login and its admin account was disabled, so quickchr has no login to act as. ` +
-						`Reset it with 'quickchr clean ${shellQuote(state.name)}' and provision it again.`,
-					);
-				}
-				const login = resolveCreds(state);
-				const steps = state.provisioning?.steps ?? [];
-
-				// Evidence that a stored `quickchr` login is the managed one, not an `--add-user
-				// quickchr` the caller chose a password for (which is never keyed): a password
-				// quickchr staged for it, a key quickchr installed for it, or the secure-login
-				// step with no user step of someone else's on record. A legacy record with only
-				// `secureLogin` intent proves nothing — pre-#280 `--add-user quickchr
-				// --secure-login` kept that intent for the caller's own account.
-				const loginIsManaged = stagedManagedLoginMatches(state.machineDir, login)
-					|| state.managedSshKey !== undefined
-					|| (steps.includes("secureLogin") && (!steps.includes("user") || !!getAddedUserVerifier(state.name)));
-
-				// Checked before the call: the repair may generate a new key at the same path,
-				// which would make a missing file look present again by the time it fails.
+				// Taken first, before any precondition: a recorded key whose file is gone no
+				// longer works, whatever stops this call — a precondition, REST, or a failed
+				// batch check — so it stops being advertised before the error propagates. Checked
+				// up front because the repair may generate a new key at the same path. Any other
+				// failure leaves the recorded fact as it was.
 				const recordedKey = state.managedSshKey;
 				const recordedKeyMissing = recordedKey?.batchVerified === true && !existsSync(recordedKey.privateKeyPath);
-				let result: Awaited<ReturnType<typeof retrofitSecureLogin>>;
 				try {
-					result = await retrofitSecureLogin({
+					assertSecureLoginApplicable(state);
+					// A paused guest never answers REST, and this call would hold the lock that
+					// `continue()` needs while it waited.
+					assertNotPaused(state, "set --secure-login");
+					// Re-read under the lock, like `sshPort`, rather than the handle's snapshot.
+					const { http: httpPort, ssh: sshPort } = toChrPorts(state.ports);
+
+					// The stored login, never a guess (#280). With nothing stored, the machine is
+					// still on the factory login — which is what every other call resolves to —
+					// unless quickchr itself disabled admin, in which case there is nothing to try.
+					const hasStoredLogin = !!state.user || !!getInstanceCredentials(state.name);
+					if (!hasStoredLogin && state.disableAdmin) {
+						throw new QuickCHRError(
+							"STATE_ERROR",
+							`Machine "${state.name}" has no stored login and its admin account was disabled, so quickchr has no login to act as. ` +
+							`Reset it with 'quickchr clean ${shellQuote(state.name)}' and provision it again.`,
+						);
+					}
+					const login = resolveCreds(state);
+					const steps = state.provisioning?.steps ?? [];
+
+					// Evidence that a stored `quickchr` login is the managed one, not an `--add-user
+					// quickchr` the caller chose a password for (which is never keyed): a password
+					// quickchr staged for it, a key quickchr installed for it, or the secure-login
+					// step with no user step of someone else's on record. A legacy record with only
+					// `secureLogin` intent proves nothing — pre-#280 `--add-user quickchr
+					// --secure-login` kept that intent for the caller's own account.
+					const loginIsManaged = stagedManagedLoginMatches(state.machineDir, login)
+						|| state.managedSshKey !== undefined
+						|| (steps.includes("secureLogin") && (!steps.includes("user") || !!getAddedUserVerifier(state.name)));
+
+					const result = await retrofitSecureLogin({
 						httpPort,
 						sshPort,
 						machineName: state.name,
@@ -2168,75 +2172,64 @@ function createInstance(state: MachineState): ChrInstance {
 						managedSshKey: state.managedSshKey,
 						logger: log,
 					});
-				} catch (err) {
-					// A recorded key whose file is gone no longer works, whatever stopped the
-					// repair: stop advertising it before the error propagates. Any other
-					// failure (REST, a refused login) leaves the recorded fact as it was.
-					if (recordedKey && recordedKeyMissing) {
-						const invalidated = { ...recordedKey, batchVerified: false, verifiedAt: undefined };
-						const current = loadMachine(state.name);
-						if (current) {
-							current.managedSshKey = invalidated;
-							saveMachine(current);
+
+					if (!result.managedSshKey.batchVerified) {
+						// Nothing is published: the working login stays what it was, and the step
+						// is not recorded, so a later `start --secure-login` is still refused with
+						// this route. The staged password lets the next run pick up the user. A
+						// machine already on the managed login records the failed check, so the
+						// descriptor stops advertising a key that no longer works.
+						if (login.user === QUICKCHR_USER) {
+							const current = loadMachine(state.name);
+							if (current) {
+								current.managedSshKey = result.managedSshKey;
+								saveMachine(current);
+							}
+							state.managedSshKey = result.managedSshKey;
 						}
-						state.managedSshKey = invalidated;
+						throw new QuickCHRError(
+							"EXEC_FAILED",
+							`A host-OpenSSH batch login as "${QUICKCHR_USER}" on "${state.name}" with the managed SSH key failed, ` +
+							`so it is not advertised${login.user === QUICKCHR_USER ? "" : " and quickchr's stored login was not switched to it"}: ${result.batchDiagnostic}. ` +
+							"Run the same command again to re-check it.",
+						);
 					}
+
+					// Verified: publish. The credential store first — one update that replaces every
+					// entry the machine answers to, so no older copy of the previous password
+					// survives (#280), and that carries the `--add-user` verifier. Then
+					// `machine.json` in one write: login, key, intent and step together. A failed
+					// write puts the store back. A crash between the two is picked up by the next
+					// run: the staged password (cleared last) marks the new login as managed.
+					const verifier = login.user !== QUICKCHR_USER && login.user !== "admin"
+						? addedUserVerifier({ name: login.user, password: login.password })
+						: getAddedUserVerifier(state.name) ?? undefined;
+					const restoreCredentials = snapshotInstanceCredentials(state.name);
+					replaceInstanceCredentials(state.name, result.managed.user, result.managed.password, verifier);
+					const record = { at: new Date().toISOString(), steps: [...new Set([...steps, "secureLogin" as const])] };
+					try {
+						const current = loadMachine(state.name);
+						if (!current) throw new QuickCHRError("MACHINE_NOT_FOUND", `Machine "${state.name}" disappeared while its login was being switched.`);
+						current.user = { name: QUICKCHR_USER, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
+						current.managedSshKey = result.managedSshKey;
+						current.secureLogin = true;
+						current.provisioning = record;
+						saveMachine(current);
+					} catch (err) {
+						try { restoreCredentials(); } catch { /* the save error says what failed */ }
+						throw err;
+					}
+					state.user = { name: QUICKCHR_USER, password: result.managed.password };
+					state.managedSshKey = result.managedSshKey;
+					state.secureLogin = true;
+					state.provisioning = record;
+					clearPendingManagedLogin(state.machineDir);
+
+					return { previousUser: login.user, createdUser: result.createdUser, managedSshKey: result.managedSshKey };
+				} catch (err) {
+					if (recordedKey && recordedKeyMissing) invalidateMissingManagedKey(state, recordedKey);
 					throw err;
 				}
-
-				if (!result.managedSshKey.batchVerified) {
-					// Nothing is published: the working login stays what it was, and the step
-					// is not recorded, so a later `start --secure-login` is still refused with
-					// this route. The staged password lets the next run pick up the user. A
-					// machine already on the managed login records the failed check, so the
-					// descriptor stops advertising a key that no longer works.
-					if (login.user === QUICKCHR_USER) {
-						const current = loadMachine(state.name);
-						if (current) {
-							current.managedSshKey = result.managedSshKey;
-							saveMachine(current);
-						}
-						state.managedSshKey = result.managedSshKey;
-					}
-					throw new QuickCHRError(
-						"EXEC_FAILED",
-						`A host-OpenSSH batch login as "${QUICKCHR_USER}" on "${state.name}" with the managed SSH key failed, ` +
-						`so it is not advertised${login.user === QUICKCHR_USER ? "" : " and quickchr's stored login was not switched to it"}: ${result.batchDiagnostic}. ` +
-						"Run the same command again to re-check it.",
-					);
-				}
-
-				// Verified: publish. The credential store first — one update that replaces every
-				// entry the machine answers to, so no older copy of the previous password
-				// survives (#280), and that carries the `--add-user` verifier. Then
-				// `machine.json` in one write: login, key, intent and step together. A failed
-				// write puts the store back. A crash between the two is picked up by the next
-				// run: the staged password (cleared last) marks the new login as managed.
-				const verifier = login.user !== QUICKCHR_USER && login.user !== "admin"
-					? addedUserVerifier({ name: login.user, password: login.password })
-					: getAddedUserVerifier(state.name) ?? undefined;
-				const restoreCredentials = snapshotInstanceCredentials(state.name);
-				replaceInstanceCredentials(state.name, result.managed.user, result.managed.password, verifier);
-				const record = { at: new Date().toISOString(), steps: [...new Set([...steps, "secureLogin" as const])] };
-				try {
-					const current = loadMachine(state.name);
-					if (!current) throw new QuickCHRError("MACHINE_NOT_FOUND", `Machine "${state.name}" disappeared while its login was being switched.`);
-					current.user = { name: QUICKCHR_USER, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
-					current.managedSshKey = result.managedSshKey;
-					current.secureLogin = true;
-					current.provisioning = record;
-					saveMachine(current);
-				} catch (err) {
-					try { restoreCredentials(); } catch { /* the save error says what failed */ }
-					throw err;
-				}
-				state.user = { name: QUICKCHR_USER, password: result.managed.password };
-				state.managedSshKey = result.managedSshKey;
-				state.secureLogin = true;
-				state.provisioning = record;
-				clearPendingManagedLogin(state.machineDir);
-
-				return { previousUser: login.user, createdUser: result.createdUser, managedSshKey: result.managedSshKey };
 			});
 		},
 
@@ -3057,6 +3050,17 @@ function assertDeviceModeApplicable(state: MachineState): void {
 /** Preconditions a post-boot `set --secure-login` inherits from provisioning (#280):
  *  a running guest reachable over localhost REST, and an SSH forward, without which the
  *  batch login that makes the key worth advertising cannot be checked. */
+function invalidateMissingManagedKey(state: MachineState, recordedKey: ManagedSshKey): void {
+	// Only a record still claiming the missing key verified is rewritten; a newer record
+	// (a failed batch check that already recorded false) is left as it is.
+	const current = loadMachine(state.name);
+	if (current?.managedSshKey?.batchVerified && current.managedSshKey.privateKeyPath === recordedKey.privateKeyPath) {
+		current.managedSshKey = { ...current.managedSshKey, batchVerified: false, verifiedAt: undefined };
+		saveMachine(current);
+	}
+	state.managedSshKey = current?.managedSshKey ?? { ...recordedKey, batchVerified: false, verifiedAt: undefined };
+}
+
 function assertSecureLoginApplicable(state: MachineState): void {
 	if (!isMachineRunning(state)) {
 		throw new QuickCHRError(

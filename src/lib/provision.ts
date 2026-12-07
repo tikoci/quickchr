@@ -405,9 +405,9 @@ async function consoleProvision(
 		);
 		// The console reports a rejection inline, with no status code. The raw reply can
 		// carry repainted or wrapped pieces of the echoed command, password included, so
-		// neither error quotes it: only the rejection lines themselves, redacted.
+		// neither error quotes it.
 		if (CONSOLE_REJECTION_PATTERN.test(output)) {
-			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected creating user "${user.name}" on the serial console: ${consoleRejectionSummary(output, user.password)}`);
+			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected creating user "${user.name}" on the serial console: ${consoleRejectionSummary(output)}`);
 		}
 		// An unframed reply could not be delimited, so it is no evidence the command ran.
 		if (!framed) {
@@ -428,21 +428,15 @@ async function consoleProvision(
 	}
 }
 
-/** The RouterOS rejection text from a console reply to `/user add`, safe to show: only
- *  lines carrying a rejection marker, never a line of the echoed command, and with the
- *  password removed from the joined text, so a value wrapped across lines is caught too. */
-export function consoleRejectionSummary(output: string, password: string): string {
-	const lines = output
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter((line) => CONSOLE_REJECTION_PATTERN.test(line) && !/\/user\s+add|password=/i.test(line));
-	let text = lines.join(" ").replace(/\s+/g, " ").trim();
-	if (password) {
-		for (const secret of [password, routerosString(password), routerosString(password).slice(1, -1)]) {
-			if (secret) text = text.split(secret).join("<redacted>");
-		}
-	}
-	return (text || "<no rejection text>").slice(0, 300);
+/** What a console reply to `/user add` was rejected with, safe to show: only the
+ *  rejection marker that matched, never console text. The reply can carry repainted or
+ *  wrapped pieces of the echoed command, and no amount of line filtering or redaction
+ *  is reliable against a password split or re-spaced across them. */
+export function consoleRejectionSummary(output: string): string {
+	const marker = output.match(CONSOLE_REJECTION_PATTERN)?.[0]?.toLowerCase();
+	return marker
+		? `RouterOS replied with "${marker}" (the console text is withheld because it can echo the password)`
+		: "RouterOS rejected it (the console text is withheld because it can echo the password)";
 }
 
 /** A RouterOS CLI string literal: double-quoted, with `\`, `"` and `$` escaped, so a
@@ -513,12 +507,15 @@ function normalizeSshFingerprint(fingerprint: string): string {
 	return fingerprint.replace(/=+$/, "");
 }
 
+/** Is `row` the managed key for `username`? The fingerprint identifies the key when
+ *  both sides have one; the comment is only the fallback for a row without one. A
+ *  comment can change on the host (an edited `.pub`) while the key stays the same, and
+ *  matching on it then would add the same key a second time. */
 export function matchesManagedSshKey(row: SshKeyListRow, username: string, keyComment: string, fingerprint?: string): boolean {
 	if (row.user !== username) return false;
-	if (sshKeyOwner(row) !== keyComment) return false;
 	if (row["key-type"] && row["key-type"] !== MANAGED_SSH_KEY_ALGORITHM) return false;
-	if (fingerprint && row.fingerprint && normalizeSshFingerprint(row.fingerprint) !== normalizeSshFingerprint(fingerprint)) return false;
-	return true;
+	if (fingerprint && row.fingerprint) return normalizeSshFingerprint(row.fingerprint) === normalizeSshFingerprint(fingerprint);
+	return sshKeyOwner(row) === keyComment;
 }
 
 const SSH_KEY_LIST_BUDGET_MS = 30_000;
@@ -654,6 +651,9 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 	publicKey: string;
 	comment: string;
 	reused: boolean;
+	/** False when the public key could not be checked against the private key (no
+	 *  usable `ssh-keygen -y`): it may then serve a listing lookup, never a guest write. */
+	matchesPrivate: boolean;
 }> {
 	mkdirSync(sshDir, { recursive: true });
 	const privateKeyPath = join(sshDir, "id_ed25519");
@@ -683,7 +683,8 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 			pub = fromPrivate;
 			await Bun.write(publicKeyPath, `${pub.type} ${pub.blob} ${pub.comment || defaultComment}\n`);
 		}
-		// With no ssh-keygen to check against, a `.pub` that parses is used as it is.
+		// With no derivation to check against, a `.pub` that parses is returned flagged as
+		// unchecked: it can find a key already on the guest, but is never added to it.
 		if (!pub) {
 			throw new QuickCHRError(
 				"STATE_ERROR",
@@ -693,7 +694,7 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 			);
 		}
 		const comment = pub.comment || defaultComment;
-		return { privateKeyPath, publicKey: `${pub.type} ${pub.blob} ${comment}`, comment, reused: true };
+		return { privateKeyPath, publicKey: `${pub.type} ${pub.blob} ${comment}`, comment, reused: true, matchesPrivate: !!fromPrivate };
 	}
 	rmSync(publicKeyPath, { force: true });
 
@@ -705,7 +706,7 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 		throw new QuickCHRError("SPAWN_FAILED", `ssh-keygen failed: ${new TextDecoder().decode(keygen.stderr)}`);
 	}
 	const publicKey = (await Bun.file(publicKeyPath).text()).trim();
-	return { privateKeyPath, publicKey, comment: defaultComment, reused: false };
+	return { privateKeyPath, publicKey, comment: defaultComment, reused: false, matchesPrivate: true };
 }
 
 /** Is this exact key already installed for `username`? `"unknown"` when the listing
@@ -768,7 +769,7 @@ export async function installSshKey(
 	logger?: ProgressLogger,
 	actor: LoginCredentials = { user: "admin", password: "" },
 ): Promise<ManagedSshKey & { batchDiagnostic: string }> {
-	const { privateKeyPath, publicKey: pubKey, comment: keyComment, reused } = await ensureManagedKeypair(
+	const { privateKeyPath, publicKey: pubKey, comment: keyComment, reused, matchesPrivate } = await ensureManagedKeypair(
 		join(machineDir, "ssh"),
 		`quickchr@${machineName}`,
 	);
@@ -794,6 +795,15 @@ export async function installSshKey(
 	let addOutput = "";
 	if (alreadyListed) {
 		logger?.debug(`SSH key for ${username} already installed — re-checking the batch login only`);
+	} else if (!matchesPrivate) {
+		// The guest would trust whatever key this is, and the batch check runs only after
+		// the write — so a key not proven to be the private key's own is never added.
+		throw new QuickCHRError(
+			"STATE_ERROR",
+			`The public key next to the managed SSH key at ${privateKeyPath} could not be checked against it ` +
+			"(ssh-keygen -y failed or is unavailable), so quickchr will not add it to the guest. " +
+			"Fix the private key (for example its file permissions) so 'ssh-keygen -y' can read it, then run the command again.",
+		);
 	} else {
 		// Install via serial console — commits synchronously unlike the REST endpoint
 		// which may return 200 OK before the key is durable in RouterOS storage.

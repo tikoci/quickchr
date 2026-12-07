@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, matchesManagedSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
@@ -468,17 +468,56 @@ describe("a .pub that is not the private key's own is replaced", () => {
 });
 
 describe("console /user add errors never quote the password", () => {
-	test("echoed and wrapped command lines are dropped; the rejection text is kept, redacted", () => {
+	test("only the rejection marker is reported, never console text", () => {
+		// Two spaces and a wrap: the shapes that defeat line filtering and redaction.
+		const password = "hidden  pw-77";
 		const output = [
-			'/user add name="lab" password="hidden-pw-77" group=full',
-			'  password="hidden-pw-77" group=full',
-			"failure: password hidden-pw-77 is too short",
+			`/user add name="lab" password="${password}" group=full`,
+			"  pw-77\" group=full",
+			`failure: password ${password} is too short`,
 		].join("\r\n");
-		const summary = consoleRejectionSummary(output, "hidden-pw-77");
-		expect(summary).not.toContain("hidden-pw-77");
-		expect(summary).toContain("failure:");
-		expect(summary).toContain("<redacted>");
+		const summary = consoleRejectionSummary(output);
+		expect(summary).toContain('"failure:"');
+		expect(summary).not.toContain("hidden");
+		expect(summary).not.toContain("pw-77");
 	});
+});
+
+describe("the installed key is recognized by its fingerprint", () => {
+	const fp = "SHA256:abc";
+	test("a row with the same fingerprint matches even when the host comment changed", () => {
+		expect(matchesManagedSshKey({ user: QUICKCHR_USER, info: "old@comment", "key-type": "ed25519", fingerprint: fp }, QUICKCHR_USER, "edited@comment", fp)).toBe(true);
+	});
+	test("a different fingerprint never matches, whatever the comment", () => {
+		expect(matchesManagedSshKey({ user: QUICKCHR_USER, info: "same", "key-type": "ed25519", fingerprint: "SHA256:other" }, QUICKCHR_USER, "same", fp)).toBe(false);
+	});
+	test("a row without a fingerprint falls back to the comment", () => {
+		expect(matchesManagedSshKey({ user: QUICKCHR_USER, info: "same", "key-type": "ed25519" }, QUICKCHR_USER, "same", fp)).toBe(true);
+		expect(matchesManagedSshKey({ user: QUICKCHR_USER, info: "other", "key-type": "ed25519" }, QUICKCHR_USER, "same", fp)).toBe(false);
+	});
+});
+
+describe("a public key not checked against the private key is never added to the guest", () => {
+	test("a private key ssh-keygen cannot read next to a valid .pub is refused before any write", async () => {
+		if (!Bun.which("ssh-keygen")) return;
+		const machineDir = join(TEST_DIR, "m-unchecked");
+		const sshDir = join(machineDir, "ssh");
+		mkdirSync(sshDir, { recursive: true });
+		const other = join(TEST_DIR, "other_ed25519");
+		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", other, "-N", "", "-C", "someone@else"]).exitCode).toBe(0);
+		writeFileSync(join(sshDir, "id_ed25519"), "not a key", { mode: 0o600 });
+		writeFileSync(join(sshDir, "id_ed25519.pub"), readFileSync(`${other}.pub`, "utf8"));
+		const calls: string[] = [];
+		const server = createServer((req, res) => {
+			calls.push(`${req.method} ${req.url}`);
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.end("[]");
+		});
+		const err = await withServer(server, (port) => rejection(installSshKey(port, 0, QUICKCHR_USER, "m-unchecked", machineDir)));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("could not be checked");
+		expect(calls.every((c) => c.startsWith("GET "))).toBe(true);
+	}, 60_000);
 });
 
 describe("a recorded key whose file is gone stops being advertised", () => {
@@ -502,6 +541,17 @@ describe("a recorded key whose file is gone stops being advertised", () => {
 		expect(saved?.batchVerified).toBe(false);
 		expect(saved?.verifiedAt).toBeUndefined();
 	}, 30_000);
+
+	test("a precondition failure stops advertising it too, and the descriptor never did", async () => {
+		const state = machine("ssl-gone-paused", { status: "running", pid: process.pid, paused: true });
+		saveMachine({ ...state, managedSshKey: key(state.machineDir) });
+		const instance = QuickCHR.get("ssl-gone-paused");
+		const before = await instance?.descriptor();
+		if (before?.services.ssh.available) expect(before.services.ssh.auth.batchModes).toEqual([]);
+		const err = await rejection(instance?.setSecureLogin() ?? Promise.resolve());
+		expect(err.code).toBe("MACHINE_PAUSED");
+		expect(loadMachine("ssl-gone-paused")?.managedSshKey?.batchVerified).toBe(false);
+	});
 
 	test("the same failure leaves the record alone while the key file is there", async () => {
 		const mock = chrMock({ accepts: new Set(), users: ["admin", QUICKCHR_USER] });
