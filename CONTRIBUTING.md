@@ -76,8 +76,9 @@ Open a Pull Request against a filed issue for review. See "Pull Requests & Mergi
   paper trail is fine; a finding merged past in silence is not.
 - **PR checks are fast (~3-5 min)** — lint, unit tests (Linux + Windows), and the
   required `Integration freshness` check: the latest completed integration run on `main`
-  (`main.yml`, full suite on linux/x86_64 + linux/aarch64) must be green. A red `main`
-  blocks all PRs until fixed — that is the design, not an accident.
+  (`main.yml`, full suite on linux/x86_64 + linux/aarch64) and the latest `ci.yml` run on
+  `main` must both be green. A red `main` blocks all PRs until fixed — that is the design,
+  not an accident.
 - **Need integration signal for your branch before merging?** Dispatch the reusable unit:
   `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86 -f test-filter=<file>`
   (see `.github/instructions/ci.instructions.md` for platforms/targets/filters).

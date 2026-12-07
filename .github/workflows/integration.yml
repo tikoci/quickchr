@@ -506,6 +506,16 @@ jobs:
           printf '%s' "$inc" | bun scripts/ci-plan.ts check
           echo "matrix={\"include\":$inc}" >> "$GITHUB_OUTPUT"
           echo "Resolved matrix: $inc"
+          printf '{"include":%s}\n' "$inc" > plan-matrix.json
+
+      # The ci-data ledger reads the plan from here, not from this job's output,
+      # so a run other than this one can build it (main-metrics.yml, #279).
+      - name: Upload the plan matrix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-prefix || 'integration' }}-plan
+          path: plan-matrix.json
+          retention-days: 7
 
   # ── integration suite (platform matrix) ──────────────────────────────────────
   integration:
@@ -1239,209 +1249,20 @@ jobs:
           retention-days: 7
 
   # ── aggregate: push metrics to the ci-data branch ────────────────────────────
-  # Runs when collect-metrics is on, even when integration legs failed — a red
-  # run's timing/conclusion is exactly what tested-versions.json must record so
-  # the ros-versions scheduler can re-flag the version. Callers via workflow_call
-  # must grant `contents: write` (reusable-workflow perms are capped by the
-  # calling job). Per-run filenames avoid push conflicts; the refold-retry loop
-  # covers the shared rollups (tested-versions.json, attempted-legs.json), which
-  # DO conflict when runs land together — see #126 at that step.
-  #
-  # BEST-EFFORT BY CONTRACT: metrics are side-band. This job goes green with a
-  # loud ::warning:: + summary note when folding/pushing fails, because a red
-  # here would red main.yml and the PR freshness gate would then block every PR
-  # over a metrics hiccup. That is the one deliberate exception to "red is red" —
-  # the warning IS the honest signal, and the raw metrics stay in the artifacts.
+  # The fold and push live in ci-data.yml, shared with main-metrics.yml (main.yml
+  # folds there, in a run its cancel-on-supersede cannot reach — #279). Runs
+  # when collect-metrics is on, even when integration legs failed.
   aggregate:
     name: Aggregate metrics → ci-data
     needs: [plan, integration]
     if: ${{ !cancelled() && inputs.collect-metrics && inputs.run-integration }}
-    runs-on: ubuntu-latest
+    uses: ./.github/workflows/ci-data.yml
     permissions:
       contents: write
-      # Read the legs' checkpoint check runs, and close the ones whose runner
-      # never got to (B5). Callers via workflow_call must grant this too.
       checks: write
-      # The jobs API — the free half of the ledger. A vanished leg still records
-      # its test step as `in_progress`, which is how a lost runner is told apart
-      # from a leg that failed early in setup.
       actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ci-data
-          path: ci-data
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
-
-      - name: Download metrics artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ${{ inputs.artifact-prefix || 'integration' }}-logs-*
-          path: artifacts
-
-      - name: Fold into ci-data
-        id: fold
-        run: |
-          if ! bun scripts/ci-metrics.ts aggregate --data ci-data --artifacts artifacts; then
-            echo "::warning title=ci-data::metrics fold failed — this run's timing is only in the artifacts (see job log)"
-            echo "failed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # ── planned-vs-completed (B5 of #110) ─────────────────────────────────────
-      # Runs AFTER the fold, because "completed" is defined as "left a metrics
-      # record in ci-data/runs" — the artifact is the evidence, never the check
-      # run, so a checkpoint that failed to post cannot invent a `runner-lost`
-      # for a leg that actually finished.
-      #
-      # Deliberately NOT folded into tested-versions.json: the version scheduler
-      # reads that file as a presence test (ros-versions.yml:99), so an
-      # `incomplete` conclusion there would make an aborted run look tested and
-      # silently stop rescheduling that version. Maintainer decision, 2026-08-02.
-      - name: Reconcile planned legs against completed records
-        if: ${{ steps.fold.outputs.failed != 'true' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PLAN_MATRIX: ${{ needs.plan.outputs.matrix }}
-        run: |
-          printf '%s' "$PLAN_MATRIX" > plan-matrix.json
-          bun scripts/ci-leg-ledger.ts build --data ci-data --matrix plan-matrix.json || \
-            echo "::warning title=ci-data::leg ledger failed — planned-vs-completed is unrecorded for this run (see job log)"
-
-      # Refold-retry, NOT rebase-retry (#126). A push race is resolved by
-      # recomputing this run's contribution on top of the newest remote tree —
-      # never by merging two versions of a shared aggregate textually.
-      #
-      # Why the old `git pull --rebase … || true` could not work: `runs/*.ndjson`
-      # is unique per leg and cannot conflict, but `attempted-legs.json` (B5) and
-      # `tested-versions.json` are shared aggregates every concurrent run
-      # rewrites. A content conflict left the rebase mid-flight with unmerged
-      # files and `|| true` swallowed it, so every later attempt died on
-      # "Pulling is not possible because you have unmerged files" — all four
-      # burned in 1.1 s. Measured on run 30760428239 (B8a of #110), which
-      # completed a leg cleanly and still lost its metrics.
-      #
-      # Refolding is correct because both writers are read-modify-write keyed by
-      # identity: `ci-leg-ledger` keys `attempted-legs.json` by run id, and
-      # `ci-metrics` folds `tested-versions.json` by version/platform. Re-running
-      # them against a freshly fetched tree yields the union with no merge at
-      # all, which is why the reset below is safe to do unconditionally.
-      - name: Commit and push (refold-retry, best-effort)
-        if: ${{ steps.fold.outputs.failed != 'true' }}
-        env:
-          # The ledger re-run reads the jobs API and the legs' check runs.
-          GITHUB_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -o pipefail
-          git -C ci-data config user.name "github-actions[bot]"
-          git -C ci-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # Returns non-zero when there is nothing to record, exactly as the
-          # original inline sequence did.
-          # 1 = nothing staged (a legitimate no-op), 2 = the commit itself failed.
-          # The caller must not read those as the same thing: "nothing to record"
-          # is a clean exit, a failed commit is a problem that has to be said out
-          # loud rather than exited 0 over.
-          stage_and_commit() {
-            git -C ci-data add runs tested-versions.json
-            # Separate and tolerant: the ledger step is best-effort like the rest
-            # of this job, and a `git add` on a file it did not write would abort
-            # the push of the metrics that ARE there.
-            git -C ci-data add attempted-legs.json 2>/dev/null || true
-            if git -C ci-data diff --cached --quiet; then
-              return 1
-            fi
-            git -C ci-data commit -m "metrics: run ${RUN_ID} (${EVENT_NAME})" || return 2
-          }
-
-          # Non-zero when EITHER fold failed. Both matter: `ci-metrics` owns this
-          # run's runs/*.ndjson and tested-versions.json, `ci-leg-ledger` owns its
-          # attempted-legs.json entry. Treating a half-refold as success would let
-          # the loop commit and push partial data and then exit 0 — silent metrics
-          # loss, which is #126's own failure shape one level up.
-          refold() {
-            rc=0
-            bun scripts/ci-metrics.ts aggregate --data ci-data --artifacts artifacts || {
-              echo "::warning title=ci-data::refold: metrics aggregate failed on retry"
-              rc=1
-            }
-            # Written by the reconcile step, which shares this step's `if:`.
-            if [ -f plan-matrix.json ]; then
-              bun scripts/ci-leg-ledger.ts build --data ci-data --matrix plan-matrix.json || {
-                echo "::warning title=ci-data::refold: leg ledger failed on retry"
-                rc=1
-              }
-            fi
-            return "$rc"
-          }
-
-          stage_and_commit
-          case $? in
-            1) echo "no metrics changes to record"; exit 0 ;;
-            2) echo "::warning title=ci-data::could not commit metrics — this run's timing is only in the artifacts"; exit 0 ;;
-          esac
-          have_commit=true
-
-          for attempt in 1 2 3 4; do
-            # Guarded on purpose. A reset below discards this run's commit, so if
-            # the refold that should rebuild it failed, HEAD equals the remote and
-            # `git push` would print "Everything up-to-date" and exit 0 — reporting
-            # success while this run's metrics are gone. Never push a no-op.
-            if [ "$have_commit" = true ] && git -C ci-data push origin ci-data; then
-              exit 0
-            fi
-            if [ "$attempt" = 4 ]; then break; fi
-            echo "push attempt $attempt failed — refolding onto the current remote head"
-            # Unconditional: leaving unmerged files behind is the whole of #126,
-            # so never assume the tree is clean on the way into a retry.
-            git -C ci-data rebase --abort 2>/dev/null || true
-            git -C ci-data merge --abort 2>/dev/null || true
-            # Real backoff. Four attempts in 1.1 s never waited out anything.
-            sleep $((attempt * 5))
-            # A fetch that fails leaves FETCH_HEAD stale, and resetting onto a
-            # stale head would rebuild this run's commit against the wrong base.
-            # Keep the commit we already have and just retry the push.
-            if ! git -C ci-data fetch origin ci-data; then
-              echo "::warning title=ci-data::fetch failed — retrying the push without refolding"
-              continue
-            fi
-            if ! git -C ci-data reset --hard FETCH_HEAD; then
-              echo "::warning title=ci-data::reset onto the fetched head failed — retrying"
-              have_commit=false
-              continue
-            fi
-            # From here the commit is gone by construction; only a clean refold
-            # earns it back.
-            have_commit=false
-            if ! refold; then
-              echo "::warning title=ci-data::refold incomplete — retrying rather than committing partial data"
-              continue
-            fi
-            stage_and_commit
-            case $? in
-              0) have_commit=true ;;
-              1) echo "nothing left to record after refold — another run already carried it"; exit 0 ;;
-              2) echo "::warning title=ci-data::could not commit after refold — retrying" ;;
-            esac
-          done
-
-          echo "::warning title=ci-data::could not push metrics after 4 attempts — this run's timing is only in the artifacts"
-          exit 0
-
-      - name: Write aggregate summary
-        if: always()
-        run: |
-          {
-            echo "## ci-data"
-            echo '```'
-            cat ci-data/tested-versions.json 2>/dev/null || echo "(no tested-versions.json)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+    with:
+      artifact-prefix: ${{ inputs.artifact-prefix || 'integration' }}
 
   # ── examples smoke (platform matrix) ─────────────────────────────────────────
   # Runs the runnable examples end-to-end (one representative per language for the

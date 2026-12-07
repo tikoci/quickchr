@@ -12,6 +12,7 @@ import {
 	mapJobsToLegs,
 	plannedLegKey,
 	renderFinalizedOutput,
+	sourceRun,
 	TEST_STEP_NAME,
 	type CheckpointView,
 	type JobView,
@@ -622,5 +623,27 @@ describe("channel-labeled legs join on the resolved version (#245)", () => {
 		// this would match job names that merely end in similar text.
 		const bare: JobView = { ...vanishedJob(), name: `X${integrationJobName(LEG.label, LEG.target)}` };
 		expect(mapJobsToLegs([LEG], [bare]).size).toBe(0);
+	});
+});
+
+describe("sourceRun: the ledger can describe a run it does not execute in (#279)", () => {
+	const own = { GITHUB_RUN_ID: "100", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "own", GITHUB_EVENT_NAME: "workflow_run" };
+
+	test("in-run aggregate: GitHub's own variables", () => {
+		expect(sourceRun(own)).toEqual({ runId: "100", attempt: "1", sha: "own", event: "workflow_run" });
+	});
+
+	test("main-metrics follower: SOURCE_RUN_* names main.yml's run, not the follower's", () => {
+		const env = { ...own, SOURCE_RUN_ID: "42", SOURCE_RUN_ATTEMPT: "2", SOURCE_SHA: "src", SOURCE_EVENT: "push" };
+		expect(sourceRun(env)).toEqual({ runId: "42", attempt: "2", sha: "src", event: "push" });
+	});
+
+	test("an empty SOURCE_* (an unset workflow input) falls back rather than blanking the run id", () => {
+		const env = { ...own, SOURCE_RUN_ID: "", SOURCE_RUN_ATTEMPT: "", SOURCE_SHA: "", SOURCE_EVENT: "" };
+		expect(sourceRun(env)).toEqual(sourceRun(own));
+	});
+
+	test("nothing set: a local run", () => {
+		expect(sourceRun({})).toEqual({ runId: "local", attempt: "1", sha: "", event: "unknown" });
 	});
 });

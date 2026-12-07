@@ -536,6 +536,28 @@ async function finalizeLostCheckRuns(ledger: RunLedger, checkpoints: ReadonlyMap
 	}
 }
 
+/**
+ * The run whose legs this ledger describes. Usually the run the ledger executes
+ * in, but main.yml's metrics are folded by a separate follower run
+ * (`main-metrics.yml`, #279) so a newer push cannot cancel the `ci-data` push.
+ * That run reads its source from `SOURCE_RUN_*`; GitHub's own `GITHUB_*`
+ * variables cannot be overridden, so they are only the fallback.
+ */
+export function sourceRun(env: Record<string, string | undefined>): {
+	runId: string;
+	attempt: string;
+	sha: string;
+	event: string;
+} {
+	const pick = (...keys: string[]) => keys.map((k) => env[k]).find((v) => v !== undefined && v !== "");
+	return {
+		runId: pick("SOURCE_RUN_ID", "GITHUB_RUN_ID") ?? "local",
+		attempt: pick("SOURCE_RUN_ATTEMPT", "GITHUB_RUN_ATTEMPT") ?? "1",
+		sha: pick("SOURCE_SHA", "GITHUB_SHA") ?? "",
+		event: pick("SOURCE_EVENT", "GITHUB_EVENT_NAME") ?? "unknown",
+	};
+}
+
 async function build(): Promise<void> {
 	const dataDir = arg("--data");
 	const matrixPath = arg("--matrix");
@@ -543,9 +565,7 @@ async function build(): Promise<void> {
 		console.error("usage: ci-leg-ledger build --data <ci-data-dir> --matrix <matrix json file>");
 		process.exit(2);
 	}
-	const runId = process.env.GITHUB_RUN_ID ?? "local";
-	const attempt = process.env.GITHUB_RUN_ATTEMPT ?? "1";
-	const sha = process.env.GITHUB_SHA ?? "";
+	const { runId, attempt, sha, event } = sourceRun(process.env);
 
 	const raw = JSON.parse(readFileSync(matrixPath, "utf-8")) as { include?: PlannedLeg[] } | PlannedLeg[];
 	const planned = Array.isArray(raw) ? raw : (raw.include ?? []);
@@ -562,7 +582,7 @@ async function build(): Promise<void> {
 		ts: new Date().toISOString(),
 		sha,
 		attempt,
-		event: process.env.GITHUB_EVENT_NAME ?? "unknown",
+		event,
 	});
 
 	const path = join(dataDir, "attempted-legs.json");

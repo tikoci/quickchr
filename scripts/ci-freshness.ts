@@ -1,30 +1,38 @@
 #!/usr/bin/env bun
 /**
- * ci-freshness — the PR "Integration freshness" gate (see ci.instructions.md).
+ * ci-freshness — the PR "Integration freshness" gate, i.e. the main-health
+ * check (see ci.instructions.md).
  *
  * Integration tests do not run on PRs; they run on every push to main
  * (main.yml) except pushes touching only docs (main.yml paths-ignore, #218).
- * This gate makes that arrangement honest: a PR may only merge
- * while the latest completed integration run on main is GREEN. A red main
- * visibly blocks all PRs until someone fixes it — the failure cannot rot
- * quietly in the Actions list.
+ * The fast gate (ci.yml: lint, unit, Windows unit) does run on main, but a red
+ * ci.yml on main used to rot unseen for weeks (#397): no PR check read it.
+ * This gate makes both honest: a PR may only merge while the latest completed
+ * run of EACH watched workflow on main is GREEN. A red main visibly blocks all
+ * PRs until someone fixes it — the failure cannot rot quietly in the Actions
+ * list.
  *
- * Verdict logic (latest-first over recent completed main.yml runs on main):
+ * Verdict logic, per watched workflow (latest-first over recent completed runs
+ * on main):
  *   - skip conclusion "cancelled"/"skipped" runs (superseded pushes carry no signal)
+ *   - skip pull_request runs (a fork PR from a branch named "main" is not main)
  *   - first remaining run green  → PASS (warn if main tip is ahead of it — a
  *     newer run may still be in flight, or the newer push may have skipped
  *     integration as docs-only; merging is allowed either way)
  *   - first remaining run red    → FAIL with the run URL
  *   - no runs at all             → FAIL with a bootstrap hint
+ * The gate passes only when every watched workflow passes.
  *
  * Env: GH_REPO (owner/name), GH_TOKEN. Optional: MAIN_WORKFLOW (default
- * main.yml), MAIN_BRANCH (default main), GH_API and GH_RETRY_BASE_MS (overrides for tests),
- * GITHUB_STEP_SUMMARY (markdown verdict appended when set).
+ * main.yml), CI_WORKFLOW (default ci.yml), MAIN_BRANCH (default main), GH_API
+ * and GH_RETRY_BASE_MS (overrides for tests), GITHUB_STEP_SUMMARY (markdown
+ * verdict appended when set).
  */
 
 const REPO = process.env.GH_REPO ?? "";
 const TOKEN = process.env.GH_TOKEN ?? "";
-const WORKFLOW = process.env.MAIN_WORKFLOW ?? "main.yml";
+const MAIN_WORKFLOW = process.env.MAIN_WORKFLOW ?? "main.yml";
+const CI_WORKFLOW = process.env.CI_WORKFLOW ?? "ci.yml";
 const BRANCH = process.env.MAIN_BRANCH ?? "main";
 const API = process.env.GH_API ?? "https://api.github.com";
 const GH_ATTEMPTS = 3;
@@ -37,7 +45,20 @@ interface WorkflowRun {
 	conclusion: string | null;
 	html_url: string;
 	updated_at: string;
+	event?: string | undefined;
 }
+
+/** One workflow the gate reads, and what to call it in the verdict. */
+export interface WatchedWorkflow {
+	file: string;
+	/** What this workflow's result means on main, e.g. "integration". */
+	label: string;
+}
+
+export const WATCHED: readonly WatchedWorkflow[] = [
+	{ file: MAIN_WORKFLOW, label: "integration" },
+	{ file: CI_WORKFLOW, label: "fast CI (lint/unit)" },
+];
 
 /** GET a GitHub API path. A 404 returns null — for the workflow-runs lookup it
  *  means the workflow has never been registered on the default branch, which is
@@ -73,17 +94,22 @@ export interface Verdict {
 }
 
 /** Pure verdict from a latest-first run list + the branch tip sha. */
-export function evaluateFreshness(runs: WorkflowRun[], tipSha: string): Verdict {
+export function evaluateFreshness(
+	runs: WorkflowRun[],
+	tipSha: string,
+	workflow: WatchedWorkflow = { file: MAIN_WORKFLOW, label: "integration" },
+): Verdict {
 	const signal = runs.filter(
-		(r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped",
+		(r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped" && r.event !== "pull_request",
 	);
 	const latest = signal[0];
+	const what = `${BRANCH} ${workflow.label} (${workflow.file})`;
 	if (!latest) {
 		return {
 			ok: false,
 			message:
-				`no completed integration run found on ${BRANCH} — bootstrap by dispatching ` +
-				`${WORKFLOW} (or push to ${BRANCH}) and let it finish green once`,
+				`no completed ${workflow.file} run found on ${BRANCH} — bootstrap by dispatching ` +
+				`${workflow.file} (or push to ${BRANCH}) and let it finish green once`,
 		};
 	}
 	if (latest.conclusion !== "success") {
@@ -91,8 +117,9 @@ export function evaluateFreshness(runs: WorkflowRun[], tipSha: string): Verdict 
 			ok: false,
 			run: latest,
 			message:
-				`${BRANCH} integration is RED (${latest.conclusion}) at ${latest.head_sha.slice(0, 7)} — ` +
-				`fix ${BRANCH} first (or ground the failure via a targeted integration.yml dispatch): ${latest.html_url}`,
+				`${what} is RED (${latest.conclusion}) at ${latest.head_sha.slice(0, 7)} — ` +
+				`fix ${BRANCH} first (re-run it if the failure is a flake; ground an integration failure ` +
+				`via a targeted integration.yml dispatch): ${latest.html_url}`,
 		};
 	}
 	const stale = tipSha !== "" && latest.head_sha !== tipSha;
@@ -100,11 +127,16 @@ export function evaluateFreshness(runs: WorkflowRun[], tipSha: string): Verdict 
 		ok: true,
 		run: latest,
 		message:
-			`${BRANCH} integration is green at ${latest.head_sha.slice(0, 7)}: ${latest.html_url}` +
+			`${what} is green at ${latest.head_sha.slice(0, 7)}: ${latest.html_url}` +
 			(stale
 				? ` — note: ${BRANCH} tip ${tipSha.slice(0, 7)} is newer than the last completed run`
 				: ""),
 	};
+}
+
+/** The gate's overall verdict: every watched workflow must pass. */
+export function combineVerdicts(verdicts: readonly Verdict[]): boolean {
+	return verdicts.length > 0 && verdicts.every((v) => v.ok);
 }
 
 async function main(): Promise<void> {
@@ -112,28 +144,32 @@ async function main(): Promise<void> {
 		console.error("ci-freshness: GH_REPO and GH_TOKEN are required");
 		process.exit(2);
 	}
-	const runsResp = (await gh(
-		`/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?branch=${BRANCH}&status=completed&per_page=10`,
-	)) as { workflow_runs: WorkflowRun[] } | null;
 	const branchResp = (await gh(`/repos/${REPO}/branches/${BRANCH}`)) as {
 		commit: { sha: string };
 	} | null;
+	const tipSha = branchResp?.commit.sha ?? "";
 
-	const verdict = evaluateFreshness(
-		runsResp?.workflow_runs ?? [],
-		branchResp?.commit.sha ?? "",
-	);
+	const verdicts: Verdict[] = [];
+	for (const workflow of WATCHED) {
+		const runsResp = (await gh(
+			`/repos/${REPO}/actions/workflows/${workflow.file}/runs?branch=${BRANCH}&status=completed&per_page=10`,
+		)) as { workflow_runs: WorkflowRun[] } | null;
+		verdicts.push(evaluateFreshness(runsResp?.workflow_runs ?? [], tipSha, workflow));
+	}
+	const ok = combineVerdicts(verdicts);
 
-	const line = `Integration freshness: ${verdict.ok ? "PASS" : "FAIL"} — ${verdict.message}`;
-	console.log(line);
+	for (const v of verdicts) {
+		console.log(`Integration freshness: ${v.ok ? "PASS" : "FAIL"} — ${v.message}`);
+	}
 	const summary = process.env.GITHUB_STEP_SUMMARY;
 	if (summary) {
+		const lines = verdicts.map((v) => `- ${v.ok ? "✅" : "❌"} ${v.message}`).join("\n");
 		await Bun.write(
 			summary,
-			`${(await Bun.file(summary).text().catch(() => "")) ?? ""}\n## Integration freshness\n\n${verdict.ok ? "✅" : "❌"} ${verdict.message}\n`,
+			`${(await Bun.file(summary).text().catch(() => "")) ?? ""}\n## Integration freshness (main health)\n\n${lines}\n`,
 		);
 	}
-	process.exit(verdict.ok ? 0 : 1);
+	process.exit(ok ? 0 : 1);
 }
 
 if (import.meta.main) {

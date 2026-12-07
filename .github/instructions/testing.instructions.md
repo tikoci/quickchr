@@ -331,7 +331,7 @@ Integration tests run in CI on every **push to `main`** (`main.yml`) across two 
 - `linux/aarch64` (ubuntu-24.04-arm) → arm64 CHR, KVM if available
 
 They do **not** run on PRs — PRs carry a required `Integration freshness` check instead
-(latest completed `main.yml` run on `main` must be green; see `ci.instructions.md`). To get
+(latest completed `main.yml` and `ci.yml` runs on `main` must be green; see `ci.instructions.md`). To get
 integration signal for a branch before merging, dispatch the reusable unit directly:
 `gh workflow run integration.yml --ref <branch> -f platforms=linux-x86 -f test-filter=<file>`.
 The weekly `sweep.yml` covers macOS/Windows platforms and the examples smoke harness.

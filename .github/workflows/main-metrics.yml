@@ -1,0 +1,99 @@
+name: Main metrics → ci-data
+
+# Folds each completed main.yml run's metrics into the ci-data branch, in a run
+# of its own (#279). main.yml cancels superseded pushes; a data job must never
+# be cancelled (house rule, tikoci-ci), and doing the push inside main.yml let a
+# newer push cancel it mid-flight. Nothing cancels this workflow: its group
+# queues every run (`queue: max`) instead of letting a newer pending run replace
+# an older one.
+#
+# A main.yml run that was itself cancelled records nothing, as before: its
+# cancelled legs would assemble a `fail` suite record (the assemble step runs
+# `always()`), and tested-versions.json must not read a superseded push as a
+# failure. ci-freshness.ts skips cancelled runs for the same reason.
+#
+# Manual backfill (e.g. a run whose fold failed):
+#   gh workflow run main-metrics.yml -f run-id=<main.yml run id>
+# Re-folding a run is idempotent: runs/*.ndjson is per leg, tested-versions.json
+# and attempted-legs.json are keyed by version/platform and run id.
+
+on:
+  workflow_run:
+    workflows: [Main Integration]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        type: string
+        description: "main.yml run id to fold into ci-data"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-data-main
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  source:
+    name: Resolve the main.yml run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run-id: ${{ steps.resolve.outputs.run-id }}
+      run-attempt: ${{ steps.resolve.outputs.run-attempt }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      event: ${{ steps.resolve.outputs.event }}
+      fold: ${{ steps.resolve.outputs.fold }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+        run: |
+          set -eu
+          case "$RUN_ID" in
+            ''|*[!0-9]*) echo "::error::run-id must be a numeric run id, got '$RUN_ID'"; exit 1 ;;
+          esac
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          path=$(printf '%s' "$run" | jq -r .path)
+          case "$path" in
+            .github/workflows/main.yml*) ;;
+            *) echo "::error::run $RUN_ID is $path, not main.yml"; exit 1 ;;
+          esac
+          conclusion=$(printf '%s' "$run" | jq -r '.conclusion // ""')
+          {
+            echo "run-id=$RUN_ID"
+            echo "run-attempt=$(printf '%s' "$run" | jq -r .run_attempt)"
+            echo "sha=$(printf '%s' "$run" | jq -r .head_sha)"
+            echo "event=$(printf '%s' "$run" | jq -r .event)"
+            case "$conclusion" in
+              cancelled|skipped|"") echo "fold=false" ;;
+              *) echo "fold=true" ;;
+            esac
+          } >> "$GITHUB_OUTPUT"
+          echo "main.yml run $RUN_ID concluded '${conclusion:-in progress}'"
+          case "$conclusion" in
+            cancelled|skipped) echo "::notice title=ci-data::run $RUN_ID was $conclusion — a superseded run records nothing" ;;
+            "") echo "::warning title=ci-data::run $RUN_ID has not completed — nothing to fold yet" ;;
+          esac
+
+  aggregate:
+    needs: source
+    if: ${{ needs.source.outputs.fold == 'true' }}
+    uses: ./.github/workflows/ci-data.yml
+    permissions:
+      contents: write
+      checks: write
+      actions: read
+    with:
+      artifact-prefix: main
+      source-run-id: ${{ needs.source.outputs.run-id }}
+      source-run-attempt: ${{ needs.source.outputs.run-attempt }}
+      source-sha: ${{ needs.source.outputs.sha }}
+      source-event: ${{ needs.source.outputs.event }}
