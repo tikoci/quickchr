@@ -1,11 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, assertManagedUserNameFree, installSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
@@ -153,6 +153,14 @@ describe("assertLoginAccepted", () => {
 		expect(err.message).toContain("does not guess");
 	}, 15_000);
 
+	test("a password basic auth cannot encode is a local error at once, not a REST timeout", async () => {
+		const started = Date.now();
+		const err = await rejection(assertLoginAccepted(1, { user: "lab", password: "pa€s" }, "m", 30_000));
+		expect(err.code).toBe("INVALID_ARGUMENT");
+		expect(err.message).not.toContain("pa€s");
+		expect(Date.now() - started).toBeLessThan(1_000);
+	});
+
 	test("passes a login RouterOS accepts", async () => {
 		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
 		await withServer(mock.server, (port) => assertLoginAccepted(port, { user: "admin", password: "" }, "m1", 5_000));
@@ -207,6 +215,19 @@ describe("ChrInstance.setSecureLogin() preconditions", () => {
 		saveMachine(machine("ssl-no-ssh", { status: "running", pid: process.pid, ports: { http: { name: "http", host: 1, guest: 80, proto: "tcp" } } }));
 		const err = await rejection(QuickCHR.get("ssl-no-ssh")?.setSecureLogin() ?? Promise.resolve());
 		expect(err.code).toBe("NETWORK_UNAVAILABLE");
+	});
+
+	test("no HTTP forward is NETWORK_UNAVAILABLE, not a login probe of an undefined port", async () => {
+		saveMachine(machine("ssl-no-http", { status: "running", pid: process.pid, ports: { ssh: { name: "ssh", host: 2, guest: 22, proto: "tcp" } } }));
+		const err = await rejection(QuickCHR.get("ssl-no-http")?.setSecureLogin() ?? Promise.resolve());
+		expect(err.code).toBe("NETWORK_UNAVAILABLE");
+		expect(err.message).toContain("HTTP port forward");
+	});
+
+	test("a paused machine is MACHINE_PAUSED, so the lock continue() needs is not held", async () => {
+		saveMachine(machine("ssl-paused", { status: "running", pid: process.pid, paused: true }));
+		const err = await rejection(QuickCHR.get("ssl-paused")?.setSecureLogin() ?? Promise.resolve());
+		expect(err.code).toBe("MACHINE_PAUSED");
 	});
 
 	test("admin disabled by quickchr with no stored login: refused instead of guessing admin", async () => {
@@ -428,4 +449,72 @@ describe("a damaged .pub never costs the private key", () => {
 		expect(err.code).toBe("STATE_ERROR");
 		expect(readFileSync(join(sshDir, "id_ed25519"), "utf8")).toBe("not a key");
 	});
+});
+
+describe("a .pub that is not the private key's own is replaced", () => {
+	test("a well-formed but foreign blob is derived again from the private key", async () => {
+		if (!Bun.which("ssh-keygen")) return;
+		const machineDir = join(TEST_DIR, "m-foreign");
+		const sshDir = join(machineDir, "ssh");
+		mkdirSync(sshDir, { recursive: true });
+		const priv = join(sshDir, "id_ed25519");
+		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", priv, "-N", "", "-C", "quickchr@m-foreign"]).exitCode).toBe(0);
+		const originalPub = readFileSync(`${priv}.pub`, "utf8").trim();
+		writeFileSync(`${priv}.pub`, "ssh-ed25519 AAAAgarbage quickchr@m-foreign\n");
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
+		await withServer(mock.server, (port) => installSshKey(port, 0, QUICKCHR_USER, "m-foreign", machineDir, undefined, undefined, { user: "nobody", password: "" }).catch(() => undefined));
+		expect(readFileSync(`${priv}.pub`, "utf8").trim()).toBe(originalPub);
+	}, 60_000);
+});
+
+describe("console /user add errors never quote the password", () => {
+	test("echoed and wrapped command lines are dropped; the rejection text is kept, redacted", () => {
+		const output = [
+			'/user add name="lab" password="hidden-pw-77" group=full',
+			'  password="hidden-pw-77" group=full',
+			"failure: password hidden-pw-77 is too short",
+		].join("\r\n");
+		const summary = consoleRejectionSummary(output, "hidden-pw-77");
+		expect(summary).not.toContain("hidden-pw-77");
+		expect(summary).toContain("failure:");
+		expect(summary).toContain("<redacted>");
+	});
+});
+
+describe("a recorded key whose file is gone stops being advertised", () => {
+	const key = (machineDir: string) => ({
+		privateKeyPath: join(machineDir, "ssh", "id_ed25519"),
+		algorithm: "ed25519",
+		batchVerified: true,
+		verifiedAt: "2026-01-01T00:00:00.000Z",
+	});
+
+	test("a failed run records it unverified when the private key is missing", async () => {
+		const mock = chrMock({ accepts: new Set(), users: ["admin", QUICKCHR_USER] });
+		await withServer(mock.server, async (port) => {
+			const state = machine("ssl-gone", { status: "running", pid: process.pid, ports: { http: { name: "http", host: port, guest: 80, proto: "tcp" }, ssh: { name: "ssh", host: 2, guest: 22, proto: "tcp" } } });
+			saveMachine({ ...state, managedSshKey: key(state.machineDir) });
+			saveInstanceCredentials("ssl-gone", QUICKCHR_USER, "rotated-elsewhere");
+			const err = await rejection(QuickCHR.get("ssl-gone")?.setSecureLogin() ?? Promise.resolve());
+			expect(err.code).toBe("STATE_ERROR");
+		});
+		const saved = loadMachine("ssl-gone")?.managedSshKey;
+		expect(saved?.batchVerified).toBe(false);
+		expect(saved?.verifiedAt).toBeUndefined();
+	}, 30_000);
+
+	test("the same failure leaves the record alone while the key file is there", async () => {
+		const mock = chrMock({ accepts: new Set(), users: ["admin", QUICKCHR_USER] });
+		await withServer(mock.server, async (port) => {
+			const state = machine("ssl-kept", { status: "running", pid: process.pid, ports: { http: { name: "http", host: port, guest: 80, proto: "tcp" }, ssh: { name: "ssh", host: 2, guest: 22, proto: "tcp" } } });
+			mkdirSync(join(state.machineDir, "ssh"), { recursive: true });
+			writeFileSync(key(state.machineDir).privateKeyPath, "kept", { mode: 0o600 });
+			saveMachine({ ...state, managedSshKey: key(state.machineDir) });
+			saveInstanceCredentials("ssl-kept", QUICKCHR_USER, "rotated-elsewhere");
+			const err = await rejection(QuickCHR.get("ssl-kept")?.setSecureLogin() ?? Promise.resolve());
+			expect(err.code).toBe("STATE_ERROR");
+			expect(existsSync(key(state.machineDir).privateKeyPath)).toBe(true);
+		});
+		expect(loadMachine("ssl-kept")?.managedSshKey?.batchVerified).toBe(true);
+	}, 30_000);
 });

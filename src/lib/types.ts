@@ -1237,11 +1237,19 @@ export interface ChrInstance {
 	 *  `--add-user` machine, `quickchr` is created next to that user and becomes the
 	 *  stored login; that user's password is no longer stored.
 	 *
-	 *  Throws `MACHINE_STOPPED` on a stopped machine, `NETWORK_UNAVAILABLE` without a
-	 *  user-mode NIC or an SSH forward, `STATE_ERROR` when the stored login is rejected
-	 *  (quickchr never guesses another) or a `quickchr` user exists that quickchr holds
-	 *  no password for, and `EXEC_FAILED` when the key is installed but the batch login
-	 *  does not verify (recorded as `batchVerified: false`). RouterOS 7.20.8+ only. */
+	 *  Throws `MACHINE_STOPPED` on a stopped machine, `MACHINE_PAUSED` on a paused one,
+	 *  `NETWORK_UNAVAILABLE` without a user-mode NIC or an HTTP or SSH forward,
+	 *  `STATE_ERROR` when the stored login is rejected (quickchr never guesses another)
+	 *  or a `quickchr` user exists that quickchr holds no password for, and `EXEC_FAILED`
+	 *  when the key is installed but the batch login does not verify.
+	 *
+	 *  A failed batch check changes `machine.json` only when the stored login is already
+	 *  `quickchr`: its `managedSshKey` is then recorded with `batchVerified: false`. When
+	 *  the stored login is `admin` or an `--add-user` user, nothing is recorded — no
+	 *  `managedSshKey` is written and the stored login is not switched — so callers
+	 *  cannot assume a `managedSshKey` record exists after `EXEC_FAILED`. Separately, a
+	 *  recorded key whose private key file is missing is recorded as unverified when any
+	 *  error stops the call. RouterOS 7.20.8+ only. */
 	setSecureLogin(logger?: ProgressLogger): Promise<SecureLoginResult>;
 
 	/** Copy a local file to the CHR via SCP.

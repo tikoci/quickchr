@@ -28,8 +28,18 @@ export interface LoginCredentials {
 	password: string;
 }
 
+/** The Basic auth header for `login`. `btoa` only takes Latin-1, the encoding every
+ *  other quickchr REST call uses too; a character outside it is a local input error,
+ *  reported as one rather than retried as if the guest had not answered. */
 function basicAuthOf(login: LoginCredentials): string {
-	return `Basic ${btoa(`${login.user}:${login.password}`)}`;
+	try {
+		return `Basic ${btoa(`${login.user}:${login.password}`)}`;
+	} catch {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			`The login for user "${login.user}" contains a character outside Latin-1, which quickchr cannot send as REST basic auth.`,
+		);
+	}
 }
 
 export interface ProvisionResult {
@@ -393,13 +403,15 @@ async function consoleProvision(
 			30_000,
 			portBase,
 		);
-		// The console reports a rejection inline, with no status code.
+		// The console reports a rejection inline, with no status code. The raw reply can
+		// carry repainted or wrapped pieces of the echoed command, password included, so
+		// neither error quotes it: only the rejection lines themselves, redacted.
 		if (CONSOLE_REJECTION_PATTERN.test(output)) {
-			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected creating user "${user.name}" on the serial console: ${output.trim()}`);
+			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected creating user "${user.name}" on the serial console: ${consoleRejectionSummary(output, user.password)}`);
 		}
 		// An unframed reply could not be delimited, so it is no evidence the command ran.
 		if (!framed) {
-			throw new QuickCHRError("EXEC_FAILED", `Could not confirm creating user "${user.name}" on the serial console: the reply was not delimited (${output.trim() || "<empty>"})`);
+			throw new QuickCHRError("EXEC_FAILED", `Could not confirm creating user "${user.name}" on the serial console: the reply was not delimited.`);
 		}
 		log.debug(`User "${user.name}" created via console`);
 	}
@@ -414,6 +426,23 @@ async function consoleProvision(
 		await consoleExec(machineDir, "/user set [find name=admin] disabled=yes", disableUser, disablePass, 30_000, portBase);
 		log.debug("Admin disabled via console");
 	}
+}
+
+/** The RouterOS rejection text from a console reply to `/user add`, safe to show: only
+ *  lines carrying a rejection marker, never a line of the echoed command, and with the
+ *  password removed from the joined text, so a value wrapped across lines is caught too. */
+export function consoleRejectionSummary(output: string, password: string): string {
+	const lines = output
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => CONSOLE_REJECTION_PATTERN.test(line) && !/\/user\s+add|password=/i.test(line));
+	let text = lines.join(" ").replace(/\s+/g, " ").trim();
+	if (password) {
+		for (const secret of [password, routerosString(password), routerosString(password).slice(1, -1)]) {
+			if (secret) text = text.split(secret).join("<redacted>");
+		}
+	}
+	return (text || "<no rejection text>").slice(0, 300);
 }
 
 /** A RouterOS CLI string literal: double-quoted, with `\`, `"` and `$` escaped, so a
@@ -637,22 +666,31 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 
 	if (existsSync(privateKeyPath)) {
 		// The private key may be the one on the guest, so it is never replaced while it
-		// exists: a `.pub` that is missing, empty or damaged is derived from it again.
-		let pub = existsSync(publicKeyPath) ? parsePublic(await Bun.file(publicKeyPath).text()) : undefined;
-		if (!pub) {
+		// exists: a `.pub` that is missing, damaged or not this key's is derived from it
+		// again. `-P ""` makes a passphrase-protected key fail instead of prompting.
+		const stored = existsSync(publicKeyPath) ? parsePublic(await Bun.file(publicKeyPath).text()) : undefined;
+		let derived: { exitCode: number | null; stdout: Uint8Array; stderr: Uint8Array };
+		try {
+			derived = Bun.spawnSync(["ssh-keygen", "-y", "-P", "", "-f", privateKeyPath], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+		} catch (e) {
+			derived = { exitCode: null, stdout: new Uint8Array(), stderr: new TextEncoder().encode(`ssh-keygen could not run: ${String(e)}`) };
+		}
+		const fromPrivate = derived.exitCode === 0 ? parsePublic(new TextDecoder().decode(derived.stdout)) : undefined;
+		let pub = stored;
+		if (fromPrivate && stored?.blob !== fromPrivate.blob) {
 			// OpenSSH prints the key's own comment with it; keep that, since it is what the
 			// guest listing was matched on. Only a comment-less key gets the default.
-			const derived = Bun.spawnSync(["ssh-keygen", "-y", "-f", privateKeyPath], { stdout: "pipe", stderr: "pipe" });
-			pub = derived.exitCode === 0 ? parsePublic(new TextDecoder().decode(derived.stdout)) : undefined;
-			if (!pub) {
-				throw new QuickCHRError(
-					"STATE_ERROR",
-					`The managed SSH key at ${privateKeyPath} has no usable public key and one could not be derived from it ` +
-					`(${new TextDecoder().decode(derived.stderr).trim() || `exit ${derived.exitCode}`}). It is left in place; ` +
-					"move it aside only if the guest does not use it.",
-				);
-			}
+			pub = fromPrivate;
 			await Bun.write(publicKeyPath, `${pub.type} ${pub.blob} ${pub.comment || defaultComment}\n`);
+		}
+		// With no ssh-keygen to check against, a `.pub` that parses is used as it is.
+		if (!pub) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`The managed SSH key at ${privateKeyPath} has no usable public key and one could not be derived from it ` +
+				`(${new TextDecoder().decode(derived.stderr).trim() || `exit ${derived.exitCode}`}). It is left in place; ` +
+				"move it aside only if the guest does not use it.",
+			);
 		}
 		const comment = pub.comment || defaultComment;
 		return { privateKeyPath, publicKey: `${pub.type} ${pub.blob} ${comment}`, comment, reused: true };
@@ -965,12 +1003,14 @@ export async function assertLoginAccepted(
 	budgetMs = 30_000,
 ): Promise<void> {
 	const url = `http://127.0.0.1:${httpPort}/rest/system/resource`;
+	// Outside the retry loop: an encoding failure is local and would never clear.
+	const auth = basicAuthOf(login);
 	const deadline = Date.now() + budgetMs;
 	let rejections = 0;
 	let last = "no response";
 	while (Date.now() < deadline) {
 		try {
-			const { status } = await restGet(url, basicAuthOf(login), Math.max(1, Math.min(10_000, deadline - Date.now())));
+			const { status } = await restGet(url, auth, Math.max(1, Math.min(10_000, deadline - Date.now())));
 			if (status >= 200 && status < 300) return;
 			last = `HTTP ${status}`;
 			if (status === 401 || status === 403) {

@@ -2819,13 +2819,19 @@ async function applySecureLoginChange(name: string) {
 
 	console.log(`Setting up the managed login on ${bold(name)}...`);
 	const result = await instance.setSecureLogin();
-	if (result.createdUser) {
-		console.log(`  Created user "quickchr" as "${result.previousUser}"; its password is saved to ${instanceCredentialStorageLabel()}.`);
-		if (result.previousUser !== "admin") {
-			console.log(`  "${result.previousUser}" keeps the password you gave it. quickchr no longer stores it: its stored login is now "quickchr".`);
-		}
+	// The login switch is reported from `previousUser`, not `createdUser`: a run that
+	// finishes an earlier, interrupted one finds `quickchr` already created but still
+	// switches the stored login to it.
+	if (result.previousUser === "quickchr") {
+		console.log(`  User "quickchr" is already the stored login — re-checked its key.`);
 	} else {
-		console.log(`  User "quickchr" already exists with the stored login — re-checked its key.`);
+		console.log(result.createdUser
+			? `  Created user "quickchr" as "${result.previousUser}"; its password is saved to ${instanceCredentialStorageLabel()}.`
+			: `  Finished setting up user "quickchr", created by an earlier run; its password is saved to ${instanceCredentialStorageLabel()}.`);
+		console.log(`  quickchr's stored login switched from "${result.previousUser}" to "quickchr".`);
+		if (result.previousUser !== "admin") {
+			console.log(`  "${result.previousUser}" keeps the password you gave it. quickchr no longer stores it.`);
+		}
 	}
 	console.log(`Managed login ready: SSH key ${result.managedSshKey.privateKeyPath} passed a batch login as "quickchr".`);
 	console.log(`See it with: quickchr inspect ${shellQuote(name)}`);

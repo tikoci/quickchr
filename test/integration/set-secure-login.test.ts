@@ -31,6 +31,25 @@ async function cleanupMachine(name: string): Promise<void> {
 
 type Instance = Awaited<ReturnType<typeof import("../../src/lib/quickchr.ts").QuickCHR.start>>;
 
+/** Run a child with its own timeout, below the test budget. A timeout fails with the
+ *  command, the elapsed time and whatever the child printed. */
+async function run(
+	cmd: string[],
+	timeoutMs: number,
+	env?: Record<string, string | undefined>,
+): Promise<{ exit: number | null; out: string; err: string }> {
+	const started = Date.now();
+	const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: timeoutMs, ...(env ? { env } : {}) });
+	const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+	const exit = await proc.exited;
+	if (proc.signalCode && Date.now() - started >= timeoutMs) {
+		throw new Error(
+			`timed out after ${Date.now() - started}ms (limit ${timeoutMs}ms): ${cmd.join(" ")}\nstdout: ${out || "<empty>"}\nstderr: ${err || "<empty>"}`,
+		);
+	}
+	return { exit, out, err };
+}
+
 /** The descriptor advertises batch key auth for `quickchr`, and a real host-OpenSSH
  *  batch login with the advertised key succeeds — what centrs relies on. */
 async function expectManagedKeyAdvertised(instance: Instance): Promise<void> {
@@ -44,7 +63,7 @@ async function expectManagedKeyAdvertised(instance: Instance): Promise<void> {
 
 	const { ensureEmptySshConfig, SSH_NULL_DEVICE } = await import("../../src/lib/provision.ts");
 	const keyPath = ssh.auth.privateKeyPath as string;
-	const proc = Bun.spawn(
+	const { out, err } = await run(
 		[
 			"ssh",
 			"-F", await ensureEmptySshConfig(join(instance.state.machineDir, "ssh")),
@@ -58,16 +77,9 @@ async function expectManagedKeyAdvertised(instance: Instance): Promise<void> {
 			"quickchr@127.0.0.1", "-p", String(ssh.port),
 			':put "set-secure-login-ok"',
 		],
-		{ stdout: "pipe", stderr: "pipe", stdin: "ignore" },
+		20_000,
 	);
-	const timer = setTimeout(() => { try { proc.kill(); } catch { /* gone */ } }, 20_000);
-	try {
-		const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-		await proc.exited;
-		expect(out + err).toContain("set-secure-login-ok");
-	} finally {
-		clearTimeout(timer);
-	}
+	expect(out + err).toContain("set-secure-login-ok");
 }
 
 async function refusal(p: Promise<unknown>): Promise<{ code: string; message: string }> {
@@ -122,13 +134,11 @@ describe.skipIf(SKIP)("set --secure-login on a running machine", () => {
 			expect(loadMachine(name)?.managedSshKey).toBeUndefined();
 
 			// The route a user pastes, as a process.
-			const proc = Bun.spawn(["bun", CLI, "set", name, "--secure-login"], {
-				env: { ...process.env, NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" },
-				stdout: "pipe",
-				stderr: "pipe",
-			});
-			const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-			const exit = await proc.exited;
+			const { exit, out, err } = await run(
+				["bun", CLI, "set", name, "--secure-login"],
+				180_000,
+				{ ...process.env, NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" },
+			);
 			expect({ exit, err }).toMatchObject({ exit: 0 });
 			expect(out).toContain('Created user "quickchr" as "admin"');
 

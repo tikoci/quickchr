@@ -2121,7 +2121,11 @@ function createInstance(state: MachineState): ChrInstance {
 			// lock — this handle's snapshot may predate another process's stop/start.
 			return withMachineLock(state, "secure-login", async () => {
 				assertSecureLoginApplicable(state);
-				const sshPort = toChrPorts(state.ports).ssh;
+				// A paused guest never answers REST, and this call would hold the lock that
+				// `continue()` needs while it waited.
+				assertNotPaused(state, "set --secure-login");
+				// Re-read under the lock, like `sshPort`, rather than the handle's snapshot.
+				const { http: httpPort, ssh: sshPort } = toChrPorts(state.ports);
 
 				// The stored login, never a guess (#280). With nothing stored, the machine is
 				// still on the factory login — which is what every other call resolves to —
@@ -2147,17 +2151,38 @@ function createInstance(state: MachineState): ChrInstance {
 					|| state.managedSshKey !== undefined
 					|| (steps.includes("secureLogin") && (!steps.includes("user") || !!getAddedUserVerifier(state.name)));
 
-				const result = await retrofitSecureLogin({
-					httpPort: ports.http,
-					sshPort,
-					machineName: state.name,
-					machineDir: state.machineDir,
-					portBase: state.portBase,
-					login,
-					loginIsManaged,
-					managedSshKey: state.managedSshKey,
-					logger: log,
-				});
+				// Checked before the call: the repair may generate a new key at the same path,
+				// which would make a missing file look present again by the time it fails.
+				const recordedKey = state.managedSshKey;
+				const recordedKeyMissing = recordedKey?.batchVerified === true && !existsSync(recordedKey.privateKeyPath);
+				let result: Awaited<ReturnType<typeof retrofitSecureLogin>>;
+				try {
+					result = await retrofitSecureLogin({
+						httpPort,
+						sshPort,
+						machineName: state.name,
+						machineDir: state.machineDir,
+						portBase: state.portBase,
+						login,
+						loginIsManaged,
+						managedSshKey: state.managedSshKey,
+						logger: log,
+					});
+				} catch (err) {
+					// A recorded key whose file is gone no longer works, whatever stopped the
+					// repair: stop advertising it before the error propagates. Any other
+					// failure (REST, a refused login) leaves the recorded fact as it was.
+					if (recordedKey && recordedKeyMissing) {
+						const invalidated = { ...recordedKey, batchVerified: false, verifiedAt: undefined };
+						const current = loadMachine(state.name);
+						if (current) {
+							current.managedSshKey = invalidated;
+							saveMachine(current);
+						}
+						state.managedSshKey = invalidated;
+					}
+					throw err;
+				}
 
 				if (!result.managedSshKey.batchVerified) {
 					// Nothing is published: the working login stays what it was, and the step
@@ -3046,6 +3071,13 @@ function assertSecureLoginApplicable(state: MachineState): void {
 			`The managed login is installed over localhost REST and verified over localhost SSH, which need a user-mode network interface — ` +
 			`"${state.name}" has none, so quickchr cannot reach it. ` +
 			"Recreate the machine with a user-mode NIC alongside its other networks.",
+		);
+	}
+	if (!state.ports.http) {
+		throw new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`"${state.name}" has no HTTP port forward, so quickchr cannot reach its REST API to create the managed login. ` +
+			"Recreate the machine without excluding the http port.",
 		);
 	}
 	if (!state.ports.ssh) {
