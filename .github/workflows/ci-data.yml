@@ -128,8 +128,30 @@ jobs:
           run-id: ${{ inputs.source-run-id }}
           github-token: ${{ github.token }}
 
+      # download-artifact picks the newest artifact of each name across the
+      # run's attempts. If a rerun started after main-metrics.yml checked the
+      # attempt, what was just downloaded may mix attempts — skip, and let the
+      # rerun's own completion fold the run. (In-run calls fold their own
+      # attempt and need no check.)
+      - name: Check the source attempt is still the latest
+        id: attempt
+        if: ${{ inputs.source-run-id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          now=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" --jq .run_attempt) || {
+            echo "::warning title=ci-data::could not re-read run $SOURCE_RUN_ID — not folding a possibly mixed attempt"
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          }
+          if [ "$now" != "$SOURCE_RUN_ATTEMPT" ]; then
+            echo "::notice title=ci-data::run $SOURCE_RUN_ID attempt $SOURCE_RUN_ATTEMPT was superseded by attempt $now during download — that attempt folds on completion"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Fold into ci-data
         id: fold
+        if: ${{ steps.attempt.outputs.skip != 'true' }}
         run: |
           if ! bun scripts/ci-metrics.ts aggregate --data ci-data --artifacts artifacts; then
             echo "::warning title=ci-data::metrics fold failed — this run's timing is only in the artifacts (see job log)"
@@ -147,7 +169,7 @@ jobs:
       # `incomplete` conclusion there would make an aborted run look tested and
       # silently stop rescheduling that version. Maintainer decision, 2026-08-02.
       - name: Reconcile planned legs against completed records
-        if: ${{ steps.fold.outputs.failed != 'true' }}
+        if: ${{ steps.attempt.outputs.skip != 'true' && steps.fold.outputs.failed != 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_MATRIX: ${{ inputs.plan-matrix }}
@@ -182,7 +204,7 @@ jobs:
       # them against a freshly fetched tree yields the union with no merge at
       # all, which is why the reset below is safe to do unconditionally.
       - name: Commit and push (refold-retry, best-effort)
-        if: ${{ steps.fold.outputs.failed != 'true' }}
+        if: ${{ steps.attempt.outputs.skip != 'true' && steps.fold.outputs.failed != 'true' }}
         env:
           # The ledger re-run reads the jobs API and the legs' check runs.
           GITHUB_TOKEN: ${{ github.token }}
@@ -198,7 +220,7 @@ jobs:
           # is a clean exit, a failed commit is a problem that has to be said out
           # loud rather than exited 0 over.
           stage_and_commit() {
-            git -C ci-data add runs tested-versions.json
+            git -C ci-data add runs tested-versions.json || return 2
             # Separate and tolerant: the ledger step is best-effort like the rest
             # of this job, and a `git add` on a file it did not write would abort
             # the push of the metrics that ARE there.
@@ -230,8 +252,10 @@ jobs:
             return "$rc"
           }
 
-          stage_and_commit
-          case $? in
+          # `|| rc=$?`: GitHub runs this under `bash -e`, so a bare call that
+          # returns 1 or 2 would exit the step before the case could read it.
+          sc=0; stage_and_commit || sc=$?
+          case $sc in
             1) echo "no metrics changes to record"; exit 0 ;;
             2) echo "::warning title=ci-data::could not commit metrics — this run's timing is only in the artifacts"; exit 0 ;;
           esac
@@ -272,8 +296,8 @@ jobs:
               echo "::warning title=ci-data::refold incomplete — retrying rather than committing partial data"
               continue
             fi
-            stage_and_commit
-            case $? in
+            sc=0; stage_and_commit || sc=$?
+            case $sc in
               0) have_commit=true ;;
               1) echo "nothing left to record after refold — another run already carried it"; exit 0 ;;
               2) echo "::warning title=ci-data::could not commit after refold — retrying" ;;

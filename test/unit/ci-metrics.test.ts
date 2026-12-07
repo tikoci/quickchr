@@ -173,7 +173,7 @@ describe("resolvedTargetVersion", () => {
 });
 
 describe("metricsFileName: artifact fields never steer the ci-data write (#279)", () => {
-	const suite = { kind: "suite", target: "7.25.2" };
+	const suite = { kind: "suite", run_id: "123", platform: "linux-x86", target: "7.25.2" };
 	const leg = (over: Record<string, unknown> = {}) => [{ kind: "boot", run_id: "123", platform: "linux-x86", ...over }, suite];
 
 	test("a normal leg names runs/<run>-<platform>-<target>.ndjson", () => {
@@ -193,7 +193,15 @@ describe("metricsFileName: artifact fields never steer the ci-data write (#279)"
 	});
 
 	test("a local run (no expected run id) still folds", () => {
-		expect(metricsFileName(leg({ run_id: "local" }))).toEqual({ ok: true, file: "local-linux-x86-7.25.2.ndjson" });
+		const local = [{ kind: "boot", run_id: "local", platform: "linux-x86" }, { ...suite, run_id: "local" }];
+		expect(metricsFileName(local)).toEqual({ ok: true, file: "local-linux-x86-7.25.2.ndjson" });
+	});
+
+	test("a later record from another run or platform is refused, not just the first", () => {
+		const forged = [{ kind: "boot", run_id: "123", platform: "linux-x86" }, { ...suite, run_id: "999" }];
+		expect(metricsFileName(forged, "123").ok).toBe(false);
+		const otherPlatform = [{ kind: "boot", run_id: "123", platform: "linux-x86" }, { ...suite, platform: "macos-arm64" }];
+		expect(metricsFileName(otherPlatform, "123").ok).toBe(false);
 	});
 
 	test("no records → refused", () => {

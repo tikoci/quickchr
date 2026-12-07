@@ -306,6 +306,12 @@ export function metricsFileName(
 	if (!/^[A-Za-z0-9._-]+$/.test(platform) || platform.startsWith(".")) {
 		return { ok: false, reason: `platform '${platform}' is not a platform id` };
 	}
+	// One file is one leg: every record (the suite record above all, which
+	// feeds tested-versions.json) must carry the same run and platform.
+	const stray = records.find((r) => String(r.run_id ?? "") !== runId || String(r.platform ?? "") !== platform);
+	if (stray) {
+		return { ok: false, reason: `a ${String(stray.kind ?? "record")} record is run ${String(stray.run_id)} on ${String(stray.platform)}, not run ${runId} on ${platform}` };
+	}
 	// One run may cover the same platform under several RouterOS targets —
 	// the target is part of the per-run filename so legs never collide.
 	const suite = records.find((r) => r.kind === "suite") as { target?: string } | undefined;
