@@ -217,6 +217,21 @@ describe("descriptor() — v1 shape", () => {
 		}
 	});
 
+	test("ssh: a handle made before the key was invalidated reads the record on disk", async () => {
+		const keyDir = join(TEST_DIR, "keys-stale");
+		mkdirSync(keyDir, { recursive: true });
+		const privateKeyPath = join(keyDir, "id_ed25519");
+		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
+		const managedSshKey = { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" };
+		writeMachine(baseState("router", { managedSshKey }));
+		const handle = QuickCHR.get("router");
+		// Another process (set --secure-login repairing the key) records it unverified.
+		writeMachine(baseState("router", { managedSshKey: { ...managedSshKey, batchVerified: false, verifiedAt: undefined } }));
+		const ssh = (await handle?.descriptor())?.services.ssh;
+		expect(ssh?.available).toBe(true);
+		if (ssh?.available) expect(ssh.auth.batchModes).toEqual([]);
+	});
+
 	test("ssh: a verified record whose private key file is gone is not advertised", async () => {
 		const state = baseState("router", {
 			managedSshKey: {
