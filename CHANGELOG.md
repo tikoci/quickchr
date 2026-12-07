@@ -15,8 +15,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Breaking (0.9.0)
 
-0.9.0 goes to npm `next` first. Each item below is the full entry; this list is what to
-check when upgrading from 0.8.x.
+0.9.0 goes to npm `next` first. This section is what to check when upgrading from 0.8.x.
+The items here are full entries; the last list points at caller-visible changes whose
+full entries are under Changed and Fixed.
 
 - **MikroTik.com license credentials no longer use the OS keychain.** quickchr no
   longer calls Bun's `secrets` API (macOS Keychain, libsecret, Windows Credential
@@ -39,7 +40,9 @@ check when upgrading from 0.8.x.
   (tikoci `/app` containers) are never used. Existing machines keep their saved ports,
   and their 9100-range blocks still count as taken. Anything that hard-codes 9100
   breaks: read the port from `quickchr list --json`, `quickchr inspect` or
-  `ChrInstance.ports`. An explicit `--port-base` / `portBase` works as before. (#407, #56)
+  `ChrInstance.ports`. An explicit `--port-base` / `portBase` is still used as given, but
+  a block that would run past 65535 (or a base that is not a whole number) is now
+  `INVALID_ARGUMENT`, and extra blocks for further forwards are still allocated. (#407, #56)
 - **Auto-placed forwards moved off +6..+8.** A `--forward` / `extraPorts` entry without
   a host port now goes to +9 of the block, and further ones go to a second whole block
   the machine also takes (its +0..+5 and +9), instead of +6, +7, +8, … Before this, on Windows
@@ -52,7 +55,10 @@ check when upgrading from 0.8.x.
   refused (`MACHINE_EXISTS` / `STATE_ERROR`). On macOS and Windows, `add lab` next to a
   saved `Lab` used to create into Lab's own directory, and `start lab` ran the new-machine
   checks against it. Two Linux names that differ only in case are each still reachable by
-  exact spelling, any other spelling is `STATE_ERROR`, and `doctor` warns about them. (#417)
+  exact spelling, any other spelling is `STATE_ERROR`, and `doctor` warns about them.
+  A machine with two NICs on one named pair link (`socket::SW` + `socket::sw`, or the
+  same spelling twice) is now refused with `INVALID_NETWORK`, since both would bind the
+  machine's one end of the link; remove one of them. mcast links are exempt. (#417)
 - **Multicast links join and send on loopback.** An `mcast` named socket and a raw
   `socket:mcast:<group>:<port>` now pass `localaddr=127.0.0.1` to QEMU, so the group is
   joined and sent on `lo` instead of the LAN NIC, and on Linux a host firewall no
@@ -72,6 +78,18 @@ check when upgrading from 0.8.x.
   `INVALID_NETWORK` before writing or downloading anything; starting a machine already
   saved with an mcast NIC fails with `NETWORK_UNAVAILABLE` before QEMU runs. UDP multicast
   works on Linux only. (#409, #344)
+- **Also caller-visible** (full entries below):
+  - New x86 machines no longer fall through to iPXE network boot when the disk fails to
+    boot. Restore it with `--qemu-arg=-global
+    --qemu-arg=virtio-net-pci.romfile=efi-virtio.rom`. (#327, Changed)
+  - Tables are borderless with upper-case headers; scripts matching `│`/`┼` or `Name`
+    break. Use `--json`. (#405, Changed)
+  - `stop`, `remove`, `clean` and `shutdown()` can now fail with `PROCESS_FAILED` when
+    QEMU survives SIGKILL, where they used to report success; `shutdown()` passes that
+    error through instead of `STATE_ERROR`. (#145, Fixed)
+  - `listNamedSockets()` throws `STATE_ERROR` on an unusable registry entry instead of
+    returning a list without it, and `networks sockets remove` refuses such an entry.
+    (#418, Fixed)
 
 ### Added
 
@@ -173,7 +191,7 @@ check when upgrading from 0.8.x.
   stream crossed it, against 3.1–3.2 s on 7.26beta8), and the heartbeat fix shows in the
   captures. The full numbers are in `test/lab/mlag-sweep/REPORT.md`. (#431)
 - MANUAL.md no longer states Bun's HTTP connection-pool stale-response bug as fact: a
-  re-test on Bun 1.3.11–1.4.5 never reproduced it. (#402)
+  re-test on Bun 1.3.11 through 1.4.6-canary.1 never reproduced it. (#402)
 
 ## [0.8.0] — 2026-12-04
 

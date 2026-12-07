@@ -1960,7 +1960,7 @@ you never have to open a file under the data dir to find out what your link is.
 |---|---|---|---|---|
 | `dgram` (default on macOS/Linux) | a pair of unix datagram sockets | 2 | either first | no host port, no UDP syscalls; needs QEMU 7.2+ |
 | `listen-connect` (default on Windows) | TCP pair on loopback | 2 | either first (QEMU 8.0+); the listening end first (QEMU 7.2) | the first machine to *start* takes the listening end and holds it until it stops; on QEMU 8.0+ the connecting end retries, so either end may restart |
-| `mcast` | UDP multicast on `230.0.0.1`, loopback only | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
+| `mcast` | UDP multicast on `230.0.0.1`, joined and sent on loopback | any number | any | the only N-way segment — **Linux only, and the only one that fails silently** |
 
 `mcast` works on Linux only. On Windows, QEMU binds its multicast socket to the group
 address and Winsock refuses that bind outright, so QEMU could not start. quickchr refuses
@@ -2155,7 +2155,7 @@ var list.
 ├── machines\<name>\
 │   ├── machine.json
 │   ├── boot.qcow2 | disk.img
-│   ├── monitor (named pipe handle, no on-disk file)
+│   ├── (monitor, serial, QGA: TCP 127.0.0.1:portBase+6..+8, no on-disk file)
 │   └── …
 └── …
 ```
@@ -2341,12 +2341,13 @@ pins/replaces that service's host port rather than creating a second
 
 Blocks come from these IANA-unregistered ranges, in order, whole blocks only:
 8810–8872, 8504–8553, 8616–8664, 9451–9499, 9763–9799, 9701–9746, 6717–6766. After
-those, the allocator scans 10000–32759 upward. If `8810` is in use, the next instance
-gets `8820`, and so on. Don't hard-code a port: read it from `quickchr list`,
+those, the allocator scans 10000–32759 upward. Each new machine takes the first free
+block in that order: usually `8820` when `8810` is taken, but a block already used for
+another machine's extra forwards, or busy on the host, is skipped. Don't hard-code a port: read it from `quickchr list`,
 `quickchr list <name> --json`, `quickchr inspect <name>` or `ChrInstance.ports`.
 
-Machines created before 0.9 keep their 9100-range blocks and their extras at +6
-onward; those blocks still count as taken. Concurrent creations get distinct blocks
+Machines created before 0.9 keep their saved blocks (9100-range or custom) and their
+extras at +6 onward; those blocks still count as taken. Concurrent creations get distinct blocks
 (see **Concurrency** under [Static methods on `QuickCHR`](#static-methods-on-quickchr)).
 Manual override via `--port-base`, which is never remapped: a base that overlaps
 another machine's block is a `PORT_CONFLICT`. `PORT_CONFLICT` also comes when every
