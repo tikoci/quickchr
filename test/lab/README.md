@@ -132,7 +132,7 @@ All labs were conducted on:
 - **CHR**: RouterOS 7.22.1 (x86_64)
 - **Host**: Intel Mac (macOS Darwin), Bun 1.3.11
 - **QEMU**: 10.2.2 with HVF acceleration (x86-on-x86, native speed)
-- **Port**: 9100 (default quickchr port block base)
+- **Port**: 9100 (the default port block base before 0.9; new machines now start at 8810)
 - **Machine name**: `lab-pool`
 
 ## Relationship to Other Artifacts

@@ -64,12 +64,12 @@ Each release is published to npm `next` first; the unqualified install above use
 ```bash
 bun install -g @tikoci/quickchr@next
 bun add @tikoci/quickchr@next
-bun add @tikoci/quickchr@0.8.0      # pin an exact candidate
+bun add @tikoci/quickchr@0.9.0      # pin an exact candidate
 quickchr --version
 ```
 
 See the [changelog](./CHANGELOG.md) for each release, and its **Breaking** section
-before upgrading across a minor version (for example 0.7.x to 0.8.0).
+before upgrading across a minor version (for example 0.8.x to 0.9.0).
 
 ### CLI Usage
 
@@ -252,7 +252,7 @@ the exact semantics.
 | `--device-mode-enable <f>` | Set one or more device-mode flags to yes | |
 | `--device-mode-disable <f>` | Set one or more device-mode flags to no | |
 | `--no-device-mode` | Skip device-mode provisioning entirely | |
-| `--port-base <port>` | Starting port number | Auto (8810+) |
+| `--port-base <port>` | Starting port number | Auto (first free block, starting at 8810) |
 | `--accel <mode>` | Force the QEMU accelerator: auto\|tcg\|hvf\|kvm | auto |
 | `--qemu-arg <arg>` | Extra QEMU argv element, appended verbatim (repeatable). Use `--qemu-arg=<arg>` for values starting with `--` | |
 | `--timeout-extra <s>` | Add extra seconds to the auto-computed boot timeout | |
@@ -360,10 +360,11 @@ Each instance gets a block of 10 ports. On an empty host the first instance maps
 | +6–+8 | Reserved on every OS: on Windows they carry the QEMU monitor, serial console and QGA; elsewhere they are never bound | 8816–8818 |
 | +9 | First `--forward` without a host port | 8819 |
 
-The second instance gets 8820–8829, and so on. Further `--forward`s without a host
-port go in a second whole block the machine also takes. Blocks come from a fixed list
+On an otherwise empty host the second instance usually gets 8820–8829. Further
+`--forward`s without a host port go in a second whole block the machine also takes, so
+the next machine gets the next free block instead. Blocks come from a fixed list
 of IANA-unregistered ranges, then 10000 and up. See MANUAL.md §9. Machines created
-before 0.9 keep their 9100-range ports. Read ports from `quickchr list` or
+before 0.9 keep their saved ports (9100-range or custom). Read ports from `quickchr list` or
 `ChrInstance.ports` rather than hard-coding them.
 
 ### Custom Port Forwards and Fixed WinBox
