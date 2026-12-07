@@ -24,7 +24,8 @@
 #                  the traffic went is in the ICMP frames, not here
 #
 # "-" means the capture ran to the step's end and the event did not happen in it; "-(to X)" that
-# it stopped X s into the step with no event by then. "n/c" means the capture does not cover the
+# it stopped X s into the step with no event by then (an event that needs an earlier one which
+# did not happen, such as shared again without an own ID, carries the earlier one's cell). "n/c" means the capture does not cover the
 # step (no file, or no frames from before it or after its start), and
 # "no base" that the secondary's and the primary's IDs before the step did not agree, so there is
 # no shared ID to compare with. Only untagged LACPDUs with a well-formed Actor TLV are read; the
@@ -155,7 +156,8 @@ def run(path):
             in_step = [x for x in to_secondary if start <= x[0] <= end]
             own_id = first(in_step, lambda x: x[1] != shared, start)
             back = first(in_step, lambda x: x[1] == shared, own_id[0]) if own_id else None
-            own_cell, back_cell = rel(own_id), (rel(back) if own_id else "-")
+            own_cell = rel(own_id)
+            back_cell = rel(back) if own_id else own_cell  # no own ID: nothing to return from, same cutoff
 
         if nc[("host1", "ether2")]:
             quiet_cell, rejoin_cell = "n/c", "n/c"
@@ -173,7 +175,7 @@ def run(path):
             h_out = first(h1_to_primary, lambda x: not carrying(x), quiet[0]) if quiet else None
             h_in = first(h1_to_primary, carrying, max(h_out[0], returned[0])) if h_out and returned else None
             quiet_cell = rel(quiet, k2)
-            rejoin_cell = f"{rel(returned, k2)}/{rel(p_in, k2)}/{rel(h_in, k2)}" if quiet else "-/-/-"
+            rejoin_cell = f"{rel(returned, k2)}/{rel(p_in, k2)}/{rel(h_in, k2)}" if quiet else "/".join([quiet_cell] * 3)
         hosts = []
         for h in HOST_IP:
             if nc[(h, "ether3")]:
