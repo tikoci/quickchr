@@ -174,7 +174,9 @@ describe("resolvedTargetVersion", () => {
 
 describe("metricsFileName: artifact fields never steer the ci-data write (#279)", () => {
 	const suite = { kind: "suite", run_id: "123", platform: "linux-x86", target: "7.25.2" };
-	const leg = (over: Record<string, unknown> = {}) => [{ kind: "boot", run_id: "123", platform: "linux-x86", ...over }, suite];
+	// The override applies to every record, so these tests reach the identity
+	// guards themselves, not the mixed-record guard.
+	const leg = (over: Record<string, unknown> = {}) => [{ kind: "boot", run_id: "123", platform: "linux-x86", ...over }, { ...suite, ...over }];
 
 	test("a normal leg names runs/<run>-<platform>-<target>.ndjson", () => {
 		expect(metricsFileName(leg(), "123")).toEqual({ ok: true, file: "123-linux-x86-7.25.2.ndjson" });
@@ -193,8 +195,7 @@ describe("metricsFileName: artifact fields never steer the ci-data write (#279)"
 	});
 
 	test("a local run (no expected run id) still folds", () => {
-		const local = [{ kind: "boot", run_id: "local", platform: "linux-x86" }, { ...suite, run_id: "local" }];
-		expect(metricsFileName(local)).toEqual({ ok: true, file: "local-linux-x86-7.25.2.ndjson" });
+		expect(metricsFileName(leg({ run_id: "local" }))).toEqual({ ok: true, file: "local-linux-x86-7.25.2.ndjson" });
 	});
 
 	test("a later record from another run or platform is refused, not just the first", () => {
