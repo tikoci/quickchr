@@ -460,7 +460,9 @@ quickchr set sw2 --link ether2=up
 #### `stop [name | --all]`
 
 Power cut: sends SIGTERM to QEMU, waits up to 5 seconds, then SIGKILL if
-needed. This does not request a guest shutdown; pending RouterOS changes
+needed, and returns once QEMU has exited. A QEMU still running 5 seconds
+after the SIGKILL fails the stop with `PROCESS_FAILED`, and the machine is
+not marked stopped. This does not request a guest shutdown; pending RouterOS changes
 may be lost. Updates `state.status = "stopped"` and unregisters socket-named
 networks. Listing-mode if no name and not `--all`.
 
@@ -1452,10 +1454,11 @@ afterAll(async () => { await chr?.remove(); });
   lock (up to 60 s); the boot itself, `defaultBootTimeout(arch, withPackages, accel)`
   plus `timeoutExtra`; on KVM or HVF, a second boot of the same length, because a boot
   that misses REST is respawned once; and, after a timeout, the failure report (up to
-  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL). The `"tcg"`
-  budget is at least two KVM or HVF boots, so the timeout above covers every
-  accelerator: `timeoutExtra` counted twice for the respawn, and 300 s for the lock,
-  the report and the stop.
+  180 s, bounded inside quickchr) and the stop (up to 5 s before SIGKILL, and up to 5 s
+  more for QEMU to exit). On KVM or HVF the respawn first stops the wedged QEMU the
+  same way. The `"tcg"` budget is at least two KVM or HVF boots, so the timeout above
+  covers every accelerator: `timeoutExtra` counted twice for the respawn, and 300 s for
+  the lock, the report and both stops.
   `remove()` waits up to the boot budget for an operation already in progress, then
   stops QEMU.
 - **Pass `arch`, or ask `hostChrArch()`,** when your timeouts depend on it. The default
@@ -2719,7 +2722,7 @@ present, then exits `1`.
 | `PERMISSION_DENIED` | `stop`/`shutdown`/`remove`/`clean`/`set --device-mode` (library: also `destroy()`) on a machine whose QEMU another user owns (e.g. started with `sudo quickchr start`); `list` shows it as `(other user)` | run the command as that user, pinned to the same data dir (`sudo` may reset `HOME`): `sudo env QUICKCHR_DATA_DIR=<data dir> quickchr stop <name>`. The error's hint prints that command for the refused operation; if your original command asked for more (say `set --device-mode … --package …`), rerun all of it that way |
 | `MACHINE_LOCKED` | another operation holds the machine (the message names it, its pid and age) | wait for it; a `foreground` holder must be quit from its console |
 | `EXEC_FAILED` | RouterOS rejected the command (auth, syntax) | check creds, command syntax |
-| `PROCESS_FAILED` | QEMU spawn / reboot / verify failed | check `qemu.log`, host resources |
+| `PROCESS_FAILED` | QEMU spawn / reboot / verify failed; or `stop`/`shutdown`/`remove`/`clean` could not terminate QEMU (still running 5 s after SIGKILL, or the signal was refused) | check `qemu.log`, host resources; for a QEMU that will not die, look for a stuck process (`ps -o stat= -p <pid>` showing `D`) and retry the stop |
 | `SPAWN_FAILED` | exec/spawn of host binary failed | check binary exists + executable |
 | `QGA_UNSUPPORTED` | QGA on ARM64 | use `--via=rest` or `--via=console` |
 | `QGA_TIMEOUT` | QGA daemon unreachable | KVM-only; not on macOS HVF or TCG |

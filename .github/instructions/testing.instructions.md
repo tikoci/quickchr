@@ -11,6 +11,11 @@ applyTo: "test/**"
   `--preload test/unit/helpers/upgrade-server-preload.ts`, which answers
   upgrade.mikrotik.com locally (#316). A live fetch there can use up Bun's 5 s test
   limit on a slow runner.
+- A test that spawns processes gives each spawn its own `timeout` (`Bun.spawn` /
+  `Bun.spawnSync` option), set inside the test's limit, and fails with the command,
+  elapsed time and output when it hits it. When Bun's test limit fires first it kills
+  the child, and the test then asserts on an exit code nobody chose (143, or a
+  `where.exe` "not found" that read as a quickchr bug for weeks in #358).
 - `test/integration/` — Requires QEMU. Gated by `QUICKCHR_INTEGRATION=1`.
 
 ## Framework

@@ -344,6 +344,36 @@ describe("boot-timeout launch routing (#189)", () => {
 	}
 });
 
+describe("boot respawn over a QEMU that will not stop (#145)", () => {
+	test("skips the respawn and keeps the machine recorded as running", async () => {
+		const started = Date.now();
+		const proc = Bun.spawn([process.execPath, join(import.meta.dir, "helpers/respawn-stop-failure-worker.ts")], {
+			env: { ...process.env },
+			stdout: "pipe", stderr: "pipe",
+			timeout: 10_000,
+		});
+		const [stdout, stderr, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+		if (proc.signalCode) {
+			throw new Error(`respawn-stop-failure-worker was killed (${proc.signalCode}) after ${Date.now() - started} ms; stdout: ${stdout.trim() || "(empty)"}; stderr: ${stderr.trim() || "(empty)"}`);
+		}
+		// The retry's own warning is expected output; a failed expectation is not.
+		expect({ exit, failed: /error:|expect\(/.test(stdout + stderr) }).toEqual({ exit: 0, failed: false });
+		expect(stderr).toContain("respawning QEMU once");
+	}, 15_000);
+});
+
+describe("a no-wait relaunch records the running accelerator (#421)", () => {
+	test("lastAccel is the new QEMU's, and the old boot time is dropped", async () => {
+		const proc = Bun.spawn([process.execPath, join(import.meta.dir, "helpers/launch-accel-worker.ts")], {
+			env: { ...process.env },
+			stdout: "pipe", stderr: "pipe",
+			timeout: 10_000,
+		});
+		const [stdout, stderr, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+		expect({ exit, signal: proc.signalCode, failed: /error:|expect\(/.test(stdout + stderr) }).toEqual({ exit: 0, signal: null, failed: false });
+	}, 15_000);
+});
+
 describe("start() of an existing machine honors timeoutExtra (#291)", () => {
 	for (const kind of ["added", "pending", "booted"]) {
 		test(kind, async () => {

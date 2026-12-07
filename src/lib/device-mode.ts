@@ -420,3 +420,22 @@ export function mergeDeviceModeOptions(
 		disable: disable.size > 0 ? [...disable].sort() : undefined,
 	};
 }
+
+/**
+ * How long `applyDeviceMode()` watches the blocking `/system/device-mode/update` request
+ * before it cuts the power (#421). A request still open at the end of the window is taken
+ * as RouterOS waiting for the power-cycle; any answer inside it (a rejection, an early
+ * 2xx, a transport error) is handled as an answer. The window was 2 s. A slow Windows TCG
+ * guest (72 s first boot) lost the change when QEMU was killed ~4 s after the POST, so
+ * "still open" can just mean RouterOS is still handling the request: the window is 4 s
+ * with hardware acceleration and 8 s under TCG. It is one window rather than a race
+ * followed by a blind settle sleep, so an answer that arrives late is never cut off by
+ * the power cut. RouterOS holds the request open ~5 min, so the wait costs seconds
+ * only; it narrows the race, and the post-reboot verification still decides the result.
+ * Nothing here retries the update: `attempt-count` survives reboots.
+ *
+ * `accel` is the running VM's accelerator (`MachineState.lastAccel`), not the host's.
+ */
+export function deviceModeConfirmWindowMs(accel: string): number {
+	return accel === "tcg" ? 8000 : 4000;
+}

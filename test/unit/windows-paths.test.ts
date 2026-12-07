@@ -70,16 +70,30 @@ describe.skipIf(!isWindows)("Windows platform detection", () => {
 		expect(result?.length).toBeGreaterThan(0);
 	});
 
+	// The in-process resolver (#269) replaced a where.exe spawn; check it still picks
+	// what where.exe picks on a real runner, for a system command and two the runner
+	// puts on PATH. All three exist there, so a where.exe that did not answer is the
+	// oracle failing, and the test says so (#358). where.exe has taken over 5 s for the
+	// three lookups on windows-latest; Bun's default test limit then killed it mid-run,
+	// and the non-zero exit used to read as "expected undefined". Each lookup gets its
+	// own limit, inside the test's.
+	const WHERE_TIMEOUT_MS = 10_000;
 	test("findCommandOnPath agrees with where.exe's first result", () => {
-		// The in-process resolver (#269) replaced a where.exe spawn; check it still
-		// picks what where.exe picks on a real runner, for a system command and two
-		// the runner puts on PATH.
 		for (const cmd of ["cmd", "bun", "git"]) {
-			const where = Bun.spawnSync(["where.exe", cmd], { stdout: "pipe", stderr: "pipe" });
+			const started = Date.now();
+			const where = Bun.spawnSync(["where.exe", cmd], { stdout: "pipe", stderr: "pipe", timeout: WHERE_TIMEOUT_MS });
+			if (where.exitCode !== 0) {
+				const stderr = new TextDecoder().decode(where.stderr).trim();
+				throw new Error(
+					`oracle failed, not quickchr: where.exe ${cmd} exited ${where.exitCode}` +
+						`${where.signalCode ? ` (signal ${where.signalCode})` : ""} after ${Date.now() - started} ms` +
+						`; stderr: ${stderr || "(empty)"}`,
+				);
+			}
 			const first = new TextDecoder().decode(where.stdout).split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-			expect(findCommandOnPath(cmd)?.toLowerCase()).toBe(where.exitCode === 0 ? first?.toLowerCase() : undefined);
+			expect(findCommandOnPath(cmd)?.toLowerCase()).toBe(first?.toLowerCase());
 		}
-	});
+	}, 3 * WHERE_TIMEOUT_MS + 5_000);
 
 	test("findCommandOnPath returns undefined for a non-existent command", () => {
 		expect(findCommandOnPath("__no_such_command_quickchr__")).toBeUndefined();

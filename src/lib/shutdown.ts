@@ -38,10 +38,16 @@ export async function shutdownGuest(
 
 	try {
 		await forceStop();
-	} catch {
-		if (isRunning()) throw new QuickCHRError("STATE_ERROR", "shutdown could not terminate QEMU; machine remains running");
+	} catch (e) {
+		if (isRunning()) {
+			// stopQemu's own error (PROCESS_FAILED with the PID, PERMISSION_DENIED with its
+			// hint) says more than a generic one, and matches what `stop` reports.
+			if (e instanceof QuickCHRError) throw e;
+			throw new QuickCHRError("STATE_ERROR", "shutdown could not terminate QEMU; machine remains running");
+		}
 	}
-	// stopQemu sends SIGKILL after its SIGTERM wait but does not await that exit.
+	// stopQemu now waits for the exit after SIGKILL (#145); this re-check stays for a
+	// `forceStop` that is not stopQemu (tests, callers with their own stop).
 	const killDeadline = performance.now() + 1000;
 	while (isRunning() && performance.now() < killDeadline) await Bun.sleep(50);
 	if (isRunning()) throw new QuickCHRError("STATE_ERROR", "shutdown could not confirm QEMU exit; machine remains running");

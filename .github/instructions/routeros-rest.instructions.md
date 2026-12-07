@@ -133,7 +133,14 @@ property of the shared RouterOS REST server, which restraml/lsp exercise via ins
 
 Our code handles this by:
 1. Send POST via `restPost` (fire and forget with 300s safety timeout)
-2. Race against 2s sleep — if still pending, RouterOS entered blocking state
+2. Watch the request for a window: any answer inside it (rejection, early 2xx, transport
+   error) is handled as an answer; still open at the end, RouterOS is *taken* to be waiting
+   for the power-cycle. That is an inference, not proof: a Windows TCG guest that took 72 s
+   to boot lost the change when QEMU was killed ~4 s after the POST, because "still open"
+   only meant RouterOS had not finished handling the request (#421). The window is
+   `deviceModeConfirmWindowMs(accel)` (`src/lib/device-mode.ts`) for the running VM's
+   accelerator (`lastAccel`): 4 s with hardware acceleration, 8 s under TCG. It narrows the
+   race; it does not close it, so step 5's verification still decides the result
 3. Kill QEMU (hard power-cycle) to confirm the change
 4. Suppress the ECONNRESET that results from killing the connection
 5. Restart QEMU, wait for boot, verify mode

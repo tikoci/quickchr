@@ -61,7 +61,8 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       # shellcheck makes `bun run check`'s lint:shell actually enforce POSIX-sh on
-      # the example scripts (it skips silently when shellcheck is absent locally).
+      # the example scripts. Locally it skips when shellcheck is absent; under CI it
+      # fails instead, so an install that did nothing cannot pass the gate (#279).
       - name: Install shellcheck
         run: |
           sudo apt-get update -qq

@@ -1038,11 +1038,15 @@ export interface ChrInstance {
 	 *  }, 30_000);
 	 */
 	waitFor(condition: () => Promise<boolean>, timeoutMs?: number): Promise<boolean>;
-	/** Power cut: terminate QEMU with SIGTERM, then SIGKILL if needed.
+	/** Power cut: terminate QEMU with SIGTERM, then SIGKILL if needed, and wait for it to
+	 * exit (up to about 10 s). Throws `PROCESS_FAILED` when QEMU is still running after
+	 * SIGKILL, and `PERMISSION_DENIED` when it belongs to another user.
 	 * Pending guest configuration may be lost. Use shutdown() to request guest shutdown. */
 	stop(): Promise<void>;
 	/** Request /system/shutdown once over REST, wait for QEMU exit, then hard-stop
-	 * if needed. Reports forced fallback explicitly; preserves disks and credentials. */
+	 * if needed. Reports forced fallback explicitly; preserves disks and credentials.
+	 * When the hard stop fails it throws what `stop()` throws (`PROCESS_FAILED`,
+	 * `PERMISSION_DENIED`), or `STATE_ERROR` when QEMU's exit cannot be confirmed. */
 	shutdown(options?: ShutdownOptions): Promise<ShutdownResult>;
 	/** Resume a machine started with `frozen: true` (`start --frozen`): one monitor
 	 *  `cont`, then REST-ready by default. Idempotent — when the guest is already
@@ -1065,7 +1069,11 @@ export interface ChrInstance {
 	 *  is not touched; drop a peer's link with `link()` around it when the test
 	 *  needs one. Throws `MACHINE_STOPPED` when QEMU is gone. */
 	reset(options?: ResetOptions): Promise<void>;
+	/** Delete this instance (disk + state). Stops a running QEMU first,
+	 *  so it can throw what `stop()` throws (`PROCESS_FAILED`, `PERMISSION_DENIED`). */
 	remove(): Promise<void>;
+	/** Reset the disk to the factory image. Stops a running QEMU first, so it can throw
+	 *  what `stop()` throws (`PROCESS_FAILED`, `PERMISSION_DENIED`). */
 	clean(): Promise<void>;
 	/** Stop and permanently delete this instance (disk + state). Equivalent to stop() then remove(). */
 	destroy(): Promise<void>;

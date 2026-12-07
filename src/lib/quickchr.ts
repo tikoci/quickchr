@@ -100,6 +100,7 @@ import type { SocketEntry } from "./socket-registry.ts";
 import { createLogger, type ProgressLogger } from "./log.ts";
 import {
 	describeDeviceModeChange,
+	deviceModeConfirmWindowMs,
 	FACTORY_AUTH_HEADER,
 	formatDeviceModeFlags,
 	formatDeviceModeSelection,
@@ -532,6 +533,7 @@ async function spawnCheckedQemu(
 	networks: NetworkConfig[],
 	qemuArgs: string[],
 	background: boolean,
+	accel?: string,
 ): Promise<{ pid: number }> {
 	assertStreamListenPortsFree(networks);
 	const logPath = join(state.machineDir, "qemu.log");
@@ -564,6 +566,10 @@ async function spawnCheckedQemu(
 	// without their stopped-state or rollback paths.
 	state.pid = spawned.pid;
 	state.status = "running";
+	// Its own launch, not the previous QEMU's: a TCG replacement must not keep a KVM
+	// `lastAccel` (and so a KVM device-mode window) or an earlier boot's time.
+	state.lastStartedAt = new Date().toISOString();
+	if (accel) recordLaunchAccel(state, accel);
 	try { saveMachine(state); } catch { /* the error below still names the pid */ }
 	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
 }
@@ -590,7 +596,7 @@ export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchC
 	if (!config.background) publishCaptureFiles(state);
 	try {
 		const qemuArgs = await buildQemuArgs(config);
-		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background);
+		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background, config.accel);
 		return { pid, qemuArgs };
 	} catch (e) {
 		// A QEMU that won't exit may still be writing; leave its files alone.
@@ -638,11 +644,17 @@ function discardUnusedCaptureFiles(state: MachineState, networks: NetworkConfig[
  *  stopped, release its socket slots, or delete its directory. */
 class SpawnedQemuStillRunning extends QuickCHRError {
 	readonly pid: number;
-	constructor(pid: number, failure: QuickCHRError, name: string) {
+	/** `recorded`: false when the machine's state could not be saved with this pid, so
+	 *  only the error names the process. */
+	constructor(pid: number, failure: QuickCHRError, name: string, recorded = true) {
 		super(
 			failure.code,
-			`${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`,
-			`Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim(),
+			recorded
+				? `${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}" is recorded as running with that pid.`
+				: `${failure.message} QEMU (pid ${pid}) was stopped but has not exited, so it may still hold the port and the disk; machine "${name}"'s state could not be saved with that pid.`,
+			recorded
+				? `Run 'quickchr stop ${shellQuote(name)}' (or end process ${pid}), then start the machine again. ${failure.installHint ?? ""}`.trim()
+				: `End process ${pid}, then start the machine again. ${failure.installHint ?? ""}`.trim(),
 		);
 		this.pid = pid;
 	}
@@ -2686,6 +2698,7 @@ async function waitForBootWithProgress(
 async function hardRebootMachine(
 	state: MachineState,
 	launchConfig: QemuLaunchConfig,
+	accel: string,
 	log: ProgressLogger,
 ): Promise<"monitor" | "signal"> {
 	if (!state.pid) {
@@ -2707,8 +2720,11 @@ async function hardRebootMachine(
 		await stopQemu(state.pid);
 	}
 
+	// The accelerator the caller resolved, timed and records: left unset, argument
+	// generation would detect it again and could pick another (#425 review).
 	const restartConfig: QemuLaunchConfig = {
 		...launchConfig,
+		accel,
 		background: true,
 	};
 	let pid: number;
@@ -2728,6 +2744,9 @@ async function hardRebootMachine(
 	// so a frozen or paused marker from before must not survive it.
 	state.frozen = undefined;
 	state.paused = undefined;
+	// Only now: if the old QEMU would not die, it is still the one running and its
+	// accelerator and boot time still describe it.
+	recordLaunchAccel(state, accel);
 	await saveSpawnedState(state, pid);
 
 	return method;
@@ -2809,6 +2828,51 @@ export function refreshMachineState(state: MachineState): void {
 	Object.assign(state, fresh);
 }
 
+/** Record the accelerator a newly spawned QEMU runs under. `lastBootMs` belongs to the
+ *  previous boot, so it is dropped: a boot that waits for REST measures its own, and a
+ *  no-wait or frozen one has none. Keeping it would pair the new `lastStartedAt` with a
+ *  stale time (a wrong `readyAt` in failure captures), or a KVM time with a TCG VM. */
+function recordLaunchAccel(state: MachineState, accel: string): void {
+	state.lastBootMs = undefined;
+	state.lastAccel = accel;
+}
+
+/** The device-mode power cycle's boot time, once REST answers: `hardRebootMachine()`
+ *  stamped `lastStartedAt` at the spawn and dropped the old `lastBootMs`, so without this
+ *  failure captures lose `sinceReadyMs` for the rest of the run. Only the field is
+ *  written, and only while the record still names this QEMU. Side-band: never fails. */
+function recordPowerCycleBootMs(state: MachineState): void {
+	if (!state.lastStartedAt) return;
+	state.lastBootMs = Date.now() - Date.parse(state.lastStartedAt);
+	try {
+		const current = loadMachine(state.name);
+		if (current && current.pid === state.pid) {
+			current.lastBootMs = state.lastBootMs;
+			saveMachine(current);
+		}
+	} catch { /* a metric must not fail a device-mode change that worked */ }
+}
+
+/** The first save after a spawn. If it fails — `saveMachine()` refuses with
+ *  `STATE_ERROR` when Windows keeps the old file locked — the record does not name this
+ *  QEMU, and the caller's error path releases the lock and claims. Stop the process
+ *  first so no VM is left running that nothing tracks (#303 review). Exported for tests. */
+export async function saveSpawnedState(state: MachineState, pid: number): Promise<void> {
+	try {
+		saveMachine(state);
+	} catch (err) {
+		try {
+			await stopQemu(pid);
+		} catch {
+			// Still running and untracked: say so, so the caller keeps its claims and does
+			// not clean the directory up as an orphan under a live QEMU (#145).
+			const failure = err instanceof QuickCHRError ? err : new QuickCHRError("STATE_ERROR", String(err));
+			throw new SpawnedQemuStillRunning(pid, failure, state.name, false);
+		}
+		throw err;
+	}
+}
+
 /** Add one step to the provisioning record, keeping whatever is already there.
  *
  *  `recordProvisioning()` stamps a whole first-boot run; this is for a step applied on
@@ -2819,19 +2883,6 @@ export function refreshMachineState(state: MachineState): void {
  *  It cannot reopen or close a window by accident. Every caller requires a running
  *  machine, and a running machine has `lastStartedAt`, so the window was already shut
  *  before this wrote anything. */
-/** The first save after a spawn. If it fails — `saveMachine()` refuses with
- *  `STATE_ERROR` when Windows keeps the old file locked — the record does not name this
- *  QEMU, and the caller's error path releases the lock and claims. Stop the process
- *  first so no VM is left running that nothing tracks (#303 review). Exported for tests. */
-export async function saveSpawnedState(state: MachineState, pid: number): Promise<void> {
-	try {
-		saveMachine(state);
-	} catch (err) {
-		try { await stopQemu(pid); } catch { /* best effort */ }
-		throw err;
-	}
-}
-
 function recordProvisioningStep(state: MachineState, step: ProvisioningStep): void {
 	const steps = [...new Set([...(state.provisioning?.steps ?? []), step])];
 	const record = { at: new Date().toISOString(), steps };
@@ -3032,8 +3083,11 @@ async function applyDeviceMode(
 	authHeader: string,
 ): Promise<void> {
 	const httpPort = toChrPorts(machineState.ports).http;
-	const accel = await detectAccel(machineState.arch);
+	// The power-cycled QEMU launches with the launch config's accelerator; the window
+	// before the cut belongs to the VM running now, which may differ (#421 review).
+	const accel = launchConfig.accel ?? await detectAccel(machineState.arch);
 	const bootTimeout = defaultBootTimeout(machineState.arch, undefined, accel);
+	const confirmWindowMs = deviceModeConfirmWindowMs(machineState.lastAccel ?? accel);
 	await waitForDeviceModeApi(httpPort, 60_000, authHeader);
 	log.status(`Applying device-mode (${formatDeviceModeSelection(resolvedDeviceMode)})...`);
 
@@ -3063,14 +3117,15 @@ async function applyDeviceMode(
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const request = startDeviceModeUpdate(httpPort, resolvedDeviceMode, authHeader);
 		// RouterOS blocks this connection while waiting for hard power-cycle confirmation.
-		// We race against 2s: if still pending at 2s, RouterOS has entered blocking state
-		// and we can confirm by killing QEMU. If it resolves in <2s ("returned early"),
-		// RouterOS hasn't committed the pending change yet — check state and retry.
+		// We race it against `confirmWindowMs` (#421): if still pending then, RouterOS is
+		// taken to be waiting for the power-cycle and we confirm by killing QEMU. If it
+		// resolves sooner ("returned early"), RouterOS hasn't committed the pending
+		// change yet — check state and retry.
 		const outcome = await Promise.race([
 			request
 				.then((response) => ({ state: "resolved" as const, response }))
 				.catch((error: unknown) => ({ state: "rejected" as const, error })),
-			Bun.sleep(2000).then(() => ({ state: "pending" as const })),
+			Bun.sleep(confirmWindowMs).then(() => ({ state: "pending" as const })),
 		]);
 
 		if (outcome.state === "rejected") {
@@ -3146,7 +3201,9 @@ async function applyDeviceMode(
 	}
 
 	if (requiresPowerCycle) {
-		const rebootMethod = await hardRebootMachine(machineState, launchConfig, log);
+		// The replacement QEMU launches under `accel`; hardRebootMachine() records it with
+		// the new pid once that spawn succeeds.
+		const rebootMethod = await hardRebootMachine(machineState, launchConfig, accel, log);
 		log.status(`  Device-mode power-cycled via ${rebootMethod === "monitor" ? "QEMU monitor quit" : "process terminate"}`);
 
 		const rebooted = await waitForBootWithProgress(instance, bootTimeout, log, "  Waiting for CHR to reboot after device-mode power-cycle...");
@@ -3156,6 +3213,7 @@ async function applyDeviceMode(
 				`Device-mode activation reboot did not come back within ${bootTimeout / 1000}s`,
 			);
 		}
+		recordPowerCycleBootMs(machineState);
 		await waitForDeviceModeApi(httpPort, bootTimeout, authHeader);
 	}
 
@@ -4061,12 +4119,11 @@ export class QuickCHR {
 		state.lastStartedAt = new Date().toISOString();
 		// Frozen skips the boot wait entirely and returns after the spawn
 		// early-exit check — by construction it can never produce BOOT_TIMEOUT.
-		// It also skips the post-boot lastAccel recording below, so record the
-		// launch accelerator here for continue()'s resume timeout.
-		if (opts.frozen) {
-			state.frozen = true;
-			state.lastAccel = accel;
-		}
+		if (opts.frozen) state.frozen = true;
+		// The running QEMU's accelerator, recorded with its pid: frozen and no-wait
+		// launches return before the post-boot recording, and continue() and the
+		// device-mode window read it for the VM that is running now (#421 review).
+		recordLaunchAccel(state, accel);
 
 		await saveSpawnedState(state, pid);
 		unpersistedSocketClaim = undefined;
@@ -4092,7 +4149,18 @@ export class QuickCHR {
 			logger.warn(
 				`CHR "${name}" did not reach REST within ${bootTimeout / 1000}s (accel=${accel}) — respawning QEMU once.`,
 			);
-			try { await stopQemu(pid); } catch { /* ignore */ }
+			try {
+				await stopQemu(pid);
+			} catch (stopErr) {
+				// The wedged QEMU did not exit, so it still holds the disk and the ports: no
+				// respawn over it. The machine stays recorded as running with its pid (#145).
+				const detail = stopErr instanceof Error ? stopErr.message : String(stopErr);
+				throw new SpawnedQemuStillRunning(
+					pid,
+					new QuickCHRError("BOOT_TIMEOUT", `CHR "${name}" did not reach REST within ${bootTimeout / 1000}s, and the respawn was skipped: ${detail}`),
+					name,
+				);
+			}
 			cleanupQemuSockets(machineDir);
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
@@ -4203,7 +4271,7 @@ export class QuickCHR {
 			// `dirCreatedHere` is the difference from add(): start() also starts machines
 			// that already exist, and a directory this call did not create is never ours
 			// to delete, whatever state it is in.
-			if (dirCreatedHere && isOrphanMachineDir(name)) {
+			if (dirCreatedHere && !(err instanceof SpawnedQemuStillRunning) && isOrphanMachineDir(name)) {
 				try { removeState(name); } catch { /* best effort */ }
 			}
 			throw err;
@@ -4526,9 +4594,9 @@ export class QuickCHR {
 		// machine rebooted normally still listing as frozen).
 		state.frozen = launch?.frozen ? true : undefined;
 		state.paused = undefined;
-		// Frozen returns before the post-boot lastAccel recording below, so a
-		// frozen relaunch records the launch accelerator for continue().
-		if (launch?.frozen) state.lastAccel = accel;
+		// Frozen and no-wait launches return before the post-boot recording below;
+		// record the running QEMU's accelerator with its pid (#421 review).
+		recordLaunchAccel(state, accel);
 		await saveSpawnedState(state, pid);
 		unpersistedSocketClaim = undefined;
 

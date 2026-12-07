@@ -1,21 +1,39 @@
+import { readFileSync } from "node:fs";
+
 /** What a signal-0 probe says about a pid.
  *  - `alive`: the process exists and this user may signal it.
  *  - `foreign`: the process exists but belongs to another user (`EPERM`) — for
  *    example a QEMU started with `sudo quickchr start` for native vmnet. It is
  *    running; this process just cannot stop it.
- *  - `dead`: no such process (`ESRCH`, or any other error).
+ *  - `dead`: no such process (`ESRCH`, or any other error), or on Linux a zombie: it
+ *    has exited and only waits for its parent to reap it.
  *
  *  `EPERM` must never read as dead: that once let `list` persist `stopped` over a
  *  root-owned QEMU, after which `stop` claimed success and a later `start` could put
  *  a second QEMU on the same disk (#259). */
 export type PidLiveness = "alive" | "foreign" | "dead";
 
-export function pidLiveness(pid: number): PidLiveness {
+export function pidLiveness(pid: number, readStat: (path: string) => string = (path) => readFileSync(path, "utf-8")): PidLiveness {
 	try {
 		process.kill(pid, 0);
-		return "alive";
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "EPERM" ? "foreign" : "dead";
+	}
+	return process.platform === "linux" && isLinuxZombie(pid, readStat) ? "dead" : "alive";
+}
+
+/** A zombie has exited and released its files and ports; only its pid is held until its
+ *  parent reaps it. A detached QEMU adopted by a PID 1 that never reaps (a container
+ *  without an init) stays one, and signal 0 still succeeds on it. Read as dead, so
+ *  `stopQemu()` does not report a QEMU that is gone as one that survived SIGKILL (#145).
+ *  The state is the field after the `)` that closes the command name. */
+export function isLinuxZombie(pid: number, readStat: (path: string) => string): boolean {
+	try {
+		const stat = readStat(`/proc/${pid}/stat`);
+		const state = stat.slice(stat.lastIndexOf(")") + 1).trim()[0];
+		return state === "Z" || state === "X";
+	} catch {
+		return false;
 	}
 }
 

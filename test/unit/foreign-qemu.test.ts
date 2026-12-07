@@ -84,6 +84,17 @@ describe("pidLiveness", () => {
 		expect(pidLiveness(FOREIGN_PID)).toBe("foreign");
 		expect(pidLiveness(999_999_999)).toBe("dead");
 	});
+
+	test.skipIf(process.platform !== "linux")("a Linux zombie reads as dead: it has exited, only its pid is held (#145)", () => {
+		const stat = (state: string) => () => `${process.pid} (qemu-system-x86) ${state} 1 1 1 0 -1`;
+		expect(pidLiveness(process.pid, stat("Z"))).toBe("dead");
+		expect(pidLiveness(process.pid, stat("S"))).toBe("alive");
+		// A ")" inside the command name does not move the state field.
+		expect(pidLiveness(process.pid, () => `${process.pid} (a) Z (b) S 1 1`)).toBe("alive");
+		// An unreadable stat file is not evidence of exit.
+		expect(pidLiveness(process.pid, () => { throw new Error("ENOENT"); })).toBe("alive");
+		expect(pidLiveness(process.pid)).toBe("alive");
+	});
 });
 
 describe("a QEMU owned by another user (#259)", () => {

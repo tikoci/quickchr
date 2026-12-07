@@ -617,26 +617,66 @@ export async function spawnQemu(
 }
 
 /** Stop a QEMU process by PID. Tries SIGTERM first, then SIGKILL. */
-export async function stopQemu(pid: number): Promise<boolean> {
-	const liveness = pidLiveness(pid);
-	if (liveness === "dead") return false;
-	if (liveness === "foreign") throw foreignQemuError(pid);
+export interface StopQemuOptions {
+	/** How long QEMU gets to exit after SIGTERM before SIGKILL. */
+	termWaitMs?: number;
+	/** How long the SIGKILL gets to take effect before the stop is reported as failed. */
+	killWaitMs?: number;
+	/** Test seams. */
+	io?: { kill?: (pid: number, signal: NodeJS.Signals) => void; liveness?: (pid: number) => ReturnType<typeof pidLiveness> };
+}
+
+/** Wait until `pid` has exited, polling every 100 ms. True once it is gone. */
+async function pidExitedWithin(pid: number, ms: number, liveness: (pid: number) => ReturnType<typeof pidLiveness>): Promise<boolean> {
+	const deadline = Date.now() + ms;
+	for (;;) {
+		if (liveness(pid) === "dead") return true;
+		if (Date.now() >= deadline) return false;
+		await Bun.sleep(100);
+	}
+}
+
+/**
+ * Power off a QEMU process: SIGTERM, then SIGKILL. Resolves `true` only once the process
+ * is gone, so a caller can delete its disk, reuse its ports or relaunch it. A SIGKILL is
+ * delivered asynchronously (on Windows, TerminateProcess returns before the process has
+ * released its file handles), so returning straight after it let `remove()`, `clean()`
+ * and the device-mode power-cycle act on a QEMU that still held its disk (#145). A
+ * process still alive after the kill wait is a `PROCESS_FAILED` error, not a stop.
+ */
+export async function stopQemu(pid: number, opts: StopQemuOptions = {}): Promise<boolean> {
+	const kill = opts.io?.kill ?? ((p: number, s: NodeJS.Signals) => { process.kill(p, s); });
+	const liveness = opts.io?.liveness ?? pidLiveness;
+	const state = liveness(pid);
+	if (state === "dead") return false;
+	if (state === "foreign") throw foreignQemuError(pid);
+
+	// Only "already gone" is ignored. A refused signal is a typed error, so a caller
+	// such as `stop --all` can report it and go on (#425 review).
+	const signal = (sig: NodeJS.Signals) => {
+		try {
+			kill(pid, sig);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ESRCH") return;
+			if (code === "EPERM") throw foreignQemuError(pid);
+			throw new QuickCHRError("PROCESS_FAILED", `Could not send ${sig} to QEMU (PID ${pid}): ${error instanceof Error ? error.message : String(error)}`);
+		}
+	};
 
 	// Terminate the host process (a guest power cut, not /system/shutdown)
-	process.kill(pid, "SIGTERM");
+	signal("SIGTERM");
+	if (await pidExitedWithin(pid, opts.termWaitMs ?? 5000, liveness)) return true;
 
-	// Wait up to 5s for QEMU to exit before escalating
-	for (let i = 0; i < 50; i++) {
-		await Bun.sleep(100);
-		if (pidLiveness(pid) === "dead") return true;
-	}
+	signal("SIGKILL");
+	const killWaitMs = opts.killWaitMs ?? 5000;
+	if (await pidExitedWithin(pid, killWaitMs, liveness)) return true;
 
-	// Force kill
-	try {
-		process.kill(pid, "SIGKILL");
-	} catch { /* already dead */ }
-
-	return true;
+	throw new QuickCHRError(
+		"PROCESS_FAILED",
+		`QEMU (PID ${pid}) was still running ${killWaitMs} ms after SIGKILL; it was not stopped.`,
+		"Check the process with your OS tools, then retry.",
+	);
 }
 
 /** The command that runs `action` on `name` as the user owning its QEMU (#259). It pins
