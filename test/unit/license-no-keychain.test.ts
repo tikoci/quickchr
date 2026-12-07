@@ -28,6 +28,10 @@ const ENV_KEYS = ["QUICKCHR_DATA_DIR", "HOME", "MIKROTIK_WEB_ACCOUNT", "MIKROTIK
 const BUN_MODULE = String.raw`require\s*\(\s*["'${"`"}]bun["'${"`"}]\s*\)`;
 const FROM_BUN = String.raw`from\s*["'${"`"}]bun["'${"`"}]`;
 
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** Whether `source` reaches Bun's secrets API: through `Bun`, `globalThis.Bun`,
  *  `require("bun")` or any name bound to the module (`import * as b`, `import b`,
  *  `const b = require("bun")` / `= Bun`), by member access (`.secrets`, `?.secrets`,
@@ -37,7 +41,7 @@ const FROM_BUN = String.raw`from\s*["'${"`"}]bun["'${"`"}]`;
 function reachesKeychain(source: string): boolean {
 	const receivers = [String.raw`(?:globalThis\s*\.\s*)?\bBun\b`, BUN_MODULE];
 	const binding = new RegExp(String.raw`\bimport\s*(?:\*\s*as\s+)?([A-Za-z_$][\w$]*)\s*${FROM_BUN}|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:globalThis\s*\.\s*)?Bun\b|${BUN_MODULE})`, "g");
-	for (const m of source.matchAll(binding)) receivers.push(String.raw`\b${(m[1] ?? m[2] as string).replace(/\$/g, "\\$")}\b`);
+	for (const m of source.matchAll(binding)) receivers.push(String.raw`\b${escapeRegExp(m[1] ?? m[2] as string)}\b`);
 	const member = String.raw`\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'${"`"}]secrets["'${"`"}]\s*\])`;
 	if (receivers.some((r) => new RegExp(r + member).test(source))) return true;
 	// The imported or destructured name is the first identifier of each specifier.
