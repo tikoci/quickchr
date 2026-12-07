@@ -11,6 +11,28 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Added
+
+- **`quickchr set <name> --secure-login` adds the managed login to a running machine**
+  (`instance.setSecureLogin()`). A machine created without `--secure-login` gets the
+  `quickchr` user and its batch-verified SSH key without being recreated, so
+  `descriptor()` advertises `private-key` auth with `privateKeyPath` and centrs can use
+  `--via ssh`. It acts as the machine's stored login and refuses (naming the user) if
+  RouterOS rejects it; it never tries `admin` with an empty password instead. It
+  refuses on a stopped machine, and when a `quickchr` user already exists that
+  quickchr has no password for. Only `quickchr` gets a key, because a key turns off
+  SSH password login for its user. The stored login becomes `quickchr`; on an
+  `--add-user` machine that user keeps its password, but quickchr no longer stores
+  it. Run again, it only re-checks the key. A key that fails the batch login exits
+  non-zero. `start --secure-login` on a booted machine now names this route. (#280)
+
+### Changed
+
+- **`--add-user <u> --secure-login` at first boot creates both users.** `<u>` is created
+  as asked, `quickchr` is created next to it with the managed key, and `quickchr` is the
+  stored login. Before this, `--secure-login` was ignored without a warning when a user
+  was given. (#280)
+
 ## [0.9.0] — 2026-12-07
 
 ### Breaking (0.9.0)

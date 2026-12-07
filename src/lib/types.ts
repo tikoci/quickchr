@@ -523,6 +523,16 @@ export interface ManagedSshKey {
 	verifiedAt?: string | undefined;
 }
 
+/** What {@link ChrInstance.setSecureLogin} did. */
+export interface SecureLoginResult {
+	/** The login quickchr used before the call (`admin`, an `--add-user` user, or `quickchr`). */
+	previousUser: string;
+	/** True when the call created the `quickchr` user; false when it already existed. */
+	createdUser: boolean;
+	/** The persisted managed-key fact. `batchVerified` is always true on return. */
+	managedSshKey: ManagedSshKey;
+}
+
 export interface MachineState extends MachineConfig {
 	createdAt: string;
 	/** Last QEMU spawn. Stamped before the guest is known to have booted, so it says
@@ -1215,6 +1225,24 @@ export interface ChrInstance {
 	 *  @param options  Desired device-mode flags (same as StartOptions.deviceMode).
 	 *  @param logger   Optional progress logger for status/debug output. */
 	setDeviceMode(options: DeviceModeOptions, logger?: ProgressLogger): Promise<void>;
+	/** Give a running instance the managed login `secureLogin: true` creates at first
+	 *  boot (`quickchr set <name> --secure-login`, #280): the `quickchr` user, created
+	 *  when missing, with the managed SSH key, checked by a host-OpenSSH batch login. The
+	 *  machine's stored login becomes `quickchr`, so `descriptor()` advertises
+	 *  `private-key` auth with `privateKeyPath`. On a machine that already has the key it
+	 *  only re-checks the batch login.
+	 *
+	 *  Only `quickchr` is ever keyed: RouterOS's default `password-authentication=
+	 *  yes-if-no-key` turns off a user's SSH password login once it has a key. On an
+	 *  `--add-user` machine, `quickchr` is created next to that user and becomes the
+	 *  stored login; that user's password is no longer stored.
+	 *
+	 *  Throws `MACHINE_STOPPED` on a stopped machine, `NETWORK_UNAVAILABLE` without a
+	 *  user-mode NIC or an SSH forward, `STATE_ERROR` when the stored login is rejected
+	 *  (quickchr never guesses another) or a `quickchr` user exists that quickchr holds
+	 *  no password for, and `EXEC_FAILED` when the key is installed but the batch login
+	 *  does not verify (recorded as `batchVerified: false`). RouterOS 7.20.8+ only. */
+	setSecureLogin(logger?: ProgressLogger): Promise<SecureLoginResult>;
 
 	/** Copy a local file to the CHR via SCP.
 	 *  Machine must be running. `remotePath` defaults to `/<basename>` (RouterOS flash root).

@@ -730,9 +730,50 @@ seven were discarded with no warning, no error and a normal-length boot — the 
 to notice was to read the value back. An option outside the window now throws
 `PROVISIONING_WINDOW_CLOSED`, naming each option and the route that still works
 (`quickchr set <name> --license`, `quickchr set <name> --package …`,
-`quickchr set <name> --device-mode…`, or `clean()` for anything else). An option state already records is treated as a
+`quickchr set <name> --device-mode…`, `quickchr set <name> --secure-login`, or
+`clean()` for anything else). An option state already records is treated as a
 no-op, so passing the same flags on every start — the shape a script naturally takes —
 is not an error.
+
+#### `set --secure-login`: the one login step with a post-boot route (#280)
+
+`set` excluded all three login steps (`--add-user`, `--disable-admin`,
+`--secure-login`) because a login is working config, not a capability. The managed
+login is now the exception, because centrs needs the batch-verified key for
+`--via ssh` and the only other way to get it was to recreate the machine. What makes
+it safe after boot is that it **adds and checks, never rewrites**:
+
+- **It acts as the stored login, checked first.** Two REST rejections in a row
+  refuse the call (`STATE_ERROR`, naming the user). It never retries as `admin` with
+  an empty password. `installSshKey()` used to hard-code `admin:""` for the console
+  login and the REST listing, which was only right at first boot, so it now takes the
+  login as a parameter. A machine with nothing stored is on the factory login, which
+  is what `resolveAuth()` returns for every other call, so that is still the login
+  it uses, except when quickchr itself disabled admin.
+- **It creates only `quickchr`, and keys only `quickchr`.** With RouterOS's default
+  `/ip/ssh password-authentication=yes-if-no-key`, a key turns off that user's SSH
+  password login, so keying `admin` or an `--add-user` user would change how it signs
+  in. A `quickchr` user that exists but is not the stored login is refused: quickchr
+  holds no password for it and does not reset the password of a user it did not create.
+- **The stored login switches to `quickchr`.** The descriptor advertises one SSH
+  username (`state.user?.name`), and the key belongs to `quickchr`. An `--add-user`
+  user's password leaves the secret store; the user supplied it. One consequence: a
+  later `start --add-user <same>` is refused rather than accepted as a no-op, because
+  the window check compares the password against the store and that password is no
+  longer there. Accepting a name-only match would let a password change pass as a
+  no-op, which is the silent drop #176 removed.
+- **It resumes instead of rolling back.** `quickchr`'s password is saved the moment
+  the user exists, before the key is installed, and an existing keypair under
+  `<machineDir>/ssh/` is reused (and not re-added when the guest already lists it).
+  A run that stops part-way is finished by running it again, and a run on a machine
+  that already has the verified key only re-checks the batch login.
+- **An unverified key is a failure.** First-boot provisioning treats the batch login
+  as best-effort. Here it is the reason for the call, so `batchVerified: false` is
+  recorded (the descriptor stays honest) and the command exits non-zero.
+
+First boot changed to match: `--add-user <u> --secure-login` now creates both users,
+keys only `quickchr`, and stores `quickchr` as the login. `provision()` used to ignore
+`--secure-login` without a warning when a user was given.
 
 Provisioning via REST API is preferred (simple HTTP calls). Serial console provisioning (prompt detection + buffer tracking, as in chr-armed) is a fallback for locked environments. Key lessons from chr-armed serial work: use `\r` not `\r\n` on PTY; accumulate buffer with offset tracking to prevent re-matching; detect prompts dynamically, don't use fixed delays.
 

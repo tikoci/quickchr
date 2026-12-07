@@ -60,6 +60,7 @@ export type {
 	NicFault,
 	MachineConfig,
 	MachineState,
+	SecureLoginResult,
 	NicDuplex,
 	NicProperties,
 	NetworkConfig,

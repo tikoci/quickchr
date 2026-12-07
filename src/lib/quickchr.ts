@@ -85,11 +85,11 @@ import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureF
 import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS, monitorReportedError } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
-import { ensureEmptySshConfig, provision } from "./provision.ts";
+import { ensureEmptySshConfig, provision, QUICKCHR_USER, retrofitSecureLogin } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, snapshotInstanceCredentials, instanceCredentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, saveInstanceCredentials, snapshotInstanceCredentials, instanceCredentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -122,6 +122,7 @@ import {
 } from "./provisioning-window.ts";
 import type { LicenseOptions } from "./types.ts";
 import type { ReceivePort } from "./types.ts";
+import type { SecureLoginResult } from "./types.ts";
 import { normalizeReceivePort, planReceiveChange, receiveEndpoints, validateReceivePorts, type ReceiveCheckMachine } from "./receive-spec.ts";
 import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
@@ -2110,6 +2111,76 @@ function createInstance(state: MachineState): ChrInstance {
 			}
 		},
 
+		async setSecureLogin(logger?: ProgressLogger): Promise<SecureLoginResult> {
+			assertProvisioningSupportedVersion(state.version, "set secure-login");
+			const log = logger ?? createLogger();
+			// The machine lock, like every other post-boot step: this rewrites the stored
+			// login and `machine.json`, and a concurrent `clean` would otherwise erase the
+			// guest between creating `quickchr` and recording it. State is re-read under the
+			// lock — this handle's snapshot may predate another process's stop/start.
+			return withMachineLock(state, "secure-login", async () => {
+				assertSecureLoginApplicable(state);
+				const sshPort = toChrPorts(state.ports).ssh;
+
+				// The stored login, never a guess (#280). With nothing stored, the machine is
+				// still on the factory login — which is what every other call resolves to —
+				// unless quickchr itself disabled admin, in which case there is nothing to try.
+				const hasStoredLogin = !!state.user || !!getInstanceCredentials(state.name);
+				if (!hasStoredLogin && state.disableAdmin) {
+					throw new QuickCHRError(
+						"STATE_ERROR",
+						`Machine "${state.name}" has no stored login and its admin account was disabled, so quickchr has no login to act as. ` +
+						`Reset it with 'quickchr clean ${shellQuote(state.name)}' and provision it again.`,
+					);
+				}
+				const login = resolveCreds(state);
+
+				const persistLogin = (managed: { user: string; password: string }) => {
+					saveInstanceCredentials(state.name, managed.user, managed.password);
+					const current = loadMachine(state.name);
+					if (current) {
+						current.user = { name: managed.user, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
+						saveMachine(current);
+					}
+					state.user = { name: managed.user, password: managed.password };
+				};
+
+				const result = await retrofitSecureLogin({
+					httpPort: ports.http,
+					sshPort,
+					machineName: state.name,
+					machineDir: state.machineDir,
+					portBase: state.portBase,
+					login,
+					onUserCreated: persistLogin,
+					logger: log,
+				});
+
+				// What is now true of the guest: the key fact the descriptor reads, the intent
+				// `clean()` replays, and the step a later `start --secure-login` reads as
+				// already applied rather than refuses.
+				const current = loadMachine(state.name);
+				if (current) {
+					current.managedSshKey = result.managedSshKey;
+					current.secureLogin = true;
+					saveMachine(current);
+				}
+				state.managedSshKey = result.managedSshKey;
+				state.secureLogin = true;
+				recordProvisioningStep(state, "secureLogin");
+
+				if (!result.managedSshKey.batchVerified) {
+					throw new QuickCHRError(
+						"EXEC_FAILED",
+						`The managed SSH key is installed for "${QUICKCHR_USER}" on "${state.name}", but a host-OpenSSH batch login with it failed, ` +
+						`so it is recorded as unverified and not advertised: ${result.batchDiagnostic}. ` +
+						"Run the same command again to re-check it.",
+					);
+				}
+				return { previousUser: login.user, createdUser: result.createdUser, managedSshKey: result.managedSshKey };
+			});
+		},
+
 		async availablePackages(): Promise<string[]> {
 			return downloadAndListPackages(state.version, state.arch);
 		},
@@ -2915,6 +2986,34 @@ function assertDeviceModeApplicable(state: MachineState): void {
 			`Device-mode is applied over localhost REST, which needs a user-mode network interface — ` +
 			`"${state.name}" has none, so quickchr cannot reach its REST API. ` +
 			"Recreate the machine with a user-mode NIC alongside its other networks.",
+		);
+	}
+}
+
+/** Preconditions a post-boot `set --secure-login` inherits from provisioning (#280):
+ *  a running guest reachable over localhost REST, and an SSH forward, without which the
+ *  batch login that makes the key worth advertising cannot be checked. */
+function assertSecureLoginApplicable(state: MachineState): void {
+	if (!isMachineRunning(state)) {
+		throw new QuickCHRError(
+			"MACHINE_STOPPED",
+			`The managed login is installed through the guest, so "${state.name}" has to be running. ` +
+			`Start it with 'quickchr start ${shellQuote(state.name)}', then set --secure-login.`,
+		);
+	}
+	if (!hasUserModeNetwork(state.networks)) {
+		throw new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`The managed login is installed over localhost REST and verified over localhost SSH, which need a user-mode network interface — ` +
+			`"${state.name}" has none, so quickchr cannot reach it. ` +
+			"Recreate the machine with a user-mode NIC alongside its other networks.",
+		);
+	}
+	if (!state.ports.ssh) {
+		throw new QuickCHRError(
+			"NETWORK_UNAVAILABLE",
+			`"${state.name}" has no SSH port forward, so quickchr cannot verify a batch SSH login with the managed key. ` +
+			"Recreate the machine without excluding the ssh port.",
 		);
 	}
 }
@@ -4428,6 +4527,11 @@ export class QuickCHR {
 					// Auto-created quickchr account — credential display is handled by the caller (wizard/CLI)
 					log.status(`  quickchr account created (user: ${result.user.name})`);
 					log.status(`  Password saved to ${instanceCredentialStorageLabel()}`);
+				} else if (result.addedUser) {
+					// --add-user with --secure-login (#280): both users exist, and the stored
+					// login is the one the managed key belongs to.
+					log.status(`  quickchr account created next to "${result.addedUser.name}" (stored login: ${result.user.name})`);
+					log.status(`  Password saved to ${instanceCredentialStorageLabel()}; "${result.addedUser.name}" keeps the password you gave it, which quickchr does not store`);
 				}
 			}
 		}

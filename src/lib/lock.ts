@@ -69,6 +69,7 @@ export type LockOperation =
 	| "remove"
 	| "device-mode"
 	| "install-package"
+	| "secure-login"
 	| "license"
 	| "receive"
 	| "status"

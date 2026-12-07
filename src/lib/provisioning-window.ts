@@ -366,6 +366,10 @@ function postBootRoute(ask: ProvisioningAsk, request: ProvisioningRequest, name:
 			// address the packages that were asked for. Ordinary names pass through
 			// shellQuote unchanged, so the common case still reads plainly.
 			return `quickchr set ${quoted} --package ${(request.packages ?? []).map(shellQuote).join(",")}   # reboots the machine to activate them`;
+		case "secureLogin":
+			// Additive and checked (#280): creates `quickchr` next to whatever login the
+			// machine has, and keys only that user.
+			return `quickchr set ${quoted} --secure-login   # creates the quickchr user and its SSH key on the running machine`;
 		default:
 			return replay;
 	}

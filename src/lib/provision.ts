@@ -5,7 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError, type ManagedSshKey } from "./types.ts";
 import { saveInstanceCredentials } from "./credentials.ts";
@@ -18,9 +18,28 @@ import { restGet, restPost, restPatch } from "./rest.ts";
 /** The default user name created by quickchr for managed CHR access. */
 export const QUICKCHR_USER = "quickchr";
 
+/** Factory login of a fresh CHR. First-boot provisioning acts as this user; a
+ *  post-boot caller passes the machine's stored login instead (#280). */
+const FACTORY_ADMIN_AUTH = `Basic ${btoa("admin:")}`;
+
+/** A RouterOS login, for the console transport and REST basic auth alike. */
+export interface LoginCredentials {
+	user: string;
+	password: string;
+}
+
+function basicAuthOf(login: LoginCredentials): string {
+	return `Basic ${btoa(`${login.user}:${login.password}`)}`;
+}
+
 export interface ProvisionResult {
-	/** The user that was created (or null if none). */
+	/** The machine's login after provisioning: the user its credentials are stored for
+	 *  (or null if none was created). With `secureLogin` this is the managed
+	 *  `quickchr` user, even when an `--add-user` user was created next to it (#280). */
 	user: { name: string; password: string } | null;
+	/** The `--add-user` user, when one was created next to the managed `quickchr` user.
+	 *  Its credentials are not stored: the caller supplied them. */
+	addedUser?: { name: string; password: string } | undefined;
 	/** The managed SSH key installed for that user, if provisioning installed one
 	 *  (issue #74). Absent when no key was installed. */
 	managedSshKey?: ManagedSshKey | undefined;
@@ -59,9 +78,9 @@ async function readUser(httpPort: number, auth: string, name: string): Promise<R
 async function waitForRest(
 	httpPort: number,
 	timeoutMs: number = 60_000,
+	auth: string = FACTORY_ADMIN_AUTH,
 ): Promise<void> {
-	// Provisioning always runs on a fresh CHR — use admin: (empty password)
-	const booted = await waitForBoot(httpPort, timeoutMs, `Basic ${btoa("admin:")}`);
+	const booted = await waitForBoot(httpPort, timeoutMs, auth);
 	if (!booted) {
 		throw new QuickCHRError("BOOT_TIMEOUT", "REST API did not become available");
 	}
@@ -143,10 +162,13 @@ export async function createUser(
 	/** Budget for the post-visibility authentication wait. Injectable so tests
 	 *  can exercise the failure path without burning the 30 s default. */
 	authTimeoutMs: number = 30_000,
+	/** Who creates the user. Factory `admin:` on a first boot; a post-boot caller
+	 *  passes the machine's stored login (#280). */
+	actorAuth: string = FACTORY_ADMIN_AUTH,
 ): Promise<void> {
-	await waitForRest(httpPort);
+	await waitForRest(httpPort, 60_000, actorAuth);
 
-	const auth = `Basic ${btoa("admin:")}`;
+	const auth = actorAuth;
 	const { status, body: respBody } = await restPost(
 		`http://127.0.0.1:${httpPort}/rest/user/add`,
 		auth,
@@ -346,44 +368,44 @@ export async function disableAdmin(httpPort: number, verifyAuth?: string): Promi
 }
 
 /** Provision a CHR via the serial console — fallback when REST is unavailable.
- *  Creates a user and optionally disables admin by sending RouterOS CLI commands
- *  over the serial socket. All commands run as admin with an empty password (fresh CHR). */
+ *  Creates the users and optionally disables admin by sending RouterOS CLI commands
+ *  over the serial socket. Users are created as admin with an empty password (fresh
+ *  CHR); `storedLogin` is the one whose credentials are saved. */
 async function consoleProvision(
 	machineDir: string,
 	machineName: string,
-	effectiveUser: { name: string; password: string } | null,
+	users: Array<{ name: string; password: string }>,
+	storedLogin: { name: string; password: string } | null,
 	shouldDisableAdmin: boolean,
 	logger?: ProgressLogger,
 	portBase?: number,
-): Promise<ProvisionResult> {
+): Promise<void> {
 	const log = logger ?? createLogger();
 
-	if (effectiveUser) {
-		log.status(`  Creating user "${effectiveUser.name}" via serial console...`);
+	for (const user of users) {
+		log.status(`  Creating user "${user.name}" via serial console...`);
 		// RouterOS CLI syntax: /user add name=... password=... group=full
 		await consoleExec(
 			machineDir,
-			`/user add name="${effectiveUser.name}" password="${effectiveUser.password}" group=full`,
+			`/user add name="${user.name}" password="${user.password}" group=full`,
 			"admin",
 			"",
 			30_000,
 			portBase,
 		);
-		saveInstanceCredentials(machineName, effectiveUser.name, effectiveUser.password);
-		log.debug(`User "${effectiveUser.name}" created via console`);
+		log.debug(`User "${user.name}" created via console`);
 	}
+	if (storedLogin) saveInstanceCredentials(machineName, storedLogin.name, storedLogin.password);
 
 	if (shouldDisableAdmin) {
 		log.status("  Disabling admin via serial console...");
 		// Use newly-created user to disable admin — RouterOS silently ignores
 		// disabling your own account while the current session is authenticated as that user.
-		const disableUser = effectiveUser?.name ?? "admin";
-		const disablePass = effectiveUser?.password ?? "";
+		const disableUser = storedLogin?.name ?? "admin";
+		const disablePass = storedLogin?.password ?? "";
 		await consoleExec(machineDir, "/user set [find name=admin] disabled=yes", disableUser, disablePass, 30_000, portBase);
 		log.debug("Admin disabled via console");
 	}
-
-	return { user: effectiveUser };
 }
 
 /**
@@ -570,14 +592,76 @@ async function verifyBatchLogin(sshPort: number, username: string, privateKeyPat
 	}
 }
 
+/** The managed keypair under `<machineDir>/ssh/`, created when absent.
+ *
+ *  An existing pair is reused rather than replaced: `ssh-keygen -f <path>` on an existing
+ *  file exits 1 ("already exists"), and a pair left by an earlier attempt (a first-boot
+ *  install whose verification failed, or a `set --secure-login` that stopped part-way)
+ *  may already be on the guest. A private key without its `.pub` is regenerated. */
+async function ensureManagedKeypair(sshDir: string, defaultComment: string): Promise<{
+	privateKeyPath: string;
+	publicKey: string;
+	comment: string;
+	reused: boolean;
+}> {
+	mkdirSync(sshDir, { recursive: true });
+	const privateKeyPath = join(sshDir, "id_ed25519");
+	const publicKeyPath = `${privateKeyPath}.pub`;
+
+	if (existsSync(privateKeyPath) && existsSync(publicKeyPath)) {
+		const publicKey = (await Bun.file(publicKeyPath).text()).trim();
+		const [type, blob, ...rest] = publicKey.split(/\s+/);
+		if (type === `ssh-${MANAGED_SSH_KEY_ALGORITHM}` && blob) {
+			return { privateKeyPath, publicKey, comment: rest.join(" ") || defaultComment, reused: true };
+		}
+	}
+	rmSync(privateKeyPath, { force: true });
+	rmSync(publicKeyPath, { force: true });
+
+	const keygen = Bun.spawnSync(
+		["ssh-keygen", "-t", MANAGED_SSH_KEY_ALGORITHM, "-f", privateKeyPath, "-N", "", "-C", defaultComment],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	if (keygen.exitCode !== 0) {
+		throw new QuickCHRError("SPAWN_FAILED", `ssh-keygen failed: ${new TextDecoder().decode(keygen.stderr)}`);
+	}
+	const publicKey = (await Bun.file(publicKeyPath).text()).trim();
+	return { privateKeyPath, publicKey, comment: defaultComment, reused: false };
+}
+
+/** One read of `/user/ssh-keys`: is this exact key already installed for `username`?
+ *  Any failure answers "no", which costs at most a duplicate key row. */
+async function isManagedSshKeyListed(
+	httpPort: number,
+	auth: string,
+	username: string,
+	keyComment: string,
+	fingerprint: string,
+): Promise<boolean> {
+	try {
+		const { status, body } = await restGet(`http://127.0.0.1:${httpPort}/rest/user/ssh-keys`, auth, SSH_KEY_LIST_BUDGET_MS);
+		if (status < 200 || status >= 300) return false;
+		const keys = JSON.parse(body) as unknown;
+		return Array.isArray(keys) && (keys as SshKeyListRow[]).some((key) => matchesManagedSshKey(key, username, keyComment, fingerprint));
+	} catch {
+		return false;
+	}
+}
+
 /**
- * Generate an ed25519 SSH keypair and install the public key on the CHR for `username`,
- * then verify it works for a host-OpenSSH batch login.
- * Keys are stored in `<machineDir>/ssh/id_ed25519` (private) and `.pub` (public).
+ * Install the managed ed25519 key on the CHR for `username`, then verify it works for
+ * a host-OpenSSH batch login.
+ * Keys are stored in `<machineDir>/ssh/id_ed25519` (private) and `.pub` (public); an
+ * existing pair is reused, and a key the guest already lists is not added again.
  * This enables SSH transport without passwords for the quickchr managed user.
+ *
+ * `actor` is the login the console session and the REST listing use: factory `admin`
+ * with an empty password on a first boot, the machine's stored login after it (#280).
  *
  * Returns the {@link ManagedSshKey} fact (key path, algorithm, and whether a real
  * `BatchMode=yes` login succeeded) so callers can persist it for the #71 descriptor.
+ * The batch login itself is best-effort here: an unverified key is returned with
+ * `batchVerified: false`, and the caller decides whether that is a failure.
  */
 export async function installSshKey(
 	httpPort: number,
@@ -587,71 +671,69 @@ export async function installSshKey(
 	machineDir: string,
 	portBase?: number,
 	logger?: ProgressLogger,
-): Promise<ManagedSshKey> {
-	const sshDir = join(machineDir, "ssh");
-	mkdirSync(sshDir, { recursive: true });
-
-	const privateKeyPath = join(sshDir, "id_ed25519");
-	const keyComment = `quickchr@${machineName}`;
-
-	const keygen = Bun.spawnSync(
-		["ssh-keygen", "-t", MANAGED_SSH_KEY_ALGORITHM, "-f", privateKeyPath, "-N", "", "-C", keyComment],
-		{ stdout: "pipe", stderr: "pipe" },
+	actor: LoginCredentials = { user: "admin", password: "" },
+): Promise<ManagedSshKey & { batchDiagnostic: string }> {
+	const { privateKeyPath, publicKey: pubKey, comment: keyComment, reused } = await ensureManagedKeypair(
+		join(machineDir, "ssh"),
+		`quickchr@${machineName}`,
 	);
-	if (keygen.exitCode !== 0) {
-		throw new QuickCHRError("SPAWN_FAILED", `ssh-keygen failed: ${new TextDecoder().decode(keygen.stderr)}`);
-	}
-
-	const pubKey = (await Bun.file(`${privateKeyPath}.pub`).text()).trim();
 	const expectedFingerprint = opensshSha256Fingerprint(pubKey);
 	if (!expectedFingerprint) {
 		throw new QuickCHRError("PROCESS_FAILED", "Could not compute fingerprint for quickchr-generated SSH public key");
 	}
+	const actorAuth = basicAuthOf(actor);
 
-	// Install via serial console — commits synchronously unlike the REST endpoint
-	// which may return 200 OK before the key is durable in RouterOS storage.
-	const { output: addOutput } = await consoleExec(
-		machineDir,
-		`/user/ssh-keys/add user="${username}" key="${pubKey}"`,
-		"admin",
-		"",
-		30_000,
-		portBase,
-	);
+	// A reused pair may already be on the guest; adding it again would leave two rows.
+	const alreadyListed = reused && await isManagedSshKeyListed(httpPort, actorAuth, username, keyComment, expectedFingerprint);
+	let addOutput = "";
+	if (alreadyListed) {
+		logger?.debug(`SSH key for ${username} already installed — re-checking the batch login only`);
+	} else {
+		// Install via serial console — commits synchronously unlike the REST endpoint
+		// which may return 200 OK before the key is durable in RouterOS storage.
+		({ output: addOutput } = await consoleExec(
+			machineDir,
+			`/user/ssh-keys/add user="${username}" key="${pubKey}"`,
+			actor.user,
+			actor.password,
+			30_000,
+			portBase,
+		));
 
-	// RouterOS reports key rejection (e.g. an unsupported algorithm on the running
-	// version, or a malformed key) inline on the console rather than by any status
-	// code. Surface it immediately so the failure is diagnosable, instead of letting
-	// it masquerade as the generic "did not appear in REST listing" timeout below.
-	if (SSH_KEY_REJECTION_PATTERN.test(addOutput)) {
-		throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected the SSH key for ${username}: ${addOutput.trim()}`);
-	}
+		// RouterOS reports key rejection (e.g. an unsupported algorithm on the running
+		// version, or a malformed key) inline on the console rather than by any status
+		// code. Surface it immediately so the failure is diagnosable, instead of letting
+		// it masquerade as the generic "did not appear in REST listing" timeout below.
+		if (SSH_KEY_REJECTION_PATTERN.test(addOutput)) {
+			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected the SSH key for ${username}: ${addOutput.trim()}`);
+		}
 
-	// Verify the generated key appears in the REST listing. Match the public-key
-	// comment (`key-owner` on older 7.x, `info` on newer 7.x) rather than just the
-	// user, so an older key for the same user cannot satisfy this check.
-	const listResult = await waitForManagedSshKeyListing(
-		httpPort,
-		`Basic ${btoa("admin:")}`,
-		username,
-		keyComment,
-		expectedFingerprint,
-	);
-	if (!listResult.listed) {
-		throw new QuickCHRError(
-			"PROCESS_FAILED",
-			`SSH key for ${username} installed via console but did not appear in REST listing within 30s ` +
-				`after ${listResult.attempts} attempt(s) and ${listResult.elapsedMs}ms ` +
-				`(console output: ${addOutput.trim() || "<empty>"}; last REST attempt: ${listResult.lastDiagnostic})`,
+		// Verify the generated key appears in the REST listing. Match the public-key
+		// comment (`key-owner` on older 7.x, `info` on newer 7.x) rather than just the
+		// user, so an older key for the same user cannot satisfy this check.
+		const listResult = await waitForManagedSshKeyListing(
+			httpPort,
+			actorAuth,
+			username,
+			keyComment,
+			expectedFingerprint,
 		);
-	}
-	if (listResult.attempts > 1 || listResult.elapsedMs > 5_000) {
-		logger?.status(`  SSH key listing verified after ${listResult.attempts} attempt(s) in ${listResult.elapsedMs}ms`);
+		if (!listResult.listed) {
+			throw new QuickCHRError(
+				"PROCESS_FAILED",
+				`SSH key for ${username} installed via console but did not appear in REST listing within 30s ` +
+					`after ${listResult.attempts} attempt(s) and ${listResult.elapsedMs}ms ` +
+					`(console output: ${addOutput.trim() || "<empty>"}; last REST attempt: ${listResult.lastDiagnostic})`,
+			);
+		}
+		if (listResult.attempts > 1 || listResult.elapsedMs > 5_000) {
+			logger?.status(`  SSH key listing verified after ${listResult.attempts} attempt(s) in ${listResult.elapsedMs}ms`);
+		}
 	}
 
 	// Presence in the listing is necessary but not sufficient — prove the key
-	// actually authenticates a host-OpenSSH batch client. Non-fatal: an unverified
-	// key is still installed, we just record batchVerified=false so the #71
+	// actually authenticates a host-OpenSSH batch client. Non-fatal here: an
+	// unverified key is still installed, we just record batchVerified=false so the #71
 	// descriptor won't advertise batch key auth it can't stand behind.
 	const { verified: batchVerified, diagnostic: batchDiagnostic } = await verifyBatchLogin(sshPort, username, privateKeyPath);
 	if (!batchVerified) {
@@ -662,21 +744,29 @@ export async function installSshKey(
 		algorithm: MANAGED_SSH_KEY_ALGORITHM,
 		batchVerified,
 		verifiedAt: batchVerified ? new Date().toISOString() : undefined,
+		batchDiagnostic,
 	};
+}
+
+/** Drop the diagnostic {@link installSshKey} returns alongside the persisted fact. */
+export function managedSshKeyFact(key: ManagedSshKey & { batchDiagnostic?: string }): ManagedSshKey {
+	const { batchDiagnostic: _diagnostic, ...fact } = key;
+	return fact;
 }
 
 /** Run all provisioning steps based on the config.
  *
- * When `user` is provided, creates that exact user. When `user` is omitted
- * and `secureLogin` is exactly `true`, a `quickchr` managed account is created
- * automatically with a generated password; unset or `false` creates none — see
+ * When `user` is provided, creates that exact user. When `secureLogin` is exactly
+ * `true`, the managed `quickchr` account is created with a generated password and the
+ * managed SSH key — next to `user` when one is given (#280), and as that user when it
+ * is itself named `quickchr`. The machine's stored login is then `quickchr`, the one
+ * user the key belongs to. Unset or `false` creates no managed account — see
  * `StartOptions.secureLogin`.
  *
  * When `machineDir` is provided and the REST API does not become available within
  * 30 seconds, provisioning falls back to the serial console transport.
  *
- * Returns the user that was created (if any) so callers can display the
- * password and store it.
+ * Returns the stored login (if any) so callers can display the password and store it.
  */
 export async function provision(
 	httpPort: number,
@@ -691,14 +781,17 @@ export async function provision(
 ): Promise<ProvisionResult> {
 	const log = logger ?? createLogger();
 
-	// Determine what user to create.
-	// Priority: explicit user > auto-create quickchr account (secureLogin must be explicit true)
-	let effectiveUser = user ?? null;
-	if (!effectiveUser && secureLogin === true) {
-		effectiveUser = { name: QUICKCHR_USER, password: generatePassword() };
-	}
+	// The managed account: `user` itself when it is named `quickchr`, a generated one
+	// otherwise. Only an explicit `true` asks for it.
+	const managedUser = secureLogin === true
+		? (user?.name === QUICKCHR_USER ? user : { name: QUICKCHR_USER, password: generatePassword() })
+		: null;
+	const addedUser = user && managedUser && user !== managedUser ? user : undefined;
+	const users = [addedUser ?? (managedUser ? undefined : user), managedUser]
+		.filter((u): u is { name: string; password: string } => !!u);
+	const storedLogin = managedUser ?? user ?? null;
 
-	if (!effectiveUser && !shouldDisableAdmin) {
+	if (!storedLogin && !shouldDisableAdmin) {
 		// No user, no disable — save admin:"" as instance creds for symmetry
 		saveInstanceCredentials(machineName, "admin", "");
 		return { user: null };
@@ -712,13 +805,14 @@ export async function provision(
 	} catch (e) {
 		if (machineDir) {
 			log.warn("REST API unavailable — falling back to serial console provisioning");
-			const result = await consoleProvision(machineDir, machineName, effectiveUser, !!shouldDisableAdmin, logger, portBase);
+			await consoleProvision(machineDir, machineName, users, storedLogin, !!shouldDisableAdmin, logger, portBase);
+			const result: ProvisionResult = { user: storedLogin, addedUser };
 			// After console provisioning the machine is booted; REST comes up shortly.
 			// Attempt SSH key install for the managed quickchr user — non-fatal if REST is still unavailable.
-			if (secureLogin && !user && effectiveUser) {
+			if (managedUser) {
 				try {
 					await waitForRest(httpPort, 30_000);
-					result.managedSshKey = await installSshKey(httpPort, sshPort ?? 0, effectiveUser.name, machineName, machineDir, portBase, log);
+					result.managedSshKey = managedSshKeyFact(await installSshKey(httpPort, sshPort ?? 0, managedUser.name, machineName, machineDir, portBase, log));
 				} catch (keyErr) {
 					log.warn(`SSH key install failed after console provisioning (SSH transport will fall back to password): ${keyErr}`);
 				}
@@ -730,35 +824,171 @@ export async function provision(
 
 	// REST provisioning path. The console fallback above always returns early,
 	// so reaching here means REST came up and we provision over it.
-	if (effectiveUser) {
-		await createUser(httpPort, effectiveUser.name, effectiveUser.password, "full", log);
-		// Persist to the instance credential file so resolveAuth() picks it up
-		saveInstanceCredentials(machineName, effectiveUser.name, effectiveUser.password);
+	for (const u of users) {
+		await createUser(httpPort, u.name, u.password, "full", log);
 	}
+	// Persist to the instance credential file so resolveAuth() picks it up
+	if (storedLogin) saveInstanceCredentials(machineName, storedLogin.name, storedLogin.password);
 
 	let managedSshKey: ManagedSshKey | undefined;
-	if (secureLogin && !user && effectiveUser && machineDir) {
+	if (managedUser && machineDir) {
 		// Brief pause so RouterOS propagates the new user to all subsystems
 		// (including the SSH key store) before we attempt key installation.
 		await Bun.sleep(1000);
 		try {
-			managedSshKey = await installSshKey(httpPort, sshPort ?? 0, effectiveUser.name, machineName, machineDir, portBase, log);
+			managedSshKey = managedSshKeyFact(await installSshKey(httpPort, sshPort ?? 0, managedUser.name, machineName, machineDir, portBase, log));
 		} catch (e) {
 			log.warn(`SSH key install failed (SSH transport will fall back to password): ${e}`);
 		}
 	}
 
 	if (shouldDisableAdmin) {
-		if (!effectiveUser) {
+		if (!storedLogin) {
 			log.warn("Warning: disabling admin without creating another user — you may lose access");
 		}
 		// Pass the new user's auth for verification — after disabling admin,
 		// admin creds may stop working for REST queries.
-		const verifyAuth = effectiveUser
-			? `Basic ${btoa(`${effectiveUser.name}:${effectiveUser.password}`)}`
+		const verifyAuth = storedLogin
+			? `Basic ${btoa(`${storedLogin.name}:${storedLogin.password}`)}`
 			: undefined;
 		await disableAdmin(httpPort, verifyAuth);
 	}
 
-	return { user: effectiveUser, managedSshKey };
+	return { user: storedLogin, addedUser, managedSshKey };
+}
+
+/** Confirm RouterOS accepts `login` over REST before a post-boot step acts as it.
+ *
+ *  401/403 is the answer, not a race: the machine is running and REST is up, so a
+ *  rejection means the stored credentials do not match the guest. Two rejections a
+ *  second apart are required, so a single stray 401 (#69) does not refuse the call.
+ *  Transport errors and 5xx are retried until `budgetMs`. */
+export async function assertLoginAccepted(
+	httpPort: number,
+	login: LoginCredentials,
+	machineName: string,
+	budgetMs = 30_000,
+): Promise<void> {
+	const url = `http://127.0.0.1:${httpPort}/rest/system/resource`;
+	const deadline = Date.now() + budgetMs;
+	let rejections = 0;
+	let last = "no response";
+	while (Date.now() < deadline) {
+		try {
+			const { status } = await restGet(url, basicAuthOf(login), Math.max(1, Math.min(10_000, deadline - Date.now())));
+			if (status >= 200 && status < 300) return;
+			last = `HTTP ${status}`;
+			if (status === 401 || status === 403) {
+				if (++rejections >= 2) {
+					throw new QuickCHRError(
+						"STATE_ERROR",
+						`RouterOS rejected the stored login for "${machineName}" (user "${login.user}", ${last}). ` +
+						"quickchr only acts as the login it has stored and does not guess another; " +
+						"fix that login on the guest, or reset the machine with 'quickchr clean' and provision it again.",
+					);
+				}
+			} else {
+				rejections = 0;
+			}
+		} catch (e) {
+			if (e instanceof QuickCHRError) throw e;
+			last = String(e);
+			rejections = 0;
+		}
+		await Bun.sleep(1_000);
+	}
+	throw new QuickCHRError(
+		"BOOT_TIMEOUT",
+		`Machine "${machineName}" is running but its REST API did not accept a request on port ${httpPort} ` +
+		`within ${Math.round(budgetMs / 1000)}s (last: ${last}). Check the guest's firewall and IP services.`,
+	);
+}
+
+/** Read `/rest/user` for `name`, retrying the post-boot race (wrong body or 5xx). */
+async function findUser(httpPort: number, auth: string, name: string, budgetMs = 15_000): Promise<Record<string, unknown> | undefined> {
+	const deadline = Date.now() + budgetMs;
+	let lastError: unknown;
+	while (Date.now() < deadline) {
+		try {
+			const { status, body } = await restGet(`http://127.0.0.1:${httpPort}/rest/user`, auth, Math.max(1, Math.min(10_000, deadline - Date.now())));
+			if (status >= 200 && status < 300) {
+				const users = JSON.parse(body) as unknown;
+				if (Array.isArray(users) && users.every((u) => u && typeof u === "object" && "name" in u)) {
+					return (users as Record<string, unknown>[]).find((u) => u.name === name);
+				}
+				lastError = `unexpected body: ${body.slice(0, 200)}`;
+			} else {
+				lastError = `HTTP ${status}: ${body.slice(0, 200)}`;
+			}
+		} catch (e) {
+			lastError = e;
+		}
+		await Bun.sleep(500);
+	}
+	throw new QuickCHRError("PROCESS_FAILED", `Could not read the user list: ${String(lastError)}`);
+}
+
+export interface SecureLoginRetrofitOptions {
+	httpPort: number;
+	sshPort: number;
+	machineName: string;
+	machineDir: string;
+	portBase?: number | undefined;
+	/** The machine's stored login. It is checked before anything else, and it is the
+	 *  login that creates `quickchr` and installs the key. */
+	login: LoginCredentials;
+	/** Called as soon as the `quickchr` user exists, before the key is installed, so
+	 *  the caller stores its password before anything else can fail. A run that stops
+	 *  after this point is resumed by running it again. */
+	onUserCreated: (managed: LoginCredentials) => void;
+	logger?: ProgressLogger | undefined;
+}
+
+export interface SecureLoginRetrofitResult {
+	/** True when this call created the `quickchr` user. */
+	createdUser: boolean;
+	managedSshKey: ManagedSshKey;
+	/** ssh's diagnostic when the batch login did not verify. */
+	batchDiagnostic: string;
+}
+
+/** Give a running machine the managed login `--secure-login` would have created at
+ *  first boot (#280): the `quickchr` user (created when missing) with the managed key,
+ *  checked by a host-OpenSSH batch login.
+ *
+ *  Only ever keys `quickchr`. RouterOS's default `/ip/ssh password-authentication=
+ *  yes-if-no-key` turns off a user's SSH password login once it has a key, so keying
+ *  `admin` or an `--add-user` user would change how that user logs in.
+ *
+ *  Refuses (`STATE_ERROR`) when the stored login is rejected, and when a `quickchr`
+ *  user exists that the stored login is not: quickchr has no password for it and does
+ *  not reset the password of a user it did not create. */
+export async function retrofitSecureLogin(opts: SecureLoginRetrofitOptions): Promise<SecureLoginRetrofitResult> {
+	const { httpPort, sshPort, machineName, machineDir, portBase, login, logger } = opts;
+	const log = logger ?? createLogger();
+	await assertLoginAccepted(httpPort, login, machineName);
+	const loginAuth = basicAuthOf(login);
+
+	let createdUser = false;
+	if (login.user !== QUICKCHR_USER) {
+		const existing = await findUser(httpPort, loginAuth, QUICKCHR_USER);
+		if (existing) {
+			throw new QuickCHRError(
+				"STATE_ERROR",
+				`Machine "${machineName}" already has a "${QUICKCHR_USER}" user, but quickchr's stored login is "${login.user}" ` +
+				`and it holds no password for "${QUICKCHR_USER}". quickchr does not reset the password of a user it did not create. ` +
+				`Remove that user on the guest (/user remove ${QUICKCHR_USER}) and run this again, or reset the machine with 'quickchr clean'.`,
+			);
+		}
+		const managed = { user: QUICKCHR_USER, password: generatePassword() };
+		log.status(`  Creating user "${QUICKCHR_USER}" as "${login.user}"...`);
+		await createUser(httpPort, managed.user, managed.password, "full", log, 30_000, loginAuth);
+		opts.onUserCreated(managed);
+		createdUser = true;
+		// As at first boot: let the new user reach the SSH key store before keying it.
+		await Bun.sleep(1000);
+	}
+
+	const key = await installSshKey(httpPort, sshPort, QUICKCHR_USER, machineName, machineDir, portBase, log, login);
+	return { createdUser, managedSshKey: managedSshKeyFact(key), batchDiagnostic: key.batchDiagnostic };
 }

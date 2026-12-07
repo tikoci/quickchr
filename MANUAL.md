@@ -244,7 +244,7 @@ directory, downloads the RouterOS image (cached), and writes
 | `--add-user <user:pass>` | — | Provisioning, ≥ 7.20.8 |
 | `--add-user-password-file <path>` | — | Read the custom-user password from a file; pair with `--add-user <name>` (no colon). Read when `add`/`start` runs; see credential files below |
 | `--disable-admin` | false | Provisioning, ≥ 7.20.8 |
-| `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. The only way to get the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. Without it, or when combined with `--add-user`, no key is created. First boot only; an already-booted machine cannot add the key later, so pass it at `add`/`start` (#253) |
+| `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. Gives the machine the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. With `--add-user <u>`, both `<u>` and `quickchr` are created, only `quickchr` gets the key, and `quickchr` is the stored login (#280). On a machine that has already booted, use `quickchr set <name> --secure-login` |
 | `--no-identity` | — | Leave `/system/identity` as it is. By default, when quickchr provisions (any option above or below marked Provisioning), it also sets the identity to the machine name (#265). `--identity <x>` is refused: the identity is the machine name |
 | `--license-level <l>` | — | `p1`, `p10`, `p-unlimited` (`unlimited` is accepted as `p-unlimited`), ≥ 7.20.8. On `add` only the level is recorded; credentials are resolved at the first `start` |
 | `--license-account <a>` | — | `start` only. MikroTik.com email. Without it: env `MIKROTIK_WEB_ACCOUNT`, then the saved credential file |
@@ -747,7 +747,7 @@ the env vars, or the saved credential file (§Credentials). The `start` forms ha
 `--level` takes RouterOS's spelling — `p1`, `p10`, `p-unlimited` — and
 `unlimited` is accepted as `p-unlimited`; RouterOS itself rejects `unlimited` (#261).
 
-#### `set <name> [--license | --package <p>] [--device-mode <m>] [--device-mode-enable <f>] [--device-mode-disable <f>]`
+#### `set <name> [--license | --package <p>] [--device-mode <m>] [--device-mode-enable <f>] [--device-mode-disable <f>] [--secure-login]`
 
 Change a property on a machine that has **already booted** — the post-boot half
 of the provisioning flags. `add`/`start` apply them at first boot; `set` applies
@@ -765,6 +765,7 @@ flags that were asked for so it can be run as given.
 | `--clear-qemu-args` | Drop the recorded QEMU passthrough args. Stopped only. |
 | `--receive <spec>` | Reserve a guest→host receive port (repeatable). Running or stopped; no restart. §7 "Receive slots". |
 | `--no-receive <name>` | Drop a receive slot by name (repeatable). Applied before `--receive`. |
+| `--secure-login` | Add the managed login a running machine was not created with: the `quickchr` user and its batch-verified SSH key (#280). See "Adding the managed login" below. |
 | `--link <etherN>=up\|down` | Drop or restore carrier on this machine's own NIC (repeatable). Running only; not combinable with the other flags. §7 "Link state". |
 | `--capture <etherN>=on\|off` | Switch packet capture on a NIC created with `capture` (repeatable). Running only; not combinable with the other flags. §7 "Packet capture". |
 | `--fault <etherN>=egress\|ingress\|both\|none` | Drop every frame one way (or both) on this machine's NIC, with carrier kept up; `none` clears it (repeatable). Running only; not combinable with the other flags. §7 "Faults that keep carrier". |
@@ -803,9 +804,44 @@ read the guest back to skip work it already did: every invocation re-uploads the
 packages and reboots to activate them, even when the guest already has them. A
 guest read-back that skips redundant installs is follow-up work.
 
-**Not available here:** `--add-user`, `--disable-admin`, `--secure-login`. Those
-rewrite working config rather than unlock a capability, and they are the steps that
-drift; their route stays `quickchr clean <name>` followed by the original command.
+**Adding the managed login (`--secure-login`, #280).** A machine created without
+`--secure-login` has no managed SSH key, so `descriptor()` advertises no batch
+`private-key` auth and centrs cannot use `--via ssh`/`sftp` against it.
+`quickchr set <name> --secure-login` makes the running machine look as if it had
+been created with the flag:
+
+1. It checks that the machine's **stored login** works over REST. If RouterOS
+   rejects it, `set` refuses (`STATE_ERROR`) and names the user. quickchr never
+   tries `admin` with an empty password in its place; a machine with nothing stored
+   is on the factory login, which is what every other command uses too, unless
+   quickchr disabled admin, and then it refuses.
+2. It creates the `quickchr` user (group `full`) as that login, if it is missing,
+   and saves its generated password. If a `quickchr` user already exists that the
+   stored login is not, it refuses (`STATE_ERROR`): quickchr has no password for it
+   and does not reset the password of a user it did not create.
+3. It installs the managed key (`<machineDir>/ssh/id_ed25519`) for `quickchr` only,
+   checks a host-OpenSSH `BatchMode=yes` login with it, and records
+   `managedSshKey`, `secureLogin: true` and the `secureLogin` provisioning step.
+   A key that installs but fails the batch login is recorded as unverified and the
+   command exits non-zero (`EXEC_FAILED`).
+
+The stored login becomes `quickchr`, since the descriptor advertises one SSH username
+and the key belongs to it. **Only `quickchr` gets a key**: with RouterOS's default
+`/ip/ssh password-authentication=yes-if-no-key`, a key turns off that user's SSH
+password login, so keying `admin` or an `--add-user` user would change how they sign
+in. On an `--add-user` machine, that user keeps the password you gave it, but quickchr
+no longer stores it. A later `start --add-user <same>` on that machine is refused, not
+accepted as a no-op, because quickchr can no longer check that password.
+
+Run again on a machine that already has the key, it only re-checks the batch login.
+A run that stops after creating `quickchr` has already saved its password, so running
+the command again picks up where it stopped. Preconditions: running, a user-mode NIC,
+an SSH port forward, and RouterOS ≥ 7.20.8. The serial console must be free (not
+attached with `quickchr console`), because the key is added over it.
+
+**Not available here:** `--add-user`, `--disable-admin`. Those rewrite working config
+rather than unlock a capability, and they are the steps that drift; their route stays
+`quickchr clean <name>` followed by the original command.
 `set` also never changes `/system/identity` (#265).
 
 #### `snapshot <name> <list | save [snapname] | load <snapname> | delete <snapname>>` (alias `snap`)
@@ -1178,7 +1214,7 @@ suggesting a kill (#294).
 | Capture | `captureInterface`, `hostGatewayIp` | Platform-correct values for TZSP capture (`tshark -i …`) and the guest→host address any UDP emitter targets |
 | Lifecycle | `waitForBoot()`, `waitFor(fn, ms?)`, `stop()`, `shutdown(opts?)`, `continue(opts?)`, `pause()`, `reset(opts?)`, `remove()`, `clean()`, `destroy()` | Boot readiness, custom polling, power-cut or guest-shutdown teardown, pause/resume, in-place power cycle |
 | Comms | `rest()`, `exec()`, `monitor()`, `serial()`, `qga()` | REST, RouterOS CLI, QEMU monitor, serial console, QGA (x86 only) |
-| Provisioning | `license()`, `setDeviceMode()`, `availablePackages()`, `installPackage()` | Post-boot configuration |
+| Provisioning | `license()`, `setDeviceMode()`, `setSecureLogin()`, `availablePackages()`, `installPackage()` | Post-boot configuration |
 | Files | `upload()`, `download()` | SCP transfer to/from the CHR |
 | Snapshots | `snapshot.{list,save,load,delete}()` | qcow2 savevm/loadvm |
 | Diagnostics | `queryLoad()`, `subprocessEnv()`, `descriptor()` | Live CPU/mem sample, env vars/descriptor for child processes |
@@ -1214,6 +1250,7 @@ interface ChrInstance {
 
   license(opts: LicenseOptions): Promise<void>;
   setDeviceMode(opts: DeviceModeOptions, log?: ProgressLogger): Promise<void>;
+  setSecureLogin(log?: ProgressLogger): Promise<SecureLoginResult>; // quickchr user + verified key on a running machine (#280)
   availablePackages(): Promise<string[]>;
   installPackage(pkgs: string | string[]): Promise<string[]>;
 
@@ -1283,7 +1320,7 @@ redact before logging or attaching to bug reports.
 | `installAllPackages` | boolean | `false` | Provisioning |
 | `user` | `{ name, password }` | — | Provisioning |
 | `disableAdmin` | boolean | `false` | Provisioning |
-| `secureLogin` | boolean | `false` | **`true` is the explicit trigger** for managed-account creation, including the batch-verified SSH key that `descriptor()` advertises (first boot only, #253) |
+| `secureLogin` | boolean | `false` | **`true` is the explicit trigger** for managed-account creation, including the batch-verified SSH key that `descriptor()` advertises. With `user`, `quickchr` is created next to it and becomes the stored login. A booted machine takes it through `setSecureLogin()` (#280) |
 | `identity` | boolean | default on | When provisioning runs, set `/system/identity` to the machine name. **Only `false` has an effect** (skip it); it never triggers provisioning by itself. Recorded as intent, and an explicit `true` overrides a recorded `false` (#265) |
 | `license` | `LicenseInput` | — | `"p1"` / `"p10"` / `"p-unlimited"` (`"unlimited"` is normalized to `"p-unlimited"`) or `LicenseOptions`. Only the level is recorded in `machine.json` (`license`); credentials are resolved from env vars / the saved credential file (never the OS keychain), and `start()` refuses before booting when none are found |
 | `deviceMode` | `DeviceModeOptions` | — | `{mode?, enable?[], disable?[]}` |
@@ -1567,6 +1604,7 @@ Routes that still work after the window has closed:
 | license | `quickchr set <name> --license --level <level>` |
 | device-mode | `quickchr set <name> --device-mode…` / `instance.setDeviceMode()` (power-cycles the VM) |
 | packages | `quickchr set <name> --package …` / `instance.installPackage()` (reboots the guest) |
+| managed login | `quickchr set <name> --secure-login` / `instance.setSecureLogin()` (creates `quickchr` and its key; no reboot) |
 | anything else | `quickchr clean <name>` resets the disk to the factory image and reopens the window, at first-boot cost |
 
 `clean()` retains provisioning *intent* — packages, device-mode, managed login, license level — so the
@@ -2261,8 +2299,9 @@ across machine names and data directories and publish by atomic replacement. Orp
 removal matches credential keys by directory identity, including case aliases.
 
 These remain first-boot options. They do not change the existing `admin` password or
-rotate a running machine's login. A custom user, also when combined with `--secure-login`,
-does not receive the automatically managed SSH key. Dry-run output redacts passwords;
+rotate a running machine's login. A custom user never receives the managed SSH key:
+combined with `--secure-login`, the key goes to the `quickchr` user created next to it,
+and `quickchr` becomes the stored login (#280). Dry-run output redacts passwords;
 the license account is also redacted in dry runs. Normal credential-bearing
 `inspect`/`env` output retains its existing behavior.
 

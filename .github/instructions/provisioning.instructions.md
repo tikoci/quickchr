@@ -88,13 +88,20 @@ is the thing that drifts.
 | `packages` | yes | additive, but `installPackage()` has no install-all form | `quickchr set <name> --package …` (#24) |
 | `user` | **no** | additive in principle, but it collides with a user of the same name created since, and a login is exactly the config a post-boot path must not rewrite | `clean()` + replay |
 | `disableAdmin` | **no** | depends on another usable login existing — precisely the state that drifts | `clean()` + replay |
-| `secureLogin` | **no** | same class as `user`: it creates a login | `clean()` + replay |
+| `secureLogin` | yes (#280) | it creates a login, but only adds: it acts as the stored login (checked first, never `admin:""` as a guess), creates only `quickchr` (refusing one quickchr holds no password for), and keys only `quickchr`, so no existing login changes how it signs in. DESIGN.md "`set --secure-login`" | `quickchr set <name> --secure-login` |
 | `identity` | **no** | working config, and a passenger: it runs first in `_provisionInstance()` (factory `admin:` auth) only when another step runs, never triggers provisioning, and `--no-identity` on a closed window is a no-op, not a refusal (#265). RouterOS caps an identity at 64 bytes (`failure: could not change identity: too long`, 7.25.2). Gating checks use `hasProvisioningRequest()` / `firstBootProvisioning()` on the merged request, never field truthiness: a stored device-mode cancelled by `--no-device-mode` is a truthy `{ mode: "skip" }` that would otherwise run identity alone. The first-boot run records the identity intent it honored, so `clean()` replays `--no-identity` | none: `set` never renames; a one-off change is `exec`/`centrs` |
 
 `license` is the precedent, not a proposal — it has shipped as a post-boot CLI verb for
 some time. `deviceMode` is the second, and the list is meant to stay short: `set` is
-not a general "apply provisioning later" verb, and the three refusals above are
-refusals on purpose rather than gaps waiting to be filled.
+not a general "apply provisioning later" verb, and the remaining refusals above are
+refusals on purpose rather than gaps waiting to be filled. `secureLogin` moved across
+(#280) because it can be made additive and checked; `user` and `disableAdmin` cannot.
+
+**A post-boot login step acts as the stored login, never the factory one.**
+`installSshKey()`, `createUser()` take the acting login as a parameter, defaulting
+to factory `admin:""` for first boot only. `setSecureLogin()` passes
+`resolveCreds(state)` after `assertLoginAccepted()` has confirmed it (two consecutive
+401/403 refuse; 5xx and transport errors are retried).
 
 **Preconditions any post-boot provisioning path inherits.** Both fail confusingly when
 unchecked, which is why `assertDeviceModeApplicable()` and `assertPackageApplicable()`

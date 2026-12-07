@@ -2488,10 +2488,17 @@ async function applyLicense(argv: string[], resolved?: { account?: string | unde
  *  `--package` is additive for the same reason: installing a package cannot rewrite
  *  config that drifted since boot (#24).
  *
- *  `--add-user`, `--disable-admin` and `--secure-login` are excluded on purpose. They
- *  are working config rather than a capability, they collide with whatever has been
- *  created since, and they are the steps that drift. Their route stays
- *  `quickchr clean <name>` and a fresh provisioning run. */
+ *  `--secure-login` is the one login step that has a home here (#280). It is additive
+ *  and checked rather than a rewrite: it acts as the machine's stored login (verified
+ *  first, never guessed), creates only the `quickchr` user — refusing if one exists
+ *  that quickchr holds no password for — and keys only that user, so no existing
+ *  login changes how it signs in. centrs needs it for `--via ssh` on machines created
+ *  without the flag.
+ *
+ *  `--add-user` and `--disable-admin` stay excluded on purpose. They are working config
+ *  rather than a capability, they collide with whatever has been created since, and
+ *  they are the steps that drift. Their route stays `quickchr clean <name>` and a fresh
+ *  provisioning run. */
 async function cmdSet(argv: string[]) {
 	const { flags, positional } = parseFlags(argv);
 	// Positional first, `--name` as the fallback — the same order `applyLicense` uses,
@@ -2499,7 +2506,7 @@ async function cmdSet(argv: string[]) {
 	// --license` printed a usage error while `quickchr license --name lab` worked.
 	const name = positional[0] ?? flag(flags, "name");
 
-	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...] | quickchr set <name> --fault <etherN>=egress|ingress|both|none [--fault ...]";
+	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] [--secure-login] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...] | quickchr set <name> --fault <etherN>=egress|ingress|both|none [--fault ...]";
 	if (!name) {
 		console.error(usage);
 		process.exit(1);
@@ -2518,6 +2525,13 @@ async function cmdSet(argv: string[]) {
 		console.error("--no-device-mode is a provisioning flag for 'add'/'start' (skip the step); 'set' applies a change, so pass a mode or a feature list instead.");
 		process.exit(1);
 	}
+	if (flags["secure-login"] === false) {
+		// Same reasoning: there is no managed login to "skip" on a booted machine, and
+		// 'set' never removes one.
+		console.error("--no-secure-login is a provisioning flag for 'add'/'start' (skip the managed login); 'set' only adds one. Pass --secure-login to add it.");
+		process.exit(1);
+	}
+	const wantsSecureLogin = flagBool(flags, "secure-login");
 
 	const wantsLicense = flagBool(flags, "license");
 	if (!wantsLicense && ("account-file" in flags || "password-file" in flags)) {
@@ -2595,8 +2609,8 @@ async function cmdSet(argv: string[]) {
 		return;
 	}
 
-	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive) {
-		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --link, --capture, --fault");
+	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive && !wantsSecureLogin) {
+		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --secure-login, --link, --capture, --fault");
 		process.exit(1);
 	}
 
@@ -2609,9 +2623,11 @@ async function cmdSet(argv: string[]) {
 
 	// Device-mode next: it power-cycles the guest, and anything applied beforehand
 	// would be read back across a reboot it did not expect. Packages after that — they
-	// reboot too. The license last; it takes effect immediately, no reboot.
+	// reboot too. The managed login after the reboots, so its batch-login check runs
+	// against the guest as it will stay. The license last; it takes effect immediately.
 	if (deviceMode) await applyDeviceModeChange(name, deviceMode);
 	if (packages.length > 0) await applyPackageChange(name, packages);
+	if (wantsSecureLogin) await applySecureLoginChange(name);
 	if (wantsLicense) {
 		// One argv element per occurrence: an array joined into `--level=p1,p10` would
 		// reach applyLicense as the single value "p1,p10" instead of last-wins `p10`.
@@ -2780,6 +2796,39 @@ async function applyDeviceModeChange(name: string, deviceMode: DeviceModeOptions
 	// Quoted for the same reason the refusal routes are: a legacy machine name can
 	// contain a space, and an unquoted read-back hint would name a different machine.
 	console.log(`Device-mode set. Read it back with: quickchr get ${shellQuote(name)} device-mode`);
+}
+
+/** `set <name> --secure-login` — the post-boot route the refusal names (#280).
+ *
+ *  Wraps `setSecureLogin()`: makes a running machine look as if it had been created
+ *  with `--secure-login`. Exits non-zero when the key is installed but the batch login
+ *  does not verify — the descriptor would not advertise it, so it is not a success. */
+async function applySecureLoginChange(name: string) {
+	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { bold, machineNotFoundMessage } = await import("./format.ts");
+	const { shellQuote } = await import("../lib/names.ts");
+	const { instanceCredentialStorageLabel } = await import("../lib/credentials.ts");
+	const { assertProvisioningSupportedVersion } = await import("../lib/versions.ts");
+
+	const instance = QuickCHR.get(name);
+	if (!instance) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	assertProvisioningSupportedVersion(instance.state.version, "set secure-login");
+
+	console.log(`Setting up the managed login on ${bold(name)}...`);
+	const result = await instance.setSecureLogin();
+	if (result.createdUser) {
+		console.log(`  Created user "quickchr" as "${result.previousUser}"; its password is saved to ${instanceCredentialStorageLabel()}.`);
+		if (result.previousUser !== "admin") {
+			console.log(`  "${result.previousUser}" keeps the password you gave it. quickchr no longer stores it: its stored login is now "quickchr".`);
+		}
+	} else {
+		console.log(`  User "quickchr" already exists with the stored login — re-checked its key.`);
+	}
+	console.log(`Managed login ready: SSH key ${result.managedSshKey.privateKeyPath} passed a batch login as "quickchr".`);
+	console.log(`See it with: quickchr inspect ${shellQuote(name)}`);
 }
 
 /** `set <name> --package …` — the post-boot route the refusal names (#24).
@@ -4235,7 +4284,7 @@ Commands:
   remove [<name>|--all]   Remove instance(s) and disk
   clean [<name>|--all]    Reset instance disk to fresh image
   get <name> [group]      Show machine config (license, device-mode, admin)
-  set <name> [flags]      Change a booted machine (license, packages, device-mode, receive)
+  set <name> [flags]      Change a booted machine (license, packages, device-mode, receive, secure-login)
   license <name>          Deprecated — use 'set <name> --license'
   disk <name> [--json]    Show disk details for an instance
   snapshot <name> [cmd]   Manage snapshots (list/save/load/delete)
@@ -4309,7 +4358,9 @@ Options:
   --add-user <u:p>      Create user on first boot (name:password)
   --add-user-password-file <path>  Password file; use --add-user <name> without :password
   --disable-admin       Disable the default admin account on first boot
-  --secure-login        Create a managed login; use --disable-admin to disable admin
+  --secure-login        Create a managed login; use --disable-admin to disable admin.
+                        With --add-user, both users are created and quickchr is
+                        the stored login. A booted machine: 'quickchr set <name> --secure-login'
   --no-secure-login     Keep admin with no password (skip managed account)
   --no-identity         Leave /system/identity as it is. By default, when quickchr
                         provisions (packages, device-mode, license, users or
@@ -4444,7 +4495,9 @@ Options:
   --add-user <u:p>      Create user with name:password
   --add-user-password-file <path>  Password file; use --add-user <name> without :password
   --disable-admin       Disable the default admin account
-  --secure-login        Create a managed login; use --disable-admin to disable admin
+  --secure-login        Create a managed login; use --disable-admin to disable admin.
+                        With --add-user, both users are created and quickchr is
+                        the stored login. A booted machine: 'quickchr set <name> --secure-login'
   --no-secure-login     Keep admin with no password (skip managed account)
   --no-identity         Leave /system/identity as it is. By default, when quickchr
                         provisions (packages, device-mode, license, users or
@@ -4714,6 +4767,9 @@ Flags:
   --receive <spec>    Reserve a guest→host receive port (repeatable), e.g. tzsp,
                       tzsp:37009, myapp:9400/udp. Running or stopped; no restart.
   --no-receive <name> Drop a receive slot by name (repeatable). Runs before --receive.
+  --secure-login      Add the managed login a running machine was not created with:
+                      the quickchr user and its SSH key, checked by a batch login.
+                      Acts as the stored login. Running only; see Secure-login notes.
   --link <port>=up|down
                       Drop or restore carrier on this machine's NIC (repeatable;
                       the last value for a port wins). Running only; cannot be
@@ -4773,9 +4829,20 @@ Device-mode notes:
   before it restarts. The machine must be running and have a user-mode NIC.
   Read it back with 'quickchr get <name> device-mode'.
 
-Not available here: --add-user, --disable-admin and --secure-login. Those rewrite
-working config rather than unlock a capability, so their route stays
-'quickchr clean <name>' followed by the original add/start command.
+Secure-login notes:
+  Makes the machine look as if it had been created with --secure-login. quickchr
+  first checks that its stored login still works over REST, and refuses (naming
+  the user) if it does not; it never tries admin with an empty password in its
+  place. It creates the quickchr user if missing, installs the managed key, checks
+  a BatchMode SSH login with it, and stores quickchr as the machine's login. Only
+  quickchr gets a key: RouterOS turns off SSH password login for a user that has
+  one. On an --add-user machine, that user keeps working with the password you gave
+  it, but quickchr stops storing it. Refused when a quickchr user already exists
+  that quickchr has no password for. Run again, it only re-checks the key.
+
+Not available here: --add-user and --disable-admin. Those rewrite working config
+rather than unlock a capability, so their route stays 'quickchr clean <name>'
+followed by the original add/start command.
 
 License options (used with --license):
   --level <level>     License level: p1 (1 Gbps), p10 (10 Gbps), p-unlimited (default: p1;
