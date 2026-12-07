@@ -2350,5 +2350,25 @@
 		"planned": 2,
 		"sha": "85cb54adc9bd1ab95e91915b84549e7b3cca4ce1",
 		"ts": "2026-12-07T14:03:51.791Z"
+	},
+	"47831436987": {
+		"attempt": "1",
+		"complete": 3,
+		"event": "workflow_dispatch",
+		"incomplete": {
+			"macos-arm64|7.26rc1": {
+				"job_conclusion": "cancelled",
+				"job_elapsed_s": 902,
+				"job_matched": true,
+				"platform": "macos-arm64",
+				"resolved": "7.26rc1",
+				"target": "testing",
+				"terminal": "attempted-incomplete",
+				"why": "job ended 'cancelled' before the suite could instrument itself"
+			}
+		},
+		"planned": 4,
+		"sha": "85cb54adc9bd1ab95e91915b84549e7b3cca4ce1",
+		"ts": "2026-12-07T14:47:06.265Z"
 	}
 }
