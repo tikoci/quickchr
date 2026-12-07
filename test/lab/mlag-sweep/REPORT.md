@@ -107,7 +107,8 @@ records are in [`runs/`](runs/). Written for the forum threads
     instead. The rebooted switch also comes back with its members held out of collecting 5–8 s
     longer than on 7.26beta8 (its first LACPDU to its first Collecting and Distributing: 8.2–8.6 s
     against 2.3 s). A hung primary costs about the same as before: rc1's heartbeat fix shows in
-    the captures, and adds 0.4–0.5 s gaps when the stream avoids the hung switch.
+    the captures. Where the stream avoided the hung switch with fallback on, it added a 0.4–0.5 s
+    gap in two of three runs (0.0 s in the third and on 7.26beta8).
     [7.26rc1](#726rc1-431).
 
 ## Setup
@@ -663,7 +664,7 @@ Two lines in the 7.26rc1 changelog (2026-12-04) act on steps this lab already ha
 | Lab | `examples/mlag/mlag.ts` at `85cb54a` (main). The earlier single-pair sweep ran at `b8e22e7` and the two-pair runs at `72ae303` and `e9f0d03`; the lab's stream aiming and flood streams changed after those, so the earlier 7.26beta8 cells are from older lab code |
 | Host | GitHub `ubuntu-latest`, KVM, `dgram` socket links, `--capture` on every run (as above) |
 | Runs | 15 `integration.yml` dispatches on 2026-12-07, one per variant and round ([`rc1/dispatches.tsv`](rc1/dispatches.tsv)): 18 legs, all passed, three runs per cell. Single pair: defaults on 7.26beta8 and 7.26rc1, `--no-lacp-fallback` and `--lacp-strict` on 7.26rc1. Two pairs with `--flood`: defaults and `--lacp-strict` on 7.26rc1. **The same-day 7.26beta8 control covers the single pair with defaults only**; every other 7.26beta8 comparison is with the earlier runs |
-| Records | `rc1/runs/single/<run-id>/<build>.json` and `rc1/runs/two-pair/<run-id>/<build>.json`. `rc1/runs/local/` holds the five local KVM runs that found this; they are not in the tables. The four single-pair ones agree with the tables. The two-pair one ran without `--flood`, and its secondary reboot (14.1 s) is outside the CI range. Captures were uploaded as the runs' `integration-results-*` artifacts (30-day retention) |
+| Records | `rc1/runs/single/<run-id>/<build>.json` and `rc1/runs/two-pair/<run-id>/<build>.json`. `rc1/runs/local/` holds the five local KVM runs that found this; they are not in the tables. Their primary reboots go the same way as the CI runs' but don't all fall in the CI ranges. 7.26beta8 crossing cost 3.2 s (CI 3.1–3.2 s). 7.26rc1 with defaults cost 14.4 s crossing (CI 13.5–13.6 s) and 14.5 s not crossing (CI 6.6 s, n=1), so the CI run's 6.6 s, where the hosts rejoined the secondary early, may be the exception. `--no-lacp-fallback` crossing cost 5.6 s (CI 6.2–7.2 s). The two-pair one ran without `--flood`, and its secondary reboot (14.1 s) is outside the CI range (6.5–7.1 s). Captures were uploaded as the runs' `integration-results-*` artifacts (30-day retention) |
 
 Capture times below are in seconds from the step's start, on each capture's own clock (the
 QEMU of the host whose NIC it is). The reboot is requested after a lead-in of ten 100 ms probes,

@@ -23,8 +23,9 @@
 #                  cleared them. These are advertised states, the first of each (not held); where
 #                  the traffic went is in the ICMP frames, not here
 #
-# "-" means the capture covers the step and the event did not happen in it. "n/c" means the
-# capture does not cover it (no file, no frames before the step, or none near its end), and
+# "-" means the capture ran to the step's end and the event did not happen in it; "-(to X)" that
+# it stopped X s into the step with no event by then. "n/c" means the capture does not cover the
+# step (no file, or no frames from before it or after its start), and
 # "no base" that the secondary's and the primary's IDs before the step did not agree, so there is
 # no shared ID to compare with. Only untagged LACPDUs with a well-formed Actor TLV are read; the
 # lab sends no tagged ones, and any it found would be counted on stderr.
@@ -99,9 +100,14 @@ def first(seq, pred, after):
     return next((x for x in seq if x[0] >= after and pred(x)), None)
 
 
-def covers(captured, start, end):
-    """A capture covers a step if it has frames from before it and from its last 2 s."""
-    return any(t < start for t, _ in captured) and any(t >= end - 2 for t, _ in captured)
+def covers(captured, start):
+    """A capture covers a step if it has frames from before the step and from after its start."""
+    return any(t < start for t, _ in captured) and any(t >= start for t, _ in captured)
+
+
+def horizon(captured):
+    """The capture's last frame: nothing after it was observed."""
+    return captured[-1][0] if captured else float("-inf")
 
 
 def run(path):
@@ -123,8 +129,16 @@ def run(path):
             continue
         start = datetime.fromisoformat(s["startedAt"].replace("Z", "+00:00")).timestamp()
         end = start + s["windowMs"] / 1000
-        rel = lambda x: f"{x[0] - start:.1f}" if x else "-"
-        nc = {k: not covers(caps.get(k, []), start, end) for k in [(h, p) for h in HOST_IP for p in ("ether2", "ether3")]}
+        keys = [(h, p) for h in HOST_IP for p in ("ether2", "ether3")]
+        nc = {k: not covers(caps.get(k, []), start) for k in keys}
+        hz = {k: horizon(caps.get(k, [])) for k in keys}
+
+        def rel(x, key=("host1", "ether3")):
+            """A time from the step's start; for no event, "-" only if the capture ran to the step's end."""
+            if x:
+                return f"{x[0] - start:.1f}"
+            return "-" if hz[key] >= end else f"-(to {hz[key] - start:.1f})"
+
         carrying = lambda x: x[2] & COLLECTING and x[2] & DISTRIBUTING
         # The shared ID: what the secondary offered host1 just before the step, checked against
         # what the primary offered on host1's other cable (its own bond MAC, the pair's ID).
@@ -142,18 +156,24 @@ def run(path):
             own_id = first(in_step, lambda x: x[1] != shared, start)
             back = first(in_step, lambda x: x[1] == shared, own_id[0]) if own_id else None
             own_cell, back_cell = rel(own_id), (rel(back) if own_id else "-")
+
         if nc[("host1", "ether2")]:
             quiet_cell, rejoin_cell = "n/c", "n/c"
         else:
+            k2 = ("host1", "ether2")
             primary = [x for x in primary_all if start - 2 <= x[0] <= end]
             quiet = next((a for a, b in zip(primary, primary[1:]) if b[0] - a[0] >= QUIET), None)
+            if quiet is None and primary and min(hz[k2], end) - primary[-1][0] >= QUIET:
+                quiet = primary[-1]  # silent to the end of what was observed: no return in the step
             returned = first(primary, lambda x: True, quiet[0] + QUIET) if quiet else None
             p_in = first(primary, carrying, quiet[0] + QUIET) if quiet else None
-            h1_to_primary = [x for x in lacpdus(caps.get(("host1", "ether2"), [])) if x[1] in own["host1"] and start <= x[0] <= end]
-            h_out = first(h1_to_primary, lambda x: not carrying(x), start)
-            h_in = first(h1_to_primary, carrying, h_out[0]) if h_out else None
-            quiet_cell = rel(quiet)
-            rejoin_cell = f"{rel(returned)}/{rel(p_in)}/{rel(h_in)}"
+            # host1's own side of that member: cleared after the primary went quiet, and set again
+            # only once the primary had come back (not a lead-in flap, nor the primary's own C+D)
+            h1_to_primary = [x for x in lacpdus(caps.get(k2, [])) if x[1] in own["host1"] and start <= x[0] <= end]
+            h_out = first(h1_to_primary, lambda x: not carrying(x), quiet[0]) if quiet else None
+            h_in = first(h1_to_primary, carrying, max(h_out[0], returned[0])) if h_out and returned else None
+            quiet_cell = rel(quiet, k2)
+            rejoin_cell = f"{rel(returned, k2)}/{rel(p_in, k2)}/{rel(h_in, k2)}" if quiet else "-/-/-"
         hosts = []
         for h in HOST_IP:
             if nc[(h, "ether3")]:
@@ -162,7 +182,7 @@ def run(path):
             mine = [x for x in lacpdus(caps.get((h, "ether3"), [])) if x[1] in own[h] and start <= x[0] <= end]
             out = first(mine, lambda x: not x[2] & SYNC, start)
             back_in = first(mine, carrying, out[0]) if out else None
-            hosts.append(f"{rel(out)}/{rel(back_in)}")
+            hosts.append(f"{rel(out, (h, 'ether3'))}/{rel(back_in, (h, 'ether3'))}")
         rows.append({
             "step": "hang" if s["name"].startswith("hung") else "reboot",
             "path": (s.get("path") or {}).get("txSwitch", "?"),

@@ -32,7 +32,7 @@ interface Run {
 	outcome: string;
 	error?: string;
 	routeros: string | null;
-	options: { lacpStrict: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
+	options: { twoPair?: boolean; lacpStrict: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
 	steps: Step[];
 }
 interface Loaded { id: string; group: "sweep" | "verification"; run: Run }
@@ -57,6 +57,11 @@ const all: Loaded[] = (["sweep", "verification"] as const).flatMap(group => {
 		run: JSON.parse(readFileSync(file, "utf8")) as Run,
 	})) : [];
 });
+// The tables here are the single pair's (switch1/switch2 paths); two-pair records have their own analyzer.
+const twoPair = all.filter(l => l.run.options.twoPair);
+if (twoPair.length > 0) {
+	throw new Error(`${twoPair.length} two-pair record(s) under ${root} (${twoPair[0]?.id}, ...): use two-pair/analyze.ts for those`);
+}
 const sweep = all.filter(l => l.group === "sweep");
 
 const BUILDS = ["7.24.7", "7.25.2", "7.26beta7", "7.26beta8", "7.26rc1"];
