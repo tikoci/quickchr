@@ -205,6 +205,14 @@ describe("metricsFileName: artifact fields never steer the ci-data write (#279)"
 		expect(metricsFileName(otherPlatform, "123").ok).toBe(false);
 	});
 
+	test("a non-object or untyped line is refused, not thrown on", () => {
+		for (const bad of [false, 0, "", null, [1]]) {
+			expect(metricsFileName([...leg(), bad], "123").ok).toBe(false);
+		}
+		expect(metricsFileName([null], "123").ok).toBe(false);
+		expect(metricsFileName([{ kind: "boot", run_id: 123, platform: "linux-x86" }]).ok).toBe(false);
+	});
+
 	test("no records → refused", () => {
 		expect(metricsFileName([]).ok).toBe(false);
 	});

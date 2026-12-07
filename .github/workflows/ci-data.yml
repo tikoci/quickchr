@@ -142,11 +142,14 @@ jobs:
         run: |
           now=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" --jq .run_attempt) || {
             echo "::warning title=ci-data::could not re-read run $SOURCE_RUN_ID — not folding a possibly mixed attempt"
-            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "reason=could not re-read run $SOURCE_RUN_ID to confirm its attempt; NOT folded and no rerun will pick it up — backfill with: gh workflow run main-metrics.yml -f run-id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
           }
           if [ "$now" != "$SOURCE_RUN_ATTEMPT" ]; then
             echo "::notice title=ci-data::run $SOURCE_RUN_ID attempt $SOURCE_RUN_ATTEMPT was superseded by attempt $now during download — that attempt folds on completion"
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "reason=attempt $SOURCE_RUN_ATTEMPT was superseded by attempt $now during download; that attempt folds when it completes" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fold into ci-data
@@ -309,9 +312,16 @@ jobs:
 
       - name: Write aggregate summary
         if: always()
+        env:
+          SKIP_REASON: ${{ steps.attempt.outputs.reason }}
         run: |
           {
             echo "## ci-data"
+            if [ -n "$SKIP_REASON" ]; then
+              echo ""
+              echo "**Run $SOURCE_RUN_ID was not folded:** $SKIP_REASON. The rollup below is unchanged by this run."
+              echo ""
+            fi
             echo '```'
             cat ci-data/tested-versions.json 2>/dev/null || echo "(no tested-versions.json)"
             echo '```'

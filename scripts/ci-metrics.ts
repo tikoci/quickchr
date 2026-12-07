@@ -292,13 +292,21 @@ export function sortKeysDeep<T>(value: T): T {
  * nothing that becomes part of a path may carry a separator.
  */
 export function metricsFileName(
-	records: ReadonlyArray<Record<string, unknown>>,
+	records: readonly unknown[],
 	expectedRunId?: string | undefined,
 ): { ok: true; file: string } | { ok: false; reason: string } {
-	const first = records[0];
-	if (!first) return { ok: false, reason: "no records" };
-	const runId = String(first.run_id ?? "");
-	const platform = String(first.platform ?? "");
+	const isRecord = (r: unknown): r is Record<string, unknown> =>
+		typeof r === "object" && r !== null && !Array.isArray(r);
+	if (records.length === 0) return { ok: false, reason: "no records" };
+	const notObject = records.findIndex((r) => !isRecord(r));
+	if (notObject !== -1) return { ok: false, reason: `line ${notObject + 1} is not a JSON object` };
+	const objects = records as ReadonlyArray<Record<string, unknown>>;
+	const first = objects[0] as Record<string, unknown>;
+	if (typeof first.run_id !== "string" || typeof first.platform !== "string") {
+		return { ok: false, reason: "the first record has no string run_id/platform" };
+	}
+	const runId = first.run_id;
+	const platform = first.platform;
 	if (!/^(\d+|local)$/.test(runId)) return { ok: false, reason: `run_id '${runId}' is not a run id` };
 	if (expectedRunId !== undefined && runId !== expectedRunId) {
 		return { ok: false, reason: `run_id ${runId} is not the folded run ${expectedRunId}` };
@@ -308,14 +316,14 @@ export function metricsFileName(
 	}
 	// One file is one leg: every record (the suite record above all, which
 	// feeds tested-versions.json) must carry the same run and platform.
-	const stray = records.find((r) => String(r.run_id ?? "") !== runId || String(r.platform ?? "") !== platform);
-	if (stray) {
+	const stray = objects.find((r) => r.run_id !== runId || r.platform !== platform);
+	if (stray !== undefined) {
 		return { ok: false, reason: `a ${String(stray.kind ?? "record")} record is run ${String(stray.run_id)} on ${String(stray.platform)}, not run ${runId} on ${platform}` };
 	}
 	// One run may cover the same platform under several RouterOS targets —
 	// the target is part of the per-run filename so legs never collide.
-	const suite = records.find((r) => r.kind === "suite") as { target?: string } | undefined;
-	const target = (suite?.target ?? "unknown").replace(/[^A-Za-z0-9.-]/g, "-");
+	const suite = objects.find((r) => r.kind === "suite") as { target?: string } | undefined;
+	const target = String(suite?.target ?? "unknown").replace(/[^A-Za-z0-9.-]/g, "-");
 	return { ok: true, file: `${runId}-${platform}-${target}.ndjson` };
 }
 
@@ -337,7 +345,14 @@ function aggregate(): void {
 	let folded = 0;
 	for (const file of files) {
 		const ndjson = readFileSync(file, "utf-8");
-		const records = ndjson.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+		// One unparseable artifact must not stop the other legs from folding.
+		let records: unknown[];
+		try {
+			records = ndjson.split("\n").filter(Boolean).map((l) => JSON.parse(l) as unknown);
+		} catch (err) {
+			console.log(`::warning title=ci-data::skipped ${file}: not NDJSON (${err})`);
+			continue;
+		}
 		const name = metricsFileName(records, expectedRunId);
 		if (!name.ok) {
 			console.log(`::warning title=ci-data::skipped ${file}: ${name.reason}`);
