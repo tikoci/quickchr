@@ -1,0 +1,16 @@
+round	variant	targets	example_args	run_url
+1	defaults	7.26beta8,7.26rc1	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833237200
+1	no-lacp-fallback	7.26rc1	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833260933
+1	lacp-strict	7.26rc1	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833278929
+1	two-pair-defaults	7.26rc1	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833303186
+1	two-pair-lacp-strict	7.26rc1	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833326890
+2	defaults	7.26beta8,7.26rc1	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833359533
+2	no-lacp-fallback	7.26rc1	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833385647
+2	lacp-strict	7.26rc1	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833418622
+2	two-pair-defaults	7.26rc1	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833444758
+2	two-pair-lacp-strict	7.26rc1	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833470002
+3	defaults	7.26beta8,7.26rc1	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833496694
+3	no-lacp-fallback	7.26rc1	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833585211
+3	lacp-strict	7.26rc1	--lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833611391
+3	two-pair-defaults	7.26rc1	--two-pair --flood --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833629223
+3	two-pair-lacp-strict	7.26rc1	--two-pair --flood --lacp-strict --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/47833660731

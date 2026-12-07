@@ -94,6 +94,22 @@ records are in [`runs/`](runs/). Written for the forum threads
    or 7.26beta8: bonds created before or after MLAG during setup, bonds created or the ID set
    on a pair already connected, and across a 7.24.7 → 7.25.2 upgrade. Without MLAG it does.
    [Static ID](#a-static-lacp-system-id-on-both-peers-345).
+10. **(#431) On 7.26rc1 a primary reboot costs more than on 7.26beta8.** With the defaults
+    it cost 13.5–13.6 s when the stream crossed the primary and 6.6 s when it did not: 10.4 s
+    and 6.6 s more than the same-day 7.26beta8 control (3.1–3.2 s and 0.0 s). With
+    `--lacp-strict` it cost 12.6–14.9 s whichever switch the stream used (2.5–3.1 s crossing
+    on 7.26beta8 in the earlier sweep). With `--no-lacp-fallback`, 6.2–7.2 s crossing and 0.0 s
+    not, where the earlier sweep had no crossing 7.26beta8 run to compare with. With two pairs,
+    13.6–14.8 s (7.5–7.6 s on 7.26beta8, older lab code) and 6.7–6.8 s with `--lacp-strict`
+    (2.1–2.9 s). Two changes show in the captures. The secondary moves to its own LACP ID within
+    about a second of the reboot request, with fallback on. The hosts drop their member to it
+    until it moves back about 15 s later; in one run they rejoined on its own ID at 7.8–8.1 s
+    instead. The rebooted switch also comes back with its members held out of collecting 5–8 s
+    longer than on 7.26beta8 (its first LACPDU to its first Collecting and Distributing: 8.2–8.6 s
+    against 2.3 s). A hung primary costs about the same as before: rc1's heartbeat fix shows in
+    the captures. Where the stream avoided the hung switch with fallback on, it added a 0.4–0.5 s
+    gap in two of three runs (0.0 s in the third and on 7.26beta8).
+    [7.26rc1](#726rc1-431).
 
 ## Setup
 
@@ -633,6 +649,170 @@ gh workflow run integration.yml --ref main -f platforms=linux-x86 \
 bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/two-pair/runs
 python3 -I test/lab/mlag-sweep/loops.py <run dir>...
 ```
+
+## 7.26rc1 (#431)
+
+Two lines in the 7.26rc1 changelog (2026-12-04) act on steps this lab already has:
+
+- `bridge - notify the MLAG peer when the device is about to reboot or shut down`: the
+  primary-reboot step;
+- `bridge - fix the MLAG session staying connected when the peer stops sending heartbeats`:
+  the hung-primary step (guest paused, carrier kept).
+
+| | |
+| --- | --- |
+| Lab | `examples/mlag/mlag.ts` at `85cb54a` (main). The earlier single-pair sweep ran at `b8e22e7` and the two-pair runs at `72ae303` and `e9f0d03`; the lab's stream aiming and flood streams changed after those, so the earlier 7.26beta8 cells are from older lab code |
+| Host | GitHub `ubuntu-latest`, KVM, `dgram` socket links, `--capture` on every run (as above) |
+| Runs | 15 `integration.yml` dispatches on 2026-12-07, one per variant and round ([`rc1/dispatches.tsv`](rc1/dispatches.tsv)): 18 legs, all passed, three runs per cell. Single pair: defaults on 7.26beta8 and 7.26rc1, `--no-lacp-fallback` and `--lacp-strict` on 7.26rc1. Two pairs with `--flood`: defaults and `--lacp-strict` on 7.26rc1. **The same-day 7.26beta8 control covers the single pair with defaults only**; every other 7.26beta8 comparison is with the earlier runs |
+| Records | `rc1/runs/single/<run-id>/<build>.json` and `rc1/runs/two-pair/<run-id>/<build>.json`. `rc1/runs/local/` holds the five local KVM runs that found this; they are not in the tables. Their primary reboots go the same way as the CI runs' but don't all fall in the CI ranges. 7.26beta8 crossing cost 3.2 s (CI 3.1–3.2 s). 7.26rc1 with defaults cost 14.4 s crossing (CI 13.5–13.6 s) and 14.5 s not crossing (CI 6.6 s, n=1), so the CI run's 6.6 s, where the hosts rejoined the secondary early, may be the exception. `--no-lacp-fallback` crossing cost 5.6 s (CI 6.2–7.2 s). The two-pair one ran without `--flood`, and its secondary reboot (14.1 s) is outside the CI range (6.5–7.1 s). Captures were uploaded as the runs' `integration-results-*` artifacts (30-day retention) |
+
+Capture times below are in seconds from the step's start, on each capture's own clock (the
+QEMU of the host whose NIC it is). The reboot is requested after a lead-in of ten 100 ms probes,
+about 1 s, and the guest runs it after a short delay of its own, so "after the request" is
+approximate. Different hosts' captures can be a few hundred ms apart for the same moment: in
+run 47833496694, host2's capture runs 0.7 s behind host1's on the same ICMP frames.
+
+### What it found
+
+1. **With the default `mlag-lacp-fallback=yes`, a primary reboot cost 10.4 s more on 7.26rc1
+   when the stream crossed the primary, and 6.6 s more when it did not.** It cost 13.5–13.6 s
+   (n=2) and 6.6 s (n=1), against 3.1–3.2 s and 0.0 s for the same-day 7.26beta8 control. The
+   captures show the same order of events in all six 7.26rc1 runs with fallback on (defaults and
+   `--lacp-strict`):
+   - At 1.2–2.0 s on host1's capture, the secondary starts offering the hosts **its own LACP
+     system ID** instead of the pair's shared one. That is within about a second of the reboot
+     request, which fits the new reboot notice. On 7.26beta8 it kept the shared ID through every
+     reboot.
+   - Each host takes its member to the secondary out of sync at its first LACPDU with the new
+     ID. Its other member, to the rebooting primary, still holds the shared ID until LACP's
+     timeout, so the host stays with that aggregator.
+   - The secondary moves back to the shared ID at 16.1–16.9 s, and the hosts' members to it
+     rejoin at once. In one run (47833359533, stream not crossing) both hosts rejoined on the
+     secondary's own ID at 7.8–8.1 s instead, which is the 6.6 s.
+
+   So the notice reaches the secondary while every host still sees the primary as current. A
+   CHR keeps carrier while it reboots (finding 1 of the sweep). A switch that drops its ports
+   early in a reboot might not show this: the hosts would see carrier loss and move to the new
+   ID at once, as they do after a power cut here (0.0–0.5 s).
+2. **The rebooted switch rejoins later on 7.26rc1, in every variant.** From its first LACPDU
+   after the reboot to its first that advertises Collecting and Distributing took 8.2–8.6 s
+   (nine runs), against 2.3 s on 7.26beta8 (three runs). In eight of the nine, host1 advertised
+   Collecting and Distributing on its member to the primary first, 6.0–6.3 s earlier; on
+   7.26beta8 host1 followed the primary by 0.2–0.3 s. These are advertised LACP states. The
+   traffic shows the effect in the two `--no-lacp-fallback` runs whose stream crossed the
+   primary (6.2–7.2 s). Their first gap is the usual ~3 s cut-over to the secondary. Their
+   second starts within 0.3 s of host1 advertising Collecting and Distributing to the
+   returning primary (replies stop at 8.5 s and 8.7 s). It ends on that cable around when the
+   primary advertises them at 14.7 s and 15.0 s (replies return at 15.7 s and 15.0 s). In the other runs the packets don't separate it: with
+   fallback on, the hosts' members to the secondary were out until about 16 s anyway, and in
+   the run whose stream avoided the primary, the traffic stayed on the secondary. The lab was
+   whole again 3–9 s after switch1 answered REST on 7.26rc1, against 0–1 s on 7.26beta8. The
+   hosts run 7.26rc1 too, so these runs can't say whether the switch side or the host side
+   changed. No power-back step showed it (0.0–0.5 s).
+3. **`--lacp-strict` doesn't help with the reboot** (12.6–14.9 s, n=3, whichever switch the
+   stream used): the secondary changed its ID in all three runs. The earlier sweep's 7.26beta8
+   runs cost 2.5–3.1 s, all crossing. One other step differed from those runs: one-way loss,
+   switch → host1, cost 5.5–9.7 s (median 9.5) against 5.6–7.4 s (median 5.7). With three
+   runs each from different lab code, that is a lead, not a result. A returning member cost
+   0.2–0.4 s, as before.
+4. **The heartbeat fix shows in the captures.** In a 20 s hang the secondary moved to its own
+   ID 11.2–12.3 s into the step (about 10–11 s into the hang) in all six 7.26rc1 runs with
+   fallback on, and back to the shared ID at 21.1–21.9 s, after the primary resumed. On
+   7.26beta8 it kept the shared ID for the whole hang. A stream that crossed the hung primary
+   cost the same as before, 2.8–3.2 s: the hosts had already dropped their members to the hung
+   switch, and their members to the secondary stayed in sync. **A stream that avoided it lost
+   0.4–0.5 s in two of the three runs with fallback on** (47833359533, 47833278929), in gaps that
+   spanned the secondary's moves to its own ID and back. The others (one run with fallback on,
+   one with `--no-lacp-fallback`, and the 7.26beta8 control) lost nothing.
+5. **Two pairs: the hang still costs the whole hang** (20.2–21.0 s, n=3; narrowin's Finding 2).
+   A primary reboot cost 13.6–14.8 s, and the secondary's 6.5–7.1 s. The earlier 7.26beta8 runs,
+   on older lab code, cost 7.5–7.6 s and 7.3–9.7 s. With `--lacp-strict`, which held every fault
+   to about 3 s on 7.26beta8, the hang cost 2.3–2.9 s. A primary reboot cost 6.7–6.8 s
+   (2.1–2.9 s) and a secondary reboot 3.9–6.2 s (2.3–3.1 s). In one `--lacp-strict` run's
+   captures (47833326890), switch-a2 offered its own ID on the inter-pair leg 1.5 s into the
+   primary's reboot, and pair B kept that leg in the bond. In the same run both reboots also
+   left a second gap, 4.8 s and 3.9 s, when the rebooted switch's leg came back. Pair B's end of
+   it advertised Collecting and Distributing while the rebooted switch's end did not yet, as in
+   finding 2.
+6. **The other steps measured within about the same ranges as 7.26beta8**: cable,
+   silent-member, peer-link and power steps, single pair and two pairs. Clearing a one-way loss
+   switch → host1 took 19.8–19.9 s with the defaults, against 18.8–19.7 s for the same-day
+   control (18.7–20.4 s across builds in the earlier sweep). With three runs a cell, that is
+   within the spread seen before. As before, power loss changed both hosts' partner IDs in every
+   run with fallback on, and none with `--no-lacp-fallback`. All were back to the originals
+   after power back.
+
+### Tables
+
+`bun run test/lab/mlag-sweep/analyze.ts test/lab/mlag-sweep/rc1/runs single` prints every
+step; the primary's faults are below. Longest gap, s; "crossed" means the stream used the
+primary. Only the first column is a same-day control. The earlier sweep's 7.26beta8 runs
+(older lab code) cost 2.5–3.1 s for a crossing reboot with `--lacp-strict` (none not crossing),
+and 0.0 s for a reboot not crossing with `--no-lacp-fallback` (none crossing).
+
+| Fault | 7.26beta8 defaults | 7.26rc1 defaults | 7.26rc1 `--no-lacp-fallback` | 7.26rc1 `--lacp-strict` |
+| --- | --- | --- | --- | --- |
+| hung primary (20 s), crossed | 3.0 (2.7–3.2) n=2 | 3.0 (3.0–3.0) n=2 | 2.8 (2.8–2.9) n=2 | 3.2 n=1 |
+| hung primary (20 s), not crossed | 0.0 n=1 | 0.4 n=1 | 0.0 n=1 | 0.3 (0.0–0.5) n=2 |
+| reboot of the primary, crossed | 3.2 (3.1–3.2) n=2 | **13.6 (13.5–13.6) n=2** | **6.7 (6.2–7.2) n=2** | **14.2 n=1** |
+| reboot of the primary, not crossed | 0.0 n=1 | **6.6 n=1** | 0.0 n=1 | **13.8 (12.6–14.9) n=2** |
+| power loss on the primary, crossed | 0.2 (0.2–0.2) n=2 | 0.4 (0.2–0.5) n=2 | 0.2 (0.2–0.2) n=2 | 0.2 n=1 |
+| power loss on the primary, not crossed | 0.4 n=1 | 0.0 n=1 | 0.0 n=1 | 0.0 (0.0–0.0) n=2 |
+| power back on the primary, crossed | 0.0 (0.0–0.0) n=2 | 0.0 (0.0–0.0) n=2 | 0.0 (0.0–0.0) n=2 | 0.4 n=1 |
+| power back on the primary, not crossed | 0.0 n=1 | 0.5 n=1 | 0.0 n=1 | 0.2 (0.0–0.4) n=2 |
+
+Each reboot's LACP timeline, from `python3 -I test/lab/mlag-sweep/fallback-ids.py <run dir>...`
+on the CI artifacts. Times as above: capture-relative, from the step's start. "Own ID": the
+secondary's first LACPDU on host1's cable with an ID other than the shared one, and its first
+with the shared one again. "Out / in": the host's member to the secondary leaving sync, and
+advertising Collecting and Distributing again; host2's column is on host2's capture clock.
+"Rejoin": on host1's cable to the primary, the primary's first LACPDU after its silence, its
+first advertising Collecting and Distributing, and host1's first doing so after it had cleared
+them. These are the first of each, not a held state.
+
+| Run | Build | Variant | Stream | Gap | Own ID / shared again | host1 out / in | host2 out / in | Rejoin: primary back / C+D / host1 C+D |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 47833237200 | 7.26beta8 | defaults | switch1 | 3.1 | – | – | – | 6.6 / 8.9 / 9.2 |
+| 47833359533 | 7.26beta8 | defaults | switch1 | 3.2 | – | – | – | 6.8 / 9.1 / 9.4 |
+| 47833496694 | 7.26beta8 | defaults | switch2 | 0.0 | – | – | – | 7.2 / 9.5 / 9.7 |
+| 47833237200 | 7.26rc1 | defaults | switch1 | 13.6 | 1.8 / 16.6 | 1.9 / 16.8 | 1.8 / 16.6 | 6.8 / 15.4 / 9.2 |
+| 47833359533 | 7.26rc1 | defaults | switch2 | 6.6 | 1.7 / 16.8 | 1.8 / 8.1 | 1.9 / 7.8 | 8.9 / 17.1 / 17.0 |
+| 47833496694 | 7.26rc1 | defaults | switch1 | 13.5 | 2.0 / 16.9 | 2.2 / 17.0 | 1.5 / 16.3 | 6.8 / 15.4 / 9.4 |
+| 47833260933 | 7.26rc1 | `--no-lacp-fallback` | switch1 | 7.2 | – | – | – | 6.2 / 14.7 / 8.5 |
+| 47833385647 | 7.26rc1 | `--no-lacp-fallback` | switch2 | 0.0 | – | – | – | 7.6 / 16.2 / 10.1 |
+| 47833585211 | 7.26rc1 | `--no-lacp-fallback` | switch1 | 6.2 | – | – | – | 6.4 / 15.0 / 9.0 |
+| 47833278929 | 7.26rc1 | `--lacp-strict` | switch2 | 12.6 | 1.2 / 16.1 | 1.3 / 16.2 | 1.4 / 16.3 | 5.1 / 13.7 / 7.6 |
+| 47833418622 | 7.26rc1 | `--lacp-strict` | switch2 | 14.9 | 1.6 / 16.8 | 1.8 / 17.0 | 1.6 / 16.5 | 7.6 / 16.1 / 10.0 |
+| 47833611391 | 7.26rc1 | `--lacp-strict` | switch1 | 14.2 | 1.8 / 16.7 | 2.0 / 16.8 | 1.8 / 16.7 | 6.9 / 15.5 / 9.2 |
+
+In run 47833359533 (7.26rc1) host1's member to switch1 had left the bond with the aggregator,
+and it came back with the secondary's member (17.0 s).
+
+Two pairs, from `bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/rc1/runs/two-pair`
+(stream through the faulted switch in every run). The 7.26beta8 cells are from the
+[two-pair tables](#tables) above, run on older lab code (`72ae303` and `e9f0d03`).
+
+| Variant | Build | hung primary (20 s) | reboot of the primary | power loss | power back | reboot of the secondary |
+| --- | --- | --- | --- | --- | --- | --- |
+| defaults | 7.26beta8 | 20.2 (20.2–20.4) n=3 | 7.5 (7.5–7.6) n=3 | 0.0 (0.0–0.4) n=3 | 2.5 (2.5–2.6) n=3 | 8.4 (7.3–9.7) n=5 |
+| defaults | 7.26rc1 | 20.9 (20.2–21.0) n=3 | **14.8 (13.6–14.8) n=3** | 0.0 (0.0–0.2) n=3 | 2.5 (2.5–2.6) n=3 | 7.0 (6.5–7.1) n=3 |
+| `--lacp-strict` | 7.26beta8 | 3.0 (2.0–3.1) n=4 | 2.8 (2.1–2.9) n=4 | 0.4 (0.0–0.5) n=4 | 0.3 (0.2–0.4) n=4 | 2.7 (2.3–3.1) n=5 |
+| `--lacp-strict` | 7.26rc1 | 2.5 (2.3–2.9) n=3 | **6.8 (6.7–6.8) n=3** | 0.0 (0.0–0.5) n=3 | 0.3 (0.0–0.3) n=3 | **5.6 (3.9–6.2) n=3** |
+
+The far pair's leg was out of its bond 4–10 s per reboot on 7.26rc1, as on 7.26beta8 (4–9 s).
+
+### Open
+
+- **Hardware.** Whether a hardware switch that reboots drops its ports before the secondary
+  acts on the notice. If it does, the hosts move to the secondary's own ID at once, as after a
+  power cut here.
+- **Which side holds the rejoin.** The hosts and switches run the same build. A lab with
+  7.26beta8 hosts and 7.26rc1 switches would show whether the switch or the host side changed.
+  `examples/mlag` takes one `--version` for all machines.
+- **Hosts other than RouterOS.** A Linux bond with `ad_select=stable` would probably also stay
+  with the aggregator it has. That is not tested here.
+- **The `--lacp-strict` and `--no-lacp-fallback` baselines.** Only the defaults had a same-day
+  7.26beta8 control; the others compare with the earlier sweep's runs on older lab code.
 
 ## The lab changes the sweep needed
 

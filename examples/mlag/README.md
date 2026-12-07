@@ -2,8 +2,8 @@
 
 **Status:** ⚠ Lab · four CHRs, six with `--two-pair` · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
-**Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7 and 7.26beta8, x86 CHR under KVM
-([version sweep](../../test/lab/mlag-approaches/REPORT.md)); 7.25.2 in CI on
+**Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7, 7.26beta8 and 7.26rc1, x86 CHR under KVM
+([version sweep](../../test/lab/mlag-approaches/REPORT.md), [7.26rc1](../../test/lab/mlag-sweep/REPORT.md#726rc1-431)); 7.25.2 in CI on
 linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
 another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
 
@@ -260,6 +260,24 @@ bun run mlag.ts --two-pair --flood --capture ./caps --json run.json
 About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each CHR gets 256 MiB (1.5 GiB in all).
 
 ## Results
+
+**7.26rc1 (#431)**: 18 CI runs on 7 December 2026, three per cell. Only the single pair with
+defaults had a same-day 7.26beta8 control; the two-pair 7.26beta8 numbers are from the earlier
+runs, on older lab code. A primary reboot costs more on 7.26rc1:
+
+| Reboot of the primary | 7.26beta8 defaults | 7.26rc1 defaults | 7.26rc1 `--no-lacp-fallback` | 7.26rc1 `--lacp-strict` |
+|---|---|---|---|---|
+| single pair, stream crossed it | 3.1–3.2 s | 13.5–13.6 s | 6.2–7.2 s | 14.2 s |
+| single pair, stream did not | 0.0 s | 6.6 s | 0.0 s | 12.6–14.9 s |
+| two pairs | 7.5–7.6 s | 13.6–14.8 s | not run | 6.7–6.8 s (2.1–2.9 s on 7.26beta8) |
+
+With the default `mlag-lacp-fallback=yes`, the captures show the secondary offering the hosts
+its own LACP ID within about a second of the reboot request, while the rebooting CHR keeps
+carrier. In every variant, the rebooted switch took 8.2–8.6 s from its first LACPDU to
+advertising Collecting and Distributing, against 2.3 s on 7.26beta8. A hung primary cost
+about the same as before; the heartbeat fix shows in the captures. The other steps measured
+within the ranges seen before. The details, the per-run LACP timeline and the caveats are in
+[`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#726rc1-431).
 
 **Two pairs (`--two-pair`, #345)**: 26 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
 3 December 2026. The full tables and the capture analysis are in
