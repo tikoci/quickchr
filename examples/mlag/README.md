@@ -270,8 +270,8 @@ same-day control. A primary reboot costs more on 7.26rc1 with every option tried
 | single pair, stream did not | 0.0 s | 6.6 s | 0.0 s | 12.6–14.9 s |
 | two pairs | 7.5–7.6 s | 13.6–14.8 s | not run | 6.7–6.8 s (2.1–2.9 s on 7.26beta8) |
 
-The captures show the secondary offering the hosts its own LACP ID about 1–2 s into the reboot,
-while the rebooting CHR keeps carrier. They also show the rebooted switch holding its members
+The captures show the secondary offering the hosts its own LACP ID within about a second of the
+reboot request, while the rebooting CHR keeps carrier. They also show the rebooted switch holding its members
 out of collecting 5–8 s longer than on 7.26beta8. Every other step matched 7.26beta8, including
 the hung primary. The details and the per-run LACP timeline are in
 [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#726rc1-431).

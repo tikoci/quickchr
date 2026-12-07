@@ -99,9 +99,9 @@ records are in [`runs/`](runs/). Written for the forum threads
     6.6 s when it did not (3.1–3.2 s and 0.0 s on 7.26beta8, the same day). With
     `--no-lacp-fallback` it cost 6.2–7.2 s and 0.0 s; with `--lacp-strict`, 12.6–14.9 s. With
     two pairs: 13.6–14.8 s (7.5–7.6 s on 7.26beta8), and 6.7–6.8 s with `--lacp-strict`
-    (2.1–2.9 s). Two changes show in the captures. The secondary moves to its own LACP ID about
-    1–2 s into the reboot, and the hosts drop their member to it until it moves back about 16 s
-    in. The rebooted switch also comes back with its members held out of collecting 5–8 s
+    (2.1–2.9 s). Two changes show in the captures. The secondary moves to its own LACP ID within
+    about a second of the reboot request, and the hosts drop their member to it until it moves
+    back about 15 s later. The rebooted switch also comes back with its members held out of collecting 5–8 s
     longer than on 7.26beta8, while the far end already sends on them. A hung primary costs
     the same as before: rc1's heartbeat fix shows in the captures but changes no gap.
     [7.26rc1](#726rc1-431).
