@@ -12,10 +12,16 @@ name: Main metrics → ci-data
 # `always()`), and tested-versions.json must not read a superseded push as a
 # failure. ci-freshness.ts skips cancelled runs for the same reason.
 #
+# Only main.yml runs on main in this repository (push or dispatch) are folded,
+# and only the attempt that completed: when a rerun has already started, the
+# rerun's own completion folds it.
+#
 # Manual backfill (e.g. a run whose fold failed):
 #   gh workflow run main-metrics.yml -f run-id=<main.yml run id>
-# Re-folding a run is idempotent: runs/*.ndjson is per leg, tested-versions.json
-# and attempted-legs.json are keyed by version/platform and run id.
+# Re-folding a run never duplicates it: runs/*.ndjson is per leg, and
+# tested-versions.json and attempted-legs.json are keyed by version/platform and
+# run id. It does rewrite that run's ledger entry (a new `ts`), so it can make a
+# new ci-data commit.
 
 on:
   workflow_run:
@@ -55,33 +61,55 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+          # Set only for workflow_run: the attempt that completed and how. A
+          # dispatch (backfill) takes the run's current attempt instead.
+          EVENT_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -eu
           case "$RUN_ID" in
             ''|*[!0-9]*) echo "::error::run-id must be a numeric run id, got '$RUN_ID'"; exit 1 ;;
           esac
           run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
-          path=$(printf '%s' "$run" | jq -r .path)
-          case "$path" in
-            .github/workflows/main.yml*) ;;
-            *) echo "::error::run $RUN_ID is $path, not main.yml"; exit 1 ;;
+          field() { printf '%s' "$run" | jq -r "$1"; }
+          path=$(field '.path'); path=${path%%@*}
+          branch=$(field '.head_branch // ""')
+          head_repo=$(field '.head_repository.full_name // ""')
+          event=$(field '.event')
+          status=$(field '.status')
+          api_attempt=$(field '.run_attempt')
+
+          # This job writes the shared ci-data branch with a write token, so it
+          # folds only what main.yml on main in this repository produced. A
+          # main.yml dispatch on a feature branch records nothing here.
+          skip() { echo "fold=false" >> "$GITHUB_OUTPUT"; echo "::notice title=ci-data::run $RUN_ID: $1 — nothing folded"; exit 0; }
+          [ "$path" = ".github/workflows/main.yml" ] || { echo "::error::run $RUN_ID is $path, not main.yml"; exit 1; }
+          [ "$head_repo" = "$GH_REPO" ] || skip "head repository is '$head_repo'"
+          [ "$branch" = "main" ] || skip "ran on '$branch', not main"
+          case "$event" in push|workflow_dispatch) ;; *) skip "event '$event'" ;; esac
+
+          if [ -n "$EVENT_ATTEMPT" ]; then
+            # A rerun that started after this attempt completed owns the run's
+            # artifacts now, and its own completion triggers its own fold.
+            [ "$api_attempt" = "$EVENT_ATTEMPT" ] || skip "attempt $EVENT_ATTEMPT was superseded by attempt $api_attempt"
+            attempt=$EVENT_ATTEMPT
+            conclusion=$EVENT_CONCLUSION
+          else
+            [ "$status" = "completed" ] || skip "has not completed (status '$status')"
+            attempt=$api_attempt
+            conclusion=$(field '.conclusion // ""')
+          fi
+          case "$conclusion" in
+            cancelled|skipped|"") skip "attempt $attempt concluded '${conclusion:-none}' — a superseded run records nothing" ;;
           esac
-          conclusion=$(printf '%s' "$run" | jq -r '.conclusion // ""')
           {
             echo "run-id=$RUN_ID"
-            echo "run-attempt=$(printf '%s' "$run" | jq -r .run_attempt)"
-            echo "sha=$(printf '%s' "$run" | jq -r .head_sha)"
-            echo "event=$(printf '%s' "$run" | jq -r .event)"
-            case "$conclusion" in
-              cancelled|skipped|"") echo "fold=false" ;;
-              *) echo "fold=true" ;;
-            esac
+            echo "run-attempt=$attempt"
+            echo "sha=$(field '.head_sha')"
+            echo "event=$event"
+            echo "fold=true"
           } >> "$GITHUB_OUTPUT"
-          echo "main.yml run $RUN_ID concluded '${conclusion:-in progress}'"
-          case "$conclusion" in
-            cancelled|skipped) echo "::notice title=ci-data::run $RUN_ID was $conclusion — a superseded run records nothing" ;;
-            "") echo "::warning title=ci-data::run $RUN_ID has not completed — nothing to fold yet" ;;
-          esac
+          echo "folding main.yml run $RUN_ID attempt $attempt ($conclusion)"
 
   aggregate:
     needs: source

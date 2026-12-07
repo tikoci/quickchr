@@ -87,6 +87,31 @@ async function gh(path: string): Promise<unknown> {
 	}
 }
 
+/** Pages fetched at most per workflow. Superseded pushes cancel on main, so a
+ *  busy day can bury the last real verdict under cancelled runs; reading one
+ *  short page would then report a false "bootstrap" and block every PR. */
+const MAX_PAGES = 5;
+const PER_PAGE = 50;
+
+export function isSignal(r: WorkflowRun): boolean {
+	return r.conclusion !== "cancelled" && r.conclusion !== "skipped" && r.event !== "pull_request";
+}
+
+/** Latest-first completed runs on the branch, paging until one carries a
+ *  verdict (or the runs or the page budget run out). */
+async function recentRuns(file: string): Promise<WorkflowRun[]> {
+	const runs: WorkflowRun[] = [];
+	for (let page = 1; page <= MAX_PAGES; page++) {
+		const resp = (await gh(
+			`/repos/${REPO}/actions/workflows/${file}/runs?branch=${BRANCH}&status=completed&per_page=${PER_PAGE}&page=${page}`,
+		)) as { workflow_runs: WorkflowRun[] } | null;
+		const batch = resp?.workflow_runs ?? [];
+		runs.push(...batch);
+		if (batch.some(isSignal) || batch.length < PER_PAGE) break;
+	}
+	return runs;
+}
+
 export interface Verdict {
 	ok: boolean;
 	message: string;
@@ -99,9 +124,7 @@ export function evaluateFreshness(
 	tipSha: string,
 	workflow: WatchedWorkflow = { file: MAIN_WORKFLOW, label: "integration" },
 ): Verdict {
-	const signal = runs.filter(
-		(r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped" && r.event !== "pull_request",
-	);
+	const signal = runs.filter(isSignal);
 	const latest = signal[0];
 	const what = `${BRANCH} ${workflow.label} (${workflow.file})`;
 	if (!latest) {
@@ -151,10 +174,7 @@ async function main(): Promise<void> {
 
 	const verdicts: Verdict[] = [];
 	for (const workflow of WATCHED) {
-		const runsResp = (await gh(
-			`/repos/${REPO}/actions/workflows/${workflow.file}/runs?branch=${BRANCH}&status=completed&per_page=10`,
-		)) as { workflow_runs: WorkflowRun[] } | null;
-		verdicts.push(evaluateFreshness(runsResp?.workflow_runs ?? [], tipSha, workflow));
+		verdicts.push(evaluateFreshness(await recentRuns(workflow.file), tipSha, workflow));
 	}
 	const ok = combineVerdicts(verdicts);
 

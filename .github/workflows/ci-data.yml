@@ -43,6 +43,10 @@ on:
         type: string
         description: "That run's head sha (ledger: leg checkpoint check runs). Empty = this run's."
         default: ""
+      plan-matrix:
+        type: string
+        description: "The plan job's matrix JSON, when the caller has it (in-run). Used only when the <prefix>-plan artifact is missing."
+        default: ""
       source-event:
         type: string
         description: "That run's triggering event (commit message, ledger). Empty = this run's."
@@ -146,12 +150,16 @@ jobs:
         if: ${{ steps.fold.outputs.failed != 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PLAN_MATRIX: ${{ inputs.plan-matrix }}
         run: |
-          if [ ! -s plan/plan-matrix.json ]; then
-            echo "::warning title=ci-data::no plan-matrix artifact for run $SOURCE_RUN_ID — planned-vs-completed is unrecorded for this run"
+          if [ -s plan/plan-matrix.json ]; then
+            cp plan/plan-matrix.json plan-matrix.json
+          elif [ -n "$PLAN_MATRIX" ]; then
+            printf '%s' "$PLAN_MATRIX" > plan-matrix.json
+          else
+            echo "::warning title=ci-data::no plan matrix for run $SOURCE_RUN_ID — planned-vs-completed is unrecorded for this run"
             exit 0
           fi
-          cp plan/plan-matrix.json plan-matrix.json
           bun scripts/ci-leg-ledger.ts build --data ci-data --matrix plan-matrix.json || \
             echo "::warning title=ci-data::leg ledger failed — planned-vs-completed is unrecorded for this run (see job log)"
 

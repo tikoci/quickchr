@@ -510,7 +510,10 @@ jobs:
 
       # The ci-data ledger reads the plan from here, not from this job's output,
       # so a run other than this one can build it (main-metrics.yml, #279).
+      # Best-effort: an artifact-service hiccup must not skip the test legs.
+      # The in-run aggregate also gets the matrix as an input (below).
       - name: Upload the plan matrix
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact-prefix || 'integration' }}-plan
@@ -1263,6 +1266,7 @@ jobs:
       actions: read
     with:
       artifact-prefix: ${{ inputs.artifact-prefix || 'integration' }}
+      plan-matrix: ${{ needs.plan.outputs.matrix }}
 
   # ── examples smoke (platform matrix) ─────────────────────────────────────────
   # Runs the runnable examples end-to-end (one representative per language for the

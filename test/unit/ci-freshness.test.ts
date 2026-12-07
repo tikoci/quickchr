@@ -131,7 +131,7 @@ describe("GitHub API 5xx is retried, a bounded few times (#151)", () => {
 	/** Runs the gate against a local stand-in for the API whose main.yml runs
 	 *  endpoint answers with `statuses` in order (then keeps repeating the last
 	 *  one). ci.yml's latest run concludes `ciConclusion`. */
-	async function gate(statuses: number[], ciConclusion = "success") {
+	async function gate(statuses: number[], ciConclusion = "success", buried = false) {
 		let calls = 0;
 		const server = Bun.serve({
 			port: 0,
@@ -143,6 +143,15 @@ describe("GitHub API 5xx is retried, a bounded few times (#151)", () => {
 				}
 				const status = statuses[Math.min(calls++, statuses.length - 1)] ?? 200;
 				if (status !== 200) return new Response("bad gateway", { status });
+				if (buried) {
+					// A full first page of cancelled runs; the last real verdict is on page 2.
+					const page = Number(url.searchParams.get("page") ?? "1");
+					const perPage = Number(url.searchParams.get("per_page") ?? "30");
+					if (page === 1) {
+						return Response.json({ workflow_runs: Array.from({ length: perPage }, (_, i) => run({ id: 100 + i, conclusion: "cancelled" })) });
+					}
+					return Response.json({ workflow_runs: [run({ id: 7, head_sha: SHA, html_url: "https://example.test/run/7" })] });
+				}
 				return Response.json({ workflow_runs: [run({ head_sha: SHA })] });
 			},
 		});
@@ -180,6 +189,13 @@ describe("GitHub API 5xx is retried, a bounded few times (#151)", () => {
 		expect(result.stdout).toContain("Integration freshness: PASS — main integration (main.yml) is green");
 		expect(result.stdout).toContain("Integration freshness: FAIL — main fast CI (lint/unit) (ci.yml) is RED");
 		expect(result.stdout).toContain("https://example.test/ci/1");
+	});
+
+	test("a page full of cancelled runs does not hide the verdict behind it", async () => {
+		const result = await gate([200], "success", true);
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout).toContain("https://example.test/run/7");
+		expect(result.calls).toBe(2);
 	});
 
 	test("a 4xx is not retried", async () => {

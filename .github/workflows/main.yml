@@ -49,8 +49,13 @@ jobs:
     # checks: write + actions: read carry the leg checkpoint (B5 of #110) — a leg
     # cannot leave a marker the runner does not own without them, and
     # reusable-workflow permissions are capped by the calling job.
+    # contents: write is NOT used by this run (collect-metrics is off, so the
+    # aggregate job is skipped), but GitHub validates every nested job's
+    # requested permissions against this grant before the run starts, and
+    # integration.yml's aggregate → ci-data.yml asks for contents: write.
+    # Dropping it makes GitHub reject the whole workflow.
     permissions:
-      contents: read
+      contents: write
       checks: write
       actions: read
     with:

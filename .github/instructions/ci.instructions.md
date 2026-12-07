@@ -157,7 +157,15 @@ Verdict logic lives in `scripts/ci-freshness.ts` (unit-tested in
 `test/unit/ci-freshness.test.ts`). **Override path** when the gate blocks you: fix `main`
 first (usual case), or — if your PR *is* the fix — validate it (its own `ci.yml` run for a
 fast-gate fix; an `integration.yml` dispatch on your branch for an integration fix), then
-merge with an admin override; the next `main` push turns the gate green again. Never "fix" the gate by weakening the verdict logic.
+merge with an admin override; the next `main` push turns the gate green again.
+
+**The check is a snapshot.** It reads `main` when the PR's `ci.yml` job runs, and branch
+protection does not require PRs to be up to date (`strict: false`), so nothing re-runs it when
+`main` changes. A PR checked while `main` was green stays green after `main` goes red, and a PR
+checked while `main` was red stays red after `main` recovers. Once `main` is green again,
+re-run the PR's `Integration freshness` job (`gh run rerun <run-id> --failed`, or push) before
+merging. It scans up to 250 recent completed runs per workflow for one that isn't cancelled
+or skipped, so a busy day of superseded pushes can't hide the last real verdict. Never "fix" the gate by weakening the verdict logic.
 
 ### Weekly Sweep (sweep.yml)
 
@@ -579,11 +587,20 @@ never a second run, never affecting pass/fail:
    capped by the calling job). The fold and push live in the reusable **`ci-data.yml`**:
    `integration.yml`'s `aggregate` job calls it in-run, and **`main-metrics.yml`** calls it
    for `main.yml`, which passes `collect-metrics: false` because it cancels superseded pushes
-   and a data push must not be cancellable (#279). The follower downloads the source run's
-   `<prefix>-logs-*` artifacts and its `<prefix>-plan` artifact (the plan job's matrix), and
-   `ci-leg-ledger.ts` reads the source run from `SOURCE_RUN_ID`/`SOURCE_RUN_ATTEMPT`/
-   `SOURCE_SHA`/`SOURCE_EVENT`. Backfill a run whose fold failed with
-   `gh workflow run main-metrics.yml -f run-id=<main.yml run id>`; re-folding is idempotent.
+   and a data push must not be cancellable (#279). (`main.yml` still grants `contents: write`:
+   GitHub checks a nested job's requested permissions against the caller's grant even when
+   that job will be skipped, and rejects the whole run otherwise.) The follower downloads the
+   source run's `<prefix>-logs-*` artifacts and its `<prefix>-plan` artifact (the plan job's
+   matrix; the in-run call also receives the matrix as an input, so a failed best-effort plan
+   upload costs nothing there), and `ci-leg-ledger.ts` reads the source run from
+   `SOURCE_RUN_ID`/`SOURCE_RUN_ATTEMPT`/`SOURCE_SHA`/`SOURCE_EVENT`. The follower holds a
+   write token, so it folds only `main.yml` runs on `main` in this repository (push or
+   dispatch), only the attempt that completed (a rerun that already started folds on its own
+   completion), and `ci-metrics.ts` refuses a record whose `run_id` isn't the folded run or
+   whose `run_id`/`platform` couldn't be a filename (`metricsFileName`). Backfill a run whose
+   fold failed with `gh workflow run main-metrics.yml -f run-id=<main.yml run id>`. Re-folding
+   never duplicates a record (everything is keyed by leg, version/platform or run id), but it
+   rewrites that run's ledger entry with a new `ts`, so it can make a new commit.
    **The aggregate job is best-effort by contract**: a
    fold/push failure emits a `::warning::` and the job stays green — the one deliberate
    exception to "red is red", because a metrics hiccup redding main.yml would make the

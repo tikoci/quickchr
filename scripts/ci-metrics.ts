@@ -283,6 +283,36 @@ export function sortKeysDeep<T>(value: T): T {
 	return value;
 }
 
+/**
+ * The `runs/` filename for one leg's metrics, or why the file is refused.
+ *
+ * The fields come from an artifact, and the fold runs with a token that can
+ * write `ci-data` — main.yml's fold runs in a separate follower run
+ * (main-metrics.yml, #279). So the run id must be the run being folded, and
+ * nothing that becomes part of a path may carry a separator.
+ */
+export function metricsFileName(
+	records: ReadonlyArray<Record<string, unknown>>,
+	expectedRunId?: string | undefined,
+): { ok: true; file: string } | { ok: false; reason: string } {
+	const first = records[0];
+	if (!first) return { ok: false, reason: "no records" };
+	const runId = String(first.run_id ?? "");
+	const platform = String(first.platform ?? "");
+	if (!/^(\d+|local)$/.test(runId)) return { ok: false, reason: `run_id '${runId}' is not a run id` };
+	if (expectedRunId !== undefined && runId !== expectedRunId) {
+		return { ok: false, reason: `run_id ${runId} is not the folded run ${expectedRunId}` };
+	}
+	if (!/^[A-Za-z0-9._-]+$/.test(platform) || platform.startsWith(".")) {
+		return { ok: false, reason: `platform '${platform}' is not a platform id` };
+	}
+	// One run may cover the same platform under several RouterOS targets —
+	// the target is part of the per-run filename so legs never collide.
+	const suite = records.find((r) => r.kind === "suite") as { target?: string } | undefined;
+	const target = (suite?.target ?? "unknown").replace(/[^A-Za-z0-9.-]/g, "-");
+	return { ok: true, file: `${runId}-${platform}-${target}.ndjson` };
+}
+
 function aggregate(): void {
 	const dataDir = arg("--data");
 	const artifactsDir = arg("--artifacts");
@@ -297,20 +327,22 @@ function aggregate(): void {
 		: {};
 
 	const files = existsSync(artifactsDir) ? findMetricsFiles(artifactsDir) : [];
+	const expectedRunId = process.env.SOURCE_RUN_ID || undefined;
+	let folded = 0;
 	for (const file of files) {
 		const ndjson = readFileSync(file, "utf-8");
 		const records = ndjson.split("\n").filter(Boolean).map((l) => JSON.parse(l));
-		const first = records[0] as { run_id: string; platform: string } | undefined;
-		if (!first) continue;
-		// One run may cover the same platform under several RouterOS targets —
-		// the target is part of the per-run filename so legs never collide.
-		const suite = records.find((r) => r.kind === "suite") as { target?: string } | undefined;
-		const target = (suite?.target ?? "unknown").replace(/[^A-Za-z0-9.-]/g, "-");
-		writeFileSync(join(dataDir, "runs", `${first.run_id}-${first.platform}-${target}.ndjson`), ndjson);
+		const name = metricsFileName(records, expectedRunId);
+		if (!name.ok) {
+			console.log(`::warning title=ci-data::skipped ${file}: ${name.reason}`);
+			continue;
+		}
+		writeFileSync(join(dataDir, "runs", name.file), ndjson);
 		tested = foldTestedVersions(tested, ndjson);
+		folded += 1;
 	}
 	writeFileSync(testedPath, `${JSON.stringify(sortKeysDeep(tested), null, "\t")}\n`);
-	console.log(`ci-metrics: aggregated ${files.length} metrics file(s) into ${dataDir}`);
+	console.log(`ci-metrics: aggregated ${folded} of ${files.length} metrics file(s) into ${dataDir}`);
 }
 
 /** Rebuild tested-versions.json from scratch out of every runs/*.ndjson on a
