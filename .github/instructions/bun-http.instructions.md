@@ -94,13 +94,15 @@ This is the pattern used in `rest.ts`. Do not implement it inline — use `rest.
 
 ### Bug 3 — Bun.secrets.get() Keychain Dialog
 
-`Bun.secrets.get(key)` triggers the macOS Keychain authorization dialog. In non-interactive
-contexts (CI, background processes, some test configurations), this blocks indefinitely.
+`Bun.secrets.get(key)` can trigger the macOS Keychain authorization dialog (or a Linux
+keyring unlock prompt). In non-interactive contexts (CI, background processes, agents),
+this blocks indefinitely, and nothing can bound or cancel the native wait.
 
-**Fix**: Guard with a check for interactive TTY before calling, or use environment variables
-in CI. Integration tests that need credentials should use `MIKROTIK_WEB_USER` /
-`MIKROTIK_WEB_PASS` environment variables with `Bun.secrets` as a fallback only in
-interactive terminals.
+**Resolution (#410)**: quickchr does not use `Bun.secrets` at all. Credentials come from
+flags, `MIKROTIK_WEB_ACCOUNT` / `MIKROTIK_WEB_PASSWORD` (or `_FILE` forms), and 0600 config
+files under `~/.config/quickchr/`. Do not reintroduce it:
+`test/unit/license-no-keychain.test.ts` fails on any reference under `src/`. See DESIGN.md
+"MikroTik.com credentials: no OS keychain".
 
 ## Unit Test Mocking
 

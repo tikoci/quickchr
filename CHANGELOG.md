@@ -13,6 +13,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Breaking
 
+- **MikroTik.com license credentials no longer use the OS keychain.** quickchr no
+  longer calls Bun's `secrets` API (macOS Keychain, libsecret, Windows Credential
+  Manager), so a license lookup can't hang an agent, CI job or library caller on an
+  authorization or unlock dialog. Resolution is now explicit flags / `LicenseOptions`,
+  then both `MIKROTIK_WEB_ACCOUNT` + `MIKROTIK_WEB_PASSWORD` (or `_FILE` forms), then
+  `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0600). The wizard and
+  `set --license` save to that file. **Credentials saved in the keychain by an earlier
+  version are not read or migrated:** run `quickchr set <name> --license` once on a
+  terminal to save them again. MANUAL.md ("Moving off the OS keychain") shows how to
+  delete the old entry. `credentialStorageLabel()` now names the file. (#410, #283)
 - **New machines no longer start at port 9100.** On an empty host the first machine
   gets 8810 (REST on 8810, SSH on 8812, and so on). Blocks come from an ordered list
   of IANA-unregistered ranges (8810–8872, 8504–8553, 8616–8664, 9451–9499, 9763–9799,

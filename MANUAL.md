@@ -247,9 +247,9 @@ directory, downloads the RouterOS image (cached), and writes
 | `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. The only way to get the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. Without it, or when combined with `--add-user`, no key is created. First boot only; an already-booted machine cannot add the key later, so pass it at `add`/`start` (#253) |
 | `--no-identity` | — | Leave `/system/identity` as it is. By default, when quickchr provisions (any option above or below marked Provisioning), it also sets the identity to the machine name (#265). `--identity <x>` is refused: the identity is the machine name |
 | `--license-level <l>` | — | `p1`, `p10`, `p-unlimited` (`unlimited` is accepted as `p-unlimited`), ≥ 7.20.8. On `add` only the level is recorded; credentials are resolved at the first `start` |
-| `--license-account <a>` | — | `start` only. MikroTik.com email. Without it: env `MIKROTIK_WEB_ACCOUNT`, then the secret store |
+| `--license-account <a>` | — | `start` only. MikroTik.com email. Without it: env `MIKROTIK_WEB_ACCOUNT`, then the saved credential file |
 | `--license-account-file <path>` / `--license-password-file <path>` | — | `start` only. File forms of the corresponding credential flags |
-| `--license-password <p>` | — | `start` only. Pairs with `--license-account`; if you give one of the two, the other comes from its env var (never from the secret store). Without either, `start` refuses before booting when no credential is found |
+| `--license-password <p>` | — | `start` only. Pairs with `--license-account`; if you give one of the two, the other comes from its env var (never from the saved credential file). Without either, `start` refuses before booting when no credential is found |
 | `--device-mode <m>` | — | `rose`, `advanced`, `basic`, `home`, `auto`, `skip`, ≥ 7.20.8 |
 | `--device-mode-enable <f,...>` | — | Repeatable, comma-separated |
 | `--device-mode-disable <f,...>` | — | Repeatable, comma-separated |
@@ -533,7 +533,7 @@ This older-version workaround has separate request and wait budgets;
 #### `remove [name | --all]` (alias `rm`)
 
 Stops if running, deletes the machine directory, and clears per-instance
-credentials from the secret store.
+credentials from the credential store.
 
 #### `clean <name>`
 
@@ -622,7 +622,7 @@ shell-ready `KEY=value` lines; with `--json` it emits just the env map as
 JSON. This is CLI parity with `ChrInstance.subprocessEnv()`.
 
 The env map includes credentials (`QUICKCHR_AUTH`, `BASICAUTH`) so subprocesses
-can connect without reading quickchr's secret store. Treat `quickchr env` and
+can connect without reading quickchr's credential store. Treat `quickchr env` and
 `quickchr inspect` output like password material: avoid commits, public issue
 comments, and unredacted CI logs.
 
@@ -743,7 +743,7 @@ macOS HVF and any TCG fallback don't initialize the virtio channel
 
 Apply or renew a CHR trial license on a running instance. Resolves
 MikroTik.com credentials from `--account`/`--password` (or `--account-file`/`--password-file`),
-the env vars, or the secret store. The `start` forms have the `--license-` prefix. Requires RouterOS ≥ 7.20.8.
+the env vars, or the saved credential file (§Credentials). The `start` forms have the `--license-` prefix. Requires RouterOS ≥ 7.20.8.
 `--level` takes RouterOS's spelling — `p1`, `p10`, `p-unlimited` — and
 `unlimited` is accepted as `p-unlimited`; RouterOS itself rejects `unlimited` (#261).
 
@@ -1285,7 +1285,7 @@ redact before logging or attaching to bug reports.
 | `disableAdmin` | boolean | `false` | Provisioning |
 | `secureLogin` | boolean | `false` | **`true` is the explicit trigger** for managed-account creation, including the batch-verified SSH key that `descriptor()` advertises (first boot only, #253) |
 | `identity` | boolean | default on | When provisioning runs, set `/system/identity` to the machine name. **Only `false` has an effect** (skip it); it never triggers provisioning by itself. Recorded as intent, and an explicit `true` overrides a recorded `false` (#265) |
-| `license` | `LicenseInput` | — | `"p1"` / `"p10"` / `"p-unlimited"` (`"unlimited"` is normalized to `"p-unlimited"`) or `LicenseOptions`. Only the level is recorded in `machine.json` (`license`); credentials are resolved from env vars / the secret store, and `start()` refuses before booting when none are found |
+| `license` | `LicenseInput` | — | `"p1"` / `"p10"` / `"p-unlimited"` (`"unlimited"` is normalized to `"p-unlimited"`) or `LicenseOptions`. Only the level is recorded in `machine.json` (`license`); credentials are resolved from env vars / the saved credential file (never the OS keychain), and `start()` refuses before booting when none are found |
 | `deviceMode` | `DeviceModeOptions` | — | `{mode?, enable?[], disable?[]}` |
 | `installDeps` | boolean | — | **Deprecated, ignored.** Never installed anything; run `quickchr doctor` for install hints |
 | `dryRun` | boolean | `false` | Print QEMU command and exit |
@@ -2166,31 +2166,54 @@ is unset.
 ### Credentials (separate from data dir)
 
 - **Per-instance CHR credentials**: file in the user config dir
-  (`~/.config/quickchr/com.quickchr.instance.json`; not the OS keychain — a
-  Keychain dialog hangs in non-TTY contexts like tests and CI).
+  (`~/.config/quickchr/com.quickchr.instance.json`, 0600).
   Entries are keyed by the absolute data directory and machine name, so the same name
   in two data trees has independent credentials. Legacy name-only entries remain readable
   for booted guests in the default tree. Re-supply any legacy pending user with
   `start --add-user`; for a booted guest under `QUICKCHR_DATA_DIR`, use
   `saveInstanceCredentials()` with its existing login. Pending provisioning and custom
   data trees never borrow a legacy entry of unknown origin.
-- **MikroTik.com web account** (for license operations): explicit flags /
-  `LicenseOptions` first, then both `MIKROTIK_WEB_ACCOUNT` and
-  `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms), then `Bun.secrets` (OS keychain) whenever the runtime
-  provides it — interactive or not — and the config-file store
-  (`~/.config/quickchr/com.quickchr.mikrotik-web.json`) only when `Bun.secrets` is
-  absent or throws.
+- **MikroTik.com web account** (for license operations), highest priority first:
+  1. explicit flags (`--license-account`/`--license-password` on `start`,
+     `--account`/`--password` on `set --license`, or their `-file` forms) or
+     `LicenseOptions` `account`/`password`;
+  2. both `MIKROTIK_WEB_ACCOUNT` and `MIKROTIK_WEB_PASSWORD` (or their `_FILE` forms);
+  3. the saved credential file `~/.config/quickchr/com.quickchr.mikrotik-web.json`
+     (0600). The interactive `set --license` prompt and the wizard write it when you
+     choose to save. The file holds the password in plain text, protected only by its
+     permissions, as the per-instance file does.
+
+  quickchr never reads the OS keychain (macOS Keychain, libsecret, Windows Credential
+  Manager). Before this release it stored the MikroTik.com pair there whenever Bun
+  provided a keychain. See [Moving off the OS keychain](#moving-off-the-os-keychain).
 
 Both honor explicit CLI flags / env vars first.
 
-**Unattended use (agents, CI): supply MikroTik.com credentials explicitly.** A keychain
-read can raise an authorization or unlock dialog and block. quickchr reads the keychain
-only for a license request that has neither explicit credentials nor *both* env vars.
-That covers `start --license-level` with no credential flags, a first `start` of a
-machine `add`ed with `--license-level`, and `set --license`. `add` never reads it. Set
-both `MIKROTIK_WEB_*` env vars, or pass `--license-account`/`--license-password`, and
-the keychain is never consulted. One of the two env vars alone is not enough. A `start`
-that does fall back reads the keychain once, before the boot.
+**Unattended use (agents, CI).** No credential lookup can wait on a dialog: every
+source is a flag, an env var or a file. Set both `MIKROTIK_WEB_*` env vars (or their
+`_FILE` forms), or pass `--license-account`/`--license-password`, so a run doesn't
+depend on what is saved in the home directory. One of the two env vars alone is not a
+pair: the saved file is used as a whole instead. `add` never resolves credentials. A
+`start` with a license level resolves them once, before the boot, and refuses before
+booting when none are found.
+
+#### Moving off the OS keychain
+
+Credentials an earlier quickchr saved to the OS keychain are no longer read, and are not
+migrated. Run `quickchr set <name> --license` once on a terminal, type the account and
+password, and accept the offer to save them. After that, delete the old keychain entry
+(service `com.quickchr.mikrotik-web`, names `account` and `password`) if you want it
+gone; quickchr neither reads nor removes it:
+
+```sh
+# macOS
+security delete-generic-password -s com.quickchr.mikrotik-web -a account
+security delete-generic-password -s com.quickchr.mikrotik-web -a password
+# Linux (libsecret)
+secret-tool clear service com.quickchr.mikrotik-web
+# Windows: open Credential Manager → Windows Credentials and remove the
+# entries that name com.quickchr.mikrotik-web (cmdkey /list shows them).
+```
 
 ### Credential files
 
@@ -2234,7 +2257,8 @@ quickchr set lab --license --account-file /run/secrets/mikrotik-account --passwo
 `MIKROTIK_WEB_ACCOUNT_FILE` is also supported. `start` accepts
 `--license-account-file`/`--license-password-file`; `set --license` and the deprecated
 `license` command accept `--account-file`/`--password-file`. License files are read per
-operation, bypass the keychain when the pair is complete, and are not implicitly saved.
+operation, take precedence over the saved credential file when the pair is complete, and
+are not implicitly saved.
 `add --license-level` still records only the level and resolves credentials at first start.
 
 An explicit flag overrides its corresponding env source. A partially supplied explicit
@@ -2391,7 +2415,7 @@ Priority order, used by `chr.rest()`, `chr.exec()`, and
 `subprocessEnv()`:
 
 1. Explicit `--user` / `--password` (or `opts.user` / `opts.password`).
-2. `state.user.name` from `machine.json` + password from secret store.
+2. `state.user.name` from `machine.json` + password from the per-instance credential file.
 3. CHR default `admin` with empty password.
 
 `disableAdmin: true` does NOT block REST API access — the `expired`
@@ -2400,16 +2424,17 @@ with Ctrl-C). Don't add workarounds for the "expired admin" myth.
 
 ### Secret stores
 
-- **Per-instance CHR creds**: config-file only (~/.config/quickchr/`).
-  Bun.secrets triggers a Keychain dialog in headless contexts that
-  never resolves.
-- **MikroTik.com creds**: Bun.secrets when TTY is available; same
-  config file otherwise.
+- **Per-instance CHR creds**: `~/.config/quickchr/com.quickchr.instance.json` (0600).
+- **MikroTik.com creds**: `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0600),
+  after explicit flags and the `MIKROTIK_WEB_*` env vars.
+
+Neither uses the OS keychain: a keychain read can wait without bound on an
+authorization or unlock dialog (§Credentials).
 
 ### Settings file (`quickchr.env`)
 
 `~/.config/quickchr/quickchr.env` — user-scoped global preferences, separate
-from the secret stores above. Dotenv-style (`QUICKCHR_KEY=value` lines),
+from the credential files above. Dotenv-style (`QUICKCHR_KEY=value` lines),
 managed via `quickchr settings get|set|print|reset` (§3, Meta). Atomic writes
 (temp file + `fsync` + rename); `set`/`reset` touch only the matching line and
 preserve every other line (comments, blank lines, foreign vars) byte-for-byte.

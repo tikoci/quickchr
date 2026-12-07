@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
@@ -155,25 +155,18 @@ describe("start() with a license request", () => {
 		MIKROTIK_WEB_ACCOUNT: process.env.MIKROTIK_WEB_ACCOUNT,
 		MIKROTIK_WEB_PASSWORD: process.env.MIKROTIK_WEB_PASSWORD,
 	};
-	let secretsSpy: ReturnType<typeof spyOn> | null = null;
 
 	beforeEach(() => {
 		rmSync(TEST_DIR, { recursive: true, force: true });
 		mkdirSync(TEST_DIR, { recursive: true });
 		process.env.QUICKCHR_DATA_DIR = TEST_DIR;
-		// The config-file fallback of the secret store lives under HOME.
+		// The saved credential file lives under HOME.
 		process.env.HOME = join(TEST_DIR, "home");
 		delete process.env.MIKROTIK_WEB_ACCOUNT;
 		delete process.env.MIKROTIK_WEB_PASSWORD;
-		// Never consult the developer's real keychain.
-		if (typeof Bun !== "undefined" && Bun.secrets) {
-			secretsSpy = spyOn(Bun.secrets, "get").mockResolvedValue(null);
-		}
 	});
 
 	afterEach(() => {
-		secretsSpy?.mockRestore();
-		secretsSpy = null;
 		rmSync(TEST_DIR, { recursive: true, force: true });
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) delete process.env[key];

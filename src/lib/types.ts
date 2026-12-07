@@ -1549,7 +1549,8 @@ export type LicenseLevelInput = LicenseLevel | "unlimited";
 
 /** Options passed to /system/license/renew.
  *  `account` and `password` are optional: when omitted, quickchr resolves them
- *  from env vars (MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD) or the secret store.
+ *  from env vars (MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD) or the saved credential
+ *  file (~/.config/quickchr/com.quickchr.mikrotik-web.json). Never from the OS keychain.
  */
 export interface LicenseOptions {
 	account?: string | undefined;
@@ -1559,7 +1560,7 @@ export interface LicenseOptions {
 
 /** License shorthand accepted by StartOptions.license.
  *  A string value (e.g. "p1") auto-resolves MikroTik credentials from env vars
- *  or the secret store.  An object lets the caller supply credentials explicitly.
+ *  or the saved credential file.  An object lets the caller supply credentials explicitly.
  */
 export type LicenseInput = LicenseLevelInput | LicenseOptions;
 

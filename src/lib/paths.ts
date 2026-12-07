@@ -55,7 +55,7 @@ export function userHomeDir(): string {
 	);
 }
 
-/** ~/.config/quickchr — used by secrets.ts (credential fallback files) and
+/** ~/.config/quickchr — used by secrets.ts (credential store files) and
  *  settings.ts (quickchr.env). Single source of truth so those modules never
  *  drift on the home-directory rule. */
 export function quickchrConfigDir(): string {

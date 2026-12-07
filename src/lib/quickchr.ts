@@ -793,11 +793,12 @@ function unregisterSocketMembers(state: MachineState, links: readonly string[] =
 const MISSING_LICENSE_CREDENTIALS =
 	"License requested but no MikroTik.com credentials were found. Pass them " +
 	"(--license-account/--license-password, or LicenseOptions account/password), set " +
-	"MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD, or save them to the secret store " +
-	"(the interactive 'quickchr set <name> --license' prompt offers to).";
+	"MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD, or save them to quickchr's credential " +
+	"file (the interactive 'quickchr set <name> --license' prompt offers to). The OS " +
+	"keychain is not read: credentials an earlier quickchr saved there must be saved again.";
 
 /** Resolve a LicenseInput to a full LicenseOptions, filling in credentials from
- *  env vars / secret store when not provided by the caller. Returns null when
+ *  env vars / the saved credential file when not provided by the caller. Returns null when
  *  credentials cannot be found. */
 async function resolveLicenseInput(input: LicenseInput): Promise<LicenseOptions | null> {
 	const opts: LicenseOptions = typeof input === "string" ? { level: input } : { ...input };
@@ -814,26 +815,23 @@ async function resolveLicenseInput(input: LicenseInput): Promise<LicenseOptions 
 /** `add()` records only the license level. Say so when the caller passed credentials
  *  that will not be kept.
  *
- *  Deliberately no credential lookup here: the secret store is the OS keychain, and on
- *  macOS a read can raise an authorization dialog that blocks a non-interactive or
- *  library `add`. `add` boots nothing, so it has nothing to protect; the first `start`
- *  resolves credentials and refuses before booting if there are none. */
+ *  No credential lookup here: `add` boots nothing, so it has nothing to protect; the
+ *  first `start` resolves credentials and refuses before booting if there are none. */
 function warnLicenseIntent(license: LicenseInput, logger: ProgressLogger): void {
 	if (typeof license !== "string" && (license.account || license.password)) {
-		logger.warn("License credentials are not stored with the machine — only the level is. The first start resolves them from MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD or the secret store.");
+		logger.warn("License credentials are not stored with the machine — only the level is. The first start resolves them from MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD or the saved credential file.");
 	}
 }
 
 /** Resolve a license step's credentials *before* the boot it would otherwise fail at
  *  the end of, and hand the result to provisioning.
  *
- *  Resolved once, on purpose. The fallback after explicit options and the env-var pair
- *  is the OS keychain (`Bun.secrets`), which can raise an authorization or unlock
- *  dialog — a hang for an agent or CI caller. Looking it up here *and* again at the
- *  license step doubled that exposure, so the caller swaps the request for this
- *  explicit pair; the step then never reaches the store. The pair lives only in memory:
- *  state records `licenseLevelOf()` of it, never the credentials. Explicit credentials
- *  or both MIKROTIK_WEB_* env vars never reach the keychain at all. */
+ *  Resolved once, on purpose: the caller swaps the request for this explicit pair, so
+ *  the license step applies exactly what was checked before the boot (a credential file
+ *  edited or removed during the boot cannot change or fail it). The pair lives only in
+ *  memory: state records `licenseLevelOf()` of it, never the credentials. The fallback
+ *  after explicit options and the env-var pair is quickchr's credential file, never the
+ *  OS keychain (#410). */
 async function resolveLicenseForBoot(license: LicenseInput | undefined): Promise<LicenseOptions | undefined> {
 	if (license === undefined) return undefined;
 	const resolved = await resolveLicenseInput(license);

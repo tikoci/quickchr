@@ -11,10 +11,11 @@
  *    Stored per data directory and machine name.  Created automatically during provisioning (the
  *    `quickchr` managed account) or explicitly via --user/--password.
  *
- * Both scopes use the secrets.ts wrapper (Bun.secrets → config file fallback).
+ * Both scopes live in secrets.ts's config-file store (`~/.config/quickchr/*.json`, 0600).
+ * Neither touches the OS keychain (#410).
  */
 
-import { secretGet, secretSet, secretDelete, secretStorageLabel, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
+import { secretStorePath, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
@@ -53,16 +54,18 @@ const INSTANCE_SERVICE = "com.quickchr.instance";
 
 // --- MikroTik Web Account (licensing) ---
 
-/** Read MikroTik web account credentials from env vars or secret store.
- *  Returns null when no credentials are found anywhere. */
+/** Read MikroTik web account credentials: both MIKROTIK_WEB_* env vars (or their _FILE
+ *  forms), else the saved pair in the config-file store. Returns null when there is no
+ *  complete pair in either. Never reads the OS keychain, so it never waits on a dialog.
+ *  Async only for API compatibility: nothing here awaits. */
 export async function getStoredCredentials(): Promise<MikrotikCredentials | null> {
 	const { account: envAccount, password: envPassword } = licenseCredentialInputs();
 	if (envAccount && envPassword) {
 		return { account: envAccount, password: envPassword };
 	}
 
-	const account = await secretGet(WEB_SERVICE, "account");
-	const password = await secretGet(WEB_SERVICE, "password");
+	const account = secretGetSync(WEB_SERVICE, "account");
+	const password = secretGetSync(WEB_SERVICE, "password");
 	if (account && password) {
 		return { account, password };
 	}
@@ -101,21 +104,23 @@ export function licenseCredentialInputs(input: {
 	return resolved;
 }
 
-/** Save MikroTik web account credentials to the secret store. */
+const isWebEntry = (name: string) => name === "account" || name === "password";
+
+/** Save MikroTik web account credentials to the config-file store, both in one update. */
 export async function saveCredentials(account: string, password: string): Promise<void> {
-	await secretSet(WEB_SERVICE, "account", account);
-	await secretSet(WEB_SERVICE, "password", password);
+	secretReplaceMatchingSync(WEB_SERVICE, isWebEntry, { account, password });
 }
 
-/** Delete stored MikroTik web account credentials. */
+/** Delete stored MikroTik web account credentials from the config-file store. A pair
+ *  an earlier quickchr saved in the OS keychain is not touched: MANUAL.md says how to
+ *  remove it. */
 export async function deleteCredentials(): Promise<void> {
-	await secretDelete(WEB_SERVICE, "account");
-	await secretDelete(WEB_SERVICE, "password");
+	secretDeleteMatchingSync(WEB_SERVICE, isWebEntry);
 }
 
-/** Describe where credentials are stored (for user-facing output). */
+/** Describe where MikroTik.com credentials are stored (for user-facing output). */
 export function credentialStorageLabel(): string {
-	return secretStorageLabel();
+	return `config file (${secretStorePath(WEB_SERVICE)})`;
 }
 
 // --- Per-Instance Credentials (CHR login) ---
@@ -153,10 +158,7 @@ function scopedInstance(key: string): [string, string] | null {
 	return null;
 }
 
-/** Read stored credentials for a CHR instance.  Returns null if none saved.
- *  Uses config file storage (not OS keychain) — instance credentials are ephemeral
- *  and don't require keychain-level security.  Avoids blocking macOS auth dialogs
- *  in non-interactive contexts (tests, background processes). */
+/** Read stored credentials for a CHR instance.  Returns null if none saved. */
 export function getInstanceCredentials(machineName: string): InstanceCredentials | null {
 	// Keyed by the saved spelling: machine names are case-insensitive (#417).
 	const saved = resolveMachineName(machineName);
@@ -218,7 +220,7 @@ function parseInstanceCredentials(raw: string | null): InstanceCredentials | nul
 	return null;
 }
 
-/** Save credentials for a CHR instance (config file, not keychain). */
+/** Save credentials for a CHR instance. */
 export function saveInstanceCredentials(
 	machineName: string,
 	user: string,
@@ -227,7 +229,7 @@ export function saveInstanceCredentials(
 	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
 }
 
-/** Delete stored credentials for a CHR instance (config file, not keychain): the saved
+/** Delete stored credentials for a CHR instance: the saved
  *  spelling's entry and any saved under another spelling before #417, so no older login
  *  answers afterwards. */
 export function deleteInstanceCredentials(machineName: string): void {

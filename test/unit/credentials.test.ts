@@ -1,26 +1,16 @@
 import { getDataDir } from "../../src/lib/state.ts";
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { deleteInstanceCredentials, getInstanceCredentials, resolveUserIntent, STORED_IN_SECRETS_PASSWORD, getStoredCredentials, saveCredentials, saveInstanceCredentials, credentialStorageLabel, deleteCredentials } from "../../src/lib/credentials.ts";
 
 const TMP = join(import.meta.dir, ".tmp-credentials");
 const HOME = join(TMP, "home");
-const originalBunSecrets = Bun.secrets;
 const originalEnv = {
 	account: process.env.MIKROTIK_WEB_ACCOUNT,
 	password: process.env.MIKROTIK_WEB_PASSWORD,
 	home: process.env.HOME,
 };
-
-function setBunSecrets(value: typeof Bun.secrets | undefined): void {
-	Object.defineProperty(Bun, "secrets", {
-		value,
-		writable: true,
-		enumerable: true,
-		configurable: false,
-	});
-}
 
 function configPath(service: string): string {
 	const safeName = service.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -29,11 +19,11 @@ function configPath(service: string): string {
 
 beforeEach(() => {
 	process.env.HOME = HOME;
+	delete process.env.MIKROTIK_WEB_ACCOUNT;
+	delete process.env.MIKROTIK_WEB_PASSWORD;
 });
 
 afterEach(() => {
-	setBunSecrets(originalBunSecrets);
-
 	if (originalEnv.account === undefined) {
 		delete process.env.MIKROTIK_WEB_ACCOUNT;
 	} else {
@@ -56,17 +46,8 @@ afterEach(() => {
 });
 
 describe("credentials helpers", () => {
-	test("getStoredCredentials prefers environment variables over the secret store", async () => {
-		let getCalls = 0;
-		setBunSecrets({
-			get: async () => {
-				getCalls += 1;
-				return "should-not-be-used";
-			},
-			set: async () => {},
-			delete: async () => false,
-		});
-
+	test("getStoredCredentials prefers environment variables over the saved file", async () => {
+		await saveCredentials("stored-account", "stored-password");
 		process.env.MIKROTIK_WEB_ACCOUNT = "env-account";
 		process.env.MIKROTIK_WEB_PASSWORD = "env-password";
 
@@ -74,69 +55,50 @@ describe("credentials helpers", () => {
 			account: "env-account",
 			password: "env-password",
 		});
-		expect(getCalls).toBe(0);
 	});
 
-	test("getStoredCredentials falls back to the secret store and requires both values", async () => {
-		setBunSecrets({
-			get: async ({ name }: { service: string; name: string }) =>
-				name === "account" ? "stored-account" : "stored-password",
-			set: async () => {},
-			delete: async () => false,
-		});
-
+	test("getStoredCredentials falls back to the saved file and requires both values", async () => {
 		delete process.env.MIKROTIK_WEB_ACCOUNT;
 		delete process.env.MIKROTIK_WEB_PASSWORD;
+		await expect(getStoredCredentials()).resolves.toBeNull();
 
+		await saveCredentials("stored-account", "stored-password");
 		await expect(getStoredCredentials()).resolves.toEqual({
 			account: "stored-account",
 			password: "stored-password",
 		});
 
-		setBunSecrets({
-			get: async ({ name }: { service: string; name: string }) =>
-				name === "account" ? "stored-account" : null,
-			set: async () => {},
-			delete: async () => false,
+		// Half an env pair is not a pair: the saved pair answers as a whole.
+		process.env.MIKROTIK_WEB_ACCOUNT = "env-account";
+		await expect(getStoredCredentials()).resolves.toEqual({
+			account: "stored-account",
+			password: "stored-password",
 		});
+		delete process.env.MIKROTIK_WEB_ACCOUNT;
 
+		writeFileSync(configPath("com.quickchr.mikrotik-web"), JSON.stringify({ account: "stored-account" }), "utf8");
 		await expect(getStoredCredentials()).resolves.toBeNull();
 	});
 
-	test("saveCredentials and deleteCredentials delegate to the secret store", async () => {
-		const calls: string[] = [];
-		setBunSecrets({
-			get: async () => null,
-			set: async ({ service, name, value }: { service: string; name: string; value: string }) => {
-				calls.push(`set:${service}:${name}:${value}`);
-			},
-			delete: async ({ service, name }: { service: string; name: string }) => {
-				calls.push(`delete:${service}:${name}`);
-				return true;
-			},
-		});
+	test("saveCredentials and deleteCredentials write the 0600 config file and keep other entries", async () => {
+		const path = configPath("com.quickchr.mikrotik-web");
+		mkdirSync(join(HOME, ".config", "quickchr"), { recursive: true });
+		writeFileSync(path, JSON.stringify({ other: "kept" }), "utf8");
 
 		await saveCredentials("alice", "pw");
-		await deleteCredentials();
+		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ other: "kept", account: "alice", password: "pw" });
+		if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
 
-		expect(calls).toEqual([
-			"set:com.quickchr.mikrotik-web:account:alice",
-			"set:com.quickchr.mikrotik-web:password:pw",
-			"delete:com.quickchr.mikrotik-web:account",
-			"delete:com.quickchr.mikrotik-web:password",
-		]);
+		await saveCredentials("bob", "pw2");
+		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ other: "kept", account: "bob", password: "pw2" });
+
+		await deleteCredentials();
+		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ other: "kept" });
+		await expect(getStoredCredentials()).resolves.toBeNull();
 	});
 
-	test("credentialStorageLabel reflects live storage mode", () => {
-		setBunSecrets(undefined);
-		expect(credentialStorageLabel()).toBe(`config file (${join(HOME, ".config", "quickchr")})`);
-
-		setBunSecrets({
-			get: async () => null,
-			set: async () => {},
-			delete: async () => false,
-		});
-		expect(credentialStorageLabel()).toBe("OS credential store (via Bun.secrets)");
+	test("credentialStorageLabel names the MikroTik.com credential file", () => {
+		expect(credentialStorageLabel()).toBe(`config file (${configPath("com.quickchr.mikrotik-web")})`);
 	});
 
 	test("getInstanceCredentials returns parsed credentials and rejects corrupt entries", () => {

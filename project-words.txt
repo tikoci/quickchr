@@ -92,6 +92,7 @@ cifs
 cleanuser
 cli
 cloudbase
+cmdkey
 cmdline
 cmr
 cmrpkgs

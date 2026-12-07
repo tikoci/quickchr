@@ -352,7 +352,7 @@ See `.github/instructions/ci.instructions.md` for the full artifact map and fail
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
 | Passes alone, fails in suite | Stale CHR machine on same port (beforeAll cleanup incomplete) | Add machine name to `beforeAll` cleanup list |
-| Hangs forever | Promise never resolves — missing timeout or Bun.secrets Keychain dialog | Check timeout patterns, check `MIKROTIK_WEB_*` env vars |
+| Hangs forever | Promise never resolves — missing timeout | Check timeout patterns |
 | Wrong/stale response data | Post-boot REST race (field not yet populated) | Add field-presence polling loop with deadline |
 | Times out at full timeout | CHR not booting (QEMU issue, firmware issue) | Check `qemu.log` and `machine.json` in machine dir |
 | HTTP 401 on unit test | Unit test mocks `globalThis.fetch` but code uses `rest.ts` (node:http) | Use `createServer` mock pattern (see `license.test.ts`) |

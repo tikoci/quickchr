@@ -1,13 +1,12 @@
 /**
- * Cross-platform secret storage wrapper.
+ * quickchr's credential store: one JSON file per service in the user config directory
+ * (`~/.config/quickchr/<service>.json`), mode 0600, updated under a lock by atomic
+ * replacement.
  *
- * Uses Bun.secrets when available (macOS Keychain, Linux libsecret, Windows
- * Credential Manager).  Falls back to a config file with 0o600 permissions
- * when Bun.secrets is unavailable (Node.js, older Bun, headless Linux without
- * a secret-service daemon).
- *
- * Callers should never touch Bun.secrets directly — this module handles the
- * runtime detection and fallback.
+ * There is deliberately no OS keychain (Bun's `secrets` API) here (#410, #283): a keychain
+ * read can wait without bound on an authorization or unlock dialog, which hangs an agent,
+ * CI job or library caller, and its behavior can't be tested per platform. DESIGN.md
+ * ("MikroTik.com credentials: no OS keychain") has the reasoning.
  */
 
 import { closeSync, existsSync, fchmodSync, fchownSync, lchownSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -18,25 +17,17 @@ import { renameWithRetry } from "./rename.ts";
 import { QuickCHRError } from "./types.ts";
 import { quickchrConfigDir } from "./paths.ts";
 
-/** True when the Bun.secrets API is available at runtime. */
-function hasBunSecrets(): boolean {
-	try {
-		return typeof Bun !== "undefined" && Bun.secrets != null;
-	} catch {
-		return false;
-	}
-}
+// --- Config-file helpers ---
 
-// --- Config-file fallback helpers ---
-
-function configPath(service: string): string {
+/** The file that holds `service`'s entries. */
+export function secretStorePath(service: string): string {
 	// One JSON file per service, keyed by name
 	const safeName = service.replace(/[^a-zA-Z0-9._-]/g, "_");
 	return join(quickchrConfigDir(), `${safeName}.json`);
 }
 
 function readConfigStore(service: string, strict = false): Record<string, string> {
-	const path = configPath(service);
+	const path = secretStorePath(service);
 	try {
 		const store: unknown = JSON.parse(readFileSync(path, "utf8"));
 		if (!store || typeof store !== "object" || Array.isArray(store) || !Object.values(store).every((v) => typeof v === "string")) {
@@ -51,7 +42,7 @@ function readConfigStore(service: string, strict = false): Record<string, string
 
 /** All writers of one config-tier store share this lock, across data directories. */
 export function secretStoreLockPath(service: string): string {
-	return `${configPath(service)}.lock`;
+	return `${secretStorePath(service)}.lock`;
 }
 
 const pendingReleases = new Map<string, HeldLock>();
@@ -62,7 +53,7 @@ function releaseConfigLock(path: string, lock: HeldLock): void {
 }
 
 function mutateConfigStore<T>(service: string, mutate: (store: Record<string, string>) => { changed: boolean; result: T }): T {
-	const path = configPath(service);
+	const path = secretStorePath(service);
 	// A failed release still owns its record. Retry that handle before acquiring again.
 	const pending = pendingReleases.get(path);
 	if (pending) {
@@ -127,18 +118,17 @@ function mutateConfigStore<T>(service: string, mutate: (store: Record<string, st
 
 // --- Public API ---
 
-/** Retrieve a secret from the config file only (no OS keychain).
- *  Use for credentials that don't need OS-level security (e.g., per-instance CHR passwords). */
+/** Retrieve a secret. Returns null when not found, or when the store is unreadable. */
 export function secretGetSync(service: string, name: string): string | null {
 	return readConfigStore(service)[name] ?? null;
 }
 
-/** The names of every secret in the config file (no OS keychain). */
+/** The names of every secret in the store. */
 export function secretNamesSync(service: string): string[] {
 	return Object.keys(readConfigStore(service));
 }
 
-/** Store a secret in the config file only (no OS keychain). */
+/** Store or update a secret. */
 export function secretSetSync(service: string, name: string, value: string): void {
 	mutateConfigStore(service, (store) => {
 		Object.defineProperty(store, name, { value, writable: true, enumerable: true, configurable: true });
@@ -148,7 +138,7 @@ export function secretSetSync(service: string, name: string, value: string): voi
 
 /** Delete matching entries in one serialized update. */
 export function secretDeleteMatchingSync(service: string, matches: (name: string) => boolean): number {
-	if (!existsSync(configPath(service))) return 0;
+	if (!existsSync(secretStorePath(service))) return 0;
 	return mutateConfigStore(service, (store) => {
 		let count = 0;
 		for (const name of Object.keys(store)) {
@@ -158,8 +148,8 @@ export function secretDeleteMatchingSync(service: string, matches: (name: string
 	});
 }
 
-/** Replace every entry `matches` accepts with `entries`, in one serialized update (config
- *  file only, no OS keychain). For putting a set of entries back exactly as they were. */
+/** Replace every entry `matches` accepts with `entries`, in one serialized update. For
+ *  putting a set of entries back exactly as they were, or writing several at once. */
 export function secretReplaceMatchingSync(service: string, matches: (name: string) => boolean, entries: Record<string, string>): void {
 	mutateConfigStore(service, (store) => {
 		for (const name of Object.keys(store)) if (matches(name)) delete store[name];
@@ -170,53 +160,7 @@ export function secretReplaceMatchingSync(service: string, matches: (name: strin
 	});
 }
 
-/** Delete a secret from the config file only (no OS keychain). */
+/** Delete a secret. Returns true if something was deleted. */
 export function secretDeleteSync(service: string, name: string): boolean {
 	return secretDeleteMatchingSync(service, (key) => key === name) > 0;
-}
-
-/** Retrieve a secret.  Returns null when not found. */
-export async function secretGet(service: string, name: string): Promise<string | null> {
-	if (hasBunSecrets()) {
-		try {
-			return await Bun.secrets.get({ service, name });
-		} catch {
-			// Bun.secrets threw (e.g. no keyring daemon on Linux) — fall through
-		}
-	}
-	return readConfigStore(service)[name] ?? null;
-}
-
-/** Store or update a secret. */
-export async function secretSet(service: string, name: string, value: string): Promise<void> {
-	if (hasBunSecrets()) {
-		try {
-			await Bun.secrets.set({ service, name, value });
-			return;
-		} catch {
-			// fall through to config file
-		}
-	}
-	secretSetSync(service, name, value);
-}
-
-/** Delete a secret.  Returns true if something was deleted. */
-export async function secretDelete(service: string, name: string): Promise<boolean> {
-	let deleted = false;
-	if (hasBunSecrets()) {
-		try {
-			deleted = await Bun.secrets.delete({ service, name });
-		} catch {
-			// ignore
-		}
-	}
-	// Always clean up config file entry too
-	if (secretDeleteSync(service, name)) deleted = true;
-	return deleted;
-}
-
-/** Human-readable label for where secrets are stored. */
-export function secretStorageLabel(): string {
-	if (hasBunSecrets()) return "OS credential store (via Bun.secrets)";
-	return `config file (${quickchrConfigDir()})`;
 }
