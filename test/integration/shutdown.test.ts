@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { parseNetworkSpecifier } from "../../src/lib/network.ts";
+import { pidLiveness } from "../../src/lib/pid.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { getInstanceCredentials } from "../../src/lib/credentials.ts";
 import { isMachineRunning, loadMachine, saveMachine } from "../../src/lib/state.ts";
@@ -10,8 +11,11 @@ import { basicAuth, chrGet } from "./chr-rest.ts";
 import { imageTarget } from "./image-target.ts";
 import { bootTestTimeout, TEST_ACCEL } from "./timeouts.ts";
 
+/** Same rule as the library: a Linux zombie counts as dead. QEMU's parent here is
+ *  this test's own Bun process, so right after shutdown it can be a zombie that Bun
+ *  has not reaped yet — signal 0 still succeeds on it, which made a raw probe race. */
 function alive(pid: number): boolean {
-	try { process.kill(pid, 0); return true; } catch { return false; }
+	return pidLiveness(pid) !== "dead";
 }
 
 describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("guest shutdown (#143)", () => {
