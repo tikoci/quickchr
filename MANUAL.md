@@ -2722,7 +2722,7 @@ present, then exits `1`.
 | `PERMISSION_DENIED` | `stop`/`shutdown`/`remove`/`clean`/`set --device-mode` (library: also `destroy()`) on a machine whose QEMU another user owns (e.g. started with `sudo quickchr start`); `list` shows it as `(other user)` | run the command as that user, pinned to the same data dir (`sudo` may reset `HOME`): `sudo env QUICKCHR_DATA_DIR=<data dir> quickchr stop <name>`. The error's hint prints that command for the refused operation; if your original command asked for more (say `set --device-mode … --package …`), rerun all of it that way |
 | `MACHINE_LOCKED` | another operation holds the machine (the message names it, its pid and age) | wait for it; a `foreground` holder must be quit from its console |
 | `EXEC_FAILED` | RouterOS rejected the command (auth, syntax) | check creds, command syntax |
-| `PROCESS_FAILED` | QEMU spawn / reboot / verify failed | check `qemu.log`, host resources |
+| `PROCESS_FAILED` | QEMU spawn / reboot / verify failed; or `stop`/`shutdown`/`remove`/`clean` could not terminate QEMU (still running 5 s after SIGKILL, or the signal was refused) | check `qemu.log`, host resources; for a QEMU that will not die, look for a stuck process (`ps -o stat= -p <pid>` showing `D`) and retry the stop |
 | `SPAWN_FAILED` | exec/spawn of host binary failed | check binary exists + executable |
 | `QGA_UNSUPPORTED` | QGA on ARM64 | use `--via=rest` or `--via=console` |
 | `QGA_TIMEOUT` | QGA daemon unreachable | KVM-only; not on macOS HVF or TCG |

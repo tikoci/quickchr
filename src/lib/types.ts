@@ -1044,7 +1044,9 @@ export interface ChrInstance {
 	 * Pending guest configuration may be lost. Use shutdown() to request guest shutdown. */
 	stop(): Promise<void>;
 	/** Request /system/shutdown once over REST, wait for QEMU exit, then hard-stop
-	 * if needed. Reports forced fallback explicitly; preserves disks and credentials. */
+	 * if needed. Reports forced fallback explicitly; preserves disks and credentials.
+	 * When the hard stop fails it throws what `stop()` throws (`PROCESS_FAILED`,
+	 * `PERMISSION_DENIED`), or `STATE_ERROR` when QEMU's exit cannot be confirmed. */
 	shutdown(options?: ShutdownOptions): Promise<ShutdownResult>;
 	/** Resume a machine started with `frozen: true` (`start --frozen`): one monitor
 	 *  `cont`, then REST-ready by default. Idempotent — when the guest is already

@@ -533,6 +533,7 @@ async function spawnCheckedQemu(
 	networks: NetworkConfig[],
 	qemuArgs: string[],
 	background: boolean,
+	accel?: string,
 ): Promise<{ pid: number }> {
 	assertStreamListenPortsFree(networks);
 	const logPath = join(state.machineDir, "qemu.log");
@@ -565,6 +566,10 @@ async function spawnCheckedQemu(
 	// without their stopped-state or rollback paths.
 	state.pid = spawned.pid;
 	state.status = "running";
+	// Its own launch, not the previous QEMU's: a TCG replacement must not keep a KVM
+	// `lastAccel` (and so a KVM device-mode window) or an earlier boot's time.
+	state.lastStartedAt = new Date().toISOString();
+	if (accel) recordLaunchAccel(state, accel);
 	try { saveMachine(state); } catch { /* the error below still names the pid */ }
 	throw new SpawnedQemuStillRunning(spawned.pid, failure, state.name);
 }
@@ -591,7 +596,7 @@ export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchC
 	if (!config.background) publishCaptureFiles(state);
 	try {
 		const qemuArgs = await buildQemuArgs(config);
-		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background);
+		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background, config.accel);
 		return { pid, qemuArgs };
 	} catch (e) {
 		// A QEMU that won't exit may still be writing; leave its files alone.
@@ -2715,8 +2720,11 @@ async function hardRebootMachine(
 		await stopQemu(state.pid);
 	}
 
+	// The accelerator the caller resolved, timed and records: left unset, argument
+	// generation would detect it again and could pick another (#425 review).
 	const restartConfig: QemuLaunchConfig = {
 		...launchConfig,
+		accel,
 		background: true,
 	};
 	let pid: number;
@@ -2827,6 +2835,22 @@ export function refreshMachineState(state: MachineState): void {
 function recordLaunchAccel(state: MachineState, accel: string): void {
 	state.lastBootMs = undefined;
 	state.lastAccel = accel;
+}
+
+/** The device-mode power cycle's boot time, once REST answers: `hardRebootMachine()`
+ *  stamped `lastStartedAt` at the spawn and dropped the old `lastBootMs`, so without this
+ *  failure captures lose `sinceReadyMs` for the rest of the run. Only the field is
+ *  written, and only while the record still names this QEMU. Side-band: never fails. */
+function recordPowerCycleBootMs(state: MachineState): void {
+	if (!state.lastStartedAt) return;
+	state.lastBootMs = Date.now() - Date.parse(state.lastStartedAt);
+	try {
+		const current = loadMachine(state.name);
+		if (current && current.pid === state.pid) {
+			current.lastBootMs = state.lastBootMs;
+			saveMachine(current);
+		}
+	} catch { /* a metric must not fail a device-mode change that worked */ }
 }
 
 /** The first save after a spawn. If it fails — `saveMachine()` refuses with
@@ -3189,6 +3213,7 @@ async function applyDeviceMode(
 				`Device-mode activation reboot did not come back within ${bootTimeout / 1000}s`,
 			);
 		}
+		recordPowerCycleBootMs(machineState);
 		await waitForDeviceModeApi(httpPort, bootTimeout, authHeader);
 	}
 
