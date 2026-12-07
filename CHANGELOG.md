@@ -21,10 +21,11 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0600). The wizard and
   `set --license` save to that file. **Credentials saved in the keychain by an earlier
   version are not read or migrated:** save them again once with
-  `quickchr set <name> --license --level <current level>` on a terminal, against a running
+  `quickchr set <name> --license --level <level>` on a terminal, against a running
   machine, with the `MIKROTIK_WEB_*` inputs unset and any stale
   `com.quickchr.mikrotik-web.json` moved aside. Otherwise the command uses those
-  silently and never prompts. MANUAL.md ("Moving off the OS keychain") has the full
+  silently and never prompts. It also renews the license at `<level>`, so a machine at
+  the free level gets that trial. MANUAL.md ("Moving off the OS keychain") has the full
   steps and how to delete the old entry. `credentialStorageLabel()` now names the file. (#410, #283)
 - **New machines no longer start at port 9100.** On an empty host the first machine
   gets 8810 (REST on 8810, SSH on 8812, and so on). Blocks come from an ordered list

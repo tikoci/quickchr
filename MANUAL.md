@@ -2218,8 +2218,10 @@ The `quickchr` wizard's license step also offers to save, when it creates a mach
    prompting.
 3. Run `quickchr set <name> --license --level <level>`, type the account and password,
    and accept the offer to save them. The command also renews the license at `<level>`,
-   so use the level the machine has now: `p1`, `p10` or `p-unlimited`. Without
-   `--level`, it requests `p1`.
+   so on a licensed machine use the level it has now: `p1`, `p10` or `p-unlimited`.
+   Without `--level`, it requests `p1`. There is no `--level free`: a machine at the
+   free level gets the trial level you name (for example `p1`). That changes its
+   license, so use a disposable or already-licensed machine if that matters.
 
 After that, delete the old keychain entry
 (service `com.quickchr.mikrotik-web`, names `account` and `password`) if you want it
