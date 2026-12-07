@@ -11,7 +11,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
-### Breaking
+## [0.9.0] — 2026-12-07
+
+### Breaking (0.9.0)
+
+0.9.0 goes to npm `next` first. Each item below is the full entry; this list is what to
+check when upgrading from 0.8.x.
 
 - **MikroTik.com license credentials no longer use the OS keychain.** quickchr no
   longer calls Bun's `secrets` API (macOS Keychain, libsecret, Windows Credential
@@ -163,6 +168,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   wait needs (without it they fail with `INVALID_NETWORK`), the `qga` example notes it
   is x86-under-KVM only, `--mem` notes its 1024 MiB cross-arch default, and the agent
   skill is now named `routeros-tikoci-quickchr` (also in MANUAL.md).
+- `examples/mlag` lists 7.26rc1 under "Validated against", with a results summary: a
+  reboot of the primary costs more on 7.26rc1 (13.5–13.6 s with the defaults when the
+  stream crossed it, against 3.1–3.2 s on 7.26beta8), and the heartbeat fix shows in the
+  captures. The full numbers are in `test/lab/mlag-sweep/REPORT.md`. (#431)
+- MANUAL.md no longer states Bun's HTTP connection-pool stale-response bug as fact: a
+  re-test on Bun 1.3.11–1.4.5 never reproduced it. (#402)
 
 ## [0.8.0] — 2026-12-04
 
