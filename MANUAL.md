@@ -2192,15 +2192,21 @@ Both honor explicit CLI flags / env vars first.
 **Unattended use (agents, CI).** No credential lookup can wait on a dialog: every
 source is a flag, an env var or a file. Set both `MIKROTIK_WEB_*` env vars (or their
 `_FILE` forms), or pass `--license-account`/`--license-password`, so a run doesn't
-depend on what is saved in the home directory. One of the two env vars alone is not a
-pair: the saved file is used as a whole instead. `add` never resolves credentials. A
+depend on what is saved in the home directory. One of the two plain env vars alone is
+not a pair: the saved file is used as a whole instead. One `_FILE` variable without the
+other value is refused (`INVALID_ARGUMENT`) before the saved file is read: a selected
+file must be part of a complete pair. `add` never resolves credentials. A
 `start` with a license level resolves them once, before the boot, and refuses before
 booting when none are found.
 
 #### Moving off the OS keychain
 
 Credentials an earlier quickchr saved to the OS keychain are no longer read, and are not
-migrated. Save them again once, on a terminal:
+migrated. Save them again once, on a terminal. Saving happens at the credential prompt
+of `set --license`, which renews a license on a **running** machine. A machine that is
+stopped and was added with `--license-level` needs credentials to start: start it with
+`--license-account`/`--license-password` (not saved), or use any other running machine.
+The `quickchr` wizard's license step also offers to save, when it creates a machine.
 
 1. In that shell, unset `MIKROTIK_WEB_ACCOUNT`, `MIKROTIK_WEB_PASSWORD`,
    `MIKROTIK_WEB_ACCOUNT_FILE` and `MIKROTIK_WEB_PASSWORD_FILE`. A complete env pair is
@@ -2210,8 +2216,10 @@ migrated. Save them again once, on a terminal:
    the keychain. If you aren't sure it is current, move it aside. Otherwise
    `set --license` prints `Using stored credentials (config file …)` and uses it without
    prompting.
-3. Run `quickchr set <name> --license`, type the account and password, and accept the
-   offer to save them.
+3. Run `quickchr set <name> --license --level <level>`, type the account and password,
+   and accept the offer to save them. The command also renews the license at `<level>`,
+   so use the level the machine has now: `p1`, `p10` or `p-unlimited`. Without
+   `--level`, it requests `p1`.
 
 After that, delete the old keychain entry
 (service `com.quickchr.mikrotik-web`, names `account` and `password`) if you want it

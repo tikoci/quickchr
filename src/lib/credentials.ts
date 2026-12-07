@@ -100,7 +100,7 @@ export function licenseCredentialInputs(input: {
 	const fileSelected = process.env.MIKROTIK_WEB_ACCOUNT_FILE !== undefined || process.env.MIKROTIK_WEB_PASSWORD_FILE !== undefined;
 	if ((explicit || fileSelected) && (!resolved.account || !resolved.password)) {
 		const missing = resolved.account ? "password" : "account";
-		throw new QuickCHRError("INVALID_ARGUMENT", `Credential supplied without --${flagPrefix}${missing}: pass the matching credential or set MIKROTIK_WEB_${missing.toUpperCase()} (or its _FILE form); leave both out to use stored credentials.`);
+		throw new QuickCHRError("INVALID_ARGUMENT", `Credential supplied without --${flagPrefix}${missing}: pass the matching credential or set MIKROTIK_WEB_${missing.toUpperCase()} (or its _FILE form). To use the saved credential file instead, leave both out, and unset a MIKROTIK_WEB_*_FILE variable that names only one of the two.`);
 	}
 	return resolved;
 }

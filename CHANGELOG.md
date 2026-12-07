@@ -20,9 +20,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   then both `MIKROTIK_WEB_ACCOUNT` + `MIKROTIK_WEB_PASSWORD` (or `_FILE` forms), then
   `~/.config/quickchr/com.quickchr.mikrotik-web.json` (0600). The wizard and
   `set --license` save to that file. **Credentials saved in the keychain by an earlier
-  version are not read or migrated:** run `quickchr set <name> --license` once on a
-  terminal to save them again. MANUAL.md ("Moving off the OS keychain") shows how to
-  delete the old entry. `credentialStorageLabel()` now names the file. (#410, #283)
+  version are not read or migrated:** save them again once with
+  `quickchr set <name> --license --level <current level>` on a terminal, against a running
+  machine, with the `MIKROTIK_WEB_*` inputs unset and any stale
+  `com.quickchr.mikrotik-web.json` moved aside. Otherwise the command uses those
+  silently and never prompts. MANUAL.md ("Moving off the OS keychain") has the full
+  steps and how to delete the old entry. `credentialStorageLabel()` now names the file. (#410, #283)
 - **New machines no longer start at port 9100.** On an empty host the first machine
   gets 8810 (REST on 8810, SSH on 8812, and so on). Blocks come from an ordered list
   of IANA-unregistered ranges (8810–8872, 8504–8553, 8616–8664, 9451–9499, 9763–9799,

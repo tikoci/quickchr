@@ -1552,8 +1552,11 @@ export type LicenseLevelInput = LicenseLevel | "unlimited";
  *  `account` and `password` are optional here. As `StartOptions.license`: with both
  *  omitted, the pair comes from both MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD env
  *  vars (or their _FILE forms), else the saved credential file
- *  (~/.config/quickchr/com.quickchr.mikrotik-web.json); with one given, only its env
- *  var may supply the other, never the saved file. Never the OS keychain.
+ *  (~/.config/quickchr/com.quickchr.mikrotik-web.json). Half a plain-value env pair
+ *  falls back to the saved file as a whole; half a _FILE pair (one of the two _FILE
+ *  vars set, the other value unset) is refused with INVALID_ARGUMENT instead (#323).
+ *  With one field given, only its env var may supply the other, never the saved file.
+ *  Never the OS keychain.
  *  `ChrInstance.license()` does no lookup: it sends what it is given, so pass both,
  *  e.g. from `getStoredCredentials()`.
  */
