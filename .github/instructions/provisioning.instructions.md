@@ -243,7 +243,7 @@ after boot, even after `waitForBoot` returns true.
 Each caller must handle this independently. The established pattern:
 
 ```typescript
-// restGet is the shared node:http + agent:false client — see "Bun Connection Pool" below
+// restGet is the shared node:http + agent:false client — see "One CHR REST client" below
 import { restGet } from "../../src/lib/rest.ts";
 
 // Retry until the response has the expected keys (up to N seconds)
@@ -266,21 +266,14 @@ throw new Error(`Endpoint did not return valid data within 20s (last: ${lastBody
 Callers that already implement this: `getLicenseInfo` (15s), `readDeviceMode` (30s
 AbortSignal), `fetchUntilHasKeys` in anchor test (20s).
 
-## Bun Connection Pool — Use `node:http` + `agent: false`
+## One CHR REST client — `rest.ts` (`node:http` + `agent: false`)
 
-**Bun's `fetch()` pools TCP connections by `host:port` and ignores `Connection: close`.**
-This causes silent stale-response bugs in integration tests and library code.
+The suspected cause was Bun's `fetch()` pool returning a prior machine's responses after a
+port was reused (a test passing alone but failing in the suite; a POST answering in <2 ms with
+what looked like a cached GET). It never reproduced: not in `test/lab/bun-pool/`, and not in the
+2026-12-06 re-test on Bun 1.3.11–1.4.6-canary (#402; `bun-http.instructions.md`, Bug 1).
 
-Symptoms:
-- A test passes in isolation but fails in the full suite
-- A POST returns immediately (<2ms) with data that looks like a cached GET response
-- Different test runs produce inconsistent results on the same machine
-
-Root cause: when one machine is stopped and a new machine is started on the same port
-(possible when ports are recycled), Bun's pool may return responses from the prior
-machine's connections. Even `Bun.sleep(500)` between calls does not drain the pool.
-
-**The fix: use the shared client in `src/lib/rest.ts`** — `restGet`/`restPost`/
+**Use the shared client in `src/lib/rest.ts`** — `restGet`/`restPost`/
 `restPatch`/`restRequest`, all `node:http` with `agent: false` and
 `Connection: close`. **Do not hand-roll another one.**
 
@@ -293,18 +286,17 @@ Two clients is worse than one wrong client. Until #69's B10 bite, three
 implementations reached CHR — `rest.ts`, Bun `fetch()` in `provisioning.test.ts`,
 and a private `nodeGet` copy in `anchor.test.ts` — so every `ECONNRESET` carried
 an unanswerable "was that the client or the guest?". The copies are gone; keep
-them gone. Note this is confound removal, **not** a proven fix: `test/lab/bun-pool/`
-never reproduced the pooling bug on Bun 1.3.11+, and run 30507484030 reset through
-`rest.ts` too.
+them gone. This is confound removal, **not** a proven fix: run 30507484030 reset
+through `rest.ts` too.
 
 Integration tests go one step further and use `chrGet()` from
 `test/integration/chr-rest.ts`, which wraps `restGet` and captures a
 post-readiness forensic report when a request throws — see
 `testing.instructions.md`.
 
-Existing fixes using this pattern:
-- `exec.ts`: `restExecute` (commit `0c0f1b1`) — GET polling precedes the POST
-- `device-mode.ts`: `startDeviceModeUpdate` (commit `980ef4b`) — `waitForDeviceModeApi` GET loop pollutes the pool before the blocking POST
+Callers that had GETs before a POST to the same port, all moved onto `rest.ts` in `bf17a2b`:
+- `exec.ts`: `restExecute`
+- `device-mode.ts`: `startDeviceModeUpdate` — the `waitForDeviceModeApi` GET loop precedes the blocking POST
 
 **Rule:** any integration test or library function that calls a CHR REST endpoint goes
 through `rest.ts`. Do NOT use `fetch()` for CHR REST calls, and do NOT write a second

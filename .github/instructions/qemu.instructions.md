@@ -614,8 +614,8 @@ orphaned and adopted by init/launchd — and leaves QEMU in the caller's **proce
 a group signal reaches it: Ctrl-C, a shell `timeout`, a CI step teardown, an agent harness
 killing a stuck command. `detached: true` is `setsid()` on POSIX, which is what actually puts
 QEMU out of that group; `test/unit/posix-detach.test.ts` proves it by signalling a real group.
-POSIX uses `Bun.spawn` per the repo's Bun-first rule — its `detached` was verified locally on
-Bun 1.4.2, not taken from the docs.
+POSIX uses `Bun.spawn` — its `detached` was verified locally on Bun 1.4.2, not taken from the
+docs.
 
 Windows keeps `node:child_process` for a **different** failure: a Job Object terminates
 everything inside it when the parent goes, and `Bun.spawn().unref()` does not escape one.

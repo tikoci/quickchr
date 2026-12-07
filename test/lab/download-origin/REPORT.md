@@ -46,8 +46,9 @@ of #146's repro plan). The only role in question is "a value a user may set".
 - **Timing:** every full download, plus `--rounds` paired byte ranges (same artifact
   and offset for both hosts in a round, offset random per round). Host order
   alternates by artifact and by round (A,B then B,A). Every `fetch` sets
-  `keepalive: false`, but Bun's `fetch()` pools connections by host and port anyway,
-  so a request may have reused a warm socket: TTFB is not a cold-connect time. Both
+  `keepalive: false`. This report assumed Bun might pool anyway, so TTFB was not read as a
+  cold-connect time; a later check on Bun 1.3.11–1.4.6-canary (#402) found `keepalive: false` does
+  open a fresh socket per request. Both
   hosts were measured the same way. The probe times two intervals per request: **TTFB**, from request
   start until the response headers arrive, and the **body-read loop** after that.
   Throughput is body MB/s (10⁶ B) over the body-read loop. DNS, connect, TLS and server

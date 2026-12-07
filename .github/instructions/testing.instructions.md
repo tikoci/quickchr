@@ -420,14 +420,16 @@ bun run dev -- exec <machine> ":put [/system/license/get level]"
 
 ### Historical lesson (sessions 008-017)
 
-The same Bun connection pool bug was discovered and fixed file-by-file 7 times because:
-1. No instruction file documented the bug and fix pattern
+The same suspected Bun connection-pool bug was "fixed" file-by-file 7 times because:
+1. No instruction file documented the symptom and the shared client
 2. Each session guessed independently instead of reading prior work
-3. Timeouts were increased first (masking), then node:http applied (correct but narrow)
+3. Timeouts were increased first (masking), then node:http applied file by file
 
-The fix was proven (checkpoint 011, 013, 017) via observable symptoms: POST returns in <2ms
-with GET data, stale SSH key listings in exec response. But it took 10 sessions because
-nobody ran `curl` first to see what RouterOS actually returned.
+The symptoms were real (checkpoints 011, 013, 017: a POST returning in <2ms with GET data,
+stale SSH key listings in an exec response), but the pool was never shown to be the cause:
+`test/lab/bun-pool/` and the #402 re-test (Bun 1.3.11–1.4.6-canary) never reproduced it.
+Moving every caller onto `rest.ts` removed a variable; it is not a proven fix. It took 10
+sessions because nobody ran `curl` first to see what RouterOS actually returned.
 
 ### Unit Test Mock Pattern
 

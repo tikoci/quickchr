@@ -6,7 +6,7 @@ applyTo: "src/**"
 
 ## Runtime
 
-- **Bun** — not Node.js. Always use Bun APIs: `Bun.spawn()`, `Bun.write()`, `Bun.sleep()`.
+- **Bun** runtime, not Node.js. Bun APIs (`Bun.spawn()`, `Bun.write()`, `Bun.sleep()`) where they fit; `node:*` modules (`node:fs`, `node:path`, `node:net`, `node:http`) are equally fine. There is no Bun-API-first rule.
 - All code is ESM. Use `.ts` extensions in relative imports.
 - No CommonJS (`require`, `module.exports`).
 

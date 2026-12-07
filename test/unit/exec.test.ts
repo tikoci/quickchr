@@ -44,7 +44,7 @@ describe("resolveAuth", () => {
 });
 
 // --- restExecute tests (real Bun.serve mock server) ---
-// restExecute uses node:http (not fetch) to avoid Bun's connection pool.
+// restExecute goes through rest.ts, which uses node:http (not fetch).
 // globalThis.fetch mocking does not intercept node:http — use a real server instead.
 
 describe("restExecute", () => {

@@ -5,6 +5,12 @@
 **Bun**: 1.3.11
 **Status**: Partially resolved — primary hypothesis disproved, secondary issue discovered
 
+> **Update 2026-12-06 (#402):** re-tested on Bun 1.3.11–1.4.5 and 1.4.6-canary.1 with local stub
+> servers. The pool bug still does not reproduce, and the `req.destroy()` silence below is
+> **fixed in Bun 1.4.0**. The "suggested clear rule" at the end is superseded: `rest.ts` stays on
+> `node:http` for one shared client and its self-armed timer, not for the destroy bug. Current
+> state: `.github/instructions/bun-http.instructions.md`.
+
 ## Objective
 
 Determine whether Bun's `fetch()` connection pooling causes stale responses when

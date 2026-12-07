@@ -12,10 +12,10 @@
  * The 60-second server-side timeout applies; callers can set a shorter
  * client-side timeout via AbortSignal.
  *
- * Uses node:http with agent:false (no connection pooling). Bun's fetch
- * pools TCP connections by host:port; RouterOS may return stale session
- * data on a reused connection immediately after provisioning (SSH key
- * install leaves state on the connection the verification loop used).
+ * Goes through the shared rest.ts client (node:http, agent:false: one
+ * connection per request). Stale session data right after provisioning was
+ * once blamed on Bun's fetch() pool; that never reproduced
+ * (bun-http.instructions.md, Bug 1).
  */
 
 import type { ExecOptions, ExecResult, ExecTransport } from "./types.ts";
