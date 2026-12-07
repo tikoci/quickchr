@@ -36,8 +36,9 @@ Expected time: ~30–60 s (license-server round-trip).
 
 - Replace `../../src/index.ts` → `@tikoci/quickchr`; copy `../lib.ts` or inline.
 - `license()` also accepts `level: "p10" | "p-unlimited"` (`"unlimited"` is
-  normalized to `"p-unlimited"`). Credentials resolve from
-  env (`MIKROTIK_WEB_*`) or quickchr's secret store.
+  normalized to `"p-unlimited"`). It sends the credentials it is given and does
+  no lookup: this example reads `MIKROTIK_WEB_*` itself. `getStoredCredentials()`
+  resolves the env pair or quickchr's saved credential file.
 
 ## Friction found
 

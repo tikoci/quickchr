@@ -732,7 +732,7 @@ export async function provision(
 	// so reaching here means REST came up and we provision over it.
 	if (effectiveUser) {
 		await createUser(httpPort, effectiveUser.name, effectiveUser.password, "full", log);
-		// Persist to secret store so resolveAuth() picks it up
+		// Persist to the instance credential file so resolveAuth() picks it up
 		saveInstanceCredentials(machineName, effectiveUser.name, effectiveUser.password);
 	}
 

@@ -123,6 +123,13 @@ export function secretGetSync(service: string, name: string): string | null {
 	return readConfigStore(service)[name] ?? null;
 }
 
+/** Every entry of the store, from one read: fields that belong together (an account and
+ *  its password) must come from the same snapshot, since a writer may replace the file
+ *  between two reads. */
+export function secretEntriesSync(service: string): Record<string, string> {
+	return { ...readConfigStore(service) };
+}
+
 /** The names of every secret in the store. */
 export function secretNamesSync(service: string): string[] {
 	return Object.keys(readConfigStore(service));

@@ -25,8 +25,14 @@ const SRC = join(import.meta.dir, "..", "..", "src");
 const TEST_DIR = join(import.meta.dir, ".tmp-license-no-keychain");
 const HOME = join(TEST_DIR, "home");
 const ENV_KEYS = ["QUICKCHR_DATA_DIR", "HOME", "MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
-// `Bun.secrets`, `Bun?.secrets`, `Bun["secrets"]`, `const { secrets } = Bun`.
-const KEYCHAIN_ACCESS = /\bBun\s*(?:\?\.|\.|\[\s*["'`])\s*secrets\b|\{[^}]*\bsecrets\b[^}]*\}\s*=\s*(?:globalThis\.)?Bun\b/;
+// `Bun.secrets`, `Bun?.secrets`, `Bun["secrets"]`, `Bun?.["secrets"]`, `{ secrets } = Bun`,
+// `import { secrets } from "bun"` (also `secrets as x`), `require("bun").secrets`.
+const KEYCHAIN_ACCESS = new RegExp([
+	/\bBun\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'`]secrets["'`]\s*\])/.source,
+	/\{[^}]*\bsecrets\b[^}]*\}\s*=\s*(?:globalThis\s*\.\s*)?Bun\b/.source,
+	/\bimport\s*(?:type\s*)?\{[^}]*\bsecrets\b[^}]*\}\s*from\s*["'`]bun["'`]/.source,
+	/\brequire\s*\(\s*["'`]bun["'`]\s*\)\s*(?:(?:\?\.|\.)\s*secrets\b|(?:\?\.)?\s*\[\s*["'`]secrets["'`]\s*\])/.source,
+].join("|"));
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 function sourceFiles(dir: string): string[] {
@@ -46,7 +52,11 @@ describe("the OS keychain is never referenced", () => {
 	});
 
 	test("the guard's pattern catches each access form", () => {
-		for (const form of ["await Bun.secrets.get(x)", "Bun?.secrets", 'Bun["secrets"]', "const { secrets } = Bun;", "const { file, secrets } = globalThis.Bun"]) {
+		for (const form of [
+			"await Bun.secrets.get(x)", "Bun?.secrets", 'Bun["secrets"]', 'Bun?.["secrets"]',
+			"const { secrets } = Bun;", "const { file, secrets } = globalThis.Bun",
+			'import { secrets } from "bun";', "import { $, secrets as s } from 'bun'", 'require("bun").secrets',
+		]) {
 			expect(KEYCHAIN_ACCESS.test(form)).toBe(true);
 		}
 		expect(KEYCHAIN_ACCESS.test("no OS keychain (Bun's `secrets` API)")).toBe(false);

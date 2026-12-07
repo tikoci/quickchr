@@ -2,15 +2,12 @@ import { getDataDir } from "../../src/lib/state.ts";
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
-import { deleteInstanceCredentials, getInstanceCredentials, resolveUserIntent, STORED_IN_SECRETS_PASSWORD, getStoredCredentials, saveCredentials, saveInstanceCredentials, credentialStorageLabel, deleteCredentials } from "../../src/lib/credentials.ts";
+import { deleteInstanceCredentials, getInstanceCredentials, resolveUserIntent, STORED_IN_SECRETS_PASSWORD, getStoredCredentials, saveCredentials, saveInstanceCredentials, credentialStorageLabel, deleteCredentials, instanceCredentialStorageLabel } from "../../src/lib/credentials.ts";
 
 const TMP = join(import.meta.dir, ".tmp-credentials");
 const HOME = join(TMP, "home");
-const originalEnv = {
-	account: process.env.MIKROTIK_WEB_ACCOUNT,
-	password: process.env.MIKROTIK_WEB_PASSWORD,
-	home: process.env.HOME,
-};
+const ENV_KEYS = ["HOME", "MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
+const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 function configPath(service: string): string {
 	const safeName = service.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -18,28 +15,14 @@ function configPath(service: string): string {
 }
 
 beforeEach(() => {
+	for (const key of ENV_KEYS) delete process.env[key];
 	process.env.HOME = HOME;
-	delete process.env.MIKROTIK_WEB_ACCOUNT;
-	delete process.env.MIKROTIK_WEB_PASSWORD;
 });
 
 afterEach(() => {
-	if (originalEnv.account === undefined) {
-		delete process.env.MIKROTIK_WEB_ACCOUNT;
-	} else {
-		process.env.MIKROTIK_WEB_ACCOUNT = originalEnv.account;
-	}
-
-	if (originalEnv.password === undefined) {
-		delete process.env.MIKROTIK_WEB_PASSWORD;
-	} else {
-		process.env.MIKROTIK_WEB_PASSWORD = originalEnv.password;
-	}
-
-	if (originalEnv.home === undefined) {
-		delete process.env.HOME;
-	} else {
-		process.env.HOME = originalEnv.home;
+	for (const [key, value] of Object.entries(originalEnv)) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
 	}
 
 	rmSync(TMP, { recursive: true, force: true });
@@ -97,8 +80,9 @@ describe("credentials helpers", () => {
 		await expect(getStoredCredentials()).resolves.toBeNull();
 	});
 
-	test("credentialStorageLabel names the MikroTik.com credential file", () => {
+	test("the storage labels name each scope's own file", () => {
 		expect(credentialStorageLabel()).toBe(`config file (${configPath("com.quickchr.mikrotik-web")})`);
+		expect(instanceCredentialStorageLabel()).toBe(`config file (${configPath("com.quickchr.instance")})`);
 	});
 
 	test("getInstanceCredentials returns parsed credentials and rejects corrupt entries", () => {

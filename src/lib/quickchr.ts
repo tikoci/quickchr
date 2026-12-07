@@ -89,7 +89,7 @@ import { ensureEmptySshConfig, provision } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, snapshotInstanceCredentials, credentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, snapshotInstanceCredentials, instanceCredentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -4427,7 +4427,7 @@ export class QuickCHR {
 				if (!opts.user) {
 					// Auto-created quickchr account — credential display is handled by the caller (wizard/CLI)
 					log.status(`  quickchr account created (user: ${result.user.name})`);
-					log.status(`  Password saved to ${credentialStorageLabel()}`);
+					log.status(`  Password saved to ${instanceCredentialStorageLabel()}`);
 				}
 			}
 		}

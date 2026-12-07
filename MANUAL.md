@@ -2201,7 +2201,14 @@ booting when none are found.
 
 Credentials an earlier quickchr saved to the OS keychain are no longer read, and are not
 migrated. Run `quickchr set <name> --license` once on a terminal, type the account and
-password, and accept the offer to save them. After that, delete the old keychain entry
+password, and accept the offer to save them.
+
+`set --license` prompts only when nothing else supplies credentials. If it prints
+`Using stored credentials (config file …)` instead, it found a pair in
+`com.quickchr.mikrotik-web.json` that an earlier version wrote when the keychain was
+unavailable, possibly an older one. Check that it is current. If not, move that file
+aside and unset any `MIKROTIK_WEB_*` variables (and their `_FILE` forms) in that shell,
+then run the command again. After that, delete the old keychain entry
 (service `com.quickchr.mikrotik-web`, names `account` and `password`) if you want it
 gone; quickchr neither reads nor removes it:
 
@@ -2209,7 +2216,7 @@ gone; quickchr neither reads nor removes it:
 # macOS
 security delete-generic-password -s com.quickchr.mikrotik-web -a account
 security delete-generic-password -s com.quickchr.mikrotik-web -a password
-# Linux (libsecret)
+# Linux (libsecret; unlock the keyring first, since only unlocked items are cleared)
 secret-tool clear service com.quickchr.mikrotik-web
 # Windows: open Credential Manager → Windows Credentials and remove the
 # entries that name com.quickchr.mikrotik-web (cmdkey /list shows them).

@@ -47,6 +47,17 @@ describe("secrets config-file store", () => {
 		expect(secrets.secretDeleteSync(service, "token")).toBe(false);
 	});
 
+	test("secretEntriesSync returns every entry from one read, as a copy", async () => {
+		const secrets = await secretsPromise;
+		expect(secrets.secretEntriesSync("svc")).toEqual({});
+		secrets.secretSetSync("svc", "account", "alice");
+		secrets.secretSetSync("svc", "password", "pw");
+		const entries = secrets.secretEntriesSync("svc");
+		expect(entries).toEqual({ account: "alice", password: "pw" });
+		entries.account = "mutated";
+		expect(secrets.secretGetSync("svc", "account")).toBe("alice");
+	});
+
 	test("secretStorePath names the per-service file in the config directory", async () => {
 		const secrets = await secretsPromise;
 		expect(secrets.secretStorePath("com.quickchr.mikrotik-web")).toBe(configPath(HOME, "com.quickchr.mikrotik-web"));

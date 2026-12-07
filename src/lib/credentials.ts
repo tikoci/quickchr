@@ -15,7 +15,7 @@
  * Neither touches the OS keychain (#410).
  */
 
-import { secretStorePath, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
+import { secretStorePath, secretEntriesSync, secretGetSync, secretSetSync, secretDeleteMatchingSync, secretNamesSync, secretReplaceMatchingSync } from "./secrets.ts";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getDataDir, listMachineNames, resolveMachineName } from "./state.ts";
@@ -64,8 +64,9 @@ export async function getStoredCredentials(): Promise<MikrotikCredentials | null
 		return { account: envAccount, password: envPassword };
 	}
 
-	const account = secretGetSync(WEB_SERVICE, "account");
-	const password = secretGetSync(WEB_SERVICE, "password");
+	// One snapshot: a concurrent save replaces the file, and two reads could pair one
+	// save's account with another's password.
+	const { account, password } = secretEntriesSync(WEB_SERVICE);
 	if (account && password) {
 		return { account, password };
 	}
@@ -121,6 +122,11 @@ export async function deleteCredentials(): Promise<void> {
 /** Describe where MikroTik.com credentials are stored (for user-facing output). */
 export function credentialStorageLabel(): string {
 	return `config file (${secretStorePath(WEB_SERVICE)})`;
+}
+
+/** Describe where per-instance CHR logins are stored (for user-facing output). */
+export function instanceCredentialStorageLabel(): string {
+	return `config file (${secretStorePath(INSTANCE_SERVICE)})`;
 }
 
 // --- Per-Instance Credentials (CHR login) ---
