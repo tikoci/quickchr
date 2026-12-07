@@ -6,7 +6,9 @@
 # mlag-lacp-fallback ID). This reads the LACPDUs on each host's cable to the secondary
 # (ether3 -> switch2) and on its cable to the primary (ether2 -> switch1), for the hung-primary
 # and primary-reboot steps of a single-pair run, and prints, from the start of the step (the
-# fault follows a lead-in of ten 100 ms probes, about 1 s):
+# fault follows a lead-in of ten 100 ms probes, about 1 s). Times are on each capture's own
+# clock (the QEMU of the host whose NIC it is): host1's and host2's columns can be a few hundred
+# ms apart for the same moment, so compare across hosts only after aligning on shared frames.
 #
 #   primary quiet  the primary's last LACPDU on host1's ether2 before a silence of 1.5 s or more
 #                  (a CHR keeps carrier while it is paused or rebooting, so this marks the fault)
@@ -15,10 +17,17 @@
 #   shared again   the secondary's first LACPDU with the shared ID after that
 #   hostN out/in   hostN's member to the secondary: the first LACPDU it sent without Sync, and
 #                  the first one after that with Collecting and Distributing again
-#   rejoin         the member between host1 and the primary once the primary is back: the first
-#                  LACPDU in which the primary set Collecting and Distributing after its silence,
-#                  and the first in which host1 did after it had cleared them. Whichever side
-#                  starts first sends into a member the other is not yet collecting on
+#   rejoin         the member between host1 and the primary once the primary is back: the
+#                  primary's first LACPDU after its silence, its first that advertises Collecting
+#                  and Distributing, and the first in which host1 advertises them after it had
+#                  cleared them. These are advertised states, the first of each (not held); where
+#                  the traffic went is in the ICMP frames, not here
+#
+# "-" means the capture covers the step and the event did not happen in it. "n/c" means the
+# capture does not cover it (no file, no frames before the step, or none near its end), and
+# "no base" that the secondary's and the primary's IDs before the step did not agree, so there is
+# no shared ID to compare with. Only untagged LACPDUs with a well-formed Actor TLV are read; the
+# lab sends no tagged ones, and any it found would be counted on stderr.
 #
 # Usage: python3 -I fallback-ids.py <run dir>...   (a dir with mlag.json and pcap/, as uploaded by CI)
 import glob, json, os, re, struct, sys
@@ -51,13 +60,23 @@ def frames(path):
             yield sec + frac / (1e9 if nano else 1e6), frame
 
 
+TAGGED_LACP = 0
+
+
 def lacpdus(captured):
-    """(t, actor system ID, actor state) for each LACPDU (Slow Protocols subtype 1)."""
+    """(t, actor system ID, actor state) for each untagged LACPDU (Slow Protocols subtype 1)."""
+    global TAGGED_LACP
     out = []
     for t, fr in captured:
-        if struct.unpack(">H", fr[12:14])[0] != 0x8809 or len(fr) < 34 or fr[14] != 1:
+        kind = struct.unpack(">H", fr[12:14])[0]
+        if kind == 0x8100 and len(fr) >= 18 and struct.unpack(">H", fr[16:18])[0] == 0x8809:
+            TAGGED_LACP += 1  # not expected in this lab; counted, not parsed
             continue
-        actor = fr[16:36]  # TLV type, length, system priority, system, key, port priority, port, state
+        # subtype 1 (LACP), version, then the Actor TLV: type 1, length 20, system priority,
+        # system, key, port priority, port, state, 3 reserved
+        if kind != 0x8809 or len(fr) < 36 or fr[14] != 1 or fr[16] != 1 or fr[17] != 20:
+            continue
+        actor = fr[16:36]
         out.append((t, actor[4:10], actor[16]))
     return out
 
@@ -67,6 +86,8 @@ def host_macs(captured, host):
     macs = set()
     for _, fr in captured:
         t = struct.unpack(">H", fr[12:14])[0]
+        if t == 0x8100 and len(fr) < 18:
+            continue
         body = fr[18:] if t == 0x8100 else fr[14:]
         if (struct.unpack(">H", fr[16:18])[0] if t == 0x8100 else t) == 0x0800 and len(body) >= 16 \
                 and body[12:15] == bytes([10, 0, 10]) and body[15] == HOST_IP[host]:
@@ -76,6 +97,11 @@ def host_macs(captured, host):
 
 def first(seq, pred, after):
     return next((x for x in seq if x[0] >= after and pred(x)), None)
+
+
+def covers(captured, start, end):
+    """A capture covers a step if it has frames from before it and from its last 2 s."""
+    return any(t < start for t, _ in captured) and any(t >= end - 2 for t, _ in captured)
 
 
 def run(path):
@@ -98,34 +124,54 @@ def run(path):
         start = datetime.fromisoformat(s["startedAt"].replace("Z", "+00:00")).timestamp()
         end = start + s["windowMs"] / 1000
         rel = lambda x: f"{x[0] - start:.1f}" if x else "-"
-        to_secondary = [x for x in lacpdus(caps.get(("host1", "ether3"), [])) if x[1] not in own["host1"]]
-        before = [x for x in to_secondary if start - 3 <= x[0] < start]
-        shared = before[-1][1] if before else None
-        in_step = [x for x in to_secondary if start <= x[0] <= end]
-        own_id = first(in_step, lambda x: x[1] != shared, start) if shared else None
-        back = first(in_step, lambda x: x[1] == shared, own_id[0]) if own_id else None
-        primary = [x for x in lacpdus(caps.get(("host1", "ether2"), [])) if x[1] not in own["host1"] and start - 2 <= x[0] <= end]
-        quiet = next((a for a, b in zip(primary, primary[1:]) if b[0] - a[0] >= QUIET), None)
+        nc = {k: not covers(caps.get(k, []), start, end) for k in [(h, p) for h in HOST_IP for p in ("ether2", "ether3")]}
         carrying = lambda x: x[2] & COLLECTING and x[2] & DISTRIBUTING
-        p_in = first(primary, carrying, quiet[0] + QUIET) if quiet else None
-        h1_to_primary = [x for x in lacpdus(caps.get(("host1", "ether2"), [])) if x[1] in own["host1"] and start <= x[0] <= end]
-        h_out = first(h1_to_primary, lambda x: not carrying(x), start)
-        h_in = first(h1_to_primary, carrying, h_out[0]) if h_out else None
+        # The shared ID: what the secondary offered host1 just before the step, checked against
+        # what the primary offered on host1's other cable (its own bond MAC, the pair's ID).
+        to_secondary = [x for x in lacpdus(caps.get(("host1", "ether3"), [])) if x[1] not in own["host1"]]
+        primary_all = [x for x in lacpdus(caps.get(("host1", "ether2"), [])) if x[1] not in own["host1"]]
+        before_s = [x for x in to_secondary if start - 3 <= x[0] < start]
+        before_p = [x for x in primary_all if start - 3 <= x[0] < start]
+        shared = before_s[-1][1] if before_s and before_p and before_s[-1][1] == before_p[-1][1] else None
+        if nc[("host1", "ether3")]:
+            own_cell = back_cell = "n/c"
+        elif shared is None:
+            own_cell = back_cell = "no base"
+        else:
+            in_step = [x for x in to_secondary if start <= x[0] <= end]
+            own_id = first(in_step, lambda x: x[1] != shared, start)
+            back = first(in_step, lambda x: x[1] == shared, own_id[0]) if own_id else None
+            own_cell, back_cell = rel(own_id), (rel(back) if own_id else "-")
+        if nc[("host1", "ether2")]:
+            quiet_cell, rejoin_cell = "n/c", "n/c"
+        else:
+            primary = [x for x in primary_all if start - 2 <= x[0] <= end]
+            quiet = next((a for a, b in zip(primary, primary[1:]) if b[0] - a[0] >= QUIET), None)
+            returned = first(primary, lambda x: True, quiet[0] + QUIET) if quiet else None
+            p_in = first(primary, carrying, quiet[0] + QUIET) if quiet else None
+            h1_to_primary = [x for x in lacpdus(caps.get(("host1", "ether2"), [])) if x[1] in own["host1"] and start <= x[0] <= end]
+            h_out = first(h1_to_primary, lambda x: not carrying(x), start)
+            h_in = first(h1_to_primary, carrying, h_out[0]) if h_out else None
+            quiet_cell = rel(quiet)
+            rejoin_cell = f"{rel(returned)}/{rel(p_in)}/{rel(h_in)}"
         hosts = []
         for h in HOST_IP:
+            if nc[(h, "ether3")]:
+                hosts.append("n/c")
+                continue
             mine = [x for x in lacpdus(caps.get((h, "ether3"), [])) if x[1] in own[h] and start <= x[0] <= end]
             out = first(mine, lambda x: not x[2] & SYNC, start)
-            back_in = first(mine, lambda x: x[2] & COLLECTING and x[2] & DISTRIBUTING, out[0]) if out else None
+            back_in = first(mine, carrying, out[0]) if out else None
             hosts.append(f"{rel(out)}/{rel(back_in)}")
         rows.append({
             "step": "hang" if s["name"].startswith("hung") else "reboot",
             "path": (s.get("path") or {}).get("txSwitch", "?"),
             "gap": f"{s['longestGapMs'] / 1000:.1f}",
-            "quiet": rel(quiet),
-            "own": rel(own_id),
-            "shared": rel(back),
+            "quiet": quiet_cell,
+            "own": own_cell,
+            "shared": back_cell,
             "hosts": hosts,
-            "rejoin": f"{rel(p_in)}/{rel(h_in)}",
+            "rejoin": rejoin_cell,
         })
     return record, rows
 
@@ -135,7 +181,7 @@ def variant(o):
     return " ".join(v) or "defaults"
 
 
-print("| Run | Build | Variant | Step | Stream via | Gap, s | Primary quiet | Own ID | Shared again | host1 out/in | host2 out/in | Rejoin: primary/host1 |")
+print("| Run | Build | Variant | Step | Stream via | Gap, s | Primary quiet | Own ID | Shared again | host1 out/in | host2 out/in | Rejoin: primary back/C+D, host1 C+D |")
 print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
 for path in sys.argv[1:]:
     record, rows = run(path)
@@ -148,3 +194,5 @@ for path in sys.argv[1:]:
         name = os.path.basename(os.path.dirname(os.path.normpath(path)))
     for r in rows:
         print(f"| {name} | {build} | {variant(record['options'])} | {r['step']} | {r['path']} | {r['gap']} | {r['quiet']} | {r['own']} | {r['shared']} | {r['hosts'][0]} | {r['hosts'][1]} | {r['rejoin']} |")
+if TAGGED_LACP:
+    print(f"{TAGGED_LACP} VLAN-tagged LACPDUs skipped (not parsed)", file=sys.stderr)

@@ -261,19 +261,22 @@ About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each
 
 ## Results
 
-**7.26rc1 (#431)**: 18 CI runs on 7 December 2026, three per cell, with 7.26beta8 as the
-same-day control. A primary reboot costs more on 7.26rc1 with every option tried:
+**7.26rc1 (#431)**: 18 CI runs on 7 December 2026, three per cell. Only the single pair with
+defaults had a same-day 7.26beta8 control; the two-pair 7.26beta8 numbers are from the earlier
+runs, on older lab code. A primary reboot costs more on 7.26rc1:
 
-| Reboot of the primary | 7.26beta8 | 7.26rc1 | `--no-lacp-fallback` | `--lacp-strict` |
+| Reboot of the primary | 7.26beta8 defaults | 7.26rc1 defaults | 7.26rc1 `--no-lacp-fallback` | 7.26rc1 `--lacp-strict` |
 |---|---|---|---|---|
 | single pair, stream crossed it | 3.1–3.2 s | 13.5–13.6 s | 6.2–7.2 s | 14.2 s |
 | single pair, stream did not | 0.0 s | 6.6 s | 0.0 s | 12.6–14.9 s |
 | two pairs | 7.5–7.6 s | 13.6–14.8 s | not run | 6.7–6.8 s (2.1–2.9 s on 7.26beta8) |
 
-The captures show the secondary offering the hosts its own LACP ID within about a second of the
-reboot request, while the rebooting CHR keeps carrier. They also show the rebooted switch holding its members
-out of collecting 5–8 s longer than on 7.26beta8. Every other step matched 7.26beta8, including
-the hung primary. The details and the per-run LACP timeline are in
+With the default `mlag-lacp-fallback=yes`, the captures show the secondary offering the hosts
+its own LACP ID within about a second of the reboot request, while the rebooting CHR keeps
+carrier. In every variant, the rebooted switch took 8.2–8.6 s from its first LACPDU to
+advertising Collecting and Distributing, against 2.3 s on 7.26beta8. A hung primary cost
+about the same as before; the heartbeat fix shows in the captures. The other steps measured
+within the ranges seen before. The details, the per-run LACP timeline and the caveats are in
 [`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#726rc1-431).
 
 **Two pairs (`--two-pair`, #345)**: 26 CI runs on 7.24.7, 7.25.2 and 7.26beta8, from
