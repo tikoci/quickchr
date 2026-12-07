@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
-import { getInstanceCredentials } from "../../src/lib/credentials.ts";
+import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials } from "../../src/lib/credentials.ts";
 import { assertLoginAccepted, assertManagedUserNameFree, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
@@ -319,12 +319,21 @@ describe("a repeated start --add-user after the managed login took over", () => 
 	test("the same credentials are a no-op, a different password is still refused", () => {
 		const state = machine("verifier", {
 			user: { name: QUICKCHR_USER, password: "x", passwordStored: true },
-			addedUser: { name: "lab", passwordHash: Bun.password.hashSync("lab-pass-1") },
 			secureLogin: true,
 			provisioning: { at: "2026-01-02T00:00:00.000Z", steps: ["user", "secureLogin"] },
 		});
+		saveMachine(state);
+		replaceInstanceCredentials("verifier", QUICKCHR_USER, "gen-1", addedUserVerifier({ name: "lab", password: "lab-pass-1" }));
 		expect(assertProvisioningWindow(state, { user: { name: "lab", password: "lab-pass-1" }, secureLogin: true }).every((a) => a.satisfied)).toBe(true);
 		expect(() => assertProvisioningWindow(state, { user: { name: "lab", password: "changed" } })).toThrow(/has already booted/);
+		// The verifier lives in the 0600 credential store, never in machine.json.
+		expect(JSON.stringify(loadMachine("verifier"))).not.toContain("passwordHash");
+	});
+
+	test("an empty --add-user password still gets a verifier", () => {
+		const verifier = addedUserVerifier({ name: "lab", password: "" });
+		expect(addedUserVerifierMatches(verifier, "")).toBe(true);
+		expect(addedUserVerifierMatches(verifier, "x")).toBe(false);
 	});
 
 	test("first boot with both users records the verifier and stores only quickchr", async () => {
@@ -336,6 +345,7 @@ describe("a repeated start --add-user after the managed login took over", () => 
 		const stored = getInstanceCredentials("both-verifier");
 		expect(stored?.user).toBe(QUICKCHR_USER);
 		expect(stored?.password).not.toBe("lab-pass-1");
+		expect(getAddedUserVerifier("both-verifier")?.name).toBe("lab");
 	}, 30_000);
 });
 
@@ -343,5 +353,24 @@ describe("routerosString", () => {
 	test("escapes what would end the string or expand a variable", () => {
 		expect(routerosString("plain")).toBe('"plain"');
 		expect(routerosString('a"b\\c$d')).toBe('"a\\"b\\\\c\\$d"');
+	});
+
+	test("refuses a line break, which the serial console would run as a second command", () => {
+		expect(() => routerosString("pw\n/user remove admin")).toThrow(/control characters/);
+	});
+});
+
+describe("an unreadable staged password is not mistaken for none", () => {
+	test("a quickchr user with an unreadable staged password is reported, not refused as foreign", async () => {
+		if (process.platform === "win32" || process.getuid?.() === 0) return;
+		const machineDir = join(TEST_DIR, "m-unreadable");
+		mkdirSync(join(machineDir, "ssh"), { recursive: true });
+		writeFileSync(pendingManagedLoginPath(machineDir), JSON.stringify({ user: QUICKCHR_USER, password: "p" }), { mode: 0o000 });
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin", QUICKCHR_USER] });
+		const err = await withServer(mock.server, (port) => rejection(retrofitSecureLogin({
+			httpPort: port, sshPort: 0, machineName: "m-unreadable", machineDir, login: { user: "admin", password: "" }, loginIsManaged: false,
+		})));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("Cannot read the staged");
 	});
 });

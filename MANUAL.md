@@ -833,12 +833,13 @@ and the key belongs to it. **Only `quickchr` gets a key**: with RouterOS's defau
 `/ip/ssh password-authentication=yes-if-no-key`, a key turns off that user's SSH
 password login, so keying `admin` or an `--add-user` user would change how they sign
 in. On an `--add-user` machine, that user keeps the password you gave it, but quickchr
-no longer stores it (every stored copy is replaced). `machine.json` keeps only a hash
-of it (`addedUser`), so a later `start --add-user` with the same credentials is still
-recognised as already applied, and a different password is still refused.
+no longer stores it (every stored copy is replaced). The credential store keeps only a
+hash of it, so a later `start --add-user` with the same credentials is still
+recognized as already applied, and a different password is still refused.
 
 Run again on a machine that already has a verified key, it only re-checks the batch
-login. A run that stops part-way is finished by running the same command again. Preconditions: running, a user-mode NIC,
+login; a failed re-check is recorded (the key stops being advertised) and the next run
+reinstalls it. A run that stops part-way is finished by running the same command again. Preconditions: running, a user-mode NIC,
 an SSH port forward, and RouterOS ≥ 7.20.8. The serial console must be free (not
 attached with `quickchr console`), because the key is added over it.
 

@@ -194,7 +194,7 @@ describe.skipIf(SKIP)("set --secure-login on a running machine", () => {
 			expect(lab.status).toBe(200);
 
 			// A script that repeats its original start flags is not punished for it: the
-			// password left the store, but its verifier recognises the same request.
+			// password left the store, but its verifier recognizes the same request.
 			await instance.stop();
 			instance = await QuickCHR.start({ name, background: true, user: { name: "lab", password: "lab-pass-1" }, disableAdmin: true });
 			await expectManagedKeyAdvertised(instance);

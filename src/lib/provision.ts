@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QuickCHRError, type ManagedSshKey } from "./types.ts";
-import { replaceInstanceCredentials, saveInstanceCredentials } from "./credentials.ts";
+import { addedUserVerifier, replaceInstanceCredentials, saveInstanceCredentials } from "./credentials.ts";
 import { generatePassword } from "./password.ts";
 import { waitForBoot } from "./qemu.ts";
 import { consoleExec } from "./console.ts";
@@ -385,7 +385,7 @@ async function consoleProvision(
 	for (const user of users) {
 		log.status(`  Creating user "${user.name}" via serial console...`);
 		// RouterOS CLI syntax: /user add name=... password=... group=full
-		const { output } = await consoleExec(
+		const { output, framed } = await consoleExec(
 			machineDir,
 			`/user add name=${routerosString(user.name)} password=${routerosString(user.password)} group=full`,
 			"admin",
@@ -396,6 +396,10 @@ async function consoleProvision(
 		// The console reports a rejection inline, with no status code.
 		if (CONSOLE_REJECTION_PATTERN.test(output)) {
 			throw new QuickCHRError("EXEC_FAILED", `RouterOS rejected creating user "${user.name}" on the serial console: ${output.trim()}`);
+		}
+		// An unframed reply could not be delimited, so it is no evidence the command ran.
+		if (!framed) {
+			throw new QuickCHRError("EXEC_FAILED", `Could not confirm creating user "${user.name}" on the serial console: the reply was not delimited (${output.trim() || "<empty>"})`);
 		}
 		log.debug(`User "${user.name}" created via console`);
 	}
@@ -415,6 +419,12 @@ async function consoleProvision(
 /** A RouterOS CLI string literal: double-quoted, with `\`, `"` and `$` escaped, so a
  *  user-supplied value cannot end the string or expand a variable. */
 export function routerosString(value: string): string {
+	// The serial console is line-oriented: a line break would end the command early
+	// and type the rest as a second one.
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
+	if (/[\u0000-\u001f\u007f]/.test(value)) {
+		throw new QuickCHRError("INVALID_ARGUMENT", "A value typed on the RouterOS serial console cannot contain control characters (line breaks, tabs).");
+	}
 	return `"${value.replace(/[\\"$]/g, (c) => `\\${c}`)}"`;
 }
 
@@ -624,9 +634,13 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 		// A private key without its `.pub` (or with an unreadable one) may still be the
 		// key on the guest: derive the public half from it instead of replacing it.
 		if (!existsSync(publicKeyPath)) {
+			// OpenSSH prints the key's own comment with it; keep that, since it is what the
+			// guest listing was matched on. Only a comment-less key gets the default.
 			const derived = Bun.spawnSync(["ssh-keygen", "-y", "-f", privateKeyPath], { stdout: "pipe", stderr: "pipe" });
-			const blob = new TextDecoder().decode(derived.stdout).trim();
-			if (derived.exitCode === 0 && blob) await Bun.write(publicKeyPath, `${blob} ${defaultComment}\n`);
+			const line = new TextDecoder().decode(derived.stdout).trim();
+			if (derived.exitCode === 0 && line) {
+				await Bun.write(publicKeyPath, `${line.split(/\s+/).length >= 3 ? line : `${line} ${defaultComment}`}\n`);
+			}
 		}
 		if (existsSync(publicKeyPath)) {
 			const publicKey = (await Bun.file(publicKeyPath).text()).trim();
@@ -857,7 +871,9 @@ export async function provision(
 	// The `--add-user` password leaves the store when the managed login takes over, and
 	// so does any older copy of it under another key (#280).
 	const storeLogin = (login: { name: string; password: string }) =>
-		addedUser ? replaceInstanceCredentials(machineName, login.name, login.password) : saveInstanceCredentials(machineName, login.name, login.password);
+		addedUser
+			? replaceInstanceCredentials(machineName, login.name, login.password, addedUserVerifier(addedUser))
+			: saveInstanceCredentials(machineName, login.name, login.password);
 
 	if (!storedLogin && !shouldDisableAdmin) {
 		// No user, no disable — save admin:"" as instance creds for symmetry
@@ -1039,13 +1055,34 @@ export function pendingManagedLoginPath(machineDir: string): string {
 }
 
 function readPendingManagedLogin(machineDir: string): LoginCredentials | undefined {
+	const path = pendingManagedLoginPath(machineDir);
+	let raw: string;
 	try {
-		const parsed = JSON.parse(readFileSync(pendingManagedLoginPath(machineDir), "utf8")) as Partial<LoginCredentials>;
+		raw = readFileSync(path, "utf8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		// Unreadable is not "none staged": treating it so would refuse a user quickchr
+		// created, as one it holds no password for.
+		throw new QuickCHRError("STATE_ERROR", `Cannot read the staged managed-login password at ${path}: ${String(e)}`);
+	}
+	try {
+		const parsed = JSON.parse(raw) as Partial<LoginCredentials>;
 		if (parsed.user === QUICKCHR_USER && typeof parsed.password === "string" && parsed.password) {
 			return { user: parsed.user, password: parsed.password };
 		}
-	} catch { /* none staged */ }
-	return undefined;
+	} catch { /* fall through */ }
+	throw new QuickCHRError("STATE_ERROR", `The staged managed-login password at ${path} is not valid; remove it only if no "${QUICKCHR_USER}" user exists on the guest.`);
+}
+
+/** Is `login` the managed login a `set --secure-login` run staged (evidence that quickchr
+ *  created it)? An unreadable record answers no here; the retrofit reports it. */
+export function stagedManagedLoginMatches(machineDir: string, login: LoginCredentials): boolean {
+	try {
+		const staged = readPendingManagedLogin(machineDir);
+		return staged?.user === login.user && staged.password === login.password;
+	} catch {
+		return false;
+	}
 }
 
 function writePendingManagedLogin(machineDir: string, login: LoginCredentials): void {
@@ -1129,20 +1166,20 @@ export async function retrofitSecureLogin(opts: SecureLoginRetrofitOptions): Pro
 		}
 	}
 
-	// Already verified and still on disk: re-check the batch login only. A failed re-check
-	// falls through to the install path, which repairs a key the guest lost.
+	// Already verified and still on disk: re-check the batch login only, and report what
+	// it found (#280). A failed re-check is recorded as unverified by the caller, and the
+	// next run, no longer verified, takes the install path, which repairs a lost key.
 	const known = opts.managedSshKey;
 	if (known?.batchVerified && login.user === QUICKCHR_USER && existsSync(known.privateKeyPath) && known.privateKeyPath === join(machineDir, "ssh", "id_ed25519")) {
 		const recheck = await verifyBatchLogin(sshPort, QUICKCHR_USER, known.privateKeyPath);
-		if (recheck.verified) {
-			return {
-				managed,
-				createdUser,
-				managedSshKey: { ...known, batchVerified: true, verifiedAt: new Date().toISOString() },
-				batchDiagnostic: recheck.diagnostic,
-			};
-		}
-		log.status(`  Batch login with the recorded key failed (${recheck.diagnostic}) — checking the key on the guest`);
+		return {
+			managed,
+			createdUser,
+			managedSshKey: recheck.verified
+				? { ...known, batchVerified: true, verifiedAt: new Date().toISOString() }
+				: { ...known, batchVerified: false, verifiedAt: undefined },
+			batchDiagnostic: recheck.diagnostic,
+		};
 	}
 
 	const key = await installSshKey(httpPort, sshPort, QUICKCHR_USER, machineName, machineDir, portBase, log, login);

@@ -758,15 +758,24 @@ it safe after boot is that it **adds and checks, never rewrites**:
 - **The stored login switches to `quickchr`.** The descriptor advertises one SSH
   username (`state.user?.name`), and the key belongs to `quickchr`. An `--add-user`
   user's password leaves the secret store, every copy of it (`replaceInstanceCredentials()`
-  also drops legacy and case-alias keys); the user supplied it. `machine.json` keeps
-  a `Bun.password` hash as `addedUser`, because the window check compares an
-  `--add-user` request against the stored password: without a verifier, a repeated
+  also drops legacy and case-alias keys); the user supplied it. The store entry keeps
+  a `Bun.password` hash of it as `addedUser` (0600, not in `machine.json`, prefixed so
+  an empty password hashes), because the window check compares an `--add-user`
+  request against the stored password: without a verifier, a repeated
   `start --add-user <same>` would turn from a no-op into a refusal, and a name-only
-  match would let a password change pass silently (#176). `clean()` clears it.
-- **The switch happens only after the batch login verifies.** Login, key fact,
-  `secureLogin` intent and step are published together. Switching earlier (the first
-  draft) left a machine whose working login required a key quickchr had not recorded,
-  and a failed check still marked the step applied.
+  match would let a password change pass silently (#176). `clean()`/`remove()` delete
+  it with the entry.
+- **A stored `quickchr` login needs evidence that quickchr created it** before it is
+  keyed: a staged password that matches, a key quickchr installed, or the secure-login
+  step with no other user's user step on record. `secureLogin` intent alone is not
+  enough: before #280, `--add-user quickchr --secure-login` kept that intent for the
+  caller's own account. First boot now refuses that combination outright.
+- **The switch happens only after the batch login verifies.** The credential store is
+  replaced in one update, then `machine.json` gets login, key fact, `secureLogin`
+  intent and step in one write; a failed write restores the store. Switching earlier
+  (the first draft) left a machine whose working login required a key quickchr had not
+  recorded, and a failed check still marked the step applied. A crash between the two
+  writes is picked up by the next run, because the staged password is cleared last.
 - **It resumes instead of rolling back, and never loses a password.** The generated
   password is staged in `<machineDir>/ssh/pending-login.json` before `/user/add` is
   sent: RouterOS can commit the user and lose the response, and a password chosen but
@@ -774,8 +783,10 @@ it safe after boot is that it **adds and checks, never rewrites**:
   an existing `quickchr` with the staged password and carries on. An existing keypair
   is reused (a missing `.pub` is derived from the private key), and not re-added when
   the guest already lists it. A listing that cannot be read stops the run rather than
-  writing to the guest on a guess. A verified key whose files are still there is
-  re-checked with a batch login alone.
+  writing to the guest on a guess, and an unreadable staged password is an error, not
+  "none staged". A verified key whose files are still there is re-checked with a batch
+  login alone and the result recorded; only a key no longer marked verified takes the
+  install path again.
 - **An unverified key is a failure.** First-boot provisioning treats the batch login
   as best-effort. Here it is the reason for the call, so it switches nothing and exits
   non-zero. A machine already on the managed login records `batchVerified: false`.

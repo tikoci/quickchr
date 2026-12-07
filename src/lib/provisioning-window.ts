@@ -15,7 +15,7 @@
  * route that would work.
  */
 
-import { getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
+import { addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
 import { licenseLevelOf } from "./license.ts";
 import { shellQuote } from "./names.ts";
 import {
@@ -114,15 +114,15 @@ function deviceModeSatisfiedBy(
  *  store. An unreadable store answers "no": a name match alone would let a password
  *  *change* pass as a no-op and be dropped in silence, which is the whole bug. */
 function userCredentialMatches(state: MachineState, user: { name: string; password: string }): boolean {
-	// The managed login took over from this user (#280): only a verifier was kept.
-	if (state.addedUser?.name === user.name && state.user?.name !== user.name) {
+	if (state.user?.name !== user.name) {
+		// The managed login took over from this user (#280): only a verifier was kept.
 		try {
-			return Bun.password.verifySync(user.password, state.addedUser.passwordHash);
+			const verifier = getAddedUserVerifier(state.name);
+			return verifier?.name === user.name && addedUserVerifierMatches(verifier, user.password);
 		} catch {
 			return false;
 		}
 	}
-	if (state.user?.name !== user.name) return false;
 	try {
 		const stored = getInstanceCredentials(state.name);
 		return stored?.user === user.name && stored.password === user.password;

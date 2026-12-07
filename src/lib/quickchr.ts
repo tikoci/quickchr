@@ -85,11 +85,11 @@ import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureF
 import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS, monitorReportedError } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
-import { assertManagedUserNameFree, clearPendingManagedLogin, ensureEmptySshConfig, provision, QUICKCHR_USER, retrofitSecureLogin } from "./provision.ts";
+import { assertManagedUserNameFree, clearPendingManagedLogin, ensureEmptySshConfig, stagedManagedLoginMatches, provision, QUICKCHR_USER, retrofitSecureLogin } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
-import { deleteInstanceCredentials, deleteMatchingInstanceCredentials, replaceInstanceCredentials, snapshotInstanceCredentials, instanceCredentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
+import { addedUserVerifier, deleteInstanceCredentials, deleteMatchingInstanceCredentials, getAddedUserVerifier, replaceInstanceCredentials, snapshotInstanceCredentials, instanceCredentialStorageLabel, getStoredCredentials, getInstanceCredentials, isStoredUser, licenseCredentialInputs, STORED_IN_SECRETS_PASSWORD } from "./credentials.ts";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS, shutdownGuest, validateShutdownTimeout } from "./shutdown.ts";
 import { restExecute, restExecuteWithRetry, isExecTransportFailure } from "./exec.ts";
 import { qgaExec } from "./qga.ts";
@@ -182,12 +182,6 @@ function hasProvisioningMutations(opts: {
 		opts.license ||
 		opts.secureLogin === true
 	);
-}
-
-/** The `--add-user` user that stopped being the stored login when the managed login
- *  took over (#280): its name and a password *verifier*, never the password. */
-function addedUserVerifier(user: { name: string; password: string }): { name: string; passwordHash: string } {
-	return { name: user.name, passwordHash: Bun.password.hashSync(user.password) };
 }
 
 /** Normalize convenience aliases on StartOptions:
@@ -1543,7 +1537,6 @@ async function cleanUnderLock(state: MachineState): Promise<void> {
 		current.frozen = undefined;
 		current.paused = undefined;
 		current.user = undefined;
-		current.addedUser = undefined;
 		current.managedSshKey = undefined;
 		current.disableAdmin = undefined;
 		current.provisioning = undefined;
@@ -1557,7 +1550,6 @@ async function cleanUnderLock(state: MachineState): Promise<void> {
 	state.frozen = undefined;
 	state.paused = undefined;
 	state.user = undefined;
-	state.addedUser = undefined;
 	state.managedSshKey = undefined;
 	state.disableAdmin = undefined;
 	state.provisioning = undefined;
@@ -2145,6 +2137,16 @@ function createInstance(state: MachineState): ChrInstance {
 				const login = resolveCreds(state);
 				const steps = state.provisioning?.steps ?? [];
 
+				// Evidence that a stored `quickchr` login is the managed one, not an `--add-user
+				// quickchr` the caller chose a password for (which is never keyed): a password
+				// quickchr staged for it, a key quickchr installed for it, or the secure-login
+				// step with no user step of someone else's on record. A legacy record with only
+				// `secureLogin` intent proves nothing — pre-#280 `--add-user quickchr
+				// --secure-login` kept that intent for the caller's own account.
+				const loginIsManaged = stagedManagedLoginMatches(state.machineDir, login)
+					|| state.managedSshKey !== undefined
+					|| (steps.includes("secureLogin") && (!steps.includes("user") || !!getAddedUserVerifier(state.name)));
+
 				const result = await retrofitSecureLogin({
 					httpPort: ports.http,
 					sshPort,
@@ -2152,10 +2154,7 @@ function createInstance(state: MachineState): ChrInstance {
 					machineDir: state.machineDir,
 					portBase: state.portBase,
 					login,
-					// The managed login, not an `--add-user quickchr`: secure-login was asked
-					// for, and if a user step ran, its user is recorded as someone else.
-					loginIsManaged: (state.secureLogin === true || steps.includes("secureLogin"))
-						&& (!steps.includes("user") || !!state.addedUser),
+					loginIsManaged,
 					managedSshKey: state.managedSshKey,
 					logger: log,
 				});
@@ -2176,33 +2175,40 @@ function createInstance(state: MachineState): ChrInstance {
 					}
 					throw new QuickCHRError(
 						"EXEC_FAILED",
-						`The managed SSH key is installed for "${QUICKCHR_USER}" on "${state.name}", but a host-OpenSSH batch login with it failed, ` +
-						`so quickchr's stored login was not switched to it: ${result.batchDiagnostic}. ` +
+						`A host-OpenSSH batch login as "${QUICKCHR_USER}" on "${state.name}" with the managed SSH key failed, ` +
+						`so it is not advertised${login.user === QUICKCHR_USER ? "" : " and quickchr's stored login was not switched to it"}: ${result.batchDiagnostic}. ` +
 						"Run the same command again to re-check it.",
 					);
 				}
 
-				// Verified: publish the login, the key and the step together. Every entry the
-				// machine answers to is replaced, so no older copy of the previous password
-				// survives (#280). An `--add-user` password is kept only as a verifier, so a
-				// later `start --add-user` with the same credentials is still a no-op.
-				const previousAddedUser = login.user !== QUICKCHR_USER && login.user !== "admin"
-					? { name: login.user, passwordHash: Bun.password.hashSync(login.password) }
-					: undefined;
-				replaceInstanceCredentials(state.name, result.managed.user, result.managed.password);
-				const current = loadMachine(state.name);
-				if (current) {
+				// Verified: publish. The credential store first — one update that replaces every
+				// entry the machine answers to, so no older copy of the previous password
+				// survives (#280), and that carries the `--add-user` verifier. Then
+				// `machine.json` in one write: login, key, intent and step together. A failed
+				// write puts the store back. A crash between the two is picked up by the next
+				// run: the staged password (cleared last) marks the new login as managed.
+				const verifier = login.user !== QUICKCHR_USER && login.user !== "admin"
+					? addedUserVerifier({ name: login.user, password: login.password })
+					: getAddedUserVerifier(state.name) ?? undefined;
+				const restoreCredentials = snapshotInstanceCredentials(state.name);
+				replaceInstanceCredentials(state.name, result.managed.user, result.managed.password, verifier);
+				const record = { at: new Date().toISOString(), steps: [...new Set([...steps, "secureLogin" as const])] };
+				try {
+					const current = loadMachine(state.name);
+					if (!current) throw new QuickCHRError("MACHINE_NOT_FOUND", `Machine "${state.name}" disappeared while its login was being switched.`);
 					current.user = { name: QUICKCHR_USER, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
 					current.managedSshKey = result.managedSshKey;
 					current.secureLogin = true;
-					if (previousAddedUser) current.addedUser = previousAddedUser;
+					current.provisioning = record;
 					saveMachine(current);
+				} catch (err) {
+					try { restoreCredentials(); } catch { /* the save error says what failed */ }
+					throw err;
 				}
 				state.user = { name: QUICKCHR_USER, password: result.managed.password };
 				state.managedSshKey = result.managedSshKey;
 				state.secureLogin = true;
-				if (previousAddedUser) state.addedUser = previousAddedUser;
-				recordProvisioningStep(state, "secureLogin");
+				state.provisioning = record;
 				clearPendingManagedLogin(state.machineDir);
 
 				return { previousUser: login.user, createdUser: result.createdUser, managedSshKey: result.managedSshKey };
@@ -2894,6 +2900,10 @@ function recordProvisioning(state: MachineState, steps: ProvisioningStep[], iden
 	const current = loadMachine(state.name);
 	if (current) {
 		current.provisioning = record;
+		// The managed login that ran is kept as intent too, so a later start repeating
+		// the same --secure-login is a no-op even when only that start asked for it
+		// (the window check reads both the step and the intent).
+		if (steps.includes("secureLogin")) current.secureLogin = true;
 		// The merged identity intent this run honored, kept as intent (#265): a
 		// `start --no-identity` that provisions a machine `add` created must still
 		// skip the rename when `clean()` reopens the window and stored intent replays.
@@ -2901,6 +2911,7 @@ function recordProvisioning(state: MachineState, steps: ProvisioningStep[], iden
 		saveMachine(current);
 	}
 	state.provisioning = record;
+	if (steps.includes("secureLogin")) state.secureLogin = true;
 	state.identity = identity;
 }
 
@@ -4540,7 +4551,6 @@ export class QuickCHR {
 				if (current) {
 					if (result.user) current.user = { name: result.user.name, password: STORED_IN_SECRETS_PASSWORD, passwordStored: true };
 					if (result.managedSshKey) current.managedSshKey = result.managedSshKey;
-					if (result.addedUser) current.addedUser = addedUserVerifier(result.addedUser);
 					saveMachine(current);
 				}
 			}
@@ -4550,7 +4560,6 @@ export class QuickCHR {
 					log.warn("  SSH key installed but batch login could not be verified — SSH transport may fall back to password");
 				}
 			}
-			if (result.addedUser) machineState.addedUser = loadMachine(machineState.name)?.addedUser ?? addedUserVerifier(result.addedUser);
 			if (result.user) {
 				machineState.user = { name: result.user.name, password: result.user.password };
 				if (!opts.user) {
