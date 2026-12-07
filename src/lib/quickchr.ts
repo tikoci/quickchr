@@ -1677,12 +1677,15 @@ function createInstance(state: MachineState): ChrInstance {
 		);
 
 		const sshPM = state.ports.ssh;
-		const sshUsername = state.user?.name ?? "admin";
-		// The record on disk, not this handle's snapshot: another handle or process may have
-		// invalidated the key (set --secure-login repairing a missing one) since this one
-		// was made.
+		// The SSH login and its key come from one record: the one on disk, not this handle's
+		// snapshot, since another handle or process may have switched the login to
+		// `quickchr` (set --secure-login) or invalidated the key since this one was made.
+		// Mixing the two would advertise the new key under the old username. A record
+		// with another `createdAt` is a different machine reusing the name, so it is not used.
 		const onDisk = loadMachine(state.name);
-		const managedKey = onDisk ? onDisk.managedSshKey : state.managedSshKey;
+		const sshRecord = onDisk && onDisk.createdAt === state.createdAt ? onDisk : state;
+		const sshUsername = sshRecord.user?.name ?? "admin";
+		const managedKey = sshRecord.managedSshKey;
 		// A verified record is advertised only while its private key file exists: a key
 		// deleted on the host no longer logs in, whatever the record says.
 		const batchVerified = managedKey?.batchVerified === true && existsSync(managedKey.privateKeyPath);

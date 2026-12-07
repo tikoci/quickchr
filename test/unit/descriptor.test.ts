@@ -232,6 +232,44 @@ describe("descriptor() — v1 shape", () => {
 		if (ssh?.available) expect(ssh.auth.batchModes).toEqual([]);
 	});
 
+	test("ssh: a handle made before another process's retrofit advertises the key under quickchr", async () => {
+		const keyDir = join(TEST_DIR, "keys-retrofit");
+		mkdirSync(keyDir, { recursive: true });
+		const privateKeyPath = join(keyDir, "id_ed25519");
+		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
+		writeMachine(baseState("router", { user: { name: "lab", password: "lab-pass" }, secureLogin: false }));
+		const handle = QuickCHR.get("router");
+		// Another process runs set --secure-login: login and key switch together on disk.
+		writeMachine(baseState("router", {
+			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" },
+		}));
+		const ssh = (await handle?.descriptor())?.services.ssh;
+		expect(ssh?.available).toBe(true);
+		if (ssh?.available) {
+			expect(ssh.auth.username).toBe("quickchr");
+			expect(ssh.auth.batchModes).toEqual(["private-key"]);
+		}
+	});
+
+	test("ssh: a record from a different machine reusing the name is not read", async () => {
+		const keyDir = join(TEST_DIR, "keys-reused");
+		mkdirSync(keyDir, { recursive: true });
+		const privateKeyPath = join(keyDir, "id_ed25519");
+		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
+		writeMachine(baseState("router", { user: { name: "lab", password: "lab-pass" }, secureLogin: false }));
+		const handle = QuickCHR.get("router");
+		writeMachine(baseState("router", {
+			createdAt: "2026-02-01T00:00:00.000Z",
+			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-02-01T00:02:00.000Z" },
+		}));
+		const ssh = (await handle?.descriptor())?.services.ssh;
+		expect(ssh?.available).toBe(true);
+		if (ssh?.available) {
+			expect(ssh.auth.username).toBe("lab");
+			expect(ssh.auth.batchModes).toEqual([]);
+		}
+	});
+
 	test("ssh: a verified record whose private key file is gone is not advertised", async () => {
 		const state = baseState("router", {
 			managedSshKey: {

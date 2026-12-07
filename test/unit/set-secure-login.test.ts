@@ -60,6 +60,8 @@ const basic = (user: string, password: string) => `Basic ${btoa(`${user}:${passw
  *  takes; `users` is the user list, which `/user/add` appends to. */
 function chrMock(opts: { accepts: Set<string>; users: string[]; dropUserAddResponse?: boolean }) {
 	const calls: string[] = [];
+	/** `user:password` of every request the mock accepted. */
+	const authed: string[] = [];
 	const users = [...opts.users];
 	const passwords = new Map<string, string>();
 	const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -72,6 +74,7 @@ function chrMock(opts: { accepts: Set<string>; users: string[]; dropUserAddRespo
 		};
 		const accepted = opts.accepts.has(auth) || [...passwords].some(([u, p]) => auth === basic(u, p));
 		if (!accepted) return json(401, { error: 401, message: "Unauthorized" });
+		if (auth.startsWith("Basic ")) authed.push(atob(auth.slice(6)));
 		if (url.endsWith("/rest/user/add")) {
 			let body = "";
 			req.on("data", (c) => { body += c; });
@@ -88,7 +91,7 @@ function chrMock(opts: { accepts: Set<string>; users: string[]; dropUserAddRespo
 		if (url.endsWith("/rest/user")) return json(200, users.map((name, i) => ({ ".id": `*${i + 1}`, name, group: "full" })));
 		return json(200, { "board-name": "CHR", version: "7.25.2" });
 	});
-	return { server, calls, users };
+	return { server, calls, users, authed };
 }
 
 async function withServer<T>(server: Server, fn: (port: number) => Promise<T>): Promise<T> {
@@ -100,6 +103,25 @@ async function withServer<T>(server: Server, fn: (port: number) => Promise<T>): 
 	} finally {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
+}
+
+/** Run a child with its own timeout, inside the test's limit. A timeout fails with the
+ *  command, the elapsed time and whatever the child printed. */
+function spawnChecked(cmd: string[], timeoutMs: number, env?: Record<string, string | undefined>) {
+	const started = Date.now();
+	const proc = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: timeoutMs, ...(env ? { env } : {}) });
+	if (proc.exitedDueToTimeout) {
+		throw new Error(
+			`timed out after ${Date.now() - started}ms (limit ${timeoutMs}ms): ${cmd.join(" ")}\n` +
+			`stdout: ${proc.stdout.toString() || "<empty>"}\nstderr: ${proc.stderr.toString() || "<empty>"}`,
+		);
+	}
+	return proc;
+}
+
+/** A test keypair; ssh-keygen is fast, so 10s is a stall, not a slow host. */
+function keygen(path: string, comment: string): void {
+	expect(spawnChecked(["ssh-keygen", "-t", "ed25519", "-f", path, "-N", "", "-C", comment], 10_000).exitCode).toBe(0);
 }
 
 async function rejection(p: Promise<unknown>): Promise<QuickCHRError> {
@@ -263,18 +285,15 @@ describe("provision() with --add-user and --secure-login (#280)", () => {
 
 describe("set --secure-login on the CLI", () => {
 	const CLI = join(import.meta.dir, "../../src/cli/index.ts");
-	const run = (args: string[]) => Bun.spawnSync(["bun", CLI, ...args], {
-		env: { ...process.env, NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+	// Each CLI run gets 20s, inside the 30s test limit set on each test below.
+	const run = (args: string[]) => spawnChecked(["bun", CLI, ...args], 20_000, { ...process.env, NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1" });
 
 	test("--no-secure-login is refused rather than accepted and ignored", () => {
 		saveMachine(machine("cli-no-secure"));
 		const proc = run(["set", "cli-no-secure", "--no-secure-login"]);
 		expect(proc.exitCode).not.toBe(0);
 		expect(proc.stderr.toString()).toContain("'set' only adds one");
-	});
+	}, 30_000);
 
 	test("a stopped machine refuses with a non-zero exit", () => {
 		saveMachine(machine("cli-stopped"));
@@ -282,14 +301,14 @@ describe("set --secure-login on the CLI", () => {
 		expect(proc.exitCode).not.toBe(0);
 		expect(proc.stderr.toString()).toContain("has to be running");
 		expect(loadMachine("cli-stopped")?.secureLogin).toBeUndefined();
-	});
+	}, 30_000);
 
 	test("cannot be combined with --link", () => {
 		saveMachine(machine("cli-link"));
 		const proc = run(["set", "cli-link", "--link", "ether1=down", "--secure-login"]);
 		expect(proc.exitCode).not.toBe(0);
 		expect(proc.stderr.toString()).toContain("--secure-login");
-	});
+	}, 30_000);
 });
 
 describe("retrofitSecureLogin never loses the password of a user it created", () => {
@@ -309,10 +328,15 @@ describe("retrofitSecureLogin never loses the password of a user it created", ()
 			// picked up — no refusal, no second /user/add. It goes on to the key step,
 			// which has no serial console here.
 			const adds = mock.calls.filter((c) => c.includes("/user/add")).length;
+			const authedBefore = mock.authed.length;
 			let second: unknown;
 			try { await retrofitSecureLogin(base); } catch (e) { second = e; }
 			expect(second instanceof QuickCHRError && second.code === "STATE_ERROR").toBe(false);
 			expect(mock.calls.filter((c) => c.includes("/user/add")).length).toBe(adds);
+			// It got that far: RouterOS accepted the staged password for quickchr on this
+			// run, and the key step made the managed keypair.
+			expect(mock.authed.slice(authedBefore)).toContain(`${QUICKCHR_USER}:${staged.password}`);
+			if (Bun.which("ssh-keygen")) expect(existsSync(join(machineDir, "ssh", "id_ed25519"))).toBe(true);
 		});
 	}, 30_000);
 
@@ -429,7 +453,7 @@ describe("a damaged .pub never costs the private key", () => {
 		const sshDir = join(machineDir, "ssh");
 		mkdirSync(sshDir, { recursive: true });
 		const priv = join(sshDir, "id_ed25519");
-		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", priv, "-N", "", "-C", "quickchr@m-pub"]).exitCode).toBe(0);
+		keygen(priv, "quickchr@m-pub");
 		const original = readFileSync(priv, "utf8");
 		const originalPub = readFileSync(`${priv}.pub`, "utf8").trim();
 		writeFileSync(`${priv}.pub`, "");
@@ -458,7 +482,7 @@ describe("a .pub that is not the private key's own is replaced", () => {
 		const sshDir = join(machineDir, "ssh");
 		mkdirSync(sshDir, { recursive: true });
 		const priv = join(sshDir, "id_ed25519");
-		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", priv, "-N", "", "-C", "quickchr@m-foreign"]).exitCode).toBe(0);
+		keygen(priv, "quickchr@m-foreign");
 		const originalPub = readFileSync(`${priv}.pub`, "utf8").trim();
 		writeFileSync(`${priv}.pub`, "ssh-ed25519 AAAAgarbage quickchr@m-foreign\n");
 		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
@@ -504,7 +528,7 @@ describe("a public key not checked against the private key is never added to the
 		const sshDir = join(machineDir, "ssh");
 		mkdirSync(sshDir, { recursive: true });
 		const other = join(TEST_DIR, "other_ed25519");
-		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", other, "-N", "", "-C", "someone@else"]).exitCode).toBe(0);
+		keygen(other, "someone@else");
 		writeFileSync(join(sshDir, "id_ed25519"), "not a key", { mode: 0o600 });
 		writeFileSync(join(sshDir, "id_ed25519.pub"), readFileSync(`${other}.pub`, "utf8"));
 		const calls: string[] = [];

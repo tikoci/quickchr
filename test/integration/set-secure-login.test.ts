@@ -161,8 +161,10 @@ describe.skipIf(SKIP)("set --secure-login on a running machine", () => {
 			expect(again.previousUser).toBe("quickchr");
 			expect(again.managedSshKey.batchVerified).toBe(true);
 			const keys = await chrGet(instance, "/rest/user/ssh-keys", basicAuth("admin", ""), { after: "second set --secure-login" });
-			const rows = (JSON.parse(keys.body) as Array<{ user?: string }>).filter((k) => k.user === "quickchr");
-			expect(rows.length).toBe(1);
+			// Exactly one key, and it is quickchr's: admin (the previous login) was not keyed,
+			// so its SSH password login is untouched — REST auth alone would not show that.
+			const owners = (JSON.parse(keys.body) as Array<{ user?: string }>).map((k) => k.user);
+			expect(owners).toEqual(["quickchr"]);
 
 			// A later `start --secure-login` reads the recorded step as already applied.
 			await instance.stop();
@@ -202,6 +204,9 @@ describe.skipIf(SKIP)("set --secure-login on a running machine", () => {
 			// lab was not keyed and keeps its password.
 			const lab = await chrGet(instance, "/rest/system/resource", basicAuth("lab", "lab-pass-1"), { after: "set --secure-login" });
 			expect(lab.status).toBe(200);
+			// Only quickchr holds a key: lab (the previous login) keeps its SSH password login.
+			const keys = await chrGet(instance, "/rest/user/ssh-keys", basicAuth("lab", "lab-pass-1"), { after: "set --secure-login" });
+			expect((JSON.parse(keys.body) as Array<{ user?: string }>).map((k) => k.user)).toEqual(["quickchr"]);
 
 			// A script that repeats its original start flags is not punished for it: the
 			// password left the store, but its verifier recognizes the same request.
