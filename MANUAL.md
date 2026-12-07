@@ -1602,10 +1602,9 @@ pipes (`\\.\pipe\…`).
 | QEMU log | stdout/stderr of QEMU itself | file `qemu.log` | same |
 
 **REST** is what `chr.rest()` and `chr.exec({via: "rest"})` use. It
-**must** go through `src/lib/rest.ts` (which uses `node:http` with
-`agent: false`) — Bun's `fetch()` connection pool reuses sockets after
-machine restarts and returns stale responses. See
-`.github/instructions/bun-http.instructions.md`.
+goes through `src/lib/rest.ts` (`node:http` with `agent: false`, one
+connection per request), so every REST call shares one client's timeouts and
+connection handling. See `.github/instructions/bun-http.instructions.md`.
 
 **Monitor** is for QEMU itself, not RouterOS. `instance.monitor("info
 cpus")` returns the raw text. quickchr uses it internally for

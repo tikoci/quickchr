@@ -243,7 +243,7 @@ after boot, even after `waitForBoot` returns true.
 Each caller must handle this independently. The established pattern:
 
 ```typescript
-// restGet is the shared node:http + agent:false client — see "Bun Connection Pool" below
+// restGet is the shared node:http + agent:false client — see "One CHR REST client" below
 import { restGet } from "../../src/lib/rest.ts";
 
 // Retry until the response has the expected keys (up to N seconds)
@@ -294,9 +294,9 @@ Integration tests go one step further and use `chrGet()` from
 post-readiness forensic report when a request throws — see
 `testing.instructions.md`.
 
-Callers moved onto `rest.ts` (each had GETs before a POST to the same port):
-- `exec.ts`: `restExecute` (commit `0c0f1b1`)
-- `device-mode.ts`: `startDeviceModeUpdate` (commit `980ef4b`) — the `waitForDeviceModeApi` GET loop precedes the blocking POST
+Callers that had GETs before a POST to the same port, all moved onto `rest.ts` in `bf17a2b`:
+- `exec.ts`: `restExecute`
+- `device-mode.ts`: `startDeviceModeUpdate` — the `waitForDeviceModeApi` GET loop precedes the blocking POST
 
 **Rule:** any integration test or library function that calls a CHR REST endpoint goes
 through `rest.ts`. Do NOT use `fetch()` for CHR REST calls, and do NOT write a second

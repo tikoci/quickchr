@@ -187,9 +187,9 @@ async function request(
 	return fetch(url, {
 		method: init.method ?? "GET",
 		headers,
-		// `keepalive: false` asks for no connection reuse, but Bun's fetch() pools by
-		// host:port regardless (bun-http.instructions.md), so a request may ride a warm
-		// socket. Both hosts are measured the same way, in alternating order.
+		// `keepalive: false`: no connection reuse. Checked on Bun 1.3.11–1.4.6-canary (#402):
+		// each request opened a fresh socket. Both hosts are measured the same way,
+		// in alternating order.
 		keepalive: false,
 		signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
 	});

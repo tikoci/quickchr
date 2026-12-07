@@ -19,10 +19,14 @@ external download/upgrade URLs, and do not use `fetch()` or inline `node:http`
 for CHR REST calls. The rule exists so that code which talks to RouterOS gets
 its timeouts and connection handling from one place.
 
-**One narrow allowance:** a lab probe under `test/lab/` whose subject is not
-RouterOS REST (a QEMU transport, say) may use bare `fetch()` for an incidental
-check against the CHR. No REPORT conclusion may rest on that response alone:
-`rest.ts` is the one client whose connection handling is known (Bug 1 below).
+**Two lab allowances** under `test/lab/`:
+
+- A probe whose subject is not RouterOS REST (a QEMU transport, say) may use bare
+  `fetch()` for an incidental check against the CHR. A REPORT conclusion about
+  that subject must not rest on that HTTP response alone: corroborate it another
+  way (the serial console, the monitor, a `rest.ts` call).
+- A probe whose subject *is* the HTTP client (comparing `fetch()` with `node:http`,
+  as `test/lab/bun-pool/` does) uses both deliberately.
 
 Import pattern:
 ```typescript
@@ -45,8 +49,11 @@ what looks like a cached GET).
 1.4.6-canary.1 (Linux x64, local stub servers, 5 runs each). The cases were a restart on the
 same port (keep-alive and `Connection: close` servers, SIGKILL/SIGTERM, 0 ms and 2 s gap) and
 an aborted request followed by reuse of the pool. Every response came from the right server for
-the right request, and `fetch()` opened one connection per request against a
-`Connection: close` server. `test/lab/bun-pool/` (real CHR, Bun 1.3.11) did not reproduce it
+the right request, and `fetch()` opened one connection per request against a server that
+answers `Connection: close`. That is the *server's* response header. A `Connection: close`
+*request* header from `fetch()` may still go out on an idle pooled socket (which then closes);
+to force a fresh socket, pass `keepalive: false`, which opened a new one per request on every
+version from 1.3.11 to 1.4.6-canary.1 (10 fetches: 10 connections; with only the request header, 9). `test/lab/bun-pool/` (real CHR, Bun 1.3.11) did not reproduce it
 either. No Bun version is known to have it.
 
 `rest.ts` still uses `node:http` with `agent: false` and `Connection: close`: one connection per
@@ -55,9 +62,10 @@ not a fix for a proven bug.
 
 ### Bug 2 — req.destroy() Silence (hangs) — fixed in Bun 1.4.0
 
-On Bun ≤1.3.14, `ClientRequest.destroy()` (with or without an error) emitted `close` but never
-`error` when no response had arrived yet (connecting, or waiting on a silent server). A Promise
-that settles only from events hung forever, and so did `req.setTimeout(ms, () => req.destroy())`.
+On Bun 1.3.11–1.3.14 (the oldest re-tested; earlier versions were not), `ClientRequest.destroy()`
+(with or without an error) emitted `close` but never `error` when no response had arrived yet
+(connecting, or waiting on a silent server). A Promise settled only by `error` hung forever, and so
+did `req.setTimeout(ms, () => req.destroy())`.
 Node emits `error` (`ECONNRESET`, or the error passed in) and then `close`.
 
 **Fixed in Bun 1.4.0.** Bisected 2026-12-06 (#402) over releases 1.3.11–1.4.5 plus

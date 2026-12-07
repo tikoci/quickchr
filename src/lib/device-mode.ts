@@ -252,7 +252,7 @@ export async function waitForDeviceModeApi(
  * The caller MUST kill the QEMU process while this request is pending to confirm the change.
  * The connection error (ECONNRESET) that results when QEMU exits is expected — suppress it.
  *
- * Uses restPost (node:http + agent:false) to bypass Bun's connection pool.
+ * Uses restPost, the shared CHR REST client (node:http + agent:false).
  * The 300s timeout is a safety limit — the caller is expected to kill QEMU well before then.
  */
 export function startDeviceModeUpdate(

@@ -157,7 +157,7 @@ examples/   Self-contained runnable usage examples (scripts; grounding/ is a bun
 
 ### Key Rules
 
-- **Bun, not Node.js** — use `Bun.spawn()`, `Bun.write()`, `Bun.sleep()`, not Node equivalents.
+- **Bun is the runtime** — Bun APIs (`Bun.spawn()`, `Bun.write()`, `Bun.sleep()`) where they fit; `node:*` modules are equally fine.
 - **CHR REST calls** must go through `src/lib/rest.ts` (node:http + agent:false). Do not use `fetch()` for CHR REST.
 - **External URLs** (download servers, version checks) use `fetch()` directly.
 - **Errors** — throw `QuickCHRError(code, message)` from library code. CLI layer catches and formats.

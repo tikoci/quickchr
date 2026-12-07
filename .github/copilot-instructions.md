@@ -23,7 +23,7 @@ When changing QEMU/CHR behavior, update the relevant shared skill in
 
 ## Runtime
 
-- **Bun** — not Node.js. Use `Bun.spawn()`, `Bun.write()`, `Bun.sleep()`, `bun test`, `bun:test`.
+- **Bun** is the runtime, not Node.js: `bun test`, `bun:test`. Bun APIs (`Bun.spawn()`, `Bun.write()`, `Bun.sleep()`) where they fit; `node:*` modules are equally fine.
 - No CommonJS. All code is ESM with `.ts` extensions in imports.
 - The package ships `.ts` source, so consumers type-check it under their own flags. `tsconfig.json` is the tikoci house template (`exactOptionalPropertyTypes` included): write `x?: T | undefined` when `undefined` is passed. `bun run lint:consumer` checks the packed package as a strict consumer (DESIGN.md #13, #285).
 - Test framework: `bun:test` (`describe`, `test`, `expect`).

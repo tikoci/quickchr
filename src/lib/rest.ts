@@ -9,8 +9,9 @@
  *
  * Uses its own setTimeout + done flag, not http.request({ timeout }) or
  * req.setTimeout(): those don't cover a TCP connect that never completes
- * (Bun 1.4.4/1.4.5, oven-sh/bun#41133), and before Bun 1.4.0 req.destroy()
- * never emitted "error", leaving the Promise pending (Bug 2).
+ * (Bun 1.4.4/1.4.5, oven-sh/bun#41133), and on Bun 1.3.11-1.3.14 a
+ * req.destroy() before the response arrived emitted no "error", so a Promise
+ * settled only by "error" hung (Bug 2, fixed in 1.4.0).
  *
  * External URLs (mikrotik.com, upgrade server) use fetchResilient() (net.ts) —
  * no pool issue there. This module is ONLY for CHR REST calls (127.0.0.1).

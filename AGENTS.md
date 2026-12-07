@@ -25,8 +25,9 @@ re-grow BACKLOG.md.
 
 ## Project Defaults
 
-- Bun is the runtime. Use `Bun.spawn()`, `Bun.write()`, `Bun.sleep()`,
-  `bun:test`, and ESM imports with `.ts` extensions.
+- Bun is the runtime: `bun:test`, and ESM imports with `.ts` extensions. Bun
+  APIs (`Bun.spawn()`, `Bun.write()`, `Bun.sleep()`) where they fit; `node:*`
+  modules are equally fine.
 - `src/lib/` is pure library code. Do not import from `src/cli/` or call
   `process.exit()` there.
 - Keep QEMU/CHR behavior grounded in this repo first. quickchr is the reference
