@@ -22,34 +22,57 @@ its timeouts and connection handling from one place.
 **One narrow allowance:** a lab probe under `test/lab/` whose subject is not
 RouterOS REST (a QEMU transport, say) may use bare `fetch()` for an incidental
 check against the CHR. No REPORT conclusion may rest on that response alone:
-Bun's pool can return a stale response when a port is reused (Bug 1 below).
+`rest.ts` is the one client whose connection handling is known (Bug 1 below).
 
 Import pattern:
 ```typescript
 import { restGet, restPost, restPatch } from "./rest.ts";
 ```
 
-## Why: Three Bun-Specific Bugs
+## Why: Bun HTTP Bugs (re-tested 2026-12-06, #402)
 
-### Bug 1 — Connection Pool (stale responses)
+The rule above is about one client per destination, not about avoiding `node:*`.
+`node:http` is a normal choice under Bun; quickchr has no Bun-API-first rule.
 
-Bun's `fetch()` pools TCP connections by `host:port` and **ignores `Connection: close`**.
-When a CHR instance is stopped and a new one starts on the same port, the pooled connection
-returns responses from the dead instance. Symptoms:
+### Bug 1 — Connection Pool (stale responses) — not reproduced
 
-- A test passes in isolation but fails in the full suite
-- A POST returns immediately (<2ms) with data that looks like a cached GET response
-- Different test runs produce inconsistent results
+The original claim: Bun's `fetch()` pools TCP connections by `host:port` and ignores
+`Connection: close`, so after a CHR stops and a new one starts on the same port the pool
+returns the dead instance's responses (suite-only failures; a POST answering in <2 ms with
+what looks like a cached GET).
 
-**Fix**: `node:http` with `agent: false` (one connection per request). This is what `rest.ts` does.
+**Re-tested 2026-12-06 (#402): not reproduced** on Bun 1.3.11, 1.4.4 (pinned), 1.4.5 and
+1.4.6-canary.1 (Linux x64, local stub servers, 5 runs each). The cases were a restart on the
+same port (keep-alive and `Connection: close` servers, SIGKILL/SIGTERM, 0 ms and 2 s gap) and
+an aborted request followed by reuse of the pool. Every response came from the right server for
+the right request, and `fetch()` opened one connection per request against a
+`Connection: close` server. `test/lab/bun-pool/` (real CHR, Bun 1.3.11) did not reproduce it
+either. No Bun version is known to have it.
 
-### Bug 2 — req.destroy() Silence (hangs)
+`rest.ts` still uses `node:http` with `agent: false` and `Connection: close`: one connection per
+request and no state shared across machines on a recycled port. That removes a confound; it is
+not a fix for a proven bug.
 
-Bun's `node:http` implementation does NOT emit the `error` event when `req.destroy()` is
-called. In Node.js, destroying a request emits `error` with an `ECONNRESET`-like error.
-In Bun, the promise just never resolves.
+### Bug 2 — req.destroy() Silence (hangs) — fixed in Bun 1.4.0
 
-**Fix**: Use a `done` flag + `setTimeout` + direct `reject()`:
+On Bun ≤1.3.14, `ClientRequest.destroy()` (with or without an error) emitted `close` but never
+`error` when no response had arrived yet (connecting, or waiting on a silent server). A Promise
+that settles only from events hung forever, and so did `req.setTimeout(ms, () => req.destroy())`.
+Node emits `error` (`ECONNRESET`, or the error passed in) and then `close`.
+
+**Fixed in Bun 1.4.0.** Bisected 2026-12-06 (#402) over releases 1.3.11–1.4.5 plus
+1.4.6-canary.1: from 1.4.0 the event sequence matches Node before connect, during connect, on a
+silent server and mid-body.
+
+**Still present on 1.4.4 and 1.4.5:** the `timeout` option of `http.request` never fires while
+the TCP connect is in progress ([oven-sh/bun#41133](https://github.com/oven-sh/bun/issues/41133),
+regression in 1.4.0, fixed by oven-sh/bun#47836 in canary, not in a release as of 1.4.5). Even in
+Node, `req.setTimeout()` does not cover the connect phase.
+
+**Pattern (kept):** `rest.ts` arms its own `setTimeout` when the request starts. On expiry it
+sets `done`, calls `req.destroy()` and rejects directly. That covers the connect phase on every
+Bun version and does not rely on `destroy()` emitting. Do not replace it with
+`timeout:` / `req.setTimeout()`:
 ```typescript
 let done = false;
 const timer = setTimeout(() => {

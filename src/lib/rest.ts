@@ -1,14 +1,16 @@
 /**
  * Centralized HTTP client for all RouterOS CHR REST API calls.
  *
- * Uses node:http with agent:false to bypass Bun's connection pool.
- * Bun pools TCP connections by host:port; when a CHR is stopped and a new
- * one starts on the same port, the pool returns stale responses. This is
- * the root cause of "REST flakiness" we chased across 7 sessions.
+ * Uses node:http with agent:false and Connection: close: one connection per
+ * request, so nothing is shared between machines on a recycled port. Bun's
+ * fetch() pool was once blamed for stale responses after a port was reused;
+ * that never reproduced (bun-http.instructions.md, Bug 1), so this removes a
+ * confound rather than fixing a proven bug.
  *
- * Uses setTimeout + done flag instead of req.setTimeout + req.destroy
- * because Bun's node:http req.destroy() does not reliably emit the
- * "error" event, which would leave the Promise pending forever.
+ * Uses its own setTimeout + done flag, not http.request({ timeout }) or
+ * req.setTimeout(): those don't cover a TCP connect that never completes
+ * (Bun 1.4.4/1.4.5, oven-sh/bun#41133), and before Bun 1.4.0 req.destroy()
+ * never emitted "error", leaving the Promise pending (Bug 2).
  *
  * External URLs (mikrotik.com, upgrade server) use fetchResilient() (net.ts) —
  * no pool issue there. This module is ONLY for CHR REST calls (127.0.0.1).
