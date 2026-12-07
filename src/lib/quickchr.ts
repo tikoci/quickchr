@@ -1677,15 +1677,8 @@ function createInstance(state: MachineState): ChrInstance {
 		);
 
 		const sshPM = state.ports.ssh;
-		// The SSH login and its key come from one record: the one on disk, not this handle's
-		// snapshot, since another handle or process may have switched the login to
-		// `quickchr` (set --secure-login) or invalidated the key since this one was made.
-		// Mixing the two would advertise the new key under the old username. A record
-		// with another `createdAt` is a different machine reusing the name, so it is not used.
-		const onDisk = loadMachine(state.name);
-		const sshRecord = onDisk && onDisk.createdAt === state.createdAt ? onDisk : state;
-		const sshUsername = sshRecord.user?.name ?? "admin";
-		const managedKey = sshRecord.managedSshKey;
+		const sshUsername = state.user?.name ?? "admin";
+		const managedKey = state.managedSshKey;
 		// A verified record is advertised only while its private key file exists: a key
 		// deleted on the host no longer logs in, whatever the record says.
 		const batchVerified = managedKey?.batchVerified === true && existsSync(managedKey.privateKeyPath);
@@ -2372,6 +2365,21 @@ function createInstance(state: MachineState): ChrInstance {
 		},
 
 		async descriptor(): Promise<Descriptor> {
+			// Every field from the current record, not this handle's snapshot: another
+			// handle or process may have switched the login (set --secure-login),
+			// invalidated the key, or stopped the machine since this one was made. The whole
+			// state is refreshed at once, so login, credentials and key always agree. A
+			// machine removed, or removed and created again under the same name, is not
+			// this one, and is not described with its data.
+			const fresh = loadMachine(state.name);
+			if (!fresh || fresh.createdAt !== state.createdAt) {
+				throw new QuickCHRError(
+					"MACHINE_NOT_FOUND",
+					`Machine "${state.name}" was removed${fresh ? " and created again" : ""} after this handle was made. ` +
+					`Get a new handle with QuickCHR.get(${JSON.stringify(state.name)}).`,
+				);
+			}
+			refreshMachineState(state);
 			return buildDescriptor();
 		},
 

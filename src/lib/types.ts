@@ -1294,7 +1294,13 @@ export interface ChrInstance {
 	 */
 	subprocessEnv(): Promise<Record<string, string>>;
 	/** Build a stable machine-readable connection descriptor for a running instance —
-	 *  the quickchr <-> centrs interface contract (issue #71, docs/centrs-interface.md). */
+	 *  the quickchr <-> centrs interface contract (issue #71, docs/centrs-interface.md).
+	 *
+	 *  Reads the machine's current record first and refreshes this handle from it, so a
+	 *  login or key another process changed (`set --secure-login`) is described as it is
+	 *  now, with every service agreeing on the login. Throws `MACHINE_NOT_FOUND` when the
+	 *  machine was removed, or removed and created again under the same name, after this
+	 *  handle was made, and `MACHINE_STOPPED` when it is not running. */
 	descriptor(): Promise<Descriptor>;
 
 	/** Sample QEMU guest load from the monitor. Returns null when the monitor is

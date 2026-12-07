@@ -42,7 +42,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   ignored the reply to `/user add`, did not escape the values it typed, and installed
   the managed key as `admin` after `--disable-admin` had already disabled it. (#280)
 - `descriptor()` no longer advertises a managed SSH key whose private key file has been
-  deleted from the host, and reads the key record from disk, not a stale handle. A key
+  deleted from the host. It refreshes the handle from the machine's current record first,
+  so a login or key changed by another process is described consistently, and it throws
+  `MACHINE_NOT_FOUND` for a handle whose machine was removed or created again. A key
   already on the guest is recognized by its fingerprint, so an edited `.pub` comment no
   longer adds it twice. A `.pub` that cannot be checked against its private key is never
   added to the guest. (#280)

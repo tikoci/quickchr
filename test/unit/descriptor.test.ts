@@ -243,31 +243,44 @@ describe("descriptor() — v1 shape", () => {
 		writeMachine(baseState("router", {
 			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" },
 		}));
-		const ssh = (await handle?.descriptor())?.services.ssh;
+		const descriptor = await handle?.descriptor();
+		const ssh = descriptor?.services.ssh;
 		expect(ssh?.available).toBe(true);
 		if (ssh?.available) {
 			expect(ssh.auth.username).toBe("quickchr");
 			expect(ssh.auth.batchModes).toEqual(["private-key"]);
 		}
+		// Every service describes the same login: no stale "lab" left on REST.
+		const rest = descriptor?.services["rest-api"];
+		if (rest?.available) expect(rest.auth?.username).toBe("quickchr");
 	});
 
-	test("ssh: a record from a different machine reusing the name is not read", async () => {
+	test("a handle whose machine was removed and created again is refused, not described", async () => {
+		// The old handle had a verified key; the replacement writes its own, not yet
+		// verified, at the same path. Neither may be described through the old handle.
 		const keyDir = join(TEST_DIR, "keys-reused");
 		mkdirSync(keyDir, { recursive: true });
 		const privateKeyPath = join(keyDir, "id_ed25519");
-		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
-		writeMachine(baseState("router", { user: { name: "lab", password: "lab-pass" }, secureLogin: false }));
+		writeFileSync(privateKeyPath, "old key", { mode: 0o600 });
+		writeMachine(baseState("router", {
+			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" },
+		}));
 		const handle = QuickCHR.get("router");
+		writeFileSync(privateKeyPath, "replacement key", { mode: 0o600 });
 		writeMachine(baseState("router", {
 			createdAt: "2026-02-01T00:00:00.000Z",
-			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-02-01T00:02:00.000Z" },
+			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: false },
 		}));
-		const ssh = (await handle?.descriptor())?.services.ssh;
-		expect(ssh?.available).toBe(true);
-		if (ssh?.available) {
-			expect(ssh.auth.username).toBe("lab");
-			expect(ssh.auth.batchModes).toEqual([]);
-		}
+		await expect(handle?.descriptor() ?? Promise.resolve()).rejects.toMatchObject({ code: "MACHINE_NOT_FOUND" });
+		const fresh = (await QuickCHR.get("router")?.descriptor())?.services.ssh;
+		if (fresh?.available) expect(fresh.auth.batchModes).toEqual([]);
+	});
+
+	test("a handle whose machine was removed is refused", async () => {
+		writeMachine(baseState("router"));
+		const handle = QuickCHR.get("router");
+		rmSync(join(TEST_DIR, "machines", "router"), { recursive: true, force: true });
+		await expect(handle?.descriptor() ?? Promise.resolve()).rejects.toMatchObject({ code: "MACHINE_NOT_FOUND" });
 	});
 
 	test("ssh: a verified record whose private key file is gone is not advertised", async () => {
