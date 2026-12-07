@@ -3,10 +3,11 @@
  * The tables in REPORT.md, from the MLAG sweep's run records (examples/mlag --json, #380).
  *
  *   bun run test/lab/mlag-sweep/analyze.ts test/lab/mlag-sweep/runs
+ *   bun run test/lab/mlag-sweep/analyze.ts test/lab/mlag-sweep/rc1/runs single   # the 7.26rc1 runs (#431)
  *
  * Reads `runs/sweep/<run-id>/<build>.json` (the 15 sweep dispatches) and
  * `runs/verification/*.json` (the runs that verified PR #385 before the sweep), and prints
- * markdown. Cells are "median (min–max) n"; `k*` counts runs still down when the step ended.
+ * markdown. A second argument names another directory to read in place of `sweep/`. Cells are "median (min–max) n"; `k*` counts runs still down when the step ended.
  *
  * The stream's path is fixed per run (host1's LACP hash picks one switch for both directions,
  * and no run in this sweep changed it), so path-dependent steps are split by it: a cable step
@@ -45,10 +46,11 @@ function* walk(dir: string): Generator<string> {
 }
 
 const root = process.argv[2];
-if (!root) throw new Error("usage: analyze.ts <runs dir>");
+if (!root) throw new Error("usage: analyze.ts <runs dir> [sweep dir name]");
+const sweepDir = process.argv[3] ?? "sweep";
 // Only runs/sweep and runs/verification: runs/ also holds other probes' records (lacp-system-id/).
 const all: Loaded[] = (["sweep", "verification"] as const).flatMap(group => {
-	const dir = join(root, group);
+	const dir = join(root, group === "sweep" ? sweepDir : group);
 	return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? [...walk(dir)].map(file => ({
 		id: group === "sweep" ? (relative(dir, file).split(sep)[0] ?? "?") : basename(file, ".json"),
 		group,
@@ -57,7 +59,7 @@ const all: Loaded[] = (["sweep", "verification"] as const).flatMap(group => {
 });
 const sweep = all.filter(l => l.group === "sweep");
 
-const BUILDS = ["7.24.7", "7.25.2", "7.26beta7", "7.26beta8"];
+const BUILDS = ["7.24.7", "7.25.2", "7.26beta7", "7.26beta8", "7.26rc1"];
 const build = (r: Run) => r.routeros?.split(" ")[0] ?? "?";
 const variant = (r: Run) => [
 	r.options.lacpStrict ? "--lacp-strict" : "",
@@ -145,7 +147,7 @@ for (const v of variants) {
 console.log("\n## Reboot of the primary: was the lab whole again within 4 min?\n");
 console.log("| Build | Sweep: not whole / runs | Verification runs: not whole / runs | Not whole, by stream path (all runs) |");
 console.log("| --- | --- | --- | --- |");
-for (const b of BUILDS) {
+for (const b of buildsOf(all)) {
 	const count = (runs: Loaded[]) => {
 		const known = runs.filter(l => build(l.run) === b && rebootSettled(l.run) !== undefined);
 		return { known, bad: known.filter(l => rebootSettled(l.run) === false) };
@@ -161,7 +163,8 @@ for (const b of BUILDS) {
 }
 
 console.log("\n## Defaults: longest gap, s\n");
-table(sweep.filter(l => variant(l.run) === "defaults"), BUILDS, ROWS);
+const defaults = sweep.filter(l => variant(l.run) === "defaults");
+table(defaults, buildsOf(defaults), ROWS);
 
 for (const v of variants.slice(1)) {
 	const runs = sweep.filter(l => variant(l.run) === v);
