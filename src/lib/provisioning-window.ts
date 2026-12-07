@@ -34,6 +34,10 @@ import {
 	QuickCHRError,
 } from "./types.ts";
 
+/** The managed login's user (`provision.ts` `QUICKCHR_USER`; not imported, to keep this
+ *  module free of the provisioning transport). */
+const QUICKCHR_MANAGED_USER = "quickchr";
+
 /** The provisioning options `start()` accepts, in one shape. */
 export interface ProvisioningRequest {
 	installAllPackages?: boolean | undefined;
@@ -209,7 +213,9 @@ export function classifyProvisioningRequest(
 		asks.push({
 			step: "secureLogin",
 			description: "managed login (--secure-login)",
-			satisfied: applied.has("secureLogin") && state.secureLogin === true,
+			// The step alone is not evidence: before #280, `--add-user <u> --secure-login`
+			// recorded it while creating only `<u>`. The managed login is the stored one.
+			satisfied: applied.has("secureLogin") && state.secureLogin === true && state.user?.name === QUICKCHR_MANAGED_USER,
 		});
 	}
 

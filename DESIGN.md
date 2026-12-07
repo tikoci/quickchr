@@ -769,7 +769,10 @@ it safe after boot is that it **adds and checks, never rewrites**:
   keyed: a staged password that matches, a key quickchr installed, or the secure-login
   step with no other user's user step on record. `secureLogin` intent alone is not
   enough: before #280, `--add-user quickchr --secure-login` kept that intent for the
-  caller's own account. First boot now refuses that combination outright.
+  caller's own account. First boot now refuses that combination outright. The window
+  check holds the recorded step to the same standard: `start --secure-login` counts as
+  already applied only when the stored login is `quickchr`, since the same pre-#280
+  combination recorded the step while creating only the caller's user.
 - **The switch happens only after the batch login verifies.** The credential store is
   replaced in one update, then `machine.json` gets login, key fact, `secureLogin`
   intent and step in one write; a failed write restores the store. Switching earlier

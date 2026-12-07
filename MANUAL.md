@@ -839,7 +839,10 @@ recognized as already applied, and a different password is still refused.
 
 Run again on a machine that already has a verified key, it only re-checks the batch
 login; a failed re-check is recorded (the key stops being advertised) and the next run
-reinstalls it. A run that stops part-way is finished by running the same command again. Preconditions: running, a user-mode NIC,
+reinstalls it. Loading a snapshot taken before `set --secure-login` puts the guest back
+on its old logins while quickchr keeps the new one, as with any login change made after
+a snapshot; run `set --secure-login` again only after restoring a login quickchr can use.
+A run that stops part-way is finished by running the same command again. Preconditions: running, a user-mode NIC,
 an SSH port forward, and RouterOS ≥ 7.20.8. The serial console must be free (not
 attached with `quickchr console`), because the key is added over it.
 

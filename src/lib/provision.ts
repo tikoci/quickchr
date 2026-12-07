@@ -630,27 +630,33 @@ async function ensureManagedKeypair(sshDir: string, defaultComment: string): Pro
 	const privateKeyPath = join(sshDir, "id_ed25519");
 	const publicKeyPath = `${privateKeyPath}.pub`;
 
+	const parsePublic = (text: string) => {
+		const [type, blob, ...rest] = text.trim().split(/\s+/);
+		return type === `ssh-${MANAGED_SSH_KEY_ALGORITHM}` && blob ? { type, blob, comment: rest.join(" ") } : undefined;
+	};
+
 	if (existsSync(privateKeyPath)) {
-		// A private key without its `.pub` (or with an unreadable one) may still be the
-		// key on the guest: derive the public half from it instead of replacing it.
-		if (!existsSync(publicKeyPath)) {
+		// The private key may be the one on the guest, so it is never replaced while it
+		// exists: a `.pub` that is missing, empty or damaged is derived from it again.
+		let pub = existsSync(publicKeyPath) ? parsePublic(await Bun.file(publicKeyPath).text()) : undefined;
+		if (!pub) {
 			// OpenSSH prints the key's own comment with it; keep that, since it is what the
 			// guest listing was matched on. Only a comment-less key gets the default.
 			const derived = Bun.spawnSync(["ssh-keygen", "-y", "-f", privateKeyPath], { stdout: "pipe", stderr: "pipe" });
-			const line = new TextDecoder().decode(derived.stdout).trim();
-			if (derived.exitCode === 0 && line) {
-				await Bun.write(publicKeyPath, `${line.split(/\s+/).length >= 3 ? line : `${line} ${defaultComment}`}\n`);
+			pub = derived.exitCode === 0 ? parsePublic(new TextDecoder().decode(derived.stdout)) : undefined;
+			if (!pub) {
+				throw new QuickCHRError(
+					"STATE_ERROR",
+					`The managed SSH key at ${privateKeyPath} has no usable public key and one could not be derived from it ` +
+					`(${new TextDecoder().decode(derived.stderr).trim() || `exit ${derived.exitCode}`}). It is left in place; ` +
+					"move it aside only if the guest does not use it.",
+				);
 			}
+			await Bun.write(publicKeyPath, `${pub.type} ${pub.blob} ${pub.comment || defaultComment}\n`);
 		}
-		if (existsSync(publicKeyPath)) {
-			const publicKey = (await Bun.file(publicKeyPath).text()).trim();
-			const [type, blob, ...rest] = publicKey.split(/\s+/);
-			if (type === `ssh-${MANAGED_SSH_KEY_ALGORITHM}` && blob) {
-				return { privateKeyPath, publicKey, comment: rest.join(" ") || defaultComment, reused: true };
-			}
-		}
+		const comment = pub.comment || defaultComment;
+		return { privateKeyPath, publicKey: `${pub.type} ${pub.blob} ${comment}`, comment, reused: true };
 	}
-	rmSync(privateKeyPath, { force: true });
 	rmSync(publicKeyPath, { force: true });
 
 	const keygen = Bun.spawnSync(

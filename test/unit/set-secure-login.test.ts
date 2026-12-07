@@ -4,8 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
-import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, assertManagedUserNameFree, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
+import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, installSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
@@ -124,8 +124,22 @@ describe("the window refusal names set --secure-login", () => {
 	});
 
 	test("after set --secure-login records the step, the same start flag is a no-op", () => {
-		const state = machine("lab", { secureLogin: true, provisioning: { at: "2026-01-02T00:00:00.000Z", steps: ["secureLogin"] } });
+		const state = machine("lab", {
+			secureLogin: true,
+			user: { name: QUICKCHR_USER, password: "x", passwordStored: true },
+			provisioning: { at: "2026-01-02T00:00:00.000Z", steps: ["secureLogin"] },
+		});
 		expect(assertProvisioningWindow(state, { secureLogin: true }).every((a) => a.satisfied)).toBe(true);
+	});
+
+	test("a pre-#280 record of --add-user lab --secure-login is not a managed login: refused with the set route", () => {
+		// Older builds recorded the step while creating only `lab`.
+		const state = machine("legacy", {
+			secureLogin: true,
+			user: { name: "lab", password: "x", passwordStored: true },
+			provisioning: { at: "2026-01-02T00:00:00.000Z", steps: ["user", "secureLogin"] },
+		});
+		expect(() => assertProvisioningWindow(state, { secureLogin: true })).toThrow(/quickchr set legacy --secure-login/);
 	});
 });
 
@@ -372,5 +386,46 @@ describe("an unreadable staged password is not mistaken for none", () => {
 		})));
 		expect(err.code).toBe("STATE_ERROR");
 		expect(err.message).toContain("Cannot read the staged");
+	});
+});
+
+describe("credential-store updates keep the --add-user verifier", () => {
+	test("a new password for the same login keeps it; another login does not inherit it", () => {
+		saveMachine(machine("keep-verifier"));
+		replaceInstanceCredentials("keep-verifier", QUICKCHR_USER, "gen-1", addedUserVerifier({ name: "lab", password: "lab-pass-1" }));
+		saveInstanceCredentials("keep-verifier", QUICKCHR_USER, "gen-2");
+		expect(getInstanceCredentials("keep-verifier")?.password).toBe("gen-2");
+		expect(getAddedUserVerifier("keep-verifier")?.name).toBe("lab");
+		saveInstanceCredentials("keep-verifier", "admin", "");
+		expect(getAddedUserVerifier("keep-verifier")).toBeNull();
+	});
+});
+
+describe("a damaged .pub never costs the private key", () => {
+	test("an empty .pub is derived from the private key, which is kept", async () => {
+		if (!Bun.which("ssh-keygen")) return;
+		const machineDir = join(TEST_DIR, "m-pub");
+		const sshDir = join(machineDir, "ssh");
+		mkdirSync(sshDir, { recursive: true });
+		const priv = join(sshDir, "id_ed25519");
+		expect(Bun.spawnSync(["ssh-keygen", "-t", "ed25519", "-f", priv, "-N", "", "-C", "quickchr@m-pub"]).exitCode).toBe(0);
+		const original = readFileSync(priv, "utf8");
+		const originalPub = readFileSync(`${priv}.pub`, "utf8").trim();
+		writeFileSync(`${priv}.pub`, "");
+		// No listing answers here, so the install stops at the listing — after the keypair step.
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
+		await withServer(mock.server, (port) => installSshKey(port, 0, QUICKCHR_USER, "m-pub", machineDir, undefined, undefined, { user: "nobody", password: "" }).catch(() => undefined));
+		expect(readFileSync(priv, "utf8")).toBe(original);
+		expect(readFileSync(`${priv}.pub`, "utf8").trim()).toBe(originalPub);
+	}, 60_000);
+
+	test("a key whose public half cannot be derived is reported and left in place", async () => {
+		const machineDir = join(TEST_DIR, "m-bad");
+		const sshDir = join(machineDir, "ssh");
+		mkdirSync(sshDir, { recursive: true });
+		writeFileSync(join(sshDir, "id_ed25519"), "not a key", { mode: 0o600 });
+		const err = await rejection(installSshKey(1, 0, QUICKCHR_USER, "m-bad", machineDir));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(readFileSync(join(sshDir, "id_ed25519"), "utf8")).toBe("not a key");
 	});
 });

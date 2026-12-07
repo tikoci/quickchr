@@ -258,7 +258,15 @@ export function saveInstanceCredentials(
 	user: string,
 	password: string,
 ): void {
-	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
+	const key = instanceKey(resolveMachineName(machineName));
+	// A new password for the same login keeps the `--add-user` verifier stored with it
+	// (#280); a different login does not inherit it.
+	let addedUser: AddedUserVerifier | undefined;
+	try {
+		const current = JSON.parse(secretGetSync(INSTANCE_SERVICE, key) ?? "null") as { user?: string; addedUser?: AddedUserVerifier } | null;
+		if (current?.user === user && current.addedUser) addedUser = current.addedUser;
+	} catch { /* corrupt entry: nothing to keep */ }
+	secretSetSync(INSTANCE_SERVICE, key, JSON.stringify(addedUser ? { user, password, addedUser } : { user, password }));
 }
 
 /** Make `user`/`password` the machine's only stored login: the canonical entry is written
