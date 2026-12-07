@@ -564,6 +564,12 @@ export interface MachineState extends MachineConfig {
 	lastBootMs?: number | undefined;
 	/** Managed SSH key installed during provisioning, if any (issue #74). */
 	managedSshKey?: ManagedSshKey | undefined;
+	/** The `--add-user` user that stopped being the stored login when the managed login
+	 *  took over (#280: `--add-user` with `--secure-login`, or `set --secure-login`). Its
+	 *  password left the secret store; this keeps only a `Bun.password` hash, so a later
+	 *  `start --add-user` with the same credentials is recognised as already applied and a
+	 *  different password is still refused. Cleared by `clean()` with the other guest facts. */
+	addedUser?: { name: string; passwordHash: string } | undefined;
 }
 
 // --- Start Options ---

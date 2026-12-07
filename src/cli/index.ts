@@ -4834,11 +4834,12 @@ Secure-login notes:
   first checks that its stored login still works over REST, and refuses (naming
   the user) if it does not; it never tries admin with an empty password in its
   place. It creates the quickchr user if missing, installs the managed key, checks
-  a BatchMode SSH login with it, and stores quickchr as the machine's login. Only
+  a BatchMode SSH login with it, and only then stores quickchr as the login. Only
   quickchr gets a key: RouterOS turns off SSH password login for a user that has
   one. On an --add-user machine, that user keeps working with the password you gave
   it, but quickchr stops storing it. Refused when a quickchr user already exists
-  that quickchr has no password for. Run again, it only re-checks the key.
+  that quickchr has no password for. A run that stops part-way is finished by
+  running it again; with a verified key it only re-checks it.
 
 Not available here: --add-user and --disable-admin. Those rewrite working config
 rather than unlock a capability, so their route stays 'quickchr clean <name>'

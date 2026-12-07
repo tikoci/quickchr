@@ -244,7 +244,7 @@ directory, downloads the RouterOS image (cached), and writes
 | `--add-user <user:pass>` | — | Provisioning, ≥ 7.20.8 |
 | `--add-user-password-file <path>` | — | Read the custom-user password from a file; pair with `--add-user <name>` (no colon). Read when `add`/`start` runs; see credential files below |
 | `--disable-admin` | false | Provisioning, ≥ 7.20.8 |
-| `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. Gives the machine the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. With `--add-user <u>`, both `<u>` and `quickchr` are created, only `quickchr` gets the key, and `quickchr` is the stored login (#280). On a machine that has already booted, use `quickchr set <name> --secure-login` |
+| `--secure-login` / `--no-secure-login` | unset | Provisioning, ≥ 7.20.8. Gives the machine the managed SSH key that centrs and other descriptor consumers need for SSH/SFTP: it creates the `quickchr` account with a batch-verified key. With `--add-user <u>`, both `<u>` and `quickchr` are created, only `quickchr` gets the key, and `quickchr` is the stored login (#280); `--add-user quickchr` with it is refused. On a machine that has already booted, use `quickchr set <name> --secure-login` |
 | `--no-identity` | — | Leave `/system/identity` as it is. By default, when quickchr provisions (any option above or below marked Provisioning), it also sets the identity to the machine name (#265). `--identity <x>` is refused: the identity is the machine name |
 | `--license-level <l>` | — | `p1`, `p10`, `p-unlimited` (`unlimited` is accepted as `p-unlimited`), ≥ 7.20.8. On `add` only the level is recorded; credentials are resolved at the first `start` |
 | `--license-account <a>` | — | `start` only. MikroTik.com email. Without it: env `MIKROTIK_WEB_ACCOUNT`, then the saved credential file |
@@ -815,27 +815,30 @@ been created with the flag:
    tries `admin` with an empty password in its place; a machine with nothing stored
    is on the factory login, which is what every other command uses too, unless
    quickchr disabled admin, and then it refuses.
-2. It creates the `quickchr` user (group `full`) as that login, if it is missing,
-   and saves its generated password. If a `quickchr` user already exists that the
-   stored login is not, it refuses (`STATE_ERROR`): quickchr has no password for it
-   and does not reset the password of a user it did not create.
-3. It installs the managed key (`<machineDir>/ssh/id_ed25519`) for `quickchr` only,
-   checks a host-OpenSSH `BatchMode=yes` login with it, and records
-   `managedSshKey`, `secureLogin: true` and the `secureLogin` provisioning step.
-   A key that installs but fails the batch login is recorded as unverified and the
-   command exits non-zero (`EXEC_FAILED`).
+2. It creates the `quickchr` user (group `full`) as that login, if it is missing.
+   The generated password is staged in `<machineDir>/ssh/pending-login.json` (0600)
+   **before** the user is created, so a run that stops part-way never leaves a user
+   quickchr has no password for. If a `quickchr` user already exists that neither the
+   stored login nor a staged password opens, it refuses (`STATE_ERROR`): quickchr does
+   not reset the password of a user it did not create. An `--add-user quickchr` login
+   is refused too, since keying it would turn off its SSH password login.
+3. It installs the managed key (`<machineDir>/ssh/id_ed25519`) for `quickchr` only and
+   checks a host-OpenSSH `BatchMode=yes` login with it. **Only then** does it switch
+   the stored login to `quickchr` and record `managedSshKey`, `secureLogin: true` and
+   the `secureLogin` provisioning step, all together. A key that fails the batch login
+   switches nothing and exits non-zero (`EXEC_FAILED`); run the command again.
 
 The stored login becomes `quickchr`, since the descriptor advertises one SSH username
 and the key belongs to it. **Only `quickchr` gets a key**: with RouterOS's default
 `/ip/ssh password-authentication=yes-if-no-key`, a key turns off that user's SSH
 password login, so keying `admin` or an `--add-user` user would change how they sign
 in. On an `--add-user` machine, that user keeps the password you gave it, but quickchr
-no longer stores it. A later `start --add-user <same>` on that machine is refused, not
-accepted as a no-op, because quickchr can no longer check that password.
+no longer stores it (every stored copy is replaced). `machine.json` keeps only a hash
+of it (`addedUser`), so a later `start --add-user` with the same credentials is still
+recognised as already applied, and a different password is still refused.
 
-Run again on a machine that already has the key, it only re-checks the batch login.
-A run that stops after creating `quickchr` has already saved its password, so running
-the command again picks up where it stopped. Preconditions: running, a user-mode NIC,
+Run again on a machine that already has a verified key, it only re-checks the batch
+login. A run that stops part-way is finished by running the same command again. Preconditions: running, a user-mode NIC,
 an SSH port forward, and RouterOS ≥ 7.20.8. The serial console must be free (not
 attached with `quickchr console`), because the key is added over it.
 

@@ -1,11 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { getInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, provision, QUICKCHR_USER, retrofitSecureLogin } from "../../src/lib/provision.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
@@ -58,7 +58,7 @@ const basic = (user: string, password: string) => `Basic ${btoa(`${user}:${passw
 
 /** A CHR-shaped REST mock. `accepts` is the set of Authorization headers RouterOS
  *  takes; `users` is the user list, which `/user/add` appends to. */
-function chrMock(opts: { accepts: Set<string>; users: string[] }) {
+function chrMock(opts: { accepts: Set<string>; users: string[]; dropUserAddResponse?: boolean }) {
 	const calls: string[] = [];
 	const users = [...opts.users];
 	const passwords = new Map<string, string>();
@@ -79,7 +79,9 @@ function chrMock(opts: { accepts: Set<string>; users: string[] }) {
 				const { name, password } = JSON.parse(body) as { name: string; password: string };
 				users.push(name);
 				passwords.set(name, password);
-				json(200, { ret: "*9" });
+				// RouterOS committed the user, and the answer never arrives.
+				if (opts.dropUserAddResponse) req.socket.destroy();
+				else json(200, { ret: "*9" });
 			});
 			return;
 		}
@@ -146,18 +148,16 @@ describe("assertLoginAccepted", () => {
 describe("retrofitSecureLogin refusals", () => {
 	test("a quickchr user quickchr holds no password for is refused, not reset", async () => {
 		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin", QUICKCHR_USER] });
-		let created = false;
 		const err = await withServer(mock.server, (port) => rejection(retrofitSecureLogin({
 			httpPort: port,
 			sshPort: 0,
 			machineName: "m1",
 			machineDir: join(TEST_DIR, "m1"),
 			login: { user: "admin", password: "" },
-			onUserCreated: () => { created = true; },
+			loginIsManaged: false,
 		})));
 		expect(err.code).toBe("STATE_ERROR");
 		expect(err.message).toContain('already has a "quickchr" user');
-		expect(created).toBe(false);
 		expect(mock.calls.some((c) => c.includes("/user/add"))).toBe(false);
 	});
 
@@ -169,7 +169,7 @@ describe("retrofitSecureLogin refusals", () => {
 			machineName: "m1",
 			machineDir: join(TEST_DIR, "m1"),
 			login: { user: "lab", password: "stale" },
-			onUserCreated: () => {},
+			loginIsManaged: false,
 		})));
 		expect(err.code).toBe("STATE_ERROR");
 		expect(mock.calls.some((c) => c.endsWith("/rest/user") || c.includes("/user/add"))).toBe(false);
@@ -215,16 +215,6 @@ describe("provision() with --add-user and --secure-login (#280)", () => {
 		expect(getInstanceCredentials("both-users")?.user).toBe(QUICKCHR_USER);
 	}, 30_000);
 
-	test("--add-user quickchr with --secure-login creates that one user", async () => {
-		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
-		saveMachine(machine("one-user", { lastStartedAt: undefined }));
-		const result = await withServer(mock.server, (port) =>
-			provision(port, "one-user", { name: QUICKCHR_USER, password: "mine-1" }, false, true));
-		expect(mock.users).toEqual(["admin", QUICKCHR_USER]);
-		expect(result.user).toEqual({ name: QUICKCHR_USER, password: "mine-1" });
-		expect(result.addedUser).toBeUndefined();
-	}, 30_000);
-
 	test("without --secure-login, --add-user alone is unchanged", async () => {
 		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
 		saveMachine(machine("user-only", { lastStartedAt: undefined }));
@@ -264,5 +254,94 @@ describe("set --secure-login on the CLI", () => {
 		const proc = run(["set", "cli-link", "--link", "ether1=down", "--secure-login"]);
 		expect(proc.exitCode).not.toBe(0);
 		expect(proc.stderr.toString()).toContain("--secure-login");
+	});
+});
+
+describe("retrofitSecureLogin never loses the password of a user it created", () => {
+	test("the password is staged before /user/add, so a lost response is resumed, not refused", async () => {
+		const machineDir = join(TEST_DIR, "m-staged");
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"], dropUserAddResponse: true });
+		await withServer(mock.server, async (port) => {
+			const base = { httpPort: port, sshPort: 0, machineName: "m-staged", machineDir, login: { user: "admin", password: "" }, loginIsManaged: false };
+			// First run: RouterOS creates the user, but the response is lost.
+			await rejection(retrofitSecureLogin(base)).catch(() => undefined);
+			expect(mock.users).toContain(QUICKCHR_USER);
+			const staged = JSON.parse(readFileSync(pendingManagedLoginPath(machineDir), "utf8")) as { user: string; password: string };
+			expect(staged.user).toBe(QUICKCHR_USER);
+			if (process.platform !== "win32") expect(statSync(pendingManagedLoginPath(machineDir)).mode & 0o077).toBe(0);
+
+			// Second run: the existing user opens with the staged password, so it is
+			// picked up — no refusal, no second /user/add. It goes on to the key step,
+			// which has no serial console here.
+			const adds = mock.calls.filter((c) => c.includes("/user/add")).length;
+			let second: unknown;
+			try { await retrofitSecureLogin(base); } catch (e) { second = e; }
+			expect(second instanceof QuickCHRError && second.code === "STATE_ERROR").toBe(false);
+			expect(mock.calls.filter((c) => c.includes("/user/add")).length).toBe(adds);
+		});
+	}, 30_000);
+
+	test("a stored login that is an --add-user quickchr is refused, not keyed", async () => {
+		const mock = chrMock({ accepts: new Set([basic("quickchr", "mine-1")]), users: ["admin", QUICKCHR_USER] });
+		const err = await withServer(mock.server, (port) => rejection(retrofitSecureLogin({
+			httpPort: port,
+			sshPort: 0,
+			machineName: "m1",
+			machineDir: join(TEST_DIR, "m1"),
+			login: { user: QUICKCHR_USER, password: "mine-1" },
+			loginIsManaged: false,
+		})));
+		expect(err.code).toBe("STATE_ERROR");
+		expect(err.message).toContain("added with --add-user");
+	});
+});
+
+describe("--add-user quickchr with --secure-login", () => {
+	test("is refused before the guest is touched", async () => {
+		expect(() => assertManagedUserNameFree({ name: QUICKCHR_USER }, true)).toThrow(/cannot be combined with --secure-login/);
+		expect(() => assertManagedUserNameFree({ name: QUICKCHR_USER }, undefined)).not.toThrow();
+		expect(() => assertManagedUserNameFree({ name: "lab" }, true)).not.toThrow();
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
+		const err = await withServer(mock.server, (port) =>
+			rejection(provision(port, "collide", { name: QUICKCHR_USER, password: "mine-1" }, false, true)));
+		expect(err.code).toBe("INVALID_ARGUMENT");
+		expect(mock.calls).toEqual([]);
+	});
+
+	test("QuickCHR.add() refuses it too", async () => {
+		const err = await rejection(QuickCHR.add({ name: "collide-add", version: "7.25.2", user: { name: QUICKCHR_USER, password: "mine-1" }, secureLogin: true }));
+		expect(err.code).toBe("INVALID_ARGUMENT");
+		expect(loadMachine("collide-add")).toBeFalsy();
+	});
+});
+
+describe("a repeated start --add-user after the managed login took over", () => {
+	test("the same credentials are a no-op, a different password is still refused", () => {
+		const state = machine("verifier", {
+			user: { name: QUICKCHR_USER, password: "x", passwordStored: true },
+			addedUser: { name: "lab", passwordHash: Bun.password.hashSync("lab-pass-1") },
+			secureLogin: true,
+			provisioning: { at: "2026-01-02T00:00:00.000Z", steps: ["user", "secureLogin"] },
+		});
+		expect(assertProvisioningWindow(state, { user: { name: "lab", password: "lab-pass-1" }, secureLogin: true }).every((a) => a.satisfied)).toBe(true);
+		expect(() => assertProvisioningWindow(state, { user: { name: "lab", password: "changed" } })).toThrow(/has already booted/);
+	});
+
+	test("first boot with both users records the verifier and stores only quickchr", async () => {
+		const mock = chrMock({ accepts: new Set([basic("admin", "")]), users: ["admin"] });
+		saveMachine(machine("both-verifier", { lastStartedAt: undefined }));
+		const result = await withServer(mock.server, (port) =>
+			provision(port, "both-verifier", { name: "lab", password: "lab-pass-1" }, false, true));
+		expect(result.addedUser?.name).toBe("lab");
+		const stored = getInstanceCredentials("both-verifier");
+		expect(stored?.user).toBe(QUICKCHR_USER);
+		expect(stored?.password).not.toBe("lab-pass-1");
+	}, 30_000);
+});
+
+describe("routerosString", () => {
+	test("escapes what would end the string or expand a variable", () => {
+		expect(routerosString("plain")).toBe('"plain"');
+		expect(routerosString('a"b\\c$d')).toBe('"a\\"b\\\\c\\$d"');
 	});
 });

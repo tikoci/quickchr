@@ -192,11 +192,17 @@ describe.skipIf(SKIP)("set --secure-login on a running machine", () => {
 			// lab was not keyed and keeps its password.
 			const lab = await chrGet(instance, "/rest/system/resource", basicAuth("lab", "lab-pass-1"), { after: "set --secure-login" });
 			expect(lab.status).toBe(200);
+
+			// A script that repeats its original start flags is not punished for it: the
+			// password left the store, but its verifier recognises the same request.
+			await instance.stop();
+			instance = await QuickCHR.start({ name, background: true, user: { name: "lab", password: "lab-pass-1" }, disableAdmin: true });
+			await expectManagedKeyAdvertised(instance);
 		} finally {
 			if (instance) { try { await instance.stop(); } catch { /* ignore */ } }
 			await cleanupMachine(name);
 		}
-	}, bootTestTimeout());
+	}, bootTestTimeout({ boots: 2 }));
 });
 
 describe.skipIf(SKIP)("--add-user with --secure-login at first boot", () => {

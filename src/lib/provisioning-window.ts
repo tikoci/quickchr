@@ -114,6 +114,14 @@ function deviceModeSatisfiedBy(
  *  store. An unreadable store answers "no": a name match alone would let a password
  *  *change* pass as a no-op and be dropped in silence, which is the whole bug. */
 function userCredentialMatches(state: MachineState, user: { name: string; password: string }): boolean {
+	// The managed login took over from this user (#280): only a verifier was kept.
+	if (state.addedUser?.name === user.name && state.user?.name !== user.name) {
+		try {
+			return Bun.password.verifySync(user.password, state.addedUser.passwordHash);
+		} catch {
+			return false;
+		}
+	}
 	if (state.user?.name !== user.name) return false;
 	try {
 		const stored = getInstanceCredentials(state.name);

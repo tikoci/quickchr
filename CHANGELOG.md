@@ -21,17 +21,26 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   RouterOS rejects it; it never tries `admin` with an empty password instead. It
   refuses on a stopped machine, and when a `quickchr` user already exists that
   quickchr has no password for. Only `quickchr` gets a key, because a key turns off
-  SSH password login for its user. The stored login becomes `quickchr`; on an
-  `--add-user` machine that user keeps its password, but quickchr no longer stores
-  it. Run again, it only re-checks the key. A key that fails the batch login exits
-  non-zero. `start --secure-login` on a booted machine now names this route. (#280)
+  SSH password login for its user. Once the batch login verifies, the stored login
+  becomes `quickchr`; on an `--add-user` machine that user keeps its password, but
+  quickchr no longer stores it (only a hash, so repeating `start --add-user` with the
+  same credentials stays a no-op). A run that stops part-way is finished by running it
+  again; on a machine with a verified key it only re-checks. A key that fails the batch
+  login switches nothing and exits non-zero. `start --secure-login` on a booted machine
+  now names this route. (#280)
 
 ### Changed
 
 - **`--add-user <u> --secure-login` at first boot creates both users.** `<u>` is created
   as asked, `quickchr` is created next to it with the managed key, and `quickchr` is the
   stored login. Before this, `--secure-login` was ignored without a warning when a user
-  was given. (#280)
+  was given. `--add-user quickchr --secure-login` is refused. (#280)
+
+### Fixed
+
+- **The first-boot serial-console fallback could report success without a user.** It
+  ignored the reply to `/user add`, did not escape the values it typed, and installed
+  the managed key as `admin` after `--disable-admin` had already disabled it. (#280)
 
 ## [0.9.0] — 2026-12-07
 

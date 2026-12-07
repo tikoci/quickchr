@@ -757,23 +757,35 @@ it safe after boot is that it **adds and checks, never rewrites**:
   holds no password for it and does not reset the password of a user it did not create.
 - **The stored login switches to `quickchr`.** The descriptor advertises one SSH
   username (`state.user?.name`), and the key belongs to `quickchr`. An `--add-user`
-  user's password leaves the secret store; the user supplied it. One consequence: a
-  later `start --add-user <same>` is refused rather than accepted as a no-op, because
-  the window check compares the password against the store and that password is no
-  longer there. Accepting a name-only match would let a password change pass as a
-  no-op, which is the silent drop #176 removed.
-- **It resumes instead of rolling back.** `quickchr`'s password is saved the moment
-  the user exists, before the key is installed, and an existing keypair under
-  `<machineDir>/ssh/` is reused (and not re-added when the guest already lists it).
-  A run that stops part-way is finished by running it again, and a run on a machine
-  that already has the verified key only re-checks the batch login.
+  user's password leaves the secret store, every copy of it (`replaceInstanceCredentials()`
+  also drops legacy and case-alias keys); the user supplied it. `machine.json` keeps
+  a `Bun.password` hash as `addedUser`, because the window check compares an
+  `--add-user` request against the stored password: without a verifier, a repeated
+  `start --add-user <same>` would turn from a no-op into a refusal, and a name-only
+  match would let a password change pass silently (#176). `clean()` clears it.
+- **The switch happens only after the batch login verifies.** Login, key fact,
+  `secureLogin` intent and step are published together. Switching earlier (the first
+  draft) left a machine whose working login required a key quickchr had not recorded,
+  and a failed check still marked the step applied.
+- **It resumes instead of rolling back, and never loses a password.** The generated
+  password is staged in `<machineDir>/ssh/pending-login.json` before `/user/add` is
+  sent: RouterOS can commit the user and lose the response, and a password chosen but
+  not stored would leave a `quickchr` user the next run must refuse. The next run opens
+  an existing `quickchr` with the staged password and carries on. An existing keypair
+  is reused (a missing `.pub` is derived from the private key), and not re-added when
+  the guest already lists it. A listing that cannot be read stops the run rather than
+  writing to the guest on a guess. A verified key whose files are still there is
+  re-checked with a batch login alone.
 - **An unverified key is a failure.** First-boot provisioning treats the batch login
-  as best-effort. Here it is the reason for the call, so `batchVerified: false` is
-  recorded (the descriptor stays honest) and the command exits non-zero.
+  as best-effort. Here it is the reason for the call, so it switches nothing and exits
+  non-zero. A machine already on the managed login records `batchVerified: false`.
 
 First boot changed to match: `--add-user <u> --secure-login` now creates both users,
 keys only `quickchr`, and stores `quickchr` as the login. `provision()` used to ignore
-`--secure-login` without a warning when a user was given.
+`--secure-login` without a warning when a user was given. `--add-user quickchr` with
+`--secure-login` is refused (`INVALID_ARGUMENT`): a user the caller named is never
+keyed. The serial-console fallback checks each `/user add` reply, escapes its values,
+and installs the key as the managed login, since it disables admin first.
 
 Provisioning via REST API is preferred (simple HTTP calls). Serial console provisioning (prompt detection + buffer tracking, as in chr-armed) is a fallback for locked environments. Key lessons from chr-armed serial work: use `\r` not `\r\n` on PTY; accumulate buffer with offset tracking to prevent re-matching; detect prompts dynamically, don't use fixed delays.
 

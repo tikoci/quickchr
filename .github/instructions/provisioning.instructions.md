@@ -101,7 +101,10 @@ refusals on purpose rather than gaps waiting to be filled. `secureLogin` moved a
 `installSshKey()`, `createUser()` take the acting login as a parameter, defaulting
 to factory `admin:""` for first boot only. `setSecureLogin()` passes
 `resolveCreds(state)` after `assertLoginAccepted()` has confirmed it (two consecutive
-401/403 refuse; 5xx and transport errors are retried).
+401/403 refuse; 5xx and transport errors are retried). It switches the stored login
+only after the batch login verifies, publishing login, key fact and step together, and
+stages a generated password on disk (`pendingManagedLoginPath()`) **before** `/user/add`,
+so a committed user whose response was lost is never a user quickchr has no password for.
 
 **Preconditions any post-boot provisioning path inherits.** Both fail confusingly when
 unchecked, which is why `assertDeviceModeApplicable()` and `assertPackageApplicable()`

@@ -235,6 +235,17 @@ export function saveInstanceCredentials(
 	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
 }
 
+/** Make `user`/`password` the machine's only stored login: the canonical entry is written
+ *  and every other entry that answers for the machine (a legacy unscoped key, a pre-#417
+ *  case alias) is removed in the same store update, so no older login survives a switch
+ *  (#280). */
+export function replaceInstanceCredentials(machineName: string, user: string, password: string): void {
+	const saved = resolveMachineName(machineName);
+	secretReplaceMatchingSync(INSTANCE_SERVICE, instanceKeyMatcher(saved), {
+		[instanceKey(saved)]: JSON.stringify({ user, password }),
+	});
+}
+
 /** Delete stored credentials for a CHR instance: the saved
  *  spelling's entry and any saved under another spelling before #417, so no older login
  *  answers afterwards. */
