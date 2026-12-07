@@ -150,14 +150,14 @@ function csvList(values: string[]): string[] {
 /** `start`'s `--license-*` flags as a {@link LicenseOptions}, or undefined when none
  *  was given.
  *
- *  With no credential flag, only the level is passed on: the env vars and the secret
- *  store are the library's fallbacks — the chain `set --license` uses — and `start()`
+ *  With no credential flag, only the level is passed on: the env vars and the saved
+ *  credential file are the library's fallbacks — the chain `set --license` uses — and `start()`
  *  checks them before booting. Requiring a flag or env var here skipped the store, so a
  *  credential every other path found was refused on the first boot (#261).
  *
  *  With one credential flag, the other half comes from its own env var, as it always
  *  has (`--license-account a@x` with `MIKROTIK_WEB_PASSWORD` set). It never comes from
- *  the secret store: that holds a *pair*, and its password may belong to a different
+ *  the saved credential file: that holds a *pair*, and its password may belong to a different
  *  account than the one typed, so a half that no env var completes is refused. */
 export function licenseFromStartFlags(flags: Record<string, string | boolean | string[]>): LicenseOptions | undefined {
 	const level = flag(flags, "license-level");
@@ -2449,7 +2449,7 @@ async function applyLicense(argv: string[], resolved?: { account?: string | unde
 
 	if (!account || !password) {
 		if (isNoPrompt()) {
-			console.error("No credentials found. Set MIKROTIK_WEB_ACCOUNT and MIKROTIK_WEB_PASSWORD, or pass --account/--password.");
+			console.error("No credentials found. Set MIKROTIK_WEB_ACCOUNT and MIKROTIK_WEB_PASSWORD, or pass --account/--password (quickchr no longer reads the OS keychain; run 'set --license' once on a terminal to save credentials to its config file).");
 			process.exit(1);
 		}
 
@@ -2462,9 +2462,9 @@ async function applyLicense(argv: string[], resolved?: { account?: string | unde
 		account = acct;
 		password = pass;
 
-		const save = await clack.confirm({ message: "Save credentials to system secret store?", initialValue: true });
+		const { saveCredentials, credentialStorageLabel } = await import("../lib/credentials.ts");
+		const save = await clack.confirm({ message: `Save credentials to ${credentialStorageLabel()}?`, initialValue: true });
 		if (!clack.isCancel(save) && save) {
-			const { saveCredentials, credentialStorageLabel } = await import("../lib/credentials.ts");
 			await saveCredentials(account, password);
 			clack.log.success(`Saved to ${credentialStorageLabel()}`);
 		}
@@ -4325,7 +4325,7 @@ Options:
                         p-unlimited ('unlimited' is accepted). Only the level is
                         recorded; MikroTik.com credentials are resolved at the first
                         start (its own credential flags, then MIKROTIK_WEB_ACCOUNT/
-                        MIKROTIK_WEB_PASSWORD, then the secret store).
+                        MIKROTIK_WEB_PASSWORD, then the saved credential file).
   --add-network <spec>  Add a network NIC (repeatable). Specs: user, shared, bridged:<if>,
                         socket::<name>, tap:<if>. Default: single user NIC.
                         Append NIC options after a comma: <spec>,speed=<Mbps>,duplex=full|half
@@ -4468,8 +4468,9 @@ Options:
   --license-password-file <path> MikroTik password from a file
   --license-password <p> MikroTik password. Without these two, credentials come
                         from MIKROTIK_WEB_ACCOUNT/MIKROTIK_WEB_PASSWORD, then the
-                        OS secret store; start refuses before booting if none
-                        are found.
+                        saved credential file (~/.config/quickchr/
+                        com.quickchr.mikrotik-web.json); start refuses before
+                        booting if none are found.
   --device-mode <m>     Configure device-mode: rose|advanced|basic|home|auto|skip
   --device-mode-enable <f>  Set one or more device-mode flags to yes
   --device-mode-disable <f> Set one or more device-mode flags to no
@@ -4785,10 +4786,12 @@ License options (used with --license):
   --password-file <path> MikroTik.com password from a file
 
 Credential resolution order:
-  1. --account / --password flags
+  1. --account / --password flags (or --account-file / --password-file)
   2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD (or their _FILE forms)
-  3. OS native secret store (macOS Keychain / Linux Keyring)
-  4. ~/.config/quickchr/com.quickchr.mikrotik-web.json (fallback)`);
+  3. ~/.config/quickchr/com.quickchr.mikrotik-web.json (0600), written when you
+     save credentials at the interactive prompt
+quickchr does not read the OS keychain. Credentials an earlier version saved there
+are not used: run 'quickchr set <name> --license' once on a terminal to save them again.`);
 			break;
 		case "license":
 			console.log(`quickchr license <name> [options]
@@ -4810,10 +4813,12 @@ Options:
   --password-file <path> MikroTik.com password from a file
 
 Credential resolution order (highest priority first):
-  1. --account / --password flags
+  1. --account / --password flags (or --account-file / --password-file)
   2. MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD (or their _FILE forms)
-  3. OS native secret store (macOS Keychain, Linux GNOME Keyring, Windows Credential Manager)
-  4. ~/.config/quickchr/com.quickchr.mikrotik-web.json (fallback)`);
+  3. ~/.config/quickchr/com.quickchr.mikrotik-web.json (0600), written when you
+     save credentials at the interactive prompt
+quickchr does not read the OS keychain. Credentials an earlier version saved there
+are not used: run 'quickchr set <name> --license' once on a terminal to save them again.`);
 			break;
 		case "qga":
 			console.log(`quickchr qga <name> <operation> [options]

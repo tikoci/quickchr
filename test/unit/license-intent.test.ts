@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
@@ -100,6 +100,17 @@ describe("renewLicense sends the RouterOS spelling", () => {
 
 describe("licenseFromStartFlags — start passes only what was typed", () => {
 	const parse = (...argv: string[]) => licenseFromStartFlags(parseFlags(argv).flags);
+	const KEYS = ["MIKROTIK_WEB_ACCOUNT", "MIKROTIK_WEB_PASSWORD", "MIKROTIK_WEB_ACCOUNT_FILE", "MIKROTIK_WEB_PASSWORD_FILE"];
+	const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+	beforeEach(() => {
+		for (const key of KEYS) delete process.env[key];
+	});
+	afterEach(() => {
+		for (const [key, value] of Object.entries(saved)) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	});
 
 	test("no license flag, no license request", () => {
 		expect(parse("lab")).toBeUndefined();
@@ -117,17 +128,6 @@ describe("licenseFromStartFlags — start passes only what was typed", () => {
 	});
 
 	describe("half a credential pair", () => {
-		const saved = { account: process.env.MIKROTIK_WEB_ACCOUNT, password: process.env.MIKROTIK_WEB_PASSWORD };
-		beforeEach(() => {
-			delete process.env.MIKROTIK_WEB_ACCOUNT;
-			delete process.env.MIKROTIK_WEB_PASSWORD;
-		});
-		afterEach(() => {
-			if (saved.account === undefined) delete process.env.MIKROTIK_WEB_ACCOUNT;
-			else process.env.MIKROTIK_WEB_ACCOUNT = saved.account;
-			if (saved.password === undefined) delete process.env.MIKROTIK_WEB_PASSWORD;
-			else process.env.MIKROTIK_WEB_PASSWORD = saved.password;
-		});
 
 		test("the other half comes from its own env var, as before #261", () => {
 			process.env.MIKROTIK_WEB_PASSWORD = "env-pw";
@@ -154,26 +154,23 @@ describe("start() with a license request", () => {
 		HOME: process.env.HOME,
 		MIKROTIK_WEB_ACCOUNT: process.env.MIKROTIK_WEB_ACCOUNT,
 		MIKROTIK_WEB_PASSWORD: process.env.MIKROTIK_WEB_PASSWORD,
+		MIKROTIK_WEB_ACCOUNT_FILE: process.env.MIKROTIK_WEB_ACCOUNT_FILE,
+		MIKROTIK_WEB_PASSWORD_FILE: process.env.MIKROTIK_WEB_PASSWORD_FILE,
 	};
-	let secretsSpy: ReturnType<typeof spyOn> | null = null;
 
 	beforeEach(() => {
 		rmSync(TEST_DIR, { recursive: true, force: true });
 		mkdirSync(TEST_DIR, { recursive: true });
 		process.env.QUICKCHR_DATA_DIR = TEST_DIR;
-		// The config-file fallback of the secret store lives under HOME.
+		// The saved credential file lives under HOME.
 		process.env.HOME = join(TEST_DIR, "home");
 		delete process.env.MIKROTIK_WEB_ACCOUNT;
 		delete process.env.MIKROTIK_WEB_PASSWORD;
-		// Never consult the developer's real keychain.
-		if (typeof Bun !== "undefined" && Bun.secrets) {
-			secretsSpy = spyOn(Bun.secrets, "get").mockResolvedValue(null);
-		}
+		delete process.env.MIKROTIK_WEB_ACCOUNT_FILE;
+		delete process.env.MIKROTIK_WEB_PASSWORD_FILE;
 	});
 
 	afterEach(() => {
-		secretsSpy?.mockRestore();
-		secretsSpy = null;
 		rmSync(TEST_DIR, { recursive: true, force: true });
 		for (const [key, value] of Object.entries(saved)) {
 			if (value === undefined) delete process.env[key];

@@ -427,7 +427,7 @@ map with `--json`.
 > `descriptor()` service's own auth fields (`services["rest-api"].auth.password`/
 > `.basic`/`.header`; `services["native-api"].auth.password`, no basic/header;
 > `services.ssh.auth.privateKeyPath`) — so child processes can connect without
-> reading quickchr's secret store. Treat it like a password: do not commit it,
+> reading quickchr's credential store. Treat it like a password: do not commit it,
 > paste it into public issues, or leave it in CI logs. Stopped machines fail
 > with `MACHINE_STOPPED`; start the machine before requesting a descriptor or
 > env map.

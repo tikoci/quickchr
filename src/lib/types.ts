@@ -1203,7 +1203,8 @@ export interface ChrInstance {
 	 *  pass/fail result, use `centrs execute --quickchr <name> --yes <command>`.
 	 */
 	exec(command: string, opts?: ExecOptions): Promise<ExecResult>;
-	/** Apply or renew a CHR trial license.
+	/** Apply or renew a CHR trial license with the given MikroTik.com credentials. No
+	 *  credential lookup happens here: resolve them first (`getStoredCredentials()`).
 	 *  quickchr validates this provisioning flow on RouterOS 7.20.8+ only. */
 	license(opts: LicenseOptions): Promise<void>;
 	/** Change device-mode on a running instance (e.g. enable container, rose, etc.).
@@ -1548,8 +1549,16 @@ export const LICENSE_LEVELS: LicenseLevel[] = ["p1", "p10", "p-unlimited"];
 export type LicenseLevelInput = LicenseLevel | "unlimited";
 
 /** Options passed to /system/license/renew.
- *  `account` and `password` are optional: when omitted, quickchr resolves them
- *  from env vars (MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD) or the secret store.
+ *  `account` and `password` are optional here. As `StartOptions.license`: with both
+ *  omitted, the pair comes from both MIKROTIK_WEB_ACCOUNT / MIKROTIK_WEB_PASSWORD env
+ *  vars (or their _FILE forms), else the saved credential file
+ *  (~/.config/quickchr/com.quickchr.mikrotik-web.json). Half a plain-value env pair
+ *  falls back to the saved file as a whole; half a _FILE pair (one of the two _FILE
+ *  vars set, the other value unset) is refused with INVALID_ARGUMENT instead (#323).
+ *  With one field given, only its env var may supply the other, never the saved file.
+ *  Never the OS keychain.
+ *  `ChrInstance.license()` does no lookup: it sends what it is given, so pass both,
+ *  e.g. from `getStoredCredentials()`.
  */
 export interface LicenseOptions {
 	account?: string | undefined;
@@ -1559,7 +1568,7 @@ export interface LicenseOptions {
 
 /** License shorthand accepted by StartOptions.license.
  *  A string value (e.g. "p1") auto-resolves MikroTik credentials from env vars
- *  or the secret store.  An object lets the caller supply credentials explicitly.
+ *  or the saved credential file.  An object lets the caller supply credentials explicitly.
  */
 export type LicenseInput = LicenseLevelInput | LicenseOptions;
 

@@ -64,7 +64,7 @@ export function resolveAuth(
 		};
 	}
 
-	// Check per-instance credentials stored in config file (sync, no keychain).
+	// Check per-instance credentials stored in the config file.
 	const stored = getInstanceCredentials(state.name);
 	if (stored) {
 		return {

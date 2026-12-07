@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { credentialInput } from "../../src/lib/credential-input.ts";
@@ -52,17 +52,13 @@ describe("file credential inputs (#323)", () => {
 		expect(licenseFromStartFlags(parseFlags(["--license-level", "p10", "--license-password-file", process.env.MIKROTIK_WEB_PASSWORD_FILE]).flags))
 			.toEqual({ ...pair, level: "p10" });
 	});
-	test("complete file credentials never consult the keychain and are re-read", async () => {
+	test("complete file credentials are re-read on each lookup and left in place", async () => {
 		process.env.MIKROTIK_WEB_ACCOUNT = "alice@example.test";
 		process.env.MIKROTIK_WEB_PASSWORD_FILE = file("first\n");
-		const spy = spyOn(Bun.secrets, "get").mockRejectedValue(new Error("must not read keychain"));
-		try {
-			expect(await getStoredCredentials()).toEqual({ account: "alice@example.test", password: "first" });
-			writeFileSync(process.env.MIKROTIK_WEB_PASSWORD_FILE, "second\n");
-			expect(await getStoredCredentials()).toEqual({ account: "alice@example.test", password: "second" });
-			expect(spy).not.toHaveBeenCalled();
-			expect(existsSync(process.env.MIKROTIK_WEB_PASSWORD_FILE)).toBe(true);
-		} finally { spy.mockRestore(); }
+		expect(await getStoredCredentials()).toEqual({ account: "alice@example.test", password: "first" });
+		writeFileSync(process.env.MIKROTIK_WEB_PASSWORD_FILE, "second\n");
+		expect(await getStoredCredentials()).toEqual({ account: "alice@example.test", password: "second" });
+		expect(existsSync(process.env.MIKROTIK_WEB_PASSWORD_FILE)).toBe(true);
 	});
 	test("refuses env conflicts and incomplete file pairs without falling back", async () => {
 		process.env.MIKROTIK_WEB_PASSWORD = "inline";

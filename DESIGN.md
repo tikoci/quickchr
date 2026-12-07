@@ -1906,6 +1906,42 @@ product surfacing; the first direct-QEMU experiment is preserved in
 remains a later comparison, after a working macOS model establishes the boundary.
 
 
+## MikroTik.com credentials: no OS keychain (#410, #283)
+
+MikroTik.com license credentials resolve from explicit flags / `LicenseOptions`, then
+both `MIKROTIK_WEB_*` env vars (or their `_FILE` forms), then the 0600 config file
+`~/.config/quickchr/com.quickchr.mikrotik-web.json`, the same store per-machine logins
+use. quickchr no longer calls Bun's `secrets` API (macOS Keychain, libsecret, Windows
+Credential Manager) anywhere. Until #410 it was the fallback after the env pair, with
+the config file used only when the API was missing or threw.
+
+Why (maintainer decision on #283, option D):
+
+- **Unbounded native waits.** A keychain read can block on an authorization dialog
+  (macOS), a keyring unlock prompt or missing D-Bus session (Linux), or Credential
+  Manager from a service context (Windows). Nothing bounded the wait, and there was no
+  interactivity check. An agent, CI job or library caller that asked for a license
+  without supplying credentials could hang. A timeout wrapper wouldn't cancel the native
+  call or close the dialog.
+- **Untestable per platform.** Each OS backend behaves differently and none can be
+  driven from unit tests or hosted CI, so any gating (TTY checks, opt-ins, timeouts)
+  would ship unverified.
+- **Stay basic.** Flags, env and one file are the whole model and fully testable. The
+  cost is OS-level protection at rest: the password sits in a 0600 file, like the
+  per-machine logins always have. Users who want more use `_FILE` env vars pointing at a
+  secret mount, or a password manager that exports the env pair.
+
+Existing keychain entries are not migrated (maintainer, 2026-12-05). There is no code
+path that reads the keychain, even interactively, so there is nothing to keep gated.
+Users run `quickchr set <name> --license` once to save the pair again. MANUAL.md
+("Moving off the OS keychain") has the per-OS command to delete the orphaned entry.
+`test/unit/license-no-keychain.test.ts` guards both the source (no reference to the
+API under `src/`) and runtime (every keychain method trapped while the credential paths
+run).
+
+The public `getStoredCredentials()` / `saveCredentials()` / `deleteCredentials()` keep
+their `Promise` signatures for API compatibility, though nothing in them awaits.
+
 ## Credential file inputs and pending passwords (#323)
 
 License credentials and custom-user passwords may come from mounted secret files.
@@ -1914,7 +1950,8 @@ leading byte-order mark, which TextDecoder drops by default), and passes
 an ordinary value into the existing operation. It never copies or removes the source
 file. Explicit sources conflict with their file counterpart, and failed selected files
 do not fall through to stored credentials. A complete license pair from flags/env/files
-avoids the keychain. Partial explicit pairs never borrow a different stored account.
+takes precedence over the saved credential file. Partial explicit pairs never borrow a
+different stored account.
 
 Custom-user passwords need to survive `add` until first start. The maintainer chose the
 existing instance credential store for both inline and file inputs, rather than keeping
