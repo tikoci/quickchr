@@ -42,7 +42,7 @@ describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("file credentials through the
 		const path = join(dir, "password");
 		try {
 			writeFileSync(path, `${password}\r\n`);
-			const add = await cli(["add", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--disable-admin"]);
+			const add = await cli(["add", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--disable-admin", "--no-secure-login"]);
 			expect(add.code, add.output).toBe(0);
 			expect(assertStored(name, password).lastStartedAt).toBeUndefined();
 			expect(readFileSync(path, "utf8")).toBe(`${password}\r\n`);
@@ -77,7 +77,7 @@ describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("file credentials through the
 		const path = join(dir, "password");
 		try {
 			writeFileSync(path, `${password}\n`);
-			const started = await cli(["start", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--disable-admin"]);
+			const started = await cli(["start", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--disable-admin", "--no-secure-login"]);
 			expect(started.code, started.output).toBe(0);
 			assertStored(name, password);
 			const chr = QuickCHR.get(name);
