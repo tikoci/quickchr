@@ -77,7 +77,7 @@ describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("file credentials through the
 		const path = join(dir, "password");
 		try {
 			writeFileSync(path, `${password}\n`);
-			const started = await cli(["start", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--secure-login", "--disable-admin"]);
+			const started = await cli(["start", name, ...imageArgs(), "--arch", TEST_ARCH, "--add-user", "ops", "--add-user-password-file", path, "--disable-admin"]);
 			expect(started.code, started.output).toBe(0);
 			assertStored(name, password);
 			const chr = QuickCHR.get(name);
