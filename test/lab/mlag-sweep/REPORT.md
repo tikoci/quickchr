@@ -883,8 +883,10 @@ fallback on), its last reply came at 1.0–1.1 s. A gap's first lost probe follo
    `mlag-lacp-fallback=true` with the defaults on all three builds.
 4. **Do the hosts load-balance the pings over both bond legs?** Not per stream. The hosts' bonds
    use the default layer-2 hash, and one source/destination pair takes one leg each way. That is
-   why each step now runs two streams, one through each switch. Every step in these runs had
-   both: the through stream on switch1 both ways, and the around stream on switch2 both ways.
+   why the primary's faults now run two streams, one through each switch. In all 18 runs, the
+   four with their own path probe (hang, reboot, power loss, ports-down reboot) had both,
+   checked before the fault: the through stream on switch1 both ways, and the around stream on
+   switch2 both ways. Power back keeps the power cut's streams; the other steps run one.
 
 ### The ports-down reboot
 
@@ -939,7 +941,7 @@ before the fault (the lead-in), and on each host's own capture clock.
 - **13–14 s (8 runs: this sweep's three, and five in the 7.26rc1 section, three of them with
   `--lacp-strict`):** the primary's first LACPDU came first, at 5.1–7.6 s. Every host kept its
   member to the secondary out and stayed with the shared ID's aggregator, now the primary's.
-  The primary first advertised Collecting and Distributing at 13.7–16.2 s, 8.2–8.6 s after its
+  The primary first advertised Collecting and Distributing at 13.7–16.2 s, 8.5–8.6 s after its
   first LACPDU (finding 2 of the 7.26rc1 section). In this sweep's three runs, traffic came
   back through the primary around then (in run 48090161847, the through stream's first reply
   on host1's cable to the primary came at 14.46 s, and the primary's first LACPDU advertising
@@ -962,8 +964,9 @@ step's start).
 - **The ports-down timing.** The lab takes the ports down 1.6 s after switch1 stops
   forwarding. A hardware switch's own delay is the number that matters, and only hardware has
   it.
-- **The 7.26rc1 rejoin.** The rebooted primary took 8.2–8.6 s from its first LACPDU to
-  Collecting and Distributing (2.3 s on 7.26beta8), and with fallback on and carrier kept,
+- **The 7.26rc1 rejoin.** The rebooted primary took 7.8–8.6 s from its first LACPDU to
+  Collecting and Distributing in this sweep's six 7.26rc1 reboots, both variants (2.3 s on
+  7.26beta8), and with fallback on and carrier kept,
   the 13–14 s case waits for it. Separately, the pair reconnected exactly 15 s after
   `peer rebooted` in every 7.26rc1 reboot, though the rebooted switch answered REST again by
   7.9–9.5 s. Whether either is a fixed timer, and whether they are linked, is MikroTik's to

@@ -2081,27 +2081,35 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		console.log(`    switch1's ports went down ${(ports.downAfterMs / 1000).toFixed(1)} s after the reboot request (${ports.downOn}) and ${up}`);
 	}
 	// REST going quiet only triggered the cut. The data plane shows whether switch1 had stopped
-	// forwarding by then: the step's stream, aimed through it both ways, must have been in a gap
+	// forwarding by then: the step's stream, crossing it at least one way, must have been in a gap
 	// that began after the fault, with a probe already lost (come back failed) before the cut
 	// began, and still open then. Both times are on the step's clock (from the fault).
 	const portsRecord = record.steps.at(-1);
 	const cutAt = ports.cutStartedAt !== undefined && portsFaultAt !== undefined ? ports.cutStartedAt - portsFaultAt : undefined;
 	if (portsRecord?.name === "ports-down reboot of the primary" && cutAt !== undefined) {
-		if (portsRecord.path?.txSwitch === primary && portsRecord.path.rxSwitch === primary) {
+		// A stream that crosses switch1 either way loses probes once it stops forwarding; one
+		// that doesn't cross it (or an unknown path) can't show it, and the step fails.
+		if (portsRecord.path?.txSwitch === primary || portsRecord.path?.rxSwitch === primary) {
 			const index = portsRecord.gaps.findIndex(([from, to], i) => {
 				const lost = portsRecord.gapFirstLossMs[i];
 				return from >= 0 && lost !== undefined && lost < cutAt && (to === null || to > cutAt);
 			});
 			if (index < 0) {
-				const why = "the stream through switch1 had lost no probe when the cut began: the cut may have come before the shutdown";
+				const why = "the stream crossing switch1 had lost no probe when the cut began: the cut may have come before the shutdown";
 				observe({ failedAfter: why });
 				throw new Error(`switch1's ports-down reboot: ${why}`);
 			}
 			const lost = (portsRecord.gapFirstLossMs[index] ?? 0) / 1000;
 			observe({ portsDownCheck: `the stream through switch1 had lost a probe by ${lost.toFixed(2)} s, before the cut began at ${(cutAt / 1000).toFixed(2)} s` });
 		} else {
-			observe({ portsDownCheck: "unchecked: the step's stream did not go through switch1 both ways" });
+			const why = "the step's stream did not cross switch1 (or its path is unknown), so nothing shows the cut came after the shutdown";
+			observe({ failedAfter: why });
+			throw new Error(`switch1's ports-down reboot: ${why}`);
 		}
+	} else if (portsRecord?.name === "ports-down reboot of the primary" && ports.downAfterMs !== undefined) {
+		const why = "the cut's time is not on the step's clock (no fault time), so nothing shows it came after the shutdown";
+		observe({ failedAfter: why });
+		throw new Error(`switch1's ports-down reboot: ${why}`);
 	}
 	if (!portsDown.settled || !portsDown.outage.recovered) {
 		observe({ failedAfter: portsDown.settled ? "host1 could not reach host2 at the end of the step" : "the lab was not whole 4 min later" });
