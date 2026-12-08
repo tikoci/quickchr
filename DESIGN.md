@@ -730,9 +730,76 @@ seven were discarded with no warning, no error and a normal-length boot — the 
 to notice was to read the value back. An option outside the window now throws
 `PROVISIONING_WINDOW_CLOSED`, naming each option and the route that still works
 (`quickchr set <name> --license`, `quickchr set <name> --package …`,
-`quickchr set <name> --device-mode…`, or `clean()` for anything else). An option state already records is treated as a
+`quickchr set <name> --device-mode…`, `quickchr set <name> --secure-login`, or
+`clean()` for anything else). An option state already records is treated as a
 no-op, so passing the same flags on every start — the shape a script naturally takes —
 is not an error.
+
+#### `set --secure-login`: the one login step with a post-boot route (#280)
+
+`set` excluded all three login steps (`--add-user`, `--disable-admin`,
+`--secure-login`) because a login is working config, not a capability. The managed
+login is now the exception, because centrs needs the batch-verified key for
+`--via ssh` and the only other way to get it was to recreate the machine. What makes
+it safe after boot is that it **adds and checks, never rewrites**:
+
+- **It acts as the stored login, checked first.** Two REST rejections in a row
+  refuse the call (`STATE_ERROR`, naming the user). It never retries as `admin` with
+  an empty password. `installSshKey()` used to hard-code `admin:""` for the console
+  login and the REST listing, which was only right at first boot, so it now takes the
+  login as a parameter. A machine with nothing stored is on the factory login, which
+  is what `resolveAuth()` returns for every other call, so that is still the login
+  it uses, except when quickchr itself disabled admin.
+- **It creates only `quickchr`, and keys only `quickchr`.** With RouterOS's default
+  `/ip/ssh password-authentication=yes-if-no-key`, a key turns off that user's SSH
+  password login, so keying `admin` or an `--add-user` user would change how it signs
+  in. A `quickchr` user that exists but is not the stored login is refused: quickchr
+  holds no password for it and does not reset the password of a user it did not create.
+- **The stored login switches to `quickchr`.** The descriptor advertises one SSH
+  username (`state.user?.name`), and the key belongs to `quickchr`. An `--add-user`
+  user's password leaves the secret store, every copy of it (`replaceInstanceCredentials()`
+  also drops legacy and case-alias keys); the user supplied it. The store entry keeps
+  a `Bun.password` hash of it as `addedUser` (0600, not in `machine.json`, prefixed so
+  an empty password hashes), because the window check compares an `--add-user`
+  request against the stored password: without a verifier, a repeated
+  `start --add-user <same>` would turn from a no-op into a refusal, and a name-only
+  match would let a password change pass silently (#176). `clean()`/`remove()` delete
+  it with the entry.
+- **A stored `quickchr` login needs evidence that quickchr created it** before it is
+  keyed: a staged password that matches, a key quickchr installed, or the secure-login
+  step with no other user's user step on record. `secureLogin` intent alone is not
+  enough: before #280, `--add-user quickchr --secure-login` kept that intent for the
+  caller's own account. First boot now refuses that combination outright. The window
+  check holds the recorded step to the same standard: `start --secure-login` counts as
+  already applied only when the stored login is `quickchr`, since the same pre-#280
+  combination recorded the step while creating only the caller's user.
+- **The switch happens only after the batch login verifies.** The credential store is
+  replaced in one update, then `machine.json` gets login, key fact, `secureLogin`
+  intent and step in one write; a failed write restores the store. Switching earlier
+  (the first draft) left a machine whose working login required a key quickchr had not
+  recorded, and a failed check still marked the step applied. A crash between the two
+  writes is picked up by the next run, because the staged password is cleared last.
+- **It resumes instead of rolling back, and never loses a password.** The generated
+  password is staged in `<machineDir>/ssh/pending-login.json` before `/user/add` is
+  sent: RouterOS can commit the user and lose the response, and a password chosen but
+  not stored would leave a `quickchr` user the next run must refuse. The next run opens
+  an existing `quickchr` with the staged password and carries on. An existing keypair
+  is reused (a missing `.pub` is derived from the private key), and not re-added when
+  the guest already lists it. A listing that cannot be read stops the run rather than
+  writing to the guest on a guess, and an unreadable staged password is an error, not
+  "none staged". A verified key whose files are still there is re-checked with a batch
+  login alone and the result recorded; only a key no longer marked verified takes the
+  install path again.
+- **An unverified key is a failure.** First-boot provisioning treats the batch login
+  as best-effort. Here it is the reason for the call, so it switches nothing and exits
+  non-zero. A machine already on the managed login records `batchVerified: false`.
+
+First boot changed to match: `--add-user <u> --secure-login` now creates both users,
+keys only `quickchr`, and stores `quickchr` as the login. `provision()` used to ignore
+`--secure-login` without a warning when a user was given. `--add-user quickchr` with
+`--secure-login` is refused (`INVALID_ARGUMENT`): a user the caller named is never
+keyed. The serial-console fallback checks each `/user add` reply, escapes its values,
+and installs the key as the managed login, since it disables admin first.
 
 Provisioning via REST API is preferred (simple HTTP calls). Serial console provisioning (prompt detection + buffer tracking, as in chr-armed) is a fallback for locked environments. Key lessons from chr-armed serial work: use `\r` not `\r\n` on PTY; accumulate buffer with offset tracking to prevent re-matching; detect prompts dynamically, don't use fixed delays.
 

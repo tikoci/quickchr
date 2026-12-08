@@ -45,6 +45,7 @@ const SET_ONLY_FLAGS = [
 	"device-mode", "device-mode-enable", "device-mode-disable",
 	"qemu-arg", "clear-qemu-args",
 	"receive", "no-receive",
+	"secure-login",
 	"link", "capture", "fault",
 ] as const;
 

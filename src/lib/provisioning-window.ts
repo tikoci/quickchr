@@ -15,7 +15,7 @@
  * route that would work.
  */
 
-import { getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
+import { addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
 import { licenseLevelOf } from "./license.ts";
 import { shellQuote } from "./names.ts";
 import {
@@ -33,6 +33,10 @@ import {
 	type ProvisioningStep,
 	QuickCHRError,
 } from "./types.ts";
+
+/** The managed login's user (`provision.ts` `QUICKCHR_USER`; not imported, to keep this
+ *  module free of the provisioning transport). */
+const QUICKCHR_MANAGED_USER = "quickchr";
 
 /** The provisioning options `start()` accepts, in one shape. */
 export interface ProvisioningRequest {
@@ -114,7 +118,15 @@ function deviceModeSatisfiedBy(
  *  store. An unreadable store answers "no": a name match alone would let a password
  *  *change* pass as a no-op and be dropped in silence, which is the whole bug. */
 function userCredentialMatches(state: MachineState, user: { name: string; password: string }): boolean {
-	if (state.user?.name !== user.name) return false;
+	if (state.user?.name !== user.name) {
+		// The managed login took over from this user (#280): only a verifier was kept.
+		try {
+			const verifier = getAddedUserVerifier(state.name);
+			return verifier?.name === user.name && addedUserVerifierMatches(verifier, user.password);
+		} catch {
+			return false;
+		}
+	}
 	try {
 		const stored = getInstanceCredentials(state.name);
 		return stored?.user === user.name && stored.password === user.password;
@@ -201,7 +213,9 @@ export function classifyProvisioningRequest(
 		asks.push({
 			step: "secureLogin",
 			description: "managed login (--secure-login)",
-			satisfied: applied.has("secureLogin") && state.secureLogin === true,
+			// The step alone is not evidence: before #280, `--add-user <u> --secure-login`
+			// recorded it while creating only `<u>`. The managed login is the stored one.
+			satisfied: applied.has("secureLogin") && state.secureLogin === true && state.user?.name === QUICKCHR_MANAGED_USER,
 		});
 	}
 
@@ -366,6 +380,10 @@ function postBootRoute(ask: ProvisioningAsk, request: ProvisioningRequest, name:
 			// address the packages that were asked for. Ordinary names pass through
 			// shellQuote unchanged, so the common case still reads plainly.
 			return `quickchr set ${quoted} --package ${(request.packages ?? []).map(shellQuote).join(",")}   # reboots the machine to activate them`;
+		case "secureLogin":
+			// Additive and checked (#280): creates `quickchr` next to whatever login the
+			// machine has, and keys only that user.
+			return `quickchr set ${quoted} --secure-login   # creates the quickchr user and its SSH key on the running machine`;
 		default:
 			return replay;
 	}

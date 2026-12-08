@@ -521,6 +521,21 @@ export interface ManagedSshKey {
 	batchVerified: boolean;
 	/** ISO timestamp of the successful batch verification, when one happened. */
 	verifiedAt?: string | undefined;
+	/** SHA-256 (hex) of the private key file's bytes at that verification. The record
+	 *  vouches only for that exact key: a different file at `privateKeyPath` (a repair
+	 *  regenerating it, a restore) is not advertised until its own check passes. Absent
+	 *  on records written before quickchr kept it. */
+	privateKeyDigest?: string | undefined;
+}
+
+/** What {@link ChrInstance.setSecureLogin} did. */
+export interface SecureLoginResult {
+	/** The login quickchr used before the call (`admin`, an `--add-user` user, or `quickchr`). */
+	previousUser: string;
+	/** True when the call created the `quickchr` user; false when it already existed. */
+	createdUser: boolean;
+	/** The persisted managed-key fact. `batchVerified` is always true on return. */
+	managedSshKey: ManagedSshKey;
 }
 
 export interface MachineState extends MachineConfig {
@@ -821,9 +836,12 @@ export type ServiceEndpoint =
 export type SshServiceEndpoint =
 	| ({ available: true } & Omit<Extract<ServiceEndpoint, { available: true }>, "auth"> & {
 				auth: {
-					/** `state.user?.name ?? "admin"`. */
+					/** The login every service in this descriptor resolves (the stored login, as
+					 *  REST and the native API use it); the snapshot's `state.user?.name ??
+					 *  "admin"` when no usable credentials resolve. */
 					username: string;
-					/** `managedSshKey.privateKeyPath` — ONLY set when `batchVerified === true`.
+					/** `managedSshKey.privateKeyPath` — ONLY set when `batchVerified === true`
+					 *  for the key file now at that path, and the key belongs to `username`.
 					 *  Never emit an unverified path. */
 					privateKeyPath?: string;
 					/** Modes centrs *may* try (broader, not all vouched-for). */
@@ -1215,6 +1233,32 @@ export interface ChrInstance {
 	 *  @param options  Desired device-mode flags (same as StartOptions.deviceMode).
 	 *  @param logger   Optional progress logger for status/debug output. */
 	setDeviceMode(options: DeviceModeOptions, logger?: ProgressLogger): Promise<void>;
+	/** Give a running instance the managed login `secureLogin: true` creates at first
+	 *  boot (`quickchr set <name> --secure-login`, #280): the `quickchr` user, created
+	 *  when missing, with the managed SSH key, checked by a host-OpenSSH batch login. The
+	 *  machine's stored login becomes `quickchr`, so `descriptor()` advertises
+	 *  `private-key` auth with `privateKeyPath`. On a machine that already has the key it
+	 *  only re-checks the batch login.
+	 *
+	 *  Only `quickchr` is ever keyed: RouterOS's default `password-authentication=
+	 *  yes-if-no-key` turns off a user's SSH password login once it has a key. On an
+	 *  `--add-user` machine, `quickchr` is created next to that user and becomes the
+	 *  stored login; that user's password is no longer stored.
+	 *
+	 *  Throws `MACHINE_STOPPED` on a stopped machine, `MACHINE_PAUSED` on a paused one,
+	 *  `NETWORK_UNAVAILABLE` without a user-mode NIC or an HTTP or SSH forward,
+	 *  `STATE_ERROR` when the stored login is rejected (quickchr never guesses another)
+	 *  or a `quickchr` user exists that quickchr holds no password for, and `EXEC_FAILED`
+	 *  when the key is installed but the batch login does not verify.
+	 *
+	 *  A failed batch check changes `machine.json` only when the stored login is already
+	 *  `quickchr`: its `managedSshKey` is then recorded with `batchVerified: false`. When
+	 *  the stored login is `admin` or an `--add-user` user, nothing is recorded — no
+	 *  `managedSshKey` is written and the stored login is not switched — so callers
+	 *  cannot assume a `managedSshKey` record exists after `EXEC_FAILED`. Separately, a
+	 *  recorded key whose private key file is missing is recorded as unverified when any
+	 *  error stops the call. RouterOS 7.20.8+ only. */
+	setSecureLogin(logger?: ProgressLogger): Promise<SecureLoginResult>;
 
 	/** Copy a local file to the CHR via SCP.
 	 *  Machine must be running. `remotePath` defaults to `/<basename>` (RouterOS flash root).
@@ -1258,7 +1302,15 @@ export interface ChrInstance {
 	 */
 	subprocessEnv(): Promise<Record<string, string>>;
 	/** Build a stable machine-readable connection descriptor for a running instance —
-	 *  the quickchr <-> centrs interface contract (issue #71, docs/centrs-interface.md). */
+	 *  the quickchr <-> centrs interface contract (issue #71, docs/centrs-interface.md).
+	 *
+	 *  Describes this handle's snapshot of the machine: every service, the SSH login and
+	 *  its managed key come from the same state. A change another process makes later (a
+	 *  stop, `set --secure-login`) shows in a new handle from `QuickCHR.get()`; until then
+	 *  every service still names one login, and a key is never attached to another login.
+	 *  A managed key is advertised only while the key it verified is at its path: not
+	 *  once deleted, and not when another key replaced it. Throws `MACHINE_STOPPED`
+	 *  when the snapshot is not running. */
 	descriptor(): Promise<Descriptor>;
 
 	/** Sample QEMU guest load from the monitor. Returns null when the monitor is

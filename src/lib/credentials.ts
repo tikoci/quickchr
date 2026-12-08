@@ -34,6 +34,32 @@ export interface InstanceCredentials {
 
 export const STORED_IN_SECRETS_PASSWORD = "(stored in secrets)";
 
+/** The `--add-user` user the managed login replaced as the stored login (#280): its name
+ *  and a `Bun.password` hash, never the password. Kept in the instance's credential-store
+ *  entry (0600), not in `machine.json`, and removed with that entry. */
+export interface AddedUserVerifier {
+	name: string;
+	passwordHash: string;
+}
+
+/** Prefixed so an empty password (which `--add-user <name>` allows) still hashes:
+ *  `Bun.password.hashSync("")` throws. */
+function addedUserHashInput(password: string): string {
+	return `quickchr-added-user:${password}`;
+}
+
+export function addedUserVerifier(user: { name: string; password: string }): AddedUserVerifier {
+	return { name: user.name, passwordHash: Bun.password.hashSync(addedUserHashInput(user.password)) };
+}
+
+export function addedUserVerifierMatches(verifier: AddedUserVerifier, password: string): boolean {
+	try {
+		return Bun.password.verifySync(addedUserHashInput(password), verifier.passwordHash);
+	} catch {
+		return false;
+	}
+}
+
 /** A marker, not a comparison with a potentially valid password value. */
 export function isStoredUser(user: MachineState["user"]): boolean {
 	return user?.passwordStored === true;
@@ -232,7 +258,44 @@ export function saveInstanceCredentials(
 	user: string,
 	password: string,
 ): void {
-	secretSetSync(INSTANCE_SERVICE, instanceKey(resolveMachineName(machineName)), JSON.stringify({ user, password }));
+	const key = instanceKey(resolveMachineName(machineName));
+	// A new password for the same login keeps the `--add-user` verifier stored with it
+	// (#280); a different login does not inherit it.
+	let addedUser: AddedUserVerifier | undefined;
+	try {
+		const current = JSON.parse(secretGetSync(INSTANCE_SERVICE, key) ?? "null") as { user?: string; addedUser?: AddedUserVerifier } | null;
+		if (current?.user === user && current.addedUser) addedUser = current.addedUser;
+	} catch { /* corrupt entry: nothing to keep */ }
+	secretSetSync(INSTANCE_SERVICE, key, JSON.stringify(addedUser ? { user, password, addedUser } : { user, password }));
+}
+
+/** Make `user`/`password` the machine's only stored login: the canonical entry is written
+ *  and every other entry that answers for the machine (a legacy unscoped key, a pre-#417
+ *  case alias) is removed in the same store update, so no older login survives a switch
+ *  (#280). `addedUser` rides in the same entry. */
+export function replaceInstanceCredentials(
+	machineName: string,
+	user: string,
+	password: string,
+	addedUser?: AddedUserVerifier | undefined,
+): void {
+	const saved = resolveMachineName(machineName);
+	secretReplaceMatchingSync(INSTANCE_SERVICE, instanceKeyMatcher(saved), {
+		[instanceKey(saved)]: JSON.stringify(addedUser ? { user, password, addedUser } : { user, password }),
+	});
+}
+
+/** The {@link AddedUserVerifier} stored with the machine's login, if any. */
+export function getAddedUserVerifier(machineName: string): AddedUserVerifier | null {
+	const saved = resolveMachineName(machineName);
+	const raw = secretGetSync(INSTANCE_SERVICE, instanceKey(saved));
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw) as { addedUser?: Partial<AddedUserVerifier> };
+		const v = parsed.addedUser;
+		if (v && typeof v.name === "string" && typeof v.passwordHash === "string") return { name: v.name, passwordHash: v.passwordHash };
+	} catch { /* corrupt entry */ }
+	return null;
 }
 
 /** Delete stored credentials for a CHR instance: the saved
