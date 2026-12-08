@@ -965,7 +965,7 @@ step's start).
   forwarding. A hardware switch's own delay is the number that matters, and only hardware has
   it.
 - **The 7.26rc1 rejoin.** The rebooted primary took 7.8–8.6 s from its first LACPDU to
-  Collecting and Distributing in this sweep's six 7.26rc1 reboots, both variants (2.3 s on
+  Collecting and Distributing in this sweep's six 7.26rc1 carrier-kept reboots, both variants (2.3 s on
   7.26beta8), and with fallback on and carrier kept,
   the 13–14 s case waits for it. Separately, the pair reconnected exactly 15 s after
   `peer rebooted` in every 7.26rc1 reboot, though the rebooted switch answered REST again by
