@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatNetworks } from "../../src/cli/format.ts";
-import { describeDhcpPlan, planDhcpClients, USER_NIC_ROUTE_DISTANCE } from "../../src/lib/dhcp-plan.ts";
+import { assertUserNicFirstForPlan, describeDhcpPlan, planDhcpClients, USER_NIC_ROUTE_DISTANCE } from "../../src/lib/dhcp-plan.ts";
 import { assertNicPropertiesUnchanged, parseNetworkInput, resolveStartNetworks } from "../../src/lib/network.ts";
 import { MAX_NIC_COUNT } from "../../src/lib/pci-layout.ts";
 import type { NetworkConfig, NetworkInput } from "../../src/lib/types.ts";
@@ -171,15 +171,22 @@ describe("refusals", () => {
 		expect(plan("shared,dhcp=off")).toEqual([undefined]);
 	});
 
-	test("a user NIC that isn't ether1 is refused when anything is planned", () => {
-		expect(code(() => plan("socket::lab", "user", "shared"))).toBe("INVALID_NETWORK");
-		// A real ether1 has RouterOS's own client but is still planned: dhcp=off is the way out.
-		expect(code(() => plan("shared", "user"))).toBe("INVALID_NETWORK");
+	test("a user NIC that isn't ether1 is refused when an option asks for a client", () => {
 		expect(code(() => plan("socket::lab", "user,route-distance=3"))).toBe("INVALID_NETWORK");
+		expect(code(() => plan("socket::lab", "user", "shared,route-distance=2"))).toBe("INVALID_NETWORK");
 		// dhcp=on on a user NIC that isn't ether1 would be dropped: it has no client there.
 		expect(code(() => plan("tap:tap0", "user,dhcp=on"))).toBe("INVALID_NETWORK");
 		expect(plan("socket::lab", "user")).toEqual([undefined, undefined]);
 		expect(plan("shared,dhcp=off", "user")).toEqual([undefined, undefined]);
+	});
+
+	test("an automatic plan with user elsewhere is left to the version check", () => {
+		// Refused by assertUserNicFirstForPlan() once the version takes provisioning;
+		// RouterOS 6 has no plan, and the layout boots with --no-wait as before.
+		const networks = resolveStartNetworks(["shared", "user"].map(parseNetworkInput));
+		expect(networks[0]?.dhcpClient).toBeDefined();
+		expect(code(() => assertUserNicFirstForPlan(networks))).toBe("INVALID_NETWORK");
+		expect(code(() => assertUserNicFirstForPlan(resolveStartNetworks([parseNetworkInput("socket::lab"), "user", "shared"])))).toBe("INVALID_NETWORK");
 	});
 });
 
@@ -197,6 +204,12 @@ describe("existing machines: options are fixed at creation", () => {
 		expect(code(() => unchanged(["user", "shared,route-distance=2"], stored))).toBe("INVALID_NETWORK");
 		expect(code(() => unchanged(["user", "shared,dhcp=off"], stored))).toBe("INVALID_NETWORK");
 		expect(code(() => unchanged(["user", "shared", "socket::lab,dhcp=on"], stored))).toBe("INVALID_NETWORK");
+	});
+
+	test("user,dhcp=on on a saved user NIC that isn't ether1 is a change, not a no-op", () => {
+		const saved: NetworkConfig[] = [{ specifier: "shared", id: "net0" }, { specifier: "user", id: "net1" }];
+		expect(() => unchanged(["shared,dhcp=off", "user"], saved)).not.toThrow();
+		expect(code(() => unchanged(["shared,dhcp=off", "user,dhcp=on"], saved))).toBe("INVALID_NETWORK");
 	});
 
 	test("a pre-#258 machine has no plan, and RouterOS's own client on the user NIC", () => {

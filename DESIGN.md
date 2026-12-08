@@ -628,7 +628,8 @@ first-boot provisioning step (`dhcp-plan.ts` plans, `dhcp-client.ts` applies):
   A slow or absent server must not fail a start whose management path works.
 - **No REST path, no plan.** Without a user NIC an automatic client is skipped and
   an explicit one refused. A user NIC that is not ether1 is refused when anything
-  is planned or the start waits (a factory disk gives it no address, so the boot
+  is planned (an automatic plan only once the version is known to take provisioning,
+  so a 6.x `shared,user` still boots with `--no-wait`) or the start waits (a factory disk gives it no address, so the boot
   wait could only time out). An existing machine is checked only while its window
   is open, since a booted disk may have been fixed by hand.
 - **Versions without provisioning** (6.x, 7.x below 7.20.8): automatic plan dropped
@@ -636,6 +637,10 @@ first-boot provisioning step (`dhcp-plan.ts` plans, `dhcp-client.ts` applies):
 - **Refused combinations:** `dhcp=off` with a route option; `default-route=no` with
   `route-distance=` (nothing to apply it to, so it would be stored but never sent);
   `user,dhcp=on` when user isn't ether1 (no factory client there to satisfy it).
+- **`--dry-run` stays offline.** The CLI asks `start({ dryRun })` only where the
+  version is already known (a saved machine, `--version`); for a channel it runs the
+  offline subset (`assertNewMachinePreview()`), taking the channel to accept
+  provisioning, as every channel does.
 - **Saved machines are never re-planned.** Checks that run before the machine is
   loaded (the named-socket room check) read specifiers only, so a pre-#258 layout
   such as `shared,user` that was fixed by hand still starts.

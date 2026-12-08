@@ -715,7 +715,7 @@ export function assertNicPropertiesUnchanged(
 		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
 			(want.duplex !== undefined && have?.duplex !== want.duplex) ||
 			(want.capture !== undefined && !sameCapture(have?.capture, want.capture)) ||
-			!dhcpOptionsMatch(want, have);
+			!dhcpOptionsMatch(want, have, i === 0);
 		if (!differs) return;
 		const current = have
 			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}, ${describeCapture(have.capture)}, ${describeDhcpClient(have.dhcpClient)}`
@@ -729,13 +729,14 @@ export function assertNicPropertiesUnchanged(
 }
 
 /** Whether a stored NIC already has what the request's DHCP options name (#258).
- *  Only the options given are compared. The user NIC without a planned client still has
- *  RouterOS's own (distance 1, with a default route), so restating that is no change. */
-function dhcpOptionsMatch(want: NicDhcpOptions & { specifier: NetworkSpecifier }, have: NetworkConfig | undefined): boolean {
+ *  Only the options given are compared. A user NIC on ether1 without a planned client
+ *  still has RouterOS's own (distance 1, with a default route), so restating that is no
+ *  change. A user NIC anywhere else has none, so `user,dhcp=on` there is a change. */
+function dhcpOptionsMatch(want: NicDhcpOptions & { specifier: NetworkSpecifier }, have: NetworkConfig | undefined, isEther1: boolean): boolean {
 	if (!hasDhcpOptions(want)) return true;
 	if (!have) return false;
-	const isUser = have.specifier === "user";
-	const client = have.dhcpClient ?? (isUser ? { distance: 1, defaultRoute: true } : undefined);
+	const factoryClient = have.specifier === "user" && isEther1;
+	const client = have.dhcpClient ?? (factoryClient ? { distance: 1, defaultRoute: true } : undefined);
 	if (want.dhcp === false) return client === undefined;
 	if (asksForDhcpClient(want) && client === undefined) return false;
 	if (want.routeDistance !== undefined && client?.distance !== want.routeDistance) return false;

@@ -49,7 +49,7 @@ import {
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { asksForDhcpClient, describeDhcpPlan, hasDhcpPlan, userNicNotFirst } from "./dhcp-plan.ts";
+import { asksForDhcpClient, assertUserNicFirstForPlan, describeDhcpPlan, hasDhcpPlan, userNicNotFirst } from "./dhcp-plan.ts";
 import { applyDhcpClients } from "./dhcp-client.ts";
 import { assertNicPropertiesUnchanged, normalizeNetworkInput, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
@@ -274,7 +274,10 @@ const DHCP_OPERATION = "configure DHCP clients";
 function dhcpPlanApplies(opts: StartOptions, version: string, logger?: ProgressLogger): boolean {
 	const networks = resolveStartNetworks(opts.networks, opts.network);
 	if (!hasDhcpPlan(networks)) return false;
-	if (isProvisioningSupportedVersion(version)) return true;
+	if (isProvisioningSupportedVersion(version)) {
+		assertUserNicFirstForPlan(networks);
+		return true;
+	}
 	if ((opts.networks ?? []).some((input) => asksForDhcpClient(normalizeNetworkInput(input)))) {
 		assertProvisioningSupportedVersion(version, DHCP_OPERATION);
 	}
@@ -438,6 +441,33 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 	assertFrozenAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
 	assertProvisioningReachable(existing.networks, existing.name);
 	return pendingOpts;
+}
+
+/**
+ * The first-boot refusals a new machine's `--dry-run` can make **offline** (#258):
+ * dry-run never resolves a channel (DESIGN.md, #216), so the version is unknown here,
+ * and a channel is taken to accept provisioning (every channel is past 7.20.8). With
+ * an explicit version the CLI asks `start({ dryRun })` instead, which knows the version.
+ */
+export function assertNewMachinePreview(opts: StartOptions): void {
+	const networks = resolveStartNetworks(opts.networks, opts.network);
+	const dhcpClients = hasDhcpPlan(networks);
+	if (dhcpClients) assertUserNicFirstForPlan(networks);
+	const mutations = {
+		installAllPackages: opts.installAllPackages,
+		packages: opts.packages,
+		hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(opts.deviceMode)),
+		user: opts.user,
+		disableAdmin: opts.disableAdmin,
+		license: opts.license,
+		secureLogin: opts.secureLogin,
+		dhcpClients,
+	};
+	const provisioning = hasProvisioningMutations(mutations);
+	assertUserNicFirstForWait(networks, startWaitsForBoot(opts) || provisioning);
+	if (!provisioning) return;
+	assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
+	assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
 }
 
 const NEW_MACHINE_NO_USER_NIC_HINT =

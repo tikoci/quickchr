@@ -5,7 +5,7 @@ import { firstBootProvisioning, hasProvisioningRequest, pendingProvisioningFor }
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import type { MachineState, StartOptions } from "../../src/lib/types.ts";
 import { resolveStartNetworks } from "../../src/lib/network.ts";
-import { assertNamedSocketsHaveRoom } from "../../src/lib/quickchr.ts";
+import { assertNamedSocketsHaveRoom, assertNewMachinePreview } from "../../src/lib/quickchr.ts";
 import { createLogger } from "../../src/lib/log.ts";
 
 /** How start()/add() treat the first-boot DHCP plan (#258). Dry runs and refusals only. */
@@ -98,6 +98,22 @@ describe("start: a user NIC that isn't ether1", () => {
 });
 
 describe("start: versions that take no provisioning", () => {
+	test("RouterOS 6: shared,user with --no-wait boots as before (no plan to refuse)", async () => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const instance = await dryRun({ version: "6.49.23", networks: ["shared", "user"], wait: false, secureLogin: false });
+			expect(instance.state.networks.every((n) => n.dhcpClient === undefined)).toBe(true);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test("7.x: shared,user is refused once the plan applies", async () => {
+		const err = await refusal({ networks: ["shared", "user"], wait: false });
+		expect(err.code).toBe("INVALID_NETWORK");
+		expect(err.message).toContain("DHCP clients to configure");
+	});
+
 	for (const [version, label] of [["6.49.23", "RouterOS 6"], ["7.10.0", "7.x below the floor"]] as const) {
 		test(`${label}: the automatic plan is dropped with a warning`, async () => {
 			const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -188,5 +204,25 @@ describe("first boot of an add()-created machine", () => {
 
 	test("no plan, no provisioning", () => {
 		expect(firstBootProvisioning(state([{ specifier: "user", id: "net0" }, { specifier: "shared", id: "net1" }]), {})).toBeUndefined();
+	});
+});
+
+describe("offline dry-run preview of a new machine (channel, no version lookup)", () => {
+	const code = (opts: StartOptions) => {
+		try { assertNewMachinePreview(opts); } catch (e) { return (e as { code?: string }).code; }
+		return undefined;
+	};
+
+	test("refuses what the start would, with no network I/O", () => {
+		expect(code({ channel: "stable", networks: ["user", "shared"], wait: false })).toBe("INVALID_ARGUMENT");
+		expect(code({ channel: "stable", networks: ["user", "shared"], frozen: true })).toBe("INVALID_ARGUMENT");
+		expect(code({ channel: "stable", networks: ["shared", "user"] })).toBe("INVALID_NETWORK");
+		expect(code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"] })).toBe("INVALID_NETWORK");
+	});
+
+	test("accepts valid layouts", () => {
+		expect(code({ channel: "stable", networks: ["user", "shared"] })).toBeUndefined();
+		expect(code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"], wait: false })).toBeUndefined();
+		expect(code({ channel: "stable", networks: ["user", { type: "shared", dhcp: false }], wait: false })).toBeUndefined();
 	});
 });

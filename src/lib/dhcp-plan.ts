@@ -109,9 +109,11 @@ function wantsClient(specifier: NetworkSpecifier, options: NicDhcpOptions): bool
  *
  * Without a user NIC there is no REST path to the guest, so nothing is planned: an
  * automatic client is skipped, and an option that asks for one is refused rather than
- * dropped. A user NIC that is not ether1 is refused when anything is planned, because
- * RouterOS's own client then sits on the wrong NIC and the boot wait cannot pass
- * (`ether1` is the only NIC RouterOS gives a client).
+ * dropped. A user NIC that is not ether1 is refused here when a NIC *option* asks for
+ * a client, because RouterOS's own client then sits on the wrong NIC and the request
+ * could not be honored. An *automatic* plan with the user NIC elsewhere is refused
+ * later, once the version is known ({@link assertUserNicFirstForPlan}): a version that
+ * takes no provisioning has no plan, and such a layout boots with `--no-wait` as before.
  */
 export function planDhcpClients(entries: ReadonlyArray<{ specifier: NetworkSpecifier } & NicDhcpOptions>): (NicDhcpClient | undefined)[] {
 	const plan: (NicDhcpClient | undefined)[] = entries.map(() => undefined);
@@ -145,10 +147,17 @@ export function planDhcpClients(entries: ReadonlyArray<{ specifier: NetworkSpeci
 
 	// `user,dhcp=on` counts too: it asks for nothing on ether1, where RouterOS's own client
 	// is, but a user NIC elsewhere has no client, and the request would be dropped.
-	if (userIndex > 0 && (plan.some((p) => p !== undefined) || asksForDhcpClient(user))) {
-		throw userNicNotFirst(userIndex, "it has DHCP clients to configure");
+	if (userIndex > 0 && entries.some((n) => asksForDhcpClient(n))) {
+		throw userNicNotFirst(userIndex, "a NIC option asks for a DHCP client");
 	}
 	return plan;
+}
+
+/** Refuse a DHCP plan that applies while the user NIC is not ether1 (#258): quickchr
+ *  could not reach the guest to apply it. Called once the version is known. */
+export function assertUserNicFirstForPlan(networks: ReadonlyArray<{ specifier: NetworkSpecifier; dhcpClient?: NicDhcpClient | undefined }>): void {
+	const userIndex = networks.findIndex((n) => n.specifier === "user");
+	if (userIndex > 0 && hasDhcpPlan(networks)) throw userNicNotFirst(userIndex, "it has DHCP clients to configure");
 }
 
 /** The refusal for a user NIC that is not ether1 (#258). `why` finishes "…, and". */

@@ -1639,16 +1639,23 @@ export async function cmdStart(argv: string[]) {
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
 		// Likewise the first-boot checks (#258): a DHCP plan's refusals (--no-wait, --frozen,
-		// a version without provisioning) and a user NIC that isn't ether1 live in the
-		// library, so the preview asks it for a new machine that has either, and for any
-		// machine that hasn't booted yet.
+		// a version without provisioning) and a user NIC that isn't ether1. Offline, like
+		// the rest of dry-run: the library preview only where the version is already known
+		// (a saved machine, or --version), and the offline subset for a channel.
 		const { hasDhcpPlan } = await import("../lib/dhcp-plan.ts");
 		const { isProvisioningWindowOpen: windowOpen } = await import("../lib/provisioning-window.ts");
-		const newNetworks = target ? [] : resolveStartNetworks(opts.networks, opts.network);
-		const firstBootChecks = target
-			? !isMachineRunning(target.state) && windowOpen(target.state)
-			: hasDhcpPlan(newNetworks) || newNetworks.findIndex((n) => n.specifier === "user") > 0;
-		if ((opts.receivePorts?.length ?? 0) > 0 || firstBootChecks) await QuickCHR.start({ ...opts, dryRun: true });
+		const { assertNewMachinePreview } = await import("../lib/quickchr.ts");
+		const { isValidVersion } = await import("../lib/versions.ts");
+		if ((opts.receivePorts?.length ?? 0) > 0) {
+			await QuickCHR.start({ ...opts, dryRun: true });
+		} else if (target) {
+			if (!isMachineRunning(target.state) && windowOpen(target.state)) await QuickCHR.start({ ...opts, dryRun: true });
+		} else if (opts.version && isValidVersion(opts.version)) {
+			const networks = resolveStartNetworks(opts.networks, opts.network);
+			if (hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) await QuickCHR.start({ ...opts, dryRun: true });
+		} else {
+			assertNewMachinePreview(opts);
+		}
 		// The PCI slot layout's device limits (#257), so a preview never promises a start
 		// that would be refused: the stored record for an existing machine, the options
 		// for a new one.
