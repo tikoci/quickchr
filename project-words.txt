@@ -307,6 +307,7 @@ machdep
 macaddr
 mactelnet
 macvlan
+macvlans
 makefiles
 markdownlint
 matrica

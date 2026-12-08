@@ -55,7 +55,7 @@ const bootBudgetMs = defaultBootTimeout(guestArch, false, accel);
 // post-boot REST/exec headroom) so accelerated platforms are unaffected; TCG
 // platforms scale up with their own larger boot budget instead of undershooting it.
 const PER_TEST_TIMEOUT = Math.max(360_000, bootBudgetMs + 150_000);
-// Six boots (four, the primary's reboot, then its restart after the power cut) plus the
+// Seven boots (four, the primary's reboot, its restart after the power cut, then its ports-down reboot) plus the
 // lab's fault windows (about 6 min under KVM since #346), capped under
 // integration.yml's 60 min job budget so a slow TCG leg fails as a test (with forensics)
 // instead of a killed runner. The cap binds once the boot budget passes ~350 s, i.e. on the
@@ -93,11 +93,13 @@ const LAB_WORK_MS = 1_200_000 + INIT_DELAY_EXTRA_MS;
 if (!SKIP && LAB_WORK_MS > LAB_CAP_MS) {
 	throw new Error(`EXAMPLE_ARGS ${EXAMPLE_ARGS.join(" ")}: the lab's steps alone need about ${Math.ceil(LAB_WORK_MS / 60_000)} min, past the ${LAB_CAP_MS / 60_000} min cap under integration.yml's job budget; use a shorter --mlag-init-delay`);
 }
-const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: TWO_PAIR ? 9 : 6, extraMs: LAB_WORK_MS }), LAB_CAP_MS);
+// Single pair: four boots, the primary's reboot, its restart after the power cut, and its
+// ports-down reboot (#443).
+const LAB_TIMEOUT = Math.min(bootTestTimeout({ boots: TWO_PAIR ? 9 : 7, extraMs: LAB_WORK_MS }), LAB_CAP_MS);
 /** Lines only a working run prints, in the order the lab prints them. */
 const LAB_MARKERS = TWO_PAIR
 	? ["✓ booted RouterOS ", "MLAG connected on both pairs", "✓ switch-a1 rebooted", "LACP partner ID after power back", "✓ switch-a2 rebooted", "✓ MLAG/LACP lab complete"]
-	: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ MLAG/LACP lab complete"];
+	: ["✓ booted RouterOS ", "MLAG connected, switch1 primary", "✓ switch1 rebooted", "LACP partner ID after power back", "✓ switch1 rebooted with its ports down", "✓ MLAG/LACP lab complete"];
 // mlag.ts takes the first occurrence of an option, so EXAMPLE_ARGS can't follow the harness's
 // own. The build is the matrix leg's (QUICKCHR_TEST_TARGET) and the results file is the
 // harness's, so those are refused; a default the harness only chose (--socket-mode) is replaced.

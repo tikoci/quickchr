@@ -27,7 +27,7 @@ login and the factory `admin` account is disabled.
 
 `switch1` is the MLAG primary (`mlag-priority=64`; the lower value wins, default 128).
 
-The script checks that the lab came up, then runs eighteen fault steps while `host1` pings `host2`
+The script checks that the lab came up, then runs nineteen fault steps while `host1` pings `host2`
 every 100 ms. Each fault reports the longest run of lost pings:
 
 | Fault | How the lab makes it |
@@ -42,6 +42,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole, or a stream still down, 4 min after switch1 answers again is reported and the run goes on (a lab whose state can't be read then fails as inconclusive) (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
+| Ports-down reboot of the primary | `/system/reboot` as a hardware switch takes it: once REST stops answering (the shutdown is under way, at least 1 s after the request), `link(…, "down")` on **both** ends of every switch1 cable, the peer link included; `link(…, "up")` once switch1 answers again with a lower uptime. Probed like the reboot. Last, so it always starts from a whole pair; a pair still broken 4 min later fails the run (#443) |
 
 How each step is measured:
 
@@ -85,6 +86,38 @@ The LACP hash picks a cable per MAC pair on each side, so the path changes from 
 Right before each silent fault, the script counts packets on host1's two ports during a ping
 burst to find the cable its pings leave on and the one the replies come back on, and aims the
 fault there. It stops if the counters do not single out one cable. A silent member on a cable the stream does not use costs nothing and shows nothing.
+
+### The primary's faults: two streams and the MLAG state (#442, #443)
+
+MikroTik asked for two things in the forum thread
+([274744 #67](https://forum.mikrotik.com/t/ros-mlag-use-cases-known-issues-and-fixes/274744/67)):
+the cost of a reboot split by whether the stream crossed the rebooted switch, and the pair's
+MLAG state through the fault, not only the ping gaps. From the peer-link steps on:
+
+- **Two streams.** Before the hung primary, host1 gets seven macvlan sources on its bond, each
+  with its own MAC (`alt1`…`alt7`, `10.0.10.4`–`10.0.10.10`), so the LACP hashes on host1 and
+  host2 send each one's pings and replies its own way. Before each of the primary's faults
+  the script path-probes the sources (the last picks first) for one whose pings and replies
+  both go through switch1 — the step's own stream — and one whose pings and replies both go
+  through switch2, a **second stream** probed alongside it every 100 ms. The second stream is
+  only recorded: it doesn't decide when the window ends and can't fail the step. When no source
+  goes through switch1 both ways, the step's stream takes one that does either way; when none
+  avoids it, there is no second stream. The line before each step says which sources were
+  picked. Power back keeps the power cut's streams: with switch1 off both ran through switch2,
+  and the one aimed at switch1 goes back to it as switch1 rejoins.
+- **MLAG state.** Through the peer-link steps and each of the primary's faults, each switch's
+  `mlag-state` and `mlag-active-role` (`/interface/bridge/monitor once`) are read about once a
+  second, each switch on its own loop. A switch that doesn't answer (rebooting, paused, off)
+  reads as `unreadable`. Each step prints the changes per switch, then EdPa's check: the first
+  reading at or after the fault that was not `connected`, which switch gave it, whether it came
+  before traffic came back (the end of the step's longest gap), and whether both switches read
+  `connected` at the end. It is reported, never failed: on a build where nothing ends the MLAG
+  session during a CHR reboot, "neither switch left connected" is the finding.
+- **Logs.** The switches' memory log is raised to 10,000 lines (every REST call logs a login),
+  and after each of these steps the lines each switch logged during it, without the logins,
+  go into the record; the `bridge` ones (MLAG logs on `bridge,info` and `bridge,warning`) are
+  printed. A rebooted switch's memory log starts again from its boot, so it has nothing from
+  before its reboot.
 
 The lab is a cut-down copy of the **Small** lab in
 [narrowin/mikrotik-mlag-testsuite](https://github.com/narrowin/mikrotik-mlag-testsuite)
@@ -179,7 +212,14 @@ from the fault to the first reply, how long the fault itself took (a reboot or p
 the boot), and, for steps that wait for MLAG and both bonds, the time from the fault until that
 held. It also has which of host1's cables the stream used at the last path probe before the
 step, with that probe's age, and what the lab reported after it (MLAG states, the bond member
-a switch saw, partner IDs, uptimes). The file is rewritten after every step and gets
+a switch saw, partner IDs, uptimes). Each step also has every gap (`gaps`, from and to, in ms
+from the fault). The primary's faults and the peer-link steps add `observed.mlag` (each
+switch's MLAG state changes), `observed.mlagVerdict` and `observed.log`, and the primary's
+faults the `second` stream with its own path, gaps and gap; the ports-down reboot keeps when its
+ports went down and came back (`portsDownAfterMs`, `portsUpAfterMs`). The run's `bridges` has
+each switch's `protocol-mode` and `mlag-*` settings as RouterOS reports them after
+configuration, so a build whose defaults change shows it. `test/lab/mlag-sweep/control-plane.ts`
+prints these as tables. The file is rewritten after every step and gets
 `"outcome": "passed"`, `"failed"` (with the error) or `"interrupted"` at the end, so a run that
 dies keeps what it measured. Times are milliseconds on the host's monotonic clock. A sweep
 across builds reads these files instead of the console text (#380).
@@ -248,8 +288,10 @@ collecting and distributing), from the start of the fault: sirbryan's "each core
 switch that is rebooting or paused can't be read; that time is reported as unreadable and never counted as out.
 
 The `--json` record keeps, per step, the stream's path including the inter-pair leg each way
-(`path.legs`), and each switch's leg in `observed.legs`. `--flood` and `--capture` work as in
-the single pair: sixteen capture files, none added by the power cycle.
+(`path.legs`), and each switch's leg in `observed.legs`. Every step also reads all four
+switches' MLAG state and keeps their log lines, as the single pair's switch faults do (#442).
+`--flood` and `--capture` work as in the single pair: sixteen capture files, none added by the
+power cycle.
 
 ```sh
 bun run mlag.ts --two-pair --version 7.25.2

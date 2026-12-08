@@ -28,6 +28,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   again; on a machine with a verified key it only re-checks. A key that fails the batch
   login switches nothing and exits non-zero. `start --secure-login` on a booted machine
   now names this route. (#280)
+- **`examples/mlag` reports the MLAG control plane and both stream paths**, as MikroTik
+  asked in the forum thread (274744 #67). From the peer-link steps on, each switch's
+  `mlag-state` and `mlag-active-role` are read every second, and each step prints when the
+  pair left `connected` against when traffic came back; the switches' log lines go into
+  the `--json` record. Each of the primary's faults runs a second stream aimed around the
+  primary while the first goes through it (host1 gets seven macvlan sources to aim with).
+  A new last step reboots the primary with its ports going down, as a hardware switch's
+  do. The record also keeps each switch's bridge `mlag-*` settings as read back, and every
+  gap of each step. `test/lab/mlag-sweep/control-plane.ts` tabulates these. (#442, #443)
 
 ### Changed
 
