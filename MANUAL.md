@@ -1679,7 +1679,10 @@ single user-mode NIC (SLiRP) on `ether1`. Order matters: `user` should
 always be `ether1` because RouterOS auto-creates a DHCP client only on
 the first interface, and SLiRP's built-in DHCP needs the
 `10.0.2.15` address to make `hostfwd` work (see DESIGN.md
-§SLiRP-must-be-ether1 and `test/lab/slirp-hostfwd/`).
+§SLiRP-must-be-ether1 and `test/lab/slirp-hostfwd/`). A `start` that waits
+for the boot refuses a `user` NIC listed later. quickchr adds DHCP clients to
+the NICs after `ether1` itself (see
+[DHCP clients and the default route](#dhcp-clients-and-the-default-route-dhcp-route-distance)).
 
 Any `--add-network` **replaces** the default list, so `user` is present only
 if you list it: `--add-network user --add-network bridged:en0`. quickchr
@@ -1786,6 +1789,78 @@ shorthands have object equivalents for this, `{ type: "user", speed: 1000 }`
 and likewise `shared` and `vmnet-shared`. The plain string `"user"` stays valid.
 The type is `NetworkInput` (`StartOptions.networks`). `examples/mlag/` uses
 both forms.
+
+### DHCP clients and the default route (`,dhcp=…`, `,route-distance=…`)
+
+RouterOS gives a DHCP client to `ether1` only. So that a real network behind
+`ether2`+ gets an address and becomes the default route, quickchr adds clients at
+the machine's **first boot**, over REST through the `user` NIC:
+
+```sh
+quickchr start lab --add-network user --add-network shared
+# ether1 (user): RouterOS's own client, moved to route distance 100
+# ether2 (shared): a new client at distance 1, so the LAN is the default route
+```
+
+- **Which NICs get one:** `shared`, `bridged:<iface>`, `vmnet-shared` and
+  `vmnet-bridged:<iface>`. `socket*` and `tap` NICs don't, because they're often
+  plain L2 links with no DHCP server.
+- **Distances follow NIC order:** the NICs with a client get 1, 2, 3, … in
+  `--add-network` order. The `user` NIC moves to **100** (above the 16-NIC
+  maximum, so it never ties with a real NIC) when at least one other NIC gets a
+  client. A machine with only `user` is untouched.
+- **REST and SSH keep working** through the `user` NIC's port forwards. Their
+  replies use the connected `10.0.2.0/24` route, not the default route.
+- **The client is added after license and package work,** which reaches the
+  internet through user mode. A LAN gateway with no upstream takes the default
+  route, and RouterOS doesn't fall back to user mode.
+- **`start` doesn't wait for the lease.** It polls for about 10 s and prints the
+  address, or a warning if the client is still searching. The client stays
+  configured and binds when a server answers. Until then the `user` NIC's route
+  at 100 carries traffic.
+
+Options per NIC, after a comma like `speed=`:
+
+| Option | Meaning |
+|---|---|
+| `dhcp=on\|off` | Override the automatic choice. `dhcp=on` gives a `socket` or `tap` NIC a client. `dhcp=off` is refused on `user`. |
+| `route-distance=<1-255>` | The client's `default-route-distance`, in place of its position. Implies `dhcp=on`. |
+| `default-route=yes\|no` | `no` gets an address without a default route (RouterOS `add-default-route=no`). Implies `dhcp=on`. `route-distance=` is refused with it, since there's no route to apply it to. |
+
+`user` takes `route-distance=` and `default-route=` too. For example,
+`--add-network user,route-distance=1 --add-network shared,route-distance=2` keeps
+user mode as the default route. A NIC with `default-route=no` still takes its
+position, so adding one never renumbers the others.
+
+- **First boot only.** The clients are guest configuration, so they're added in
+  the provisioning window and never by `set`. The plan is computed when the
+  machine is created and saved in `machine.json` (`dhcpClient` on each of
+  `networks`). `list` and `status` show it in the `,route-distance=…` form.
+  `clean` re-applies it on the next start. A later `start` that names different
+  options is refused.
+- **`--no-wait` and `--frozen` are refused** when a NIC has a planned client, as
+  for any provisioning. To boot a new machine without waiting, set `dhcp=off` on
+  each NIC that gets a client: add `,dhcp=off` to a NIC with no `dhcp=` option, or
+  change `dhcp=on` to `dhcp=off` (a key given twice is refused). Drop any
+  `route-distance=`/`default-route=` options too (on `user` those are the whole
+  plan, and `user` can't take `dhcp=off`). The refusal applies only to the first
+  boot, which is a machine that was `add`ed but never started, or one reset by
+  `clean`. Either keeps the plan it was created with, so remove it and add it
+  again with those options; its disk is the factory image, so nothing on it is
+  lost. Otherwise, start it once without `--no-wait`. Any later start can use
+  `--no-wait`.
+- **`user` must come first** (`ether1`). A `user` NIC listed later is refused
+  when the start waits for the boot, when any NIC has a planned client, or when it
+  has `dhcp=on` itself (only `ether1` has RouterOS's own client). That start used to
+  time out. `--dry-run` refuses the same things the start would.
+- **Without a `user` NIC** quickchr can't reach the guest, so it adds no clients.
+  An option that asks for one is refused.
+- **RouterOS 6, and 7.x before 7.20.8,** take no provisioning. An automatic client
+  is skipped with a warning, and an explicit option is refused.
+
+In the library, the object forms take `dhcp`, `routeDistance` and `defaultRoute`:
+`{ type: "bridged", iface: "en0", routeDistance: 2 }`,
+`{ type: "socket", name: "lab", dhcp: true }`.
 
 ### Packet capture (`,capture=…`, `set --capture`)
 

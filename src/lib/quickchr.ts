@@ -45,10 +45,13 @@ import {
 	assertRestAvailable,
 	assertRouterOs6Arch,
 	isRouterOs6,
+	isProvisioningSupportedVersion,
 	PROVISIONING_FEATURE_LABEL,
 } from "./versions.ts";
 import { applyIdentity } from "./identity.ts";
-import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { asksForDhcpClient, assertUserNicFirstForPlan, describeDhcpPlan, hasDhcpPlan, userNicNotFirst } from "./dhcp-plan.ts";
+import { applyDhcpClients } from "./dhcp-client.ts";
+import { assertNicPropertiesUnchanged, normalizeNetworkInput, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -115,6 +118,7 @@ import {
 	appliedDeviceModeRecord,
 	assertProvisioningWindow,
 	hasProvisioningRequest,
+	type ProvisioningRequest,
 	isProvisioningWindowOpen,
 	firstBootProvisioning,
 	withRecordedLicenseLevel,
@@ -172,6 +176,7 @@ function hasProvisioningMutations(opts: {
 	disableAdmin?: boolean | undefined;
 	license?: LicenseInput | undefined;
 	secureLogin?: boolean | undefined;
+	dhcpClients?: boolean | undefined;
 }): boolean {
 	return !!(
 		opts.installAllPackages ||
@@ -180,7 +185,8 @@ function hasProvisioningMutations(opts: {
 		opts.user ||
 		opts.disableAdmin ||
 		opts.license ||
-		opts.secureLogin === true
+		opts.secureLogin === true ||
+		opts.dhcpClients === true
 	);
 }
 
@@ -226,6 +232,7 @@ function listProvisioningMutations(opts: {
 	disableAdmin?: boolean | undefined;
 	license?: LicenseInput | undefined;
 	secureLogin?: boolean | undefined;
+	dhcpClients?: boolean | undefined;
 }): string[] {
 	const operations: string[] = [];
 	if (opts.installAllPackages) {
@@ -247,7 +254,44 @@ function listProvisioningMutations(opts: {
 	if (opts.hasDeviceModeProvisioning) {
 		operations.push("change device-mode");
 	}
+	if (opts.dhcpClients) {
+		operations.push(DHCP_OPERATION);
+	}
 	return operations;
+}
+
+/** The first-boot DHCP step (#258) as refusals name it. */
+const DHCP_OPERATION = "configure DHCP clients";
+
+/**
+ * Whether a new machine's first-boot DHCP plan (#258) applies on `version`.
+ *
+ * RouterOS that takes no provisioning (6.x, or 7.x below the provisioning floor) takes
+ * no plan either. An automatic plan is dropped with a warning, since the machine boots
+ * as it always did; a NIC option that asked for a client is refused, never dropped
+ * (#176). The caller strips `dhcpClient` from the NICs it persists when this is false.
+ */
+function dhcpPlanApplies(opts: StartOptions, version: string, logger?: ProgressLogger): boolean {
+	const networks = resolveStartNetworks(opts.networks, opts.network);
+	if (!hasDhcpPlan(networks)) return false;
+	if (isProvisioningSupportedVersion(version)) {
+		assertUserNicFirstForPlan(networks);
+		return true;
+	}
+	if ((opts.networks ?? []).some((input) => asksForDhcpClient(normalizeNetworkInput(input)))) {
+		assertProvisioningSupportedVersion(version, DHCP_OPERATION);
+	}
+	logger?.warn(
+		`RouterOS ${version} takes no provisioning, so quickchr adds no DHCP clients (planned: ${describeDhcpPlan(networks)}). ` +
+		"To add one by hand, set ether1's client to default-route-distance=100 first, then add the new client at distance 1.",
+	);
+	return false;
+}
+
+/** The NICs to persist for a new machine: without the DHCP plan when it doesn't apply. */
+function withoutDhcpPlan(networks: NetworkConfig[]): NetworkConfig[] {
+	for (const n of networks) delete n.dhcpClient;
+	return networks;
 }
 
 function joinHumanList(items: string[]): string {
@@ -284,7 +328,7 @@ function sessionLaunch(opts: StartOptions): SessionLaunch | undefined {
  *  guest — so the pair is refused by name rather than the provisioning silently
  *  skipped (#159). `machine` is set when the provisioning is first-boot intent that
  *  `add()` recorded, which the caller may not have typed on this command line. */
-function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, machine?: string): void {
+function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, dhcp = false): void {
 	if (opts.wait !== false) return;
 	const source = machine
 		? `machine "${machine}" has first-boot provisioning recorded by 'add' (${operation})`
@@ -292,13 +336,25 @@ function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, mac
 	throw new QuickCHRError(
 		"INVALID_ARGUMENT",
 		`--no-wait (wait: false) cannot be combined with provisioning: ${source}, and provisioning runs against the booted guest, so start has to wait for it. ` +
-		"Drop --no-wait for this first boot — later starts can use it.",
+		"Drop --no-wait for this first boot — later starts can use it." + dhcpOptOutHint(dhcp, machine),
 	);
+}
+
+/** How to boot without the first-boot DHCP clients (#258): `dhcp=off` on the NICs that
+ *  would get one. NIC options are fixed at creation, so an existing machine is re-added. */
+function dhcpOptOutHint(dhcp: boolean, machine: string | undefined): string {
+	if (!dhcp) return "";
+	const how = "set dhcp=off on each NIC that gets a client — add ,dhcp=off (e.g. --add-network shared,dhcp=off), " +
+		"or change dhcp=on to dhcp=off, since a key given twice is refused — and drop " +
+		"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)";
+	return machine
+		? ` To boot without the DHCP clients, remove the machine and add it again: NIC options are fixed at creation. When you add it, ${how}.`
+		: ` To boot without the DHCP clients, ${how}.`;
 }
 
 /** `frozen` returns before the guest has booted, like `wait: false` — and
  *  provisioning needs a booted guest, so the pair is refused by name (#214). */
-function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, machine?: string): void {
+function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, dhcp = false): void {
 	if (!opts.frozen) return;
 	const source = machine
 		? `machine "${machine}" has first-boot provisioning recorded by 'add' (${operation})`
@@ -306,7 +362,7 @@ function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, m
 	throw new QuickCHRError(
 		"INVALID_ARGUMENT",
 		`--frozen (frozen: true) cannot be combined with provisioning: ${source}, and provisioning runs against the booted guest, so a frozen start cannot provision it. ` +
-		"Drop --frozen for this first boot — later starts can use it.",
+		"Drop --frozen for this first boot — later starts can use it." + dhcpOptOutHint(dhcp, machine),
 	);
 }
 
@@ -339,6 +395,102 @@ function assertBootWaitReachable(networks: NetworkConfig[], willWait: boolean, n
 		"quickchr reaches the guest's REST API through the user-mode NIC's port forwards, and without one the wait can only time out.",
 		hint,
 	);
+}
+
+/** A user NIC that isn't ether1 has no address on a factory disk: RouterOS gives only
+ *  ether1 a DHCP client, so the forwards are half-open and the boot wait can only time
+ *  out (#258). Refused up front instead. A booted disk may have been given a client by
+ *  hand, so an existing machine is checked only while its provisioning window is open. */
+function assertUserNicFirstForWait(networks: NetworkConfig[], willWait: boolean): void {
+	if (!willWait) return;
+	const userIndex = networks.findIndex((n) => n.specifier === "user");
+	if (userIndex > 0) throw userNicNotFirst(userIndex, "this start waits for the guest to boot");
+}
+
+/**
+ * The provisioning an existing machine's first boot runs, after the refusals that
+ * must come before the boot: a user NIC that isn't ether1, a version that takes no
+ * provisioning, `--no-wait`/`--frozen`, no user NIC. `undefined` when nothing is
+ * pending (identity rides along and never provisions on its own, and a
+ * `{ mode: "skip" }` left by `--no-device-mode` asks for nothing, #265). Shared by
+ * `start()` and its dry run, so a preview refuses what the start would.
+ */
+function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions): ProvisioningRequest | undefined {
+	const pendingOpts = firstBootProvisioning(existing, {
+		installAllPackages: opts.installAllPackages,
+		packages: opts.packages,
+		deviceMode: opts.deviceMode,
+		user: opts.user,
+		disableAdmin: opts.disableAdmin,
+		license: opts.license,
+		secureLogin: opts.secureLogin,
+		identity: opts.identity,
+	});
+	// Pending provisioning boots in the background and waits even under --fg (#258 review).
+	assertUserNicFirstForWait(existing.networks, startWaitsForBoot(opts) || pendingOpts !== undefined);
+	if (!pendingOpts) return undefined;
+	const pendingMutations = {
+		...pendingOpts,
+		hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(pendingOpts.deviceMode)),
+	};
+	const operation = describeProvisioningOperation(pendingMutations);
+	// Before the boot, not after it: `_provisionInstance()` re-checks the version, but
+	// only once the guest is up — on RouterOS 6 that is a download-free boot spent on a
+	// refusal known in advance.
+	assertProvisioningSupportedVersion(existing.version, operation);
+	assertWaitAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
+	assertFrozenAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
+	assertProvisioningReachable(existing.networks, existing.name);
+	return pendingOpts;
+}
+
+/** Start flags that can never go together, refused before any I/O. */
+export function assertStartFlagsCompatible(opts: StartOptions): void {
+	if (opts.wait === false && opts.background === false) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			"--no-wait (wait: false) cannot be combined with --fg (background: false): a foreground start holds the serial console until QEMU exits, so there is nothing to return early from.",
+		);
+	}
+	if (opts.frozen && opts.background === false) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			"--frozen (frozen: true) cannot be combined with --fg (background: false): a frozen start holds the guest at reset for gdb and a later continue, and a foreground start holds the serial console until QEMU exits instead.",
+		);
+	}
+}
+
+/**
+ * The first-boot refusals a new machine's `--dry-run` can make **offline** (#258):
+ * dry-run never resolves a channel (DESIGN.md, #216), so the version is unknown here,
+ * and a channel is taken to accept provisioning (every channel is past 7.20.8). With
+ * an explicit version the CLI asks `start({ dryRun })` instead, which knows the version.
+ */
+export async function assertNewMachinePreview(opts: StartOptions): Promise<void> {
+	// Receive slots are checked against the NICs and every other machine's ports (#303
+	// review), which needs no version: the same allocation a real start makes, nothing saved.
+	assertStartFlagsCompatible(opts);
+	// An unnamed preview takes a name no machine can have ("/" is never in one), so the
+	// allocator's "every other machine" includes them all.
+	if ((opts.receivePorts?.length ?? 0) > 0) await pickNewMachineResources(opts.name ?? "/dry-run-preview", opts);
+	const networks = resolveStartNetworks(opts.networks, opts.network);
+	const dhcpClients = hasDhcpPlan(networks);
+	if (dhcpClients) assertUserNicFirstForPlan(networks);
+	const mutations = {
+		installAllPackages: opts.installAllPackages,
+		packages: opts.packages,
+		hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(opts.deviceMode)),
+		user: opts.user,
+		disableAdmin: opts.disableAdmin,
+		license: opts.license,
+		secureLogin: opts.secureLogin,
+		dhcpClients,
+	};
+	const provisioning = hasProvisioningMutations(mutations);
+	assertUserNicFirstForWait(networks, startWaitsForBoot(opts) || provisioning);
+	if (!provisioning) return;
+	assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
+	assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
 }
 
 const NEW_MACHINE_NO_USER_NIC_HINT =
@@ -401,8 +553,12 @@ function linkTwiceError(state: MachineState, link: string, first: string, second
  *  (#352): the join drops it under the link's lock and takes its end, so refusing here
  *  would keep the link stuck. This check only reads; it never prunes. Exported for tests. */
 export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
-	const named = resolveStartNetworks(opts.networks, opts.network)
-		.map((n) => n.specifier)
+	// Specifiers only, not resolveStartNetworks(): this runs for saved machines too, and
+	// the first-boot DHCP planner (#258) would refuse a layout a saved machine already has.
+	const specifiers = opts.networks
+		? opts.networks.map((input) => normalizeNetworkInput(input).specifier)
+		: resolveStartNetworks(undefined, opts.network).map((n) => n.specifier);
+	const named = specifiers
 		.filter((spec): spec is { type: "socket"; name: string } =>
 			typeof spec === "object" && spec !== null && spec.type === "socket");
 	for (const { name } of named) {
@@ -3760,6 +3916,8 @@ export class QuickCHR {
 		assertRouterOs6Arch(version, arch);
 		const resolvedDeviceMode = resolveDeviceModeOptions(opts.deviceMode);
 		const hasDeviceModeProvisioning = shouldApplyDeviceMode(resolvedDeviceMode);
+		// The first-boot DHCP plan (#258): recorded on the NICs, applied at first boot.
+		const dhcpPlanned = dhcpPlanApplies(opts, version, logger);
 		const mutations = {
 			installAllPackages: opts.installAllPackages,
 			packages: opts.packages,
@@ -3768,6 +3926,7 @@ export class QuickCHR {
 			disableAdmin: opts.disableAdmin,
 			license: opts.license,
 			secureLogin: opts.secureLogin,
+			dhcpClients: dhcpPlanned,
 		};
 		// Version refusals before host checks: a request that can never succeed should
 		// say why, not first ask for QEMU to be installed.
@@ -3820,7 +3979,8 @@ export class QuickCHR {
 			storageLease.release();
 			throw err;
 		}
-		const { lock, portBase, extraPortBases, ports, networks, receivePorts } = claimed;
+		const { lock, portBase, extraPortBases, ports, receivePorts } = claimed;
+		const networks = dhcpPlanned ? claimed.networks : withoutDhcpPlan(claimed.networks);
 		try {
 			const cachedImg = await ensureCachedImage(version, arch, undefined, logger);
 			const diskArtifacts = await ensureConfiguredDisks(
@@ -3914,19 +4074,7 @@ export class QuickCHR {
 		// Before, the new-machine checks ran against a machine that already existed.
 		if (opts.name !== undefined) opts = { ...opts, name: resolveMachineName(opts.name) };
 
-		if (opts.wait === false && opts.background === false) {
-			throw new QuickCHRError(
-				"INVALID_ARGUMENT",
-				"--no-wait (wait: false) cannot be combined with --fg (background: false): a foreground start holds the serial console until QEMU exits, so there is nothing to return early from.",
-			);
-		}
-
-		if (opts.frozen && opts.background === false) {
-			throw new QuickCHRError(
-				"INVALID_ARGUMENT",
-				"--frozen (frozen: true) cannot be combined with --fg (background: false): a frozen start holds the guest at reset for gdb and a later continue, and a foreground start holds the serial console until QEMU exits instead.",
-			);
-		}
+		assertStartFlagsCompatible(opts);
 
 		const logger = createLogger(opts.onProgress);
 
@@ -3966,6 +4114,8 @@ export class QuickCHR {
 			});
 			if (wantsProvisioning) assertProvisioningReachable(requestedNetworks, opts.name);
 			else assertBootWaitReachable(requestedNetworks, startWaitsForBoot(opts), opts.name, "start", NEW_MACHINE_NO_USER_NIC_HINT);
+			// Provisioning boots in the background and waits even under --fg, so it counts.
+			assertUserNicFirstForWait(requestedNetworks, startWaitsForBoot(opts) || wantsProvisioning);
 		}
 
 		// Resolve version
@@ -3994,6 +4144,9 @@ export class QuickCHR {
 		// run. A saved machine is left to the launch-time refusal.
 		if (!existingByName) assertNoMcastOnWindows(resolveStartNetworks(opts.networks, opts.network));
 
+		// A new machine's first-boot DHCP plan (#258), once the version is known. An existing
+		// machine boots its stored NICs, and their plan is read back as pending provisioning.
+		const dhcpPlanned = !existingByName && dhcpPlanApplies(opts, version, logger);
 		const mutations = {
 			installAllPackages: opts.installAllPackages,
 			packages: opts.packages,
@@ -4002,11 +4155,12 @@ export class QuickCHR {
 			disableAdmin: opts.disableAdmin,
 			license: opts.license,
 			secureLogin: opts.secureLogin,
+			dhcpClients: dhcpPlanned,
 		};
 		if (hasProvisioningMutations(mutations)) {
 			assertProvisioningSupportedVersion(version, describeProvisioningOperation(mutations));
-			assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations));
-			assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations));
+			assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpPlanned);
+			assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpPlanned);
 		}
 
 		// Resolve architecture
@@ -4055,8 +4209,12 @@ export class QuickCHR {
 			// A dry run never launches: preview the receive change without saving it.
 			if (opts.dryRun) {
 				// A real start would launch a stopped machine, and refuse a record its PCI
-				// layout can't hold (#257); a running one is returned as it is.
-				if (!isMachineRunning(existing)) assertMachineFitsPciLayout(existing);
+				// layout can't hold (#257); a running one is returned as it is. A first boot
+				// is refused the same way the real one would be (#258 review).
+				if (!isMachineRunning(existing)) {
+					assertMachineFitsPciLayout(existing);
+					if (isProvisioningWindowOpen(existing)) checkedFirstBootProvisioning(existing, opts);
+				}
 				const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 				if (wantsReceive) assertReceiveReachable(existing.networks, existing.name);
 				const receivePorts = wantsReceive
@@ -4064,13 +4222,24 @@ export class QuickCHR {
 					: existing.receivePorts;
 				return createInstance({ ...existing, receivePorts });
 			}
+			// A stopped machine's launch refusals come before the receive change is saved:
+			// a refused start must leave machine.json as it was (#258 review).
+			const refuseLaunch = (m: MachineState) => {
+				if (isMachineRunning(m)) return;
+				if (isProvisioningWindowOpen(m)) checkedFirstBootProvisioning(m, opts);
+				assertBootWaitReachable(m.networks, startWaitsForBoot(opts), m.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
+			};
+			refuseLaunch(existing);
 			// Receive slots are not provisioning — no guest I/O, no QEMU change — so an
 			// existing machine takes them now instead of refusing them (#299).
 			if ((opts.receivePorts?.length ?? 0) > 0) {
 				// This start goes on to launch a stopped machine, so a record its PCI layout
-				// can't hold is refused before the receive change is saved (#257).
+				// can't hold is refused before the receive change is saved (#257) — and the
+				// launch refusals again, against the record re-read under the lock (a
+				// concurrent clean may have reopened the provisioning window).
 				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
 					if (!isMachineRunning(current)) assertMachineFitsPciLayout(current);
+					refuseLaunch(current);
 				});
 			}
 			if (isMachineRunning(existing)) {
@@ -4078,31 +4247,8 @@ export class QuickCHR {
 			}
 			// First boot of add()-created machine: apply pending provisioning from stored state
 			if (isProvisioningWindowOpen(existing)) {
-				const pendingOpts = firstBootProvisioning(existing, {
-					installAllPackages: opts.installAllPackages,
-					packages: opts.packages,
-					deviceMode: opts.deviceMode,
-					user: opts.user,
-					disableAdmin: opts.disableAdmin,
-					license: opts.license,
-					secureLogin: opts.secureLogin,
-					identity: opts.identity,
-				});
-				// Undefined unless a step changes something: identity rides along and
-				// never makes a first boot provision on its own, and a `{ mode: "skip" }`
-				// left by `--no-device-mode` asks for nothing (#265).
+				const pendingOpts = checkedFirstBootProvisioning(existing, opts);
 				if (pendingOpts) {
-					const pendingMutations = {
-						...pendingOpts,
-						hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(pendingOpts.deviceMode)),
-					};
-					// Before the boot, not after it: `_provisionInstance()` re-checks the
-					// version, but only once the guest is up — on RouterOS 6 that is a
-					// download-free boot spent on a refusal known in advance.
-					assertProvisioningSupportedVersion(existing.version, describeProvisioningOperation(pendingMutations));
-					assertWaitAllowsProvisioning(opts, describeProvisioningOperation(pendingMutations), existing.name);
-					assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(pendingMutations), existing.name);
-					assertProvisioningReachable(existing.networks, existing.name);
 					pendingOpts.license = await resolveLicenseForBoot(pendingOpts.license);
 					// Only what the caller said: an omitted identity is read from the state
 					// _launchExisting() re-reads under the machine lock, so an opt-out stored
@@ -4112,8 +4258,7 @@ export class QuickCHR {
 					return QuickCHR._launchExisting(existing, opts.background ?? true, pendingOpts, logger, opts.wait ?? true, sessionLaunch(opts));
 				}
 			}
-			// Exists but stopped — restart it
-			assertBootWaitReachable(existing.networks, startWaitsForBoot(opts), existing.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
+			// Exists but stopped — restart it (reachability was checked above)
 			requireHostFor(existing.arch);
 			return QuickCHR._launchExisting(existing, opts.background ?? true, undefined, logger, opts.wait ?? true, sessionLaunch(opts));
 		}
@@ -4138,7 +4283,7 @@ export class QuickCHR {
 				arch,
 				cpu: opts.cpu ?? 1,
 				mem: defaultMem(arch, opts.mem),
-				networks,
+				networks: dhcpPlanned ? networks : withoutDhcpPlan(networks),
 				ports,
 				packages: opts.packages ?? [],
 				installAllPackages: opts.installAllPackages,
@@ -4189,7 +4334,8 @@ export class QuickCHR {
 			opts.disableAdmin ||
 			opts.license ||
 			hasDeviceModeProvisioning ||
-			opts.secureLogin === true
+			opts.secureLogin === true ||
+			dhcpPlanned
 		);
 
 		let claimed: Awaited<ReturnType<typeof claimNewMachine>>;
@@ -4199,7 +4345,8 @@ export class QuickCHR {
 			storageLease.release();
 			throw err;
 		}
-		const { lock, portBase, extraPortBases, ports, networks: networkConfigs, receivePorts } = claimed;
+		const { lock, portBase, extraPortBases, ports, receivePorts } = claimed;
+		const networkConfigs = dhcpPlanned ? claimed.networks : withoutDhcpPlan(claimed.networks);
 		// Endpoints are claimed before QEMU is spawned, because resolution needs to know
 		// which end this machine holds. A launch that fails before its state is persisted
 		// has no instance lifecycle to release them later, so a failed start would leave a
@@ -4427,6 +4574,7 @@ export class QuickCHR {
 					license: opts.license,
 					secureLogin: opts.secureLogin,
 					identity: opts.identity,
+					dhcpClients: dhcpPlanned,
 				}, launchConfig, logger);
 			} catch (err) {
 				// This call created the machine, so a failed run takes it away again.
@@ -4445,7 +4593,8 @@ export class QuickCHR {
 			// Release the lock before re-launching — _launchExisting acquires its own.
 			// The outer finally releases again, which is a no-op.
 			lock.release();
-			return QuickCHR._launchExisting(state, false, undefined, logger);
+			// The session's qemuArgs/timeoutExtra carry over to the console boot.
+			return QuickCHR._launchExisting(state, false, undefined, logger, true, sessionLaunch(opts));
 		}
 
 			return instance;
@@ -4486,6 +4635,7 @@ export class QuickCHR {
 			license?: LicenseInput | undefined;
 			secureLogin?: boolean | undefined;
 			identity?: boolean | undefined;
+			dhcpClients?: boolean | undefined;
 		},
 		launchConfig: QemuLaunchConfig,
 		logger?: ProgressLogger,
@@ -4504,6 +4654,7 @@ export class QuickCHR {
 			disableAdmin: opts.disableAdmin,
 			license: opts.license,
 			secureLogin: opts.secureLogin,
+			dhcpClients: opts.dhcpClients,
 		}));
 		for (const warning of resolvedDeviceMode.warnings) {
 			log.warn(`Device-mode: ${warning}`);
@@ -4593,6 +4744,15 @@ export class QuickCHR {
 			}
 		}
 
+		// After license and packages: a LAN gateway with no upstream would take their
+		// outbound fetches, and RouterOS does not fall back to user mode. Before the login
+		// step, so factory `admin:` is still the login (#258, test/lab/dhcp-route).
+		if (opts.dhcpClients) {
+			log.status(`Configuring DHCP clients (${describeDhcpPlan(machineState.networks)})...`);
+			await applyDhcpClients(chrPorts.http, machineState.networks, FACTORY_AUTH_HEADER, log);
+			applied.push("dhcpClients");
+		}
+
 		if (opts.user || opts.disableAdmin || opts.secureLogin === true) {
 			if (opts.user) applied.push("user");
 			if (opts.disableAdmin) applied.push("disableAdmin");
@@ -4654,6 +4814,7 @@ export class QuickCHR {
 			license?: LicenseInput | undefined;
 			secureLogin?: boolean | undefined;
 			identity?: boolean | undefined;
+			dhcpClients?: boolean | undefined;
 		},
 		logger?: ProgressLogger,
 		wait = true,
@@ -4864,6 +5025,19 @@ export class QuickCHR {
 				maxSizeBytes: resolveSetting("cache-max-size").value as number | undefined,
 			});
 		} catch { /* never propagate */ }
+
+		// Foreground + first-boot provisioning, as for a new machine in start(): the
+		// guest was booted in the background to provision it, so stop it and relaunch
+		// with the console attached. Without this, `start <m> --fg` on an add()- or
+		// clean()-reset machine with provisioning to run (a DHCP plan, #258, makes that
+		// the default for user + shared) returned with no console at all.
+		if (!background && hasProvisioning) {
+			await stopUnderLock(state);
+			await Bun.sleep(1000);
+			lock.release();
+			// The session's qemuArgs/timeoutExtra carry over to the console boot.
+			return QuickCHR._launchExisting(state, false, undefined, logger, true, launch);
+		}
 
 		return instance;
 		} catch (err) {

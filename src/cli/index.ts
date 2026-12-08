@@ -1638,7 +1638,39 @@ export async function cmdStart(argv: string[]) {
 		// Receive slots are checked against the machine's NICs and every other machine's
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
-		if ((opts.receivePorts?.length ?? 0) > 0) await QuickCHR.start({ ...opts, dryRun: true });
+		// Likewise the first-boot checks (#258): a DHCP plan's refusals (--no-wait, --frozen,
+		// a version without provisioning) and a user NIC that isn't ether1. Offline, like
+		// the rest of dry-run: the library preview only where the version is already known
+		// (a saved machine, or --version), and the offline subset for a channel.
+		const { hasDhcpPlan } = await import("../lib/dhcp-plan.ts");
+		const { isProvisioningWindowOpen: windowOpen } = await import("../lib/provisioning-window.ts");
+		const { assertNewMachinePreview, assertStartFlagsCompatible } = await import("../lib/quickchr.ts");
+		const { isValidVersion } = await import("../lib/versions.ts");
+		const { CHANNELS } = await import("../lib/types.ts");
+		const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
+		const versionIsChannel = opts.version !== undefined && (CHANNELS as readonly string[]).includes(opts.version);
+		// Flags that never go together, on every preview path, as start() refuses them.
+		assertStartFlagsCompatible(opts);
+		// The same refusal the real start makes for a mistyped version, saved machine or not
+		// (an empty --version= is omitted, as in start()).
+		if (opts.version && !versionIsChannel && !isValidVersion(opts.version)) {
+			throw new QuickCHRError("INVALID_VERSION", `Invalid version: ${opts.version}`);
+		}
+		if (target) {
+			// A saved machine boots its recorded version: the preview is given that version
+			// and no channel, so even a machine removed meanwhile can't resolve a channel.
+			if (wantsReceive || (!isMachineRunning(target.state) && windowOpen(target.state))) {
+				await QuickCHR.start({ ...opts, version: target.state.version, channel: undefined, dryRun: true });
+			}
+		} else if (opts.version && !versionIsChannel) {
+			const networks = resolveStartNetworks(opts.networks, opts.network);
+			if (wantsReceive || hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
+				await QuickCHR.start({ ...opts, dryRun: true });
+			}
+		} else {
+			// A channel (or a channel name given as --version): the offline subset.
+			await assertNewMachinePreview(opts);
+		}
 		// The PCI slot layout's device limits (#257), so a preview never promises a start
 		// that would be refused: the stored record for an existing machine, the options
 		// for a new one.
@@ -4390,6 +4422,10 @@ Options:
                         Packet capture: ,capture=on|off writes a pcap per start to
                         <machine dir>/captures; ,capture-dir=<path> writes it there instead
                         (implies capture=on). Switch it while running: quickchr set --help.
+                        DHCP (first boot, with user first): shared and bridged NICs get a
+                        client, at route distance 1, 2, ... in NIC order, and user moves to
+                        100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
+                        ,default-route=yes|no set the client (and imply dhcp=on).
   --no-network          Start with no NICs (headless)
   --qemu-arg <arg>      Extra QEMU argv element, appended verbatim after quickchr's
                         own args (repeatable, one element per flag; use
@@ -4518,6 +4554,10 @@ Options:
                         Packet capture: ,capture=on|off writes a pcap per start to
                         <machine dir>/captures; ,capture-dir=<path> writes it there instead
                         (implies capture=on). Switch it while running: quickchr set --help.
+                        DHCP (first boot, with user first): shared and bridged NICs get a
+                        client, at route distance 1, 2, ... in NIC order, and user moves to
+                        100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
+                        ,default-route=yes|no set the client (and imply dhcp=on).
   --no-network          Start with no NICs (headless)
   --install-all-packages  Install all packages from all_packages.zip
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited

@@ -135,7 +135,9 @@ describe("NIC device emission", () => {
 	/** Path 2: `qemu.ts`'s own specifier branches, taken when `resolved` is absent. */
 	function fallbackDevices(name: string, specs: NetworkSpecifier[]): string[] {
 		const args: string[] = [];
-		buildNetworkArgs(args, {}, assignMacs(name, resolveStartNetworks(specs)));
+		// Built directly, not with resolveStartNetworks(): this layout lists user after a
+		// shared NIC, which a new machine's DHCP plan refuses (#258). Only the MAC matters here.
+		buildNetworkArgs(args, {}, assignMacs(name, specs.map((specifier, i) => ({ specifier, id: `net${i}` }))));
 		return args.filter((a) => a.startsWith("virtio-net-pci"));
 	}
 
