@@ -15,6 +15,7 @@ Each subdirectory is a self-contained lab covering one subsystem:
 | `async-commands/` | `duration=`, `once=`, `.section` arrays | 5 | `async-commands-rest.md` |
 | `licensing/` | `/system/license` tiers, renew response shapes | 5 | `licensing-rest.md` |
 | `slirp-hostfwd/` | SLiRP hostfwd: does it work without a guest IP? | 4 | `qemu.instructions.md` |
+| `dhcp-route/` | DHCP route distances, in-flight REST/SSH, and guest internet fallback (#258) | probe | `README.md`, `DESIGN.md` |
 | `ssh-keys/` | SSH key provisioning and `exec --via=ssh` | — | `provisioning.instructions.md` |
 | `www-abort-damage/` | Does an aborted REST probe damage RouterOS `www`? (#79) | 5 | `qemu.instructions.md` |
 | `scripting-patterns/` | RouterOS scripting via REST `/execute` | — | — |

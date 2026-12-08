@@ -1,0 +1,3420 @@
+{
+  "started": "2026-12-08T04:05:28.816Z",
+  "version": "7.25.2",
+  "bun": "1.4.5",
+  "base": "6c33053d3f4381c2c0c0436f9b1134453ad5dd67",
+  "qemu": "QEMU emulator version 11.1.2",
+  "centrs": "0.2.0-next",
+  "events": [
+    {
+      "at": "2026-12-08T04:05:28.992Z",
+      "label": "boot",
+      "data": {
+        "name": "lab-258-2078946-d296b7-b"
+      }
+    },
+    {
+      "at": "2026-12-08T04:05:52.834Z",
+      "label": "boot",
+      "data": {
+        "name": "lab-258-2078946-d296b7-a"
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:36.358Z",
+      "label": "environment",
+      "data": {
+        "a": {
+          "name": "lab-258-2078946-d296b7-a",
+          "arch": "x86",
+          "accel": "kvm",
+          "ports": {
+            "http": 8830,
+            "https": 8831,
+            "ssh": 8832,
+            "api": 8833,
+            "apiSsl": 8834,
+            "winbox": 8835
+          }
+        },
+        "b": {
+          "name": "lab-258-2078946-d296b7-b",
+          "arch": "x86",
+          "accel": "kvm",
+          "ports": {
+            "http": 8810,
+            "https": 8811,
+            "ssh": 8812,
+            "api": 8813,
+            "apiSsl": 8814,
+            "winbox": 8815
+          }
+        },
+        "link": "lab-258-2078946-d296b7"
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:36.366Z",
+      "label": "lab-258-2078946-d296b7-a:mac-matches",
+      "data": [
+        {
+          "index": 0,
+          "mac": "02:66:6f:e6:4f:db",
+          "id": "*2",
+          "name": "ether1"
+        },
+        {
+          "index": 1,
+          "mac": "02:be:a8:44:6a:0e",
+          "id": "*3",
+          "name": "ether2"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:06:36.373Z",
+      "label": "lab-258-2078946-d296b7-b:mac-matches",
+      "data": [
+        {
+          "index": 0,
+          "mac": "02:b9:37:e5:c5:36",
+          "id": "*2",
+          "name": "ether1"
+        },
+        {
+          "index": 1,
+          "mac": "02:eb:b7:2a:7d:70",
+          "id": "*3",
+          "name": "ether2"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:06:36.970Z",
+      "label": "user-first-1:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m32s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000001",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:37.295Z",
+      "label": "user-first-1:sessions-armed",
+      "data": {
+        "ms": 325
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:37.340Z",
+      "label": "user-first-1:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*C",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:56314"
+        },
+        {
+          ".id": "*D",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:60882"
+        },
+        {
+          ".id": "*E",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:60928"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:06:37.348Z",
+      "label": "user-first-1:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 378
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:37.359Z",
+      "label": "user-first-1:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m32s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000002",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:38.190Z",
+      "label": "user-first-1:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*2"
+        },
+        "ms": 1220
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:49.606Z",
+      "label": "user-first-1:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 111,
+        "sshLanBoundSamples": 110,
+        "ms": 12636
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:49.614Z",
+      "label": "user-first-1:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m19s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*2",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m48s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*2",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000002",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*80000003",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:49.803Z",
+      "label": "lan-first-1:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m19s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000004",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:50.020Z",
+      "label": "lan-first-1:sessions-armed",
+      "data": {
+        "ms": 217
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:50.027Z",
+      "label": "lan-first-1:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*11",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:37876"
+        },
+        {
+          ".id": "*10",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:45010"
+        },
+        {
+          ".id": "*12",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:45040"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:06:50.953Z",
+      "label": "lan-first-1:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*3"
+        },
+        "ms": 1150
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:50.960Z",
+      "label": "lan-first-1:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m18s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*3",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "10m",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*3",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000004",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*80000005",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "",
+            "inactive": "true",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:06:50.964Z",
+      "label": "lan-first-1:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 1161
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.374Z",
+      "label": "lan-first-1:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 108,
+        "sshLanBoundSamples": 110,
+        "ms": 12571
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.381Z",
+      "label": "lan-first-1:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m7s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*3",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m49s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*3",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000005",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*80000006",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.574Z",
+      "label": "user-first-2:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m6s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000007",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.792Z",
+      "label": "user-first-2:sessions-armed",
+      "data": {
+        "ms": 218
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.798Z",
+      "label": "user-first-2:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*15",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:36124"
+        },
+        {
+          ".id": "*14",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:41378"
+        },
+        {
+          ".id": "*13",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:41418"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:07:02.803Z",
+      "label": "user-first-2:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 229
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:02.809Z",
+      "label": "user-first-2:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h59m6s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000008",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:03.836Z",
+      "label": "user-first-2:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*4"
+        },
+        "ms": 1262
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:15.110Z",
+      "label": "user-first-2:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 108,
+        "sshLanBoundSamples": 110,
+        "ms": 12536
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:15.117Z",
+      "label": "user-first-2:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m54s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*4",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m49s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*4",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000008",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*80000009",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:15.310Z",
+      "label": "lan-first-2:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m54s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000A",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:15.529Z",
+      "label": "lan-first-2:sessions-armed",
+      "data": {
+        "ms": 219
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:15.535Z",
+      "label": "lan-first-2:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*17",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:53876"
+        },
+        {
+          ".id": "*18",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:55452"
+        },
+        {
+          ".id": "*16",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:55466"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:07:16.257Z",
+      "label": "lan-first-2:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*5"
+        },
+        "ms": 947
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:16.263Z",
+      "label": "lan-first-2:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m53s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*5",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "10m",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*5",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000A",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*8000000B",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "",
+            "inactive": "true",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:16.268Z",
+      "label": "lan-first-2:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 958
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:27.878Z",
+      "label": "lan-first-2:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 110,
+        "sshLanBoundSamples": 112,
+        "ms": 12568
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:27.885Z",
+      "label": "lan-first-2:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m41s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*5",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m48s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*5",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000B",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*8000000C",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:28.080Z",
+      "label": "user-first-3:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m41s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000D",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:28.300Z",
+      "label": "user-first-3:sessions-armed",
+      "data": {
+        "ms": 220
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:28.306Z",
+      "label": "user-first-3:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*1B",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:54698"
+        },
+        {
+          ".id": "*1A",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:38818"
+        },
+        {
+          ".id": "*19",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:38852"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:07:28.310Z",
+      "label": "user-first-3:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 230
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:28.316Z",
+      "label": "user-first-3:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m41s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000E",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:29.240Z",
+      "label": "user-first-3:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*6"
+        },
+        "ms": 1160
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:40.641Z",
+      "label": "user-first-3:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 109,
+        "sshLanBoundSamples": 111,
+        "ms": 12561
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:40.649Z",
+      "label": "user-first-3:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m28s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*6",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m48s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*6",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*8000000E",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*8000000F",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:40.844Z",
+      "label": "lan-first-3:before",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m28s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000010",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:41.066Z",
+      "label": "lan-first-3:sessions-armed",
+      "data": {
+        "ms": 222
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:41.072Z",
+      "label": "lan-first-3:hostfwd-peers",
+      "data": [
+        {
+          ".id": "*1C",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "ssh",
+          "port": "22",
+          "proto": "tcp",
+          "remote": "10.0.2.2:36338"
+        },
+        {
+          ".id": "*1D",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:40026"
+        },
+        {
+          ".id": "*1E",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:40064"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-08T04:07:41.803Z",
+      "label": "lan-first-3:lan-bound",
+      "data": {
+        "response": {
+          "ret": "*7"
+        },
+        "ms": 959
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:41.816Z",
+      "label": "lan-first-3:between",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m27s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*7",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "10m",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*7",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000010",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*80000011",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "",
+            "inactive": "true",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:41.821Z",
+      "label": "lan-first-3:user-distance-100",
+      "data": {
+        "response": [],
+        "ms": 977
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:53.435Z",
+      "label": "lan-first-3:survived",
+      "data": {
+        "status": 200,
+        "sshCode": 0,
+        "restSamples": 120,
+        "sshSamples": 120,
+        "restLanBoundSamples": 110,
+        "sshLanBoundSamples": 112,
+        "ms": 12591
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:53.442Z",
+      "label": "lan-first-3:after",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m15s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*7",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m48s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*7",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000011",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*80000012",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:53.448Z",
+      "label": "G1:routes",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m15s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*7",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "9m48s",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*7",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000011",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*80000012",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:56.694Z",
+      "label": "G1:management",
+      "data": {
+        "version": "7.25.2",
+        "ssh": "SSH-HOSTFWD-OK",
+        "ping": [
+          {
+            "avg-rtt": "172us",
+            "host": "10.0.2.2",
+            "max-rtt": "172us",
+            "min-rtt": "172us",
+            "packet-loss": "0",
+            "received": "1",
+            "sent": "1",
+            "seq": "0",
+            "size": "56",
+            "time": "172us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "231us",
+            "host": "10.0.2.2",
+            "max-rtt": "290us",
+            "min-rtt": "172us",
+            "packet-loss": "0",
+            "received": "2",
+            "sent": "2",
+            "seq": "1",
+            "size": "56",
+            "time": "290us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "240us",
+            "host": "10.0.2.2",
+            "max-rtt": "290us",
+            "min-rtt": "172us",
+            "packet-loss": "0",
+            "received": "3",
+            "sent": "3",
+            "seq": "2",
+            "size": "56",
+            "time": "260us",
+            "ttl": "255"
+          }
+        ],
+        "hostFetch": [
+          {
+            ".section": "0",
+            "status": "connecting"
+          },
+          {
+            ".section": "1",
+            "code": "200",
+            "data": "LAB258-2078946-d296b7",
+            "downloaded": "1",
+            "duration": "1s",
+            "status": "finished",
+            "total": "1"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:57.689Z",
+      "label": "G3:LAN-upstream-control",
+      "data": {
+        "status": 200,
+        "body": [
+          {
+            ".section": "0",
+            "status": "connecting"
+          },
+          {
+            ".section": "1",
+            "code": "200",
+            "downloaded": "1",
+            "duration": "1s",
+            "status": "finished"
+          }
+        ],
+        "ms": 994
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:58.063Z",
+      "label": "G3:no-lease-routes",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m11s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*8",
+            "add-default-route": "yes",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "disabled": "false",
+            "dynamic": "false",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "status": "searching...",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000012",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:07:59.065Z",
+      "label": "G3:no-lease-fetch",
+      "data": {
+        "status": 200,
+        "body": [
+          {
+            ".section": "0",
+            "status": "connecting"
+          },
+          {
+            ".section": "1",
+            "code": "200",
+            "downloaded": "1",
+            "duration": "1s",
+            "status": "finished"
+          }
+        ],
+        "ms": 1001
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:01.261Z",
+      "label": "G3:no-lease-management",
+      "data": {
+        "version": "7.25.2",
+        "ssh": "SSH-HOSTFWD-OK",
+        "ping": [
+          {
+            "avg-rtt": "84us",
+            "host": "10.0.2.2",
+            "max-rtt": "84us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "1",
+            "sent": "1",
+            "seq": "0",
+            "size": "56",
+            "time": "84us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "127us",
+            "host": "10.0.2.2",
+            "max-rtt": "170us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "2",
+            "sent": "2",
+            "seq": "1",
+            "size": "56",
+            "time": "170us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "141us",
+            "host": "10.0.2.2",
+            "max-rtt": "170us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "3",
+            "sent": "3",
+            "seq": "2",
+            "size": "56",
+            "time": "169us",
+            "ttl": "255"
+          }
+        ],
+        "hostFetch": [
+          {
+            ".section": "0",
+            "code": "200",
+            "data": "LAB258-2078946-d296b7",
+            "downloaded": "1",
+            "duration": "0s",
+            "status": "finished",
+            "total": "1"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:05.411Z",
+      "label": "G3:gateway-no-default",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "no",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h57m35s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*2",
+            "actual-interface": "ether2",
+            "address": "192.0.2.1/24",
+            "disabled": "false",
+            "dynamic": "false",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*20183030",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.1%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:05.418Z",
+      "label": "G3:dead-upstream-routes",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "100",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h58m4s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          },
+          {
+            ".id": "*8",
+            "add-default-route": "yes",
+            "address": "192.0.2.110/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "192.0.2.1",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "10m",
+            "gateway": "192.0.2.1",
+            "interface": "ether2",
+            "invalid": "false",
+            "name": "client2",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "false",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*8",
+            "actual-interface": "ether2",
+            "address": "192.0.2.110/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000012",
+            "dhcp": "true",
+            "distance": "100",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*80000013",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "192.0.2.1",
+            "immediate-gw": "192.0.2.1%ether2",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether2"
+          },
+          {
+            ".id": "*20183010",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.110%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:06.422Z",
+      "label": "G3:dead-upstream-fetch",
+      "data": {
+        "status": 400,
+        "body": {
+          "detail": "failure: Network unreachable",
+          "error": 400,
+          "message": "Bad Request"
+        },
+        "ms": 1004
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:09.610Z",
+      "label": "G3:dead-upstream-management",
+      "data": {
+        "version": "7.25.2",
+        "ssh": "SSH-HOSTFWD-OK",
+        "ping": [
+          {
+            "avg-rtt": "84us",
+            "host": "10.0.2.2",
+            "max-rtt": "84us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "1",
+            "sent": "1",
+            "seq": "0",
+            "size": "56",
+            "time": "84us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "168us",
+            "host": "10.0.2.2",
+            "max-rtt": "253us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "2",
+            "sent": "2",
+            "seq": "1",
+            "size": "56",
+            "time": "253us",
+            "ttl": "255"
+          },
+          {
+            "avg-rtt": "209us",
+            "host": "10.0.2.2",
+            "max-rtt": "290us",
+            "min-rtt": "84us",
+            "packet-loss": "0",
+            "received": "3",
+            "sent": "3",
+            "seq": "2",
+            "size": "56",
+            "time": "290us",
+            "ttl": "255"
+          }
+        ],
+        "hostFetch": [
+          {
+            ".section": "0",
+            "status": "requesting"
+          },
+          {
+            ".section": "1",
+            "code": "200",
+            "data": "LAB258-2078946-d296b7",
+            "downloaded": "1",
+            "duration": "1s",
+            "status": "finished",
+            "total": "1"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:09.806Z",
+      "label": "G3:gateway-restored",
+      "data": {
+        "clients": [
+          {
+            ".id": "*1",
+            "add-default-route": "yes",
+            "address": "10.0.2.15/24",
+            "allow-reconfigure": "false",
+            "check-gateway": "none",
+            "default-route-distance": "1",
+            "default-route-tables": "default",
+            "dhcp-options": "hostname,clientid",
+            "dhcp-server": "10.0.2.2",
+            "disabled": "false",
+            "dynamic": "false",
+            "expires-after": "23h57m31s",
+            "gateway": "10.0.2.2",
+            "interface": "ether1",
+            "invalid": "false",
+            "name": "client1",
+            "primary-dns": "10.0.2.3",
+            "status": "bound",
+            "use-broadcast": "both",
+            "use-peer-dns": "true",
+            "use-peer-ntp": "true"
+          }
+        ],
+        "addresses": [
+          {
+            ".id": "*1",
+            "actual-interface": "ether1",
+            "address": "10.0.2.15/24",
+            "disabled": "false",
+            "dynamic": "true",
+            "interface": "ether1",
+            "invalid": "false",
+            "network": "10.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          },
+          {
+            ".id": "*2",
+            "actual-interface": "ether2",
+            "address": "192.0.2.1/24",
+            "disabled": "false",
+            "dynamic": "false",
+            "interface": "ether2",
+            "invalid": "false",
+            "network": "192.0.2.0",
+            "slave": "false",
+            "vrf": "main"
+          }
+        ],
+        "routes": [
+          {
+            ".id": "*80000002",
+            "active": "true",
+            "dhcp": "true",
+            "distance": "1",
+            "dst-address": "0.0.0.0/0",
+            "dynamic": "true",
+            "gateway": "10.0.2.2",
+            "immediate-gw": "10.0.2.2%ether1",
+            "inactive": "false",
+            "routing-table": "main",
+            "scope": "30",
+            "target-scope": "10",
+            "vrf-interface": "ether1"
+          },
+          {
+            ".id": "*20183030",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "10.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether1",
+            "immediate-gw": "ether1",
+            "inactive": "false",
+            "local-address": "10.0.2.15%ether1",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          },
+          {
+            ".id": "*20183040",
+            "active": "true",
+            "connect": "true",
+            "distance": "0",
+            "dst-address": "192.0.2.0/24",
+            "dynamic": "true",
+            "gateway": "ether2",
+            "immediate-gw": "ether2",
+            "inactive": "false",
+            "local-address": "192.0.2.1%ether2",
+            "routing-table": "main",
+            "scope": "10",
+            "target-scope": "5"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-08T04:08:10.800Z",
+      "label": "G3:upstream-restored-control",
+      "data": {
+        "status": 200,
+        "body": [
+          {
+            ".section": "0",
+            "status": "connecting"
+          },
+          {
+            ".section": "1",
+            "code": "200",
+            "downloaded": "1",
+            "duration": "1s",
+            "status": "finished"
+          }
+        ],
+        "ms": 994
+      }
+    }
+  ],
+  "passed": true,
+  "cleanup": {
+    "remaining": [],
+    "linkOwned": false,
+    "errors": []
+  },
+  "finished": "2026-12-08T04:08:11.016Z"
+}
