@@ -438,7 +438,9 @@ async function reboot(lab: Lab, role: Role): Promise<void> {
  * shutdown (RouterOS already back, or still answering 15 s on), the ports never go down and
  * the step fails: it would otherwise measure a CHR reboot under this step's name.
  */
-async function rebootPortsDown(lab: Lab, role: Role): Promise<{ downAfterMs: number; upAfterMs: number; downOn: string }> {
+interface PortsDown { downAfterMs?: number; upAfterMs?: number; downOn?: string }
+/** `milestones` is filled in as each happens, so a caller has the ones reached if this throws. */
+async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Promise<void> {
 	checkInterrupted();
 	return tracked((async () => {
 		const before = await uptimeOf(lab[role]);
@@ -476,12 +478,19 @@ async function rebootPortsDown(lab: Lab, role: Role): Promise<{ downAfterMs: num
 			throw new Error(`the lab missed ${role}'s shutdown (${missed}): its ports never went down`);
 		}
 		await setLinks(lab, ends, false);
-		const downAfterMs = Math.round(performance.now() - requested);
+		milestones.downAfterMs = Math.round(performance.now() - requested);
+		milestones.downOn = downOn ?? "";
 		// The unanswered read settles (rest() times out at 10 s) before the next one is sent.
 		await Promise.race([pending, Bun.sleep(45_000)]);
-		await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
+		try {
+			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
+		} catch (error) {
+			// Carrier back for the teardown, but no upAfterMs: the switch never answered.
+			await setLinks(lab, ends, true).catch(() => {});
+			throw error;
+		}
 		await setLinks(lab, ends, true);
-		return { downAfterMs, upAfterMs: Math.round(performance.now() - requested), downOn: downOn ?? "" };
+		milestones.upAfterMs = Math.round(performance.now() - requested);
 	})());
 }
 
@@ -1242,6 +1251,10 @@ interface MlagVerdict {
 	unknown: string | null;
 	/** Each switch's last reading answered "connected"; null when one didn't answer. */
 	connectedAtEnd: boolean | null;
+	/** A step that undoes a fault (peer link back, power back): the pair starts apart, so only
+	 *  the readings and connectedAtEnd apply, and noticedBeforeTrafficBack is null with no
+	 *  `unknown`, even when a switch had no reading before the fault. */
+	restore: boolean;
 }
 
 /** The longest stretch between two answered readings that still counts as read throughout. */
@@ -1327,28 +1340,29 @@ function readThroughout(trace: MlagTrace, from: number, to: number): boolean {
 	if (first === undefined || from - first > MLAG_COVERAGE_MS) return false;
 	let previous = first;
 	for (const t of times.filter(t => t > first)) {
-		if (t - previous > MLAG_COVERAGE_MS) return false;
+		// Only the stretch up to `to` counts: a late reading after it can't uncover it.
+		if (Math.min(t, to) - previous > MLAG_COVERAGE_MS) return false;
 		if (t >= to) return true;
 		previous = t;
 	}
 	return to - previous <= MLAG_COVERAGE_MS;
 }
 
-function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>): MlagVerdict {
+function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>, restore: boolean): MlagVerdict {
 	const all = Object.entries(traces) as [Role, MlagTrace][];
 	const trafficBackMs = step.longestGapEndMs;
 	const connectedAtFault = all.length === 0 || all.some(([, trace]) => trace.stateAtFault !== null && trace.stateAtFault !== "connected") ? false
 		: all.every(([, trace]) => trace.stateAtFault === "connected") ? true : null;
 	let noticed: [Role, MlagTrace] | undefined;
-	for (const [role, trace] of connectedAtFault ? all : []) {
+	for (const [role, trace] of connectedAtFault && !restore ? all : []) {
 		if (trace.firstNotConnectedMs !== null && (!noticed || trace.firstNotConnectedMs < (noticed[1].firstNotConnectedMs ?? 0))) noticed = [role, trace];
 	}
 	const noticedMs = noticed?.[1].firstNotConnectedMs ?? null;
 	let noticedBeforeTrafficBack: boolean | null = null;
 	let unknown: string | null = null;
 	const throughout = trafficBackMs === null ? [] : all.filter(([, trace]) => readThroughout(trace, 0, trafficBackMs)).map(([role]) => role);
-	if (connectedAtFault === null) unknown = "a switch had no answered reading before the fault";
-	if (connectedAtFault && trafficBackMs !== null) {
+	if (connectedAtFault === null && !restore) unknown = "a switch had no answered reading before the fault";
+	if (connectedAtFault && !restore && trafficBackMs !== null) {
 		if (noticedMs !== null && noticedMs < trafficBackMs) noticedBeforeTrafficBack = true;
 		// "No" needs a switch read throughout, from the fault until traffic came back.
 		else if (throughout.length > 0) noticedBeforeTrafficBack = false;
@@ -1365,6 +1379,7 @@ function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>)
 		readThroughout: throughout,
 		unknown,
 		connectedAtEnd: all.some(([, trace]) => !lastOf(trace)) ? null : all.every(([, trace]) => lastOf(trace) === "connected"),
+		restore,
 	};
 }
 
@@ -1376,8 +1391,9 @@ function describeMlag(traces: Partial<Record<Role, MlagTrace>>, verdict: MlagVer
 	const end = verdict.connectedAtEnd === null ? "a switch didn't answer at the end"
 		: verdict.connectedAtEnd ? "both connected at the end" : "NOT both connected at the end";
 	const back = verdict.trafficBackMs === null ? "" : `traffic came back at ${s(verdict.trafficBackMs)}`;
-	if (verdict.connectedAtFault !== true) {
-		const start = verdict.connectedAtFault === null ? "unknown whether both were connected when the step began (a switch had no answered reading)" : "not both connected when the step began";
+	if (verdict.restore || verdict.connectedAtFault !== true) {
+		const start = verdict.restore ? "a restore step, which starts with the pair apart"
+			: verdict.connectedAtFault === null ? "unknown whether both were connected when the step began (a switch had no answered reading)" : "not both connected when the step began";
 		lines.push(`${start}${back ? `; ${back}` : ""}; ${end}`);
 		return lines;
 	}
@@ -1399,6 +1415,7 @@ const logSeen = new Map<Role, Set<string>>();
  * withMlagWatch() reads once right before a step and keeps what the read after it finds.
  */
 interface LogLine { time: string; topics: string; message: string }
+const LOG_UNREADABLE = "unreadable";
 async function newLogLines(lab: Lab, roles: Role[]): Promise<Partial<Record<Role, LogLine[]>>> {
 	const result: Partial<Record<Role, LogLine[]>> = {};
 	await Promise.all(roles.map(async role => {
@@ -1415,7 +1432,7 @@ async function newLogLines(lab: Lab, roles: Role[]): Promise<Partial<Record<Role
 			}
 			result[role] = fresh;
 		} catch (error) {
-			result[role] = [{ time: "", topics: "unreadable", message: error instanceof Error ? error.message : String(error) }];
+			result[role] = [{ time: "", topics: LOG_UNREADABLE, message: error instanceof Error ? error.message : String(error) }];
 		}
 	}));
 	return result;
@@ -1427,8 +1444,11 @@ async function newLogLines(lab: Lab, roles: Role[]): Promise<Partial<Record<Role
  * right before the step, so lines from the recovery or path probes before it aren't counted.
  */
 async function withMlagWatch(lab: Lab, roles: Role[], name: string,
-	run: (onFault: (at: number) => void, ended: () => void) => Promise<Step>): Promise<Step> {
-	await newLogLines(lab, roles);
+	run: (onFault: (at: number) => void, ended: () => void) => Promise<Step>, restore = false): Promise<Step> {
+	const baseline = await newLogLines(lab, roles);
+	// A switch whose log couldn't be read before the step has no baseline: what the read after
+	// it finds may be from before the step, so it's not kept (that read still seeds the next).
+	const noBaseline = roles.filter(role => baseline[role]?.[0]?.topics === LOG_UNREADABLE);
 	const watch = watchMlag(lab, roles);
 	// When probing ended: `run` calls `ended()` as measure() returns, before any work of its own.
 	let endedAt: number | undefined;
@@ -1437,9 +1457,12 @@ async function withMlagWatch(lab: Lab, roles: Role[], name: string,
 	} finally {
 		const traces = await watch.stop(endedAt ?? performance.now());
 		const log = await newLogLines(lab, roles);
+		for (const role of noBaseline) {
+			log[role] = [{ time: "", topics: LOG_UNREADABLE, message: "the log read before the step failed, so its lines can't be told from earlier ones" }];
+		}
 		const step = record.steps.at(-1);
 		if (step?.name === name) {
-			const verdict = mlagVerdict(step, traces);
+			const verdict = mlagVerdict(step, traces, restore);
 			observe({ mlag: traces, mlagVerdict: verdict, log });
 			for (const line of describeMlag(traces, verdict)) console.log(`    ${line}`);
 			for (const [role, lines] of Object.entries(log)) {
@@ -1802,8 +1825,8 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// From here on every step faults a switch or the peer link: the switches' MLAG state is read
 	// every second through each, and their log lines are kept (#442).
 	const switches: Role[] = ["switch1", "switch2"];
-	const mlagWatched = (name: string, reference: string, fault: () => Promise<void>, window: Window) =>
-		withMlagWatch(lab, switches, name, onFault => measure(lab, name, reference, fault, { ...window, onFault }));
+	const mlagWatched = (name: string, reference: string, fault: () => Promise<void>, window: Window, restore = false) =>
+		withMlagWatch(lab, switches, name, onFault => measure(lab, name, reference, fault, { ...window, onFault }), restore);
 
 	// Peer-link loss: the peer link is pulled at both ends while every host cable stays up. Each
 	// switch loses its MLAG peer; what the pair does next (both acting alone, or one standing down)
@@ -1815,7 +1838,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	console.log(`    MLAG with the peer link down: switch1 "${described(split[0])}", switch2 "${described(split[1])}"`);
 	observe({ switch1Mlag: split[0] ?? null, switch2Mlag: split[1] ?? null });
 	steps.push(await mlagWatched("peer link back", "—", () => cable(lab, "peer", true),
-		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, ...untilWhole, baseline: false }));
+		{ minSeconds: 0, settleSeconds: 30, readyDeadlineSeconds: 240, ...untilWhole, baseline: false }, true));
 	await connected();
 	await checkBonds(lab);
 
@@ -1881,6 +1904,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// `ranSeconds`, far below this: the lab has been up for minutes by now.
 	const expectedUptime = uptimeBeforeHang + ranSeconds - 5;
 	observe({ switch1UptimeBefore: uptimeBeforeHang, switch1UptimeAfter: uptimeAfterHang, switch1RanSeconds: Math.round(ranSeconds) });
+	if (uptimeAfterHang < expectedUptime) observe({ failedAfter: "switch1 rebooted during the hang" });
 	check(uptimeAfterHang >= expectedUptime,
 		`switch1 rebooted during the hang (uptime ${uptimeBeforeHang} s before, ${uptimeAfterHang} s after; without a reboot at least ${expectedUptime.toFixed(0)} s): the step measured a reboot`);
 	await connected();
@@ -1923,7 +1947,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	steps.push(await mlagWatched("power loss on the primary", "≤ 4 s", async () => {
 		await tracked<unknown>(cliMode ? cli(["stop", lab[primary].name]) : lab[primary].stop());
 		await setLinks(lab, farEnds, false);
-	}, rebootBroken ? { ...quick, baseline: false, change: "the power cut", second, pathsFrom: "the probe before the reboot" } : { ...quick, second }));
+	}, rebootBroken ? { ...quick, baseline: false, change: "the power cut", second, pathsFrom: "the probe before the reboot" } : { ...quick, second }, rebootBroken));
 	const survivor = await mlagState(lab.switch2);
 	const peerState = survivor["mlag-state"];
 	observe({ switch2Mlag: survivor });
@@ -1959,7 +1983,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		check(restarted, "switch1 is gone after its restart");
 		lab[primary] = restarted;
 		await setLinks(lab, farEnds, true);
-	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, second, pathsFrom: "the probe before the power cut" }));
+	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, second, pathsFrom: "the probe before the power cut" }, true));
 	const [r1, r2] = await connected();
 	await checkBonds(lab);
 	await until("host1 to reach host2 with switch1 back", () => reachable(lab), 30_000);
@@ -1980,13 +2004,21 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// restored the pair, so it always starts whole; nothing after it would restore a pair it
 	// left broken, so the run then fails, with the step recorded.
 	console.log(`  (${await aim()})`);
-	let ports: { downAfterMs: number; upAfterMs: number; downOn: string } | undefined;
-	const portsDown = await mlagWatched("ports-down reboot of the primary", "—", async () => { ports = await rebootPortsDown(lab, primary); },
-		{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false, second });
+	const ports: PortsDown = {};
+	let portsDown: Step;
+	try {
+		portsDown = await mlagWatched("ports-down reboot of the primary", "—", () => rebootPortsDown(lab, primary, ports),
+			{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false, second });
+	} finally {
+		// The step's record gets whichever milestones were reached, also when the reboot failed.
+		if (record.steps.at(-1)?.name === "ports-down reboot of the primary" && ports.downAfterMs !== undefined) {
+			observe({ portsDownAfterMs: ports.downAfterMs, portsDownOn: ports.downOn ?? null, ...ports.upAfterMs === undefined ? {} : { portsUpAfterMs: ports.upAfterMs } });
+		}
+	}
 	steps.push(portsDown);
-	if (ports) {
-		observe({ portsDownAfterMs: ports.downAfterMs, portsUpAfterMs: ports.upAfterMs, portsDownOn: ports.downOn });
-		console.log(`    switch1's ports went down ${(ports.downAfterMs / 1000).toFixed(1)} s after the reboot request (${ports.downOn}) and came back at ${(ports.upAfterMs / 1000).toFixed(1)} s`);
+	if (ports.downAfterMs !== undefined) {
+		const up = ports.upAfterMs === undefined ? "never came back" : `came back at ${(ports.upAfterMs / 1000).toFixed(1)} s`;
+		console.log(`    switch1's ports went down ${(ports.downAfterMs / 1000).toFixed(1)} s after the reboot request (${ports.downOn}) and ${up}`);
 	}
 	if (!portsDown.settled || !portsDown.outage.recovered) {
 		observe({ failedAfter: portsDown.settled ? "host1 could not reach host2 at the end of the step" : "the lab was not whole 4 min later" });
@@ -2349,7 +2381,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 
 	/** Run one step with the legs and every switch's MLAG state watched (#442), and keep what
 	 *  they did in the step's record. */
-	const watched = async (name: string, fault: () => Promise<void>, window: Window): Promise<Step> => {
+	const watched = async (name: string, fault: () => Promise<void>, window: Window, restore = false): Promise<Step> => {
 		const watch = watchLegs(lab);
 		// The legs stop being read when the measurement ends, before the step's log is read.
 		let legs: Promise<Partial<Record<Role, LegSummary>>> | undefined;
@@ -2363,7 +2395,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 					legs = watch.stop();
 					await legs;
 				}
-			});
+			}, restore);
 		} finally {
 			const summary = await (legs ?? watch.stop());
 			if (record.steps.at(-1)?.name === name) observe({ legs: summary });
@@ -2412,7 +2444,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 	const powerLoss = await watched("power loss on pair A's primary", async () => {
 		await hang(lab, primary);
 		await setLinks(lab, farEnds, false);
-	}, { minSeconds: 15, settleSeconds: 5, mustRecover: false, ...(primaryBroken ? { baseline: false, change: "the power cut" } : {}) });
+	}, { minSeconds: 15, settleSeconds: 5, mustRecover: false, ...(primaryBroken ? { baseline: false, change: "the power cut" } : {}) }, primaryBroken);
 	steps.push(powerLoss);
 	const survivor = await mlagState(lab[secondary]);
 	observe({ survivorMlag: survivor });
@@ -2431,7 +2463,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 		await tracked<unknown>(cliMode ? cli(["reset", lab[primary].name]) : lab[primary].reset());
 		await setLinks(lab, farEnds, true);
 	}, { minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole,
-		...(powerLoss.outage.recovered ? {} : { baseline: false, change: "the reset" }) }));
+		...(powerLoss.outage.recovered ? {} : { baseline: false, change: "the reset" }) }, true));
 	await connected();
 	await checkBonds(lab);
 	const idsAfterBack = await partnerIdsNow(lab);

@@ -103,7 +103,8 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   through switch2, a **second stream** probed alongside it every 100 ms. The second stream is
   only recorded: it doesn't decide when the window ends and can't fail the step. Its lead-in is
   checked like the step's own, and a loss there (or probes more than 1 s apart) marks it
-  inconclusive instead of reporting a gap. When no source goes through switch1 both ways, the
+  inconclusive: its gap is still printed and recorded, with the reason (`second.inconclusive`),
+  but it is not a measurement, and `control-plane.ts` leaves it out. When no source goes through switch1 both ways, the
   step's stream takes one that does either way, else another source than the second's; when
   none avoids switch1, there is no second stream. The line before each step says which sources
   were picked, and the record keeps each stream's path with its age at the fault. Power back
@@ -115,14 +116,17 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   `mlag-state` and `mlag-active-role` (`/interface/bridge/monitor once`) are read about once a
   second, each switch on its own loop, one read at a time. A read unanswered after 2 s
   (rebooting, paused, off) is recorded as `unreadable`, and the next read waits until it
-  settles. Each step prints the changes per switch, then EdPa's check: the first reading at or
+  settles. If it then answers, that reading counts at the time it came: the switch was in that
+  state by then. Each step prints the changes per switch, then EdPa's check: the first reading at or
   after the fault that was not `connected`, which switch gave it, whether it came before
   traffic came back (the end of the step's longest gap), and whether both switches read
   `connected` at the end. "Neither switch left connected before traffic came back" needs a
   switch read at least every 2.5 s from the fault until then, and speaks for the switches
   that answered: the one rebooting, paused or off can't report anything, and the line names
   the switches read throughout. With none, the answer is unknown, and so is the end state
-  when a switch's last read went unanswered (or was still out when probing ended). It is reported,
+  when a switch's last read went unanswered (or was still out when probing ended). Steps that
+  undo a fault (peer link back, power back, and a power cut after a broken reboot) start with
+  the pair apart, so only the readings and the end state apply. It is reported,
   never failed: on a build where nothing ends the MLAG session during a CHR reboot, "neither
   switch left connected" is the finding. The record keeps every reading (sent, answered,
   state, role).
@@ -130,7 +134,8 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   The log is read right before each of these steps and again after it, and the lines each
   switch logged in between, without the logins, go into the record; the `bridge` ones (MLAG logs on `bridge,info` and `bridge,warning`) are
   printed. A rebooted switch's memory log starts again from its boot, so it has nothing from
-  before its reboot.
+  before its reboot. A switch whose log couldn't be read before the step gets an `unreadable`
+  line instead, since its new lines can't be told from earlier ones.
 
 The lab is a cut-down copy of the **Small** lab in
 [narrowin/mikrotik-mlag-testsuite](https://github.com/narrowin/mikrotik-mlag-testsuite)
@@ -226,7 +231,7 @@ the boot), and, for steps that wait for MLAG and both bonds, the time from the f
 held. It also has which of host1's cables the stream used at the last path probe before the
 step, with that probe's age, and what the lab reported after it (MLAG states, the bond member
 a switch saw, partner IDs, uptimes). Each step also has every gap (`gaps`, from and to, in ms
-from the fault). The primary's faults and the peer-link steps add `observed.mlag` (each
+from the fault; `to` is null for a gap still open when probing ended). The primary's faults and the peer-link steps add `observed.mlag` (each
 switch's MLAG state changes), `observed.mlagVerdict` and `observed.log`, and the primary's
 faults the `second` stream with its own path, gaps and gap; the ports-down reboot keeps when its
 ports went down and came back (`portsDownAfterMs`, `portsUpAfterMs`). The run's `bridges` has

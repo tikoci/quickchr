@@ -17,7 +17,10 @@
  *   fault (power back keeps the power cut's) is marked "(old path)".
  * - "left connected": the first MLAG reading at or after the fault that was not "connected",
  *   and which switch gave it. "traffic back": the end of the through stream's longest gap.
- *   EdPa's check (274744 #67) is whether the first came before the second.
+ *   EdPa's check (274744 #67) is whether the first came before the second. A "no" rests on the
+ *   switches read throughout (the rebooting, paused or powered-off one can't answer): the row
+ *   names them when that is not every switch, and the summary counts those in parentheses.
+ *   Restore steps (peer link back, power back) start with the pair apart: the check is n.a.
  *
  * The summary counts only steps that were measured (neither inconclusive nor failed): a failed
  * step's row is printed, marked, but adds nothing. A gap counts only when it measures what its
@@ -37,6 +40,10 @@ interface Verdict {
 	noticedBeforeTrafficBack: boolean | null;
 	unknown?: string | null;
 	connectedAtEnd: boolean | null;
+	/** The switches read throughout; a "no" rests on these alone (the others were rebooting, paused or off). */
+	readThroughout?: string[];
+	/** A step that undoes a fault: the before-traffic check doesn't apply (absent in older records). */
+	restore?: boolean;
 }
 interface Path { txSwitch?: string; rxSwitch?: string; ageMs?: number; error?: string }
 interface Step {
@@ -125,7 +132,7 @@ const fallback = (r: Run) => [...new Set(Object.values(r.bridges ?? {}).map(b =>
 
 console.log("| Run | Build | Variant (fallback) | Step | Through: gap (path) | Around: gap (source, path) | Left connected | Traffic back | Before? | Connected at end |");
 console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-interface Cell { through: number[]; around: number[]; before: number; after: number; never: number; unknown: number; na: number; endOk: number; endUnknown: number; n: number }
+interface Cell { through: number[]; around: number[]; before: number; after: number; never: number; unknown: number; na: number; partial: number; endOk: number; endUnknown: number; n: number }
 const summary = new Map<string, Cell>();
 let unformatted = 0;
 for (const { id, run } of runs) {
@@ -140,8 +147,11 @@ for (const { id, run } of runs) {
 			const second = step.second;
 			const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";
 			const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${old(second.path)}${second.recovered ? "" : " still down"}${secondBad}` : "–";
-			const left = v.connectedAtFault === null ? "unknown at the start" : !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
-			const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : "**no**";
+			const left = v.restore ? "restore step" : v.connectedAtFault === null ? "unknown at the start" : !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
+			// A "no" rests on the switches read throughout: name them when that isn't all of them.
+			const readers = v.readThroughout ?? [];
+			const partial = v.noticedBeforeTrafficBack === false && readers.length > 0 && readers.length < Object.keys(isObject(step.observed?.mlag) ? step.observed.mlag : {}).length;
+			const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : `**no**${partial ? ` (read: ${readers.map(short).join(", ")})` : ""}`;
 			const end = v.connectedAtEnd === null || v.connectedAtEnd === undefined ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
 			const ports = step.observed?.portsDownAfterMs !== undefined ? ` (ports down ${sec(step.observed.portsDownAfterMs)}, up ${sec(step.observed.portsUpAfterMs)})` : "";
 			console.log(`| ${id} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${old(step.path)}${step.recovered ? "" : " still down"}${bad} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${end} |`);
@@ -149,14 +159,18 @@ for (const { id, run } of runs) {
 			// A failed or inconclusive step adds nothing: neither stream nor the verdict measured it.
 			if (bad) continue;
 			const key = `${build(run)}\t${variant(run)}\t${step.name}`;
-			const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, endOk: 0, endUnknown: 0, n: 0 };
+			const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, partial: 0, endOk: 0, endUnknown: 0, n: 0 };
 			cell.n++;
 			// Records from before pathsFrom existed: power back always kept the power cut's paths.
 			const ownPaths = !step.pathsFrom && !step.name.startsWith("power back");
 			if (ownPaths && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
 			if (ownPaths && second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
 			if (v.noticedBeforeTrafficBack === true) cell.before++;
-			else if (v.noticedBeforeTrafficBack === false) (v.noticedMs === null ? cell.never++ : cell.after++);
+			else if (v.noticedBeforeTrafficBack === false) {
+				if (v.noticedMs === null) cell.never++;
+				else cell.after++;
+				if (partial) cell.partial++;
+			}
 			else if (v.unknown) cell.unknown++;
 			else cell.na++;
 			if (v.connectedAtEnd === null) cell.endUnknown++;
@@ -171,15 +185,16 @@ for (const { id, run } of runs) {
 const range = (values: number[]) => {
 	if (values.length === 0) return "–";
 	const sorted = [...values].sort((a, b) => a - b);
-	const median = sorted[Math.floor(sorted.length / 2)] as number;
+	const mid = Math.floor(sorted.length / 2);
+	const median = sorted.length % 2 ? sorted[mid] as number : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
 	const low = sorted[0] as number;
 	const high = sorted.at(-1) as number;
 	return low === high ? `${sec(median)} n=${values.length}` : `${sec(median)} (${sec(low)}–${sec(high)}) n=${values.length}`;
 };
-console.log("\n| Build | Variant | Step | Through switch1 | Around it | Left connected: before traffic back / after / never / unknown / n.a. | Connected at end (unknown) |");
+console.log("\n| Build | Variant | Step | Through switch1 | Around it | Left connected: before traffic back / after / never / unknown / n.a. (after or never on some switches' readings alone) | Connected at end (unknown) |");
 console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const [key, c] of [...summary].sort(([a], [b]) => a.localeCompare(b))) {
 	const [b, v, s] = key.split("\t");
-	console.log(`| ${b} | ${v} | ${s} | ${range(c.through)} | ${range(c.around)} | ${c.before} / ${c.after} / ${c.never} / ${c.unknown} / ${c.na} | ${c.endOk}/${c.n}${c.endUnknown ? ` (${c.endUnknown})` : ""} |`);
+	console.log(`| ${b} | ${v} | ${s} | ${range(c.through)} | ${range(c.around)} | ${c.before} / ${c.after} / ${c.never} / ${c.unknown} / ${c.na}${c.partial ? ` (${c.partial})` : ""} | ${c.endOk}/${c.n}${c.endUnknown ? ` (${c.endUnknown})` : ""} |`);
 }
 console.log(`\n${runs.length} run records read; ${skipped} other JSON files skipped (two-pair, other probes, or no MLAG traces)${unformatted ? `; ${unformatted} steps with fields of an unexpected type skipped` : ""}.`);
