@@ -567,13 +567,33 @@ QEMU SLiRP (`-netdev user`) hostfwd **requires** the guest to have an IP address
 
 RouterOS auto-creates a DHCP client only on ether1. SLiRP includes a DHCP server that assigns `10.0.2.15`. Therefore **SLiRP must be ether1** for zero-config provisioning. This is why `user` is always the first network in multi-NIC configurations.
 
-When adding shared/bridged as ether2+, a manual DHCP client is needed:
-```
-POST /rest/ip/dhcp-client/add
-{"interface":"ether2","use-peer-dns":"yes","add-default-route":"yes","default-route-distance":"2"}
-```
+Until #258 is implemented, shared/bridged as ether2+ needs a manual DHCP client.
+For a preferred LAN default, first set ether1's existing client's
+`default-route-distance=100`, then add the LAN client at distance 1. The former
+distance-2 recipe deliberately kept SLiRP primary; it is not the policy chosen
+for #258. The first-position user NIC moves to 100 only when another NIC gets
+a client; user-only machines retain their existing behavior. This is a planned
+first-boot provisioning policy, not behavior implemented by this research.
 
-The `default-route-distance=2` ensures the shared route is backup — SLiRP ether1 remains the primary gateway, avoiding ECMP dual-gateway side effects.
+Grounding on Linux/KVM, CHR 7.25.2, QEMU 11.1.2
+([lab](test/lab/dhcp-route/README.md)): changing ether1 from distance 1 to 100
+and adding ether2 at 1 preserved the `10.0.2.15/24` lease and in-flight REST
+and SSH connections in both step orders. Each order was repeated three times,
+with 120 lease/address samples per session. Prefer **ether1 first, then the
+new clients** to avoid the temporary equal-distance defaults. The observations
+do not require a REST re-wait solely for the distance change; they do not rule
+out events shorter than the 100 ms sampling interval.
+
+The LAN default can be active without breaking hostfwd: its connections arrive
+from `10.0.2.2`, and the connected `10.0.2.0/24` route on ether1 still handles
+the replies. Guest-to-host HTTP via `10.0.2.2` also works. With no LAN lease,
+the user default at 100 carries guest-initiated internet fetches. With a leased
+LAN gateway that has no upstream, those fetches fail while management keeps
+working: route distance alone does not detect an upstream outage or fail over
+to SLiRP. Therefore **finish outbound provisioning (license/package work) before
+enabling the preferred LAN clients**. A later lease can otherwise divert that
+traffic onto a gateway with no internet. Fetches ground this routing rule;
+actual license renewal and package installation were not exercised here.
 
 **TCG hazard:** SLiRP half-open connections (TCP connect succeeds, data never flows) burn the full per-probe HTTP timeout in `waitForBoot`. Under cross-arch TCG where TCP round-trips are slow, this compounds badly. Lab: `test/lab/slirp-hostfwd/`.
 

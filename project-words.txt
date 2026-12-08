@@ -91,6 +91,7 @@ cidr
 cifs
 cleanuser
 cli
+clientid
 cloudbase
 cmdkey
 cmdline
