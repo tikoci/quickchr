@@ -814,13 +814,13 @@ Inputs split into **platforms** (where), **targets** (which RouterOS), **modes**
 
 **Platform table** (one row per matrix leg; the `plan` job owns this mapping):
 
-| Platform id | Runner | CHR arch | Accel | Full-suite timeout |
-|-------------|--------|----------|-------|--------------------|
-| `linux-x86` | ubuntu-latest | x86 | KVM | 60 min |
-| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 100 min |
-| `macos-arm64` | macos-15 | arm64 | **TCG** | 100 min |
-| `macos-x86` | macos-15-intel | x86 | **HVF** | 300 min (90 with `tcg-smoke`/`test-filter`) |
-| `windows-x86` | windows-latest | x86 | TCG | 300 min (90 with `tcg-smoke`/`test-filter`) |
+| Platform id | Runner | CHR arch | Accel | Full-suite job / test step |
+|-------------|--------|----------|-------|----------------------------|
+| `linux-x86` | ubuntu-latest | x86 | KVM | 85 / 75 min |
+| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 110 / 100 min |
+| `macos-arm64` | macos-15 | arm64 | **TCG** | 110 / 100 min |
+| `macos-x86` | macos-15-intel | x86 | **HVF** | 300 / 290 min (90 / 80 with `tcg-smoke`/`test-filter`) |
+| `windows-x86` | windows-latest | x86 | TCG | 300 / 290 min (90 / 80 with `tcg-smoke`/`test-filter`) |
 
 The two bold cells read HVF and TCG respectively until 2026-07-30; both were wrong
 and the `plan` job's own table already disagreed. `macos-arm64` is a hosted VM
@@ -870,7 +870,7 @@ PowerShell 5.1 `HEAD` request succeeded but took about 2.5 minutes. The x64
 
 **`linux-arm64` is a TCG leg.** It read "KVM if available" until 2026-10-22, but every
 `main.yml` run from 2026-09-20 on detected `tcg` (12 of 12). Its `long` budget class
-(now 100 min job / 90 min test step) exists because the full TCG suite outgrew the 50 min
+(now 110 min job / 100 min test step) exists because the full TCG suite outgrew the 50 min
 standard step once #189 added `restart-timeout.test.ts`: the last file, `start-stop`,
 needs about 488 s and was cut to a 457 s cap (#151). `long` is a measured size, not
 headroom for hangs. Re-measure before adding another slow file to the suite, and
@@ -898,12 +898,29 @@ times leave `start-stop` about 1,345 s, roughly 14 min beyond what it needs. At 
 past week's rate of growth that is about a week of new files, so re-measure before
 each new boot-heavy file, as the rule above says.
 
+It was 100/90 until #440. A week later, on `32ae670` (run 47994654483), `start-stop`
+got a 649 s cap against the ~486 s it needs, about 163 s spare, after #435 added
+`set-secure-login`. The leg passed, but the next boot-heavy file would have cut it.
+At 100 min the step leaves `start-stop` about 1,250 s.
+
 **`linux-x86`'s `standard` full suite is 60 min step / 70 min job** (it was 50/60 until
 #361). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving
 about 6 min of a 50 min step. Run 46550903399 (`71b19a6`) ran every file 5–10% slower
 than the green run before it (`nic-properties` 79 s against 47 s, `device-mode` 340 s
 against 313 s), so `start-stop`, which needs about 340 s there, got a 322 s cap and the
 watchdog killed it; every file that ran had passed. A filtered dispatch keeps 50/60.
+
+It is **75 min step / 85 min job** since #440. By 2026-12-07 the 2026-12-01 files
+had used most of #361's ~16 min: the green run at `0e306a3` (run 47877908266) gave
+`start-stop` a 579 s cap, about 4 min spare. On `32ae670` (run 47994654483), #435's
+`set-secure-login` (~176 s) plus ~180 s of ordinary variance across files left it a
+221 s cap against the ~337 s it needs, and the watchdog killed it. The files before it
+took 3,079 s from step start; at 75 min that leaves `start-stop` about 1,121 s.
+
+**Raising a cap is a stopgap.** The full suite grows by a boot-heavy file or two a
+week, and each one re-opened this. Splitting the full suite across parallel jobs is
+the structural fix (#106). Until then, re-measure the linux-x86 and `long` legs before
+merging a file that boots a CHR, not only the TCG legs.
 
 **`macos-arm64` moved to `long` for the same reason.** #227 added `set-package.test.ts`
 (~84 s under TCG). Together with run-to-run variance (including MikroTik download
@@ -1185,7 +1202,7 @@ before the test loop; a download for either one inside a hosted full-suite test
 is a manifest/cache-contract failure. Local and read-only filtered runs may
 still acquire a missing fixture on demand.
 
-**Integration test timeout**: 60 minutes (70 min job) for the full suite in standard CI,
+**Integration test timeout**: 75 minutes (85 min job) for the full suite in standard CI,
 50 minutes (60 min job) for a filtered run. This covers:
 - Up to 4 parallel CHR boots with KVM (~60s each)
 - TCG fallback if KVM unavailable (significantly slower)
