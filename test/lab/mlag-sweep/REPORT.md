@@ -841,11 +841,12 @@ answered the 7.26rc1 section above with four questions and a check. PR #444 chan
 | Records | `control/runs/<run-id>/<build>.json`. `control/earlier/` holds the 7.26rc1 defaults records from an earlier sweep of the same lab at `9389ee7`. That commit predates two Codex fixes to the verdict, which don't change the gaps. Those runs are used only for the reboot timeline below |
 | Tables | `bun run test/lab/mlag-sweep/control-plane.ts test/lab/mlag-sweep/control/runs`; LACP timelines from `python3 -I test/lab/mlag-sweep/fallback-ids.py <run dir>...` on the CI artifacts |
 
-Times are in seconds from the fault. For both reboots, that is the request, and the switch
-starts rebooting about 1 s later: in every reboot the step's own stream started losing at
-1.1 s (1.085–1.095 s). Where the around stream lost probes at the reboot notice (7.26rc1 with
-fallback on), it started at 1.0–1.1 s. MLAG readings are about 1 s
-apart, so a state change is known to within a second.
+Times are in seconds from the fault, except the capture times in the 6–7 s or 13–14 s list
+below. For both reboots, the fault is the request, and the switch starts rebooting about 1 s
+later: in every reboot, the step's own stream had its last reply before the gap at 1.1 s
+(1.085–1.095 s). Where the around stream lost probes at the reboot notice (7.26rc1 with
+fallback on), its last reply came at 1.0–1.1 s. A gap's first lost probe followed within
+100 ms. MLAG readings are about 1 s apart, so a state change is known to within a second.
 
 ### Answers
 
@@ -896,13 +897,13 @@ apart, so a state change is known to within a second.
 Longest gap in s, median (range), three runs a cell.
 
 - **The through gap is mostly the lab's own delay.** The lab takes the ports down 2.7 s after
-  the request, 1.6 s after switch1 stopped forwarding (the 1.1 s gap start). That is how long
-  the lab needs to tell that REST stopped answering. In all 18 runs, the through stream started
-  losing at 1.1 s. In 15 of them it was back within 0.05 s of the ports going down. A hardware
+  the request, 1.6 s after switch1 stopped forwarding (the last reply at 1.1 s). That is how
+  long the lab needs to tell that REST stopped answering. In all 18 runs, the through stream's
+  last reply before the gap came at 1.1 s. In 15 of them it was back within 0.05 s of the ports going down. A hardware
   switch that drops its ports sooner would lose less, and one that drops them later would lose
   more. The step can't say which a CRS does.
-- **The exception is 7.26rc1 with the default `mlag-lacp-fallback=yes`.** Both streams stopped
-  together at 1.1 s, when the survivor got the reboot notice. They came back together 0.2–0.6 s
+- **The exception is 7.26rc1 with the default `mlag-lacp-fallback=yes`.** Both streams had
+  their last reply at 1.1 s, when the survivor got the reboot notice. They came back together 0.2–0.6 s
   after the ports went down. So the stream that avoided the rebooting switch was also down for
   as long as that switch kept its ports up. With `--no-lacp-fallback`, the around stream lost
   nothing.
@@ -923,7 +924,9 @@ Longest gap in s, median (range), three runs a cell.
 
 With the defaults, both streams on 7.26rc1 lost the same 13–14 s in these runs. In the earlier
 sweep of this lab (`control/earlier/`), they lost 6.2–7.4 s, and so did the one 6.6 s run in the
-7.26rc1 section. The captures show two orders of events, and which one a run took fits a race:
+7.26rc1 section. The captures show two orders of events, and which one a run took fits a race.
+The times in this list are `fallback-ids.py`'s: from the step's start, which is about 1 s
+before the fault (the lead-in), and on each host's own capture clock.
 
 - In every run, the secondary offers its own ID at 1.2–2.0 s. Both hosts take their member to it
   out of sync at once (1.3–2.2 s).
@@ -933,8 +936,9 @@ sweep of this lab (`control/earlier/`), they lost 6.2–7.4 s, and so did the on
 - **13–14 s (8 runs: this sweep's three, and five in the 7.26rc1 section, three of them with
   `--lacp-strict`):** the primary's first LACPDU came first, at 5.1–7.6 s. Every host kept its
   member to the secondary out. They came back only when the secondary returned to the shared
-  ID, at 16.1–16.9 s on host1's capture. That is when MLAG reconnected, 15 s after
-  `peer rebooted`. The primary itself took until 13.7–16.2 s to advertise Collecting and
+  ID, at 16.1–16.9 s on host1's capture, about 15.1–15.9 s from the fault. MLAG read
+  `connected` again at 16.1 s from the fault, after `connecting` a second earlier, so the
+  return to the shared ID came with the reconnect, 15 s after `peer rebooted`. The primary itself took until 13.7–16.2 s to advertise Collecting and
   Distributing.
 
 So with fallback on, a 7.26rc1 reboot that keeps carrier costs about 6–7 s if the rebooting

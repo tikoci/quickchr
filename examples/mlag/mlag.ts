@@ -480,11 +480,18 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 		await setLinks(lab, ends, false);
 		milestones.downAfterMs = Math.round(performance.now() - requested);
 		milestones.downOn = downOn ?? "";
+		// The cut is valid only if RouterOS wasn't serving REST when it took effect: a read sent
+		// now, after the links went down, must get no answer (any uptime) within 1.5 s. One that
+		// answers means the timeout was spurious (old uptime) or the reboot was already over
+		// (new uptime), and the step fails after the switch is back and its links restored.
+		const atCut = tracked(uptimeOf(lab[role]).then(uptime => uptime < before ? "rebooted" : "up", () => "failed" as const));
+		const answeredAtCut = await Promise.race([atCut, Bun.sleep(1500).then(() => "unanswered" as const)]);
 		// The unanswered read settles (rest() times out at 10 s) before the next one is sent. If
 		// it then answers with the old uptime, RouterOS was still serving REST when the lab
 		// stopped waiting: the timeout didn't show the shutdown under way, so the cut may have
 		// come before it, and the step fails rather than measure that.
 		const late = await Promise.race([pending, Bun.sleep(45_000).then(() => "unsettled" as const)]);
+		await Promise.race([atCut, Bun.sleep(45_000)]);
 		try {
 			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 		} catch (error) {
@@ -495,6 +502,9 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 		await setLinks(lab, ends, true);
 		milestones.upAfterMs = Math.round(performance.now() - requested);
 		if (late === "up") throw new Error(`the lab cut ${role}'s ports before its shutdown was under way: the read it timed out answered later with the old uptime`);
+		if (answeredAtCut === "up" || answeredAtCut === "rebooted") {
+			throw new Error(`${role} answered REST right after its ports went down (${answeredAtCut === "up" ? "the old uptime: the shutdown wasn't under way" : "a new uptime: the reboot was already over"})`);
+		}
 	})());
 }
 
@@ -1314,8 +1324,11 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 		onFault: (at: number) => { faultAt = at; },
 		stop: async (endedAt: number) => {
 			running = false;
-			await Promise.race([Promise.all(loops), Bun.sleep(3000)]);
+			// Reads out when probing ended, before the loops are joined: one that settles while
+			// they are still counts as unanswered at endedAt (an answer after it is dropped below).
 			const stillOut = new Map([...pending].map(([role, out]) => [role, out.sent]));
+			await Promise.race([Promise.all(loops), Bun.sleep(3000)]);
+			for (const [role, out] of pending) stillOut.set(role, out.sent);
 			// Reads still out settle (rest() times out at 10 s), so none runs into the next step.
 			// Up to 45 s: one rest() can retry a reset connection three times after 10 s each. The
 			// timer is cleared, so it can't keep the process alive after the last step.
@@ -1354,9 +1367,12 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 	};
 }
 
-/** Whether a switch's prompt answered readings cover `from` to `to` with no stretch over MLAG_COVERAGE_MS. */
+/** Whether a switch's prompt answered readings cover `from` to `to` with no stretch over
+ *  MLAG_COVERAGE_MS, with at least one of them answered between the two: a stretch with no
+ *  reading at all after the fault is not read, however short. */
 function readThroughout(trace: MlagTrace, from: number, to: number): boolean {
 	const times = trace.samples.filter(s => s[2] !== null && s[1] - s[0] <= MLAG_PROMPT_MS).map(s => s[1]);
+	if (!times.some(t => t > from && t <= to)) return false;
 	const first = times.findLast(t => t <= from);
 	if (first === undefined || from - first > MLAG_COVERAGE_MS) return false;
 	let previous = first;
