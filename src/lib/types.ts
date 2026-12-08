@@ -141,6 +141,26 @@ export interface NicProperties {
 	duplex?: NicDuplex | undefined;
 	/** Packet capture with QEMU `filter-dump` (#338). `true` is `{ start: "on" }`. */
 	capture?: true | NicCaptureOptions | undefined;
+	/** A RouterOS DHCP client on this NIC, added at first boot (#258). Absent means the
+	 *  automatic choice: on for `shared`, `bridged`, `vmnet-shared` and `vmnet-bridged`,
+	 *  off for `socket*` and `tap`. `false` is refused on the user NIC, whose address
+	 *  hostfwd needs. CLI: `dhcp=on|off`. */
+	dhcp?: boolean | undefined;
+	/** The client's `default-route-distance` (1-255), replacing the one computed from
+	 *  the NIC's position (#258). Implies `dhcp: true`. CLI: `route-distance=<n>`. */
+	routeDistance?: number | undefined;
+	/** `false` gives the client an address but no default route (RouterOS
+	 *  `add-default-route=no`) (#258). Implies `dhcp: true`. CLI: `default-route=yes|no`. */
+	defaultRoute?: boolean | undefined;
+}
+
+/** The DHCP client quickchr configures on one NIC at first boot (#258), computed
+ *  when the machine is created and persisted on {@link NetworkConfig.dhcpClient}. */
+export interface NicDhcpClient {
+	/** RouterOS `default-route-distance`. Written only when `defaultRoute` is true. */
+	distance: number;
+	/** RouterOS `add-default-route` (`yes`/`no`). */
+	defaultRoute: boolean;
 }
 
 /** One NIC as `StartOptions.networks` takes it: a {@link NetworkSpecifier}, or an
@@ -201,6 +221,12 @@ export interface NetworkConfig {
 	/** Packet capture (#338), normalized: set at creation and persisted. `dir` is
 	 *  absolute when present; absent means `<machineDir>/captures`. */
 	capture?: { start: CaptureState; dir?: string };
+	/** The DHCP client quickchr configures on this NIC at first boot (#258): added on a
+	 *  real NIC, or ether1's own client re-set on the user NIC. Computed at creation
+	 *  from the NIC's position and options, and persisted, so a later change to the
+	 *  numbering rule cannot renumber an existing machine. Absent means quickchr leaves
+	 *  the NIC alone, which is every machine created before #258. */
+	dhcpClient?: NicDhcpClient;
 	/** The capture file of this NIC's latest QEMU start (#338). Written at each launch
 	 *  and kept after the machine stops, so the last capture can be found. */
 	captureFile?: string;
@@ -482,7 +508,10 @@ export type ProvisioningStep =
 	| "secureLogin"
 	/** `/system/identity` set to the machine name. A passenger (#265): it runs only
 	 *  when another step makes quickchr provision, and never on its own. */
-	| "identity";
+	| "identity"
+	/** DHCP clients on real NICs, and the user NIC's client moved to distance 100
+	 *  (#258). Planned at creation on {@link NetworkConfig.dhcpClient}. */
+	| "dhcpClients";
 
 /**
  * What provisioning actually landed on the *current* guest disk (#176).

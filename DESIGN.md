@@ -567,13 +567,8 @@ QEMU SLiRP (`-netdev user`) hostfwd **requires** the guest to have an IP address
 
 RouterOS auto-creates a DHCP client only on ether1. SLiRP includes a DHCP server that assigns `10.0.2.15`. Therefore **SLiRP must be ether1** for zero-config provisioning. This is why `user` is always the first network in multi-NIC configurations.
 
-Until #258 is implemented, shared/bridged as ether2+ needs a manual DHCP client.
-For a preferred LAN default, first set ether1's existing client's
-`default-route-distance=100`, then add the LAN client at distance 1. The former
-distance-2 recipe deliberately kept SLiRP primary; it is not the policy chosen
-for #258. The first-position user NIC moves to 100 only when another NIC gets
-a client; user-only machines retain their existing behavior. This is a planned
-first-boot provisioning policy, not behavior implemented by this research.
+Since #258, quickchr adds the clients for ether2+ itself; see "First-boot DHCP
+clients and route distances" below. The grounding behind its order:
 
 Grounding on Linux/KVM, CHR 7.25.2, QEMU 11.1.2
 ([lab](test/lab/dhcp-route/README.md)): changing ether1 from distance 1 to 100
@@ -596,6 +591,51 @@ traffic onto a gateway with no internet. Fetches ground this routing rule;
 actual license renewal and package installation were not exercised here.
 
 **TCG hazard:** SLiRP half-open connections (TCP connect succeeds, data never flows) burn the full per-probe HTTP timeout in `waitForBoot`. Under cross-arch TCG where TCP round-trips are slow, this compounds badly. Lab: `test/lab/slirp-hostfwd/`.
+
+#### First-boot DHCP clients and route distances (#258)
+
+RouterOS's own client covers ether1 only, so quickchr adds the others as a
+first-boot provisioning step (`dhcp-plan.ts` plans, `dhcp-client.ts` applies):
+
+- **Who gets a client:** `shared`, `bridged`, `vmnet-shared`, `vmnet-bridged`
+  automatically; `socket*` and `tap` only with `dhcp=on` (they are often plain L2
+  links with no server). A route option (`route-distance=`, `default-route=`)
+  implies `dhcp=on`, so asking for a route never needs a second option.
+- **Distances follow NIC/PCI order** (#313): 1, 2, … among the NICs with a client.
+  A `default-route=no` NIC keeps its position, so adding one never renumbers the
+  others, and an explicit `route-distance=` replaces only its own number.
+- **The user NIC moves to 100** when any other NIC has a client, and stays at
+  RouterOS's default otherwise. 100 is above `MAX_NIC_COUNT` (16), so no position
+  can tie with it; 10 would tie with the tenth NIC and form ECMP. The former
+  distance-2 recipe kept SLiRP primary, the opposite of what a machine on a real
+  LAN wants.
+- **Computed at creation, persisted** on `NetworkConfig.dhcpClient`, like the MAC:
+  a later rule change cannot renumber an existing machine. The options are not
+  stored, only the result; `assertNicPropertiesUnchanged()` compares a restated
+  option against it. A machine created before #258 has no plan and boots as before.
+- **A provisioning trigger, not a passenger.** A stored plan makes the first boot
+  provision (`ProvisioningRequest.dhcpClients`), so identity rides along on a
+  `user` + `shared` machine, and `--no-wait`/`--frozen` are refused with `dhcp=off`
+  named as the way out. Never applied after the window closes (`set` included):
+  a client is working config. `clean()` replays it.
+- **Step order:** after packages, device-mode and license (outbound work, see
+  below), before the login step, so factory `admin:` is still valid. Within the
+  step, ether1's client moves first, then the LAN clients are added. Each NIC is
+  found by its persisted MAC in `/interface/ethernet`. Every attempt re-reads
+  `/ip/dhcp-client` and applies the next missing change, so a lost response never
+  adds a client twice.
+- **The lease is reported, not awaited.** A ~10 s poll prints the address or warns.
+  A slow or absent server must not fail a start whose management path works.
+- **No REST path, no plan.** Without a user NIC an automatic client is skipped and
+  an explicit one refused. A user NIC that is not ether1 is refused when anything
+  is planned or the start waits (a factory disk gives it no address, so the boot
+  wait could only time out). An existing machine is checked only while its window
+  is open, since a booted disk may have been fixed by hand.
+- **Versions without provisioning** (6.x, 7.x below 7.20.8): automatic plan dropped
+  with a warning, explicit option refused.
+
+For a machine whose window has closed, the manual recipe is the same order: first
+set ether1's client to `default-route-distance=100`, then add the LAN client at 1.
 
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 

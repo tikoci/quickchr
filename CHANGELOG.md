@@ -11,7 +11,30 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Changed
+
+- **New machines with `user` plus a real network get a DHCP client on the real NIC,
+  and it becomes the default route.** At first boot, quickchr adds a RouterOS DHCP
+  client to every `shared`, `bridged`, `vmnet-shared` and `vmnet-bridged` NIC, at
+  route distance 1, 2, … in NIC order, and moves `ether1`'s (the `user` NIC's) to
+  distance 100. Before, only `ether1` had a client and the real NIC got no address.
+  REST and SSH through the `user` NIC's forwards keep working. The client is added
+  after license and package work, and `start` reports the lease (or warns while the
+  client is still searching) without waiting for it. The plan is fixed when the
+  machine is created and saved in `machine.json`; machines created earlier boot as
+  before. This makes the first boot of such a machine a provisioning run, so it also
+  sets the identity, and `--no-wait` or `--frozen` on that first boot is refused:
+  add `,dhcp=off` to the NIC to boot as before. A `user` NIC that is not listed first
+  is now refused when the start waits for the boot (it used to time out). (#258)
+
 ### Added
+
+- **NIC options for the DHCP client: `,dhcp=on|off`, `,route-distance=<1-255>` and
+  `,default-route=yes|no`** (library `dhcp`, `routeDistance`, `defaultRoute`).
+  `dhcp=on` gives a `socket` or `tap` NIC a client, a route option implies it, and
+  `user,route-distance=1` keeps user mode as the default route. `list` and `status`
+  show the plan in the same form. RouterOS 6 and 7.x before 7.20.8 skip the automatic
+  clients with a warning and refuse an explicit option. (#258)
 
 - **`quickchr set <name> --secure-login` adds the managed login to a running machine**
   (`instance.setSecureLogin()`). A machine created without `--secure-login` gets the

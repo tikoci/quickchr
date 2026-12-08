@@ -54,7 +54,9 @@ describe.skipIf(SKIP)(`socket_vmnet bridged:${IFACE} on a real daemon`, () => {
 				...imageTarget(),
 				background: true,
 				name: NAME,
-				networks: ["user", { type: "bridged", iface }, { type: "bridged", iface }],
+				// quickchr adds both DHCP clients at first boot (#258); no default route, so
+				// user mode stays the default here.
+				networks: ["user", { type: "bridged", iface, defaultRoute: false }, { type: "bridged", iface, defaultRoute: false }],
 			});
 
 			const pid = loadMachine(NAME)?.pid;
@@ -71,8 +73,6 @@ describe.skipIf(SKIP)(`socket_vmnet bridged:${IFACE} on a real daemon`, () => {
 			}
 
 			const guest = instance;
-			await guest.exec("/ip/dhcp-client/add interface=ether2 add-default-route=no");
-			await guest.exec("/ip/dhcp-client/add interface=ether3 add-default-route=no");
 			const bound = await guest.waitFor(async () => {
 				const out = (await guest.exec("/ip/dhcp-client/print terse where status=bound")).output;
 				return out.includes("interface=ether2") && out.includes("interface=ether3");

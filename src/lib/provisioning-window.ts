@@ -16,6 +16,7 @@
  */
 
 import { addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
+import { hasDhcpPlan } from "./dhcp-plan.ts";
 import { licenseLevelOf } from "./license.ts";
 import { shellQuote } from "./names.ts";
 import {
@@ -50,6 +51,12 @@ export interface ProvisioningRequest {
 	/** Only `false` means anything (skip the identity step, #265). It is never a
 	 *  request on its own, so no check in this module counts it as one. */
 	identity?: boolean | undefined;
+	/** True when the machine's NICs carry a first-boot DHCP plan (#258). Not a caller
+	 *  option: the plan lives on `NetworkConfig.dhcpClient`, fixed at creation, and is
+	 *  read from there by {@link pendingProvisioningFor}. The NIC options it came from
+	 *  are checked against the stored NICs (`assertNicPropertiesUnchanged()`), not by
+	 *  this module, so {@link classifyProvisioningRequest} never sees it. */
+	dhcpClients?: boolean | undefined;
 }
 
 /**
@@ -274,6 +281,8 @@ export function pendingProvisioningFor(
 		license: pendingLicense(request.license, existing.license),
 		secureLogin: request.secureLogin ?? existing.secureLogin,
 		identity: request.identity ?? existing.identity,
+		// `?? []`: a hand-edited or partial record without NICs plans nothing.
+		dhcpClients: hasDhcpPlan(existing.networks ?? []) || undefined,
 	};
 }
 
@@ -335,7 +344,8 @@ export function hasProvisioningRequest(request: ProvisioningRequest): boolean {
 		request.license ||
 		request.user ||
 		request.disableAdmin ||
-		request.secureLogin === true
+		request.secureLogin === true ||
+		request.dhcpClients === true
 	);
 }
 

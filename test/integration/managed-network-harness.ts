@@ -484,12 +484,12 @@ export async function runBridgedProbe(machine: string, imageOpts: Record<string,
 			if (!st.row?.ok) throw new Error(`status after create is not ok:\n${show(st.result)}`);
 		});
 		await phase(record, "attach", evidence, async () => {
-			instance = await QuickCHR.start({ ...imageOpts, background: true, name: machine, networks: ["user", { type: "bridged", iface }] });
+			// ether2's DHCP client comes from quickchr at first boot (#258), without a default route.
+			instance = await QuickCHR.start({ ...imageOpts, background: true, name: machine, networks: ["user", { type: "bridged", iface, defaultRoute: false }] });
 			qemuPid = loadMachine(machine)?.pid;
 			result.qemuArgv = qemuArgv(qemuPid as number);
 			const socket = managedSocketPath(`bridged-${iface}`);
 			if (!result.qemuArgv.includes(`addr.path=${socket}`)) throw new Error(`QEMU is not on ${socket}:\n${result.qemuArgv}`);
-			await instance.exec("/ip/dhcp-client/add interface=ether2 add-default-route=no");
 			result.lease = await waitForGuestLease(instance, "ether2");
 			record.lease = result.lease ?? null;
 			if (!result.lease) throw new Error(`no DHCP lease on ether2 (${specifier})`);

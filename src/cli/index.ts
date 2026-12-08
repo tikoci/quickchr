@@ -4390,6 +4390,10 @@ Options:
                         Packet capture: ,capture=on|off writes a pcap per start to
                         <machine dir>/captures; ,capture-dir=<path> writes it there instead
                         (implies capture=on). Switch it while running: quickchr set --help.
+                        DHCP (first boot, with user first): shared and bridged NICs get a
+                        client, at route distance 1, 2, ... in NIC order, and user moves to
+                        100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
+                        ,default-route=yes|no set the client (and imply dhcp=on).
   --no-network          Start with no NICs (headless)
   --qemu-arg <arg>      Extra QEMU argv element, appended verbatim after quickchr's
                         own args (repeatable, one element per flag; use
@@ -4518,6 +4522,10 @@ Options:
                         Packet capture: ,capture=on|off writes a pcap per start to
                         <machine dir>/captures; ,capture-dir=<path> writes it there instead
                         (implies capture=on). Switch it while running: quickchr set --help.
+                        DHCP (first boot, with user first): shared and bridged NICs get a
+                        client, at route distance 1, 2, ... in NIC order, and user moves to
+                        100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
+                        ,default-route=yes|no set the client (and imply dhcp=on).
   --no-network          Start with no NICs (headless)
   --install-all-packages  Install all packages from all_packages.zip
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited

@@ -334,7 +334,9 @@ quickchr networks sockets create lab-segment --mode mcast
 quickchr start --name sw1 --add-network user --add-network socket::bond-a,speed=10000,duplex=full
 quickchr start --name sw2 --add-network user --add-network socket::bond-a,capture=on   # pcap per start in <machine dir>/captures
 
-# Bridge to a physical interface (macOS: run `quickchr networks create bridged:en0` once first)
+# Bridge to a physical interface (macOS: run `quickchr networks create bridged:en0` once first).
+# At first boot, en0's NIC gets a DHCP client at route distance 1 and user mode moves to 100,
+# so the LAN is the default route (,dhcp=off skips it; ,route-distance=<n> sets it)
 quickchr start --name gw --add-network user --add-network bridged:en0
 ```
 

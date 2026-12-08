@@ -142,7 +142,8 @@ describe.skipIf(!INTEGRATION || !MANAGED_HOST || !LIFECYCLE_OPTED_IN)("managed h
 			});
 
 			const firstLease = await phase(record, "attach", evidence, async () => {
-				instance = await QuickCHR.start({ ...imageTarget(), background: true, name: SHARED_MACHINE, networks: ["user", "shared"] });
+				// ether2's DHCP client comes from quickchr at first boot (#258), without a default route.
+				instance = await QuickCHR.start({ ...imageTarget(), background: true, name: SHARED_MACHINE, networks: ["user", { type: "shared", defaultRoute: false }] });
 				qemuPid = loadMachine(SHARED_MACHINE)?.pid;
 				expect(qemuPid).toBeGreaterThan(0);
 				const pid = qemuPid as number;
@@ -154,7 +155,6 @@ describe.skipIf(!INTEGRATION || !MANAGED_HOST || !LIFECYCLE_OPTED_IN)("managed h
 				expect(argv).not.toContain("socket_vmnet_client");
 
 				const guest = instance;
-				await guest.exec("/ip/dhcp-client/add interface=ether2 add-default-route=no");
 				const lease = await waitForGuestTraffic(guest, "ether2");
 				if (!lease) throw new Error("no DHCP lease with a gateway echo on ether2 (shared) before the deadline");
 				await expectGuestReachesHost(guest, lease, record, "tcpAfterAttach");
