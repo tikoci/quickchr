@@ -959,6 +959,38 @@ the primary first advertised Collecting and Distributing on that cable (in run 4
 the first reply at 16.26 s and that LACPDU at 16.42 s, on host1's capture clock from the
 step's start).
 
+### Both settings on 7.26rc1, and the final lab code
+
+Five more dispatches ran on `85e7263`, the PR's final code, on 2026-12-08
+([`control/final/`](control/final/dispatches.tsv)). Two repeat the sweep's variants on all
+three builds as a check of that code: every leg passed, and every step was in the sweep's
+ranges except one. The 7.26rc1 carrier-kept reboot with the defaults cost 6.7 s, the faster of
+the two orders above, as in the earlier sweep. One ports-down reboot brought the ports back at 22.2 s, because switch1 first
+answered REST at about 19 s; its gaps were 1.9 s, as in the sweep.
+
+The other three ran 7.26rc1 with `--lacp-strict --no-lacp-fallback`, a combination the sweeps had
+not run. Longest gap in s, three runs, every step recovered:
+
+| Step | Through switch1 | Around it |
+| --- | --- | --- |
+| Reboot of the primary | 3.1, 5.8, 6.3 | 0.0 |
+| Ports-down reboot | 1.7 | 0.0 |
+| Hung primary (20 s) | 3.0–3.2 | 0.0 |
+| Power loss / power back | 0.2 / 0.0–0.4 | 0.0 / 0.0 |
+| One-way loss host1 → switch1 / switch1 → host1 | 8.4–8.6 / 5.5 | – |
+| Clearing it | 0.0 / 0.4 | – |
+| Silent member at switch1's end / at host1's end | 2.7–2.8 / 3.0–3.2 | – |
+| Its return | 0.2–0.3 / 0.0–0.2 | – |
+| A cable to the primary back | 0.2–0.3 | – |
+
+Each setting kept what it gave alone. The around stream lost nothing in either reboot, as
+with `--no-lacp-fallback`. The one-way loss came back within the 20 s hold and the silent
+host-end member recovered, as with `--lacp-strict` (finding 4, and finding 3 of the 7.26rc1
+section). The reboot through switch1 cost 3.1–6.3 s, against 5.4–6.6 s with
+`--no-lacp-fallback` alone. With three runs, that is not a difference. The MLAG verdicts
+matched the sweep's 7.26rc1 rows: the survivor read `connecting` at 1.1 s in both reboots,
+before traffic came back.
+
 ### Open
 
 - **The ports-down timing.** The lab takes the ports down 1.6 s after switch1 stops

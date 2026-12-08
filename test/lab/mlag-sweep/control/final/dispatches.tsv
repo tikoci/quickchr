@@ -1,0 +1,6 @@
+round	variant	targets	example_args	run_url
+1	defaults	7.25.2,7.26beta8,7.26rc1	--capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/48115030796
+1	no-lacp-fallback	7.25.2,7.26beta8,7.26rc1	--no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/48115048547
+1	lacp-strict no-lacp-fallback	7.26rc1	--lacp-strict --no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/48115243730
+2	lacp-strict no-lacp-fallback	7.26rc1	--lacp-strict --no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/48115260008
+3	lacp-strict no-lacp-fallback	7.26rc1	--lacp-strict --no-lacp-fallback --capture {output}/pcap	https://github.com/tikoci/quickchr/actions/runs/48115278126
