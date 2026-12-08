@@ -217,7 +217,7 @@ gh run list --workflow integration.yml --limit 1   # grab the run id
 gh run watch <run-id> --exit-status                # wait for the verdict
 ```
 
-A `plan` job resolves `platforms` × `routeros-targets` into one cross-OS matrix job (unknown platform ids, malformed targets, or two targets resolving to one version on one platform **fail the plan** — a typo never produces an empty green run, and a dispatch that cannot produce attributable results never runs). **There is no `continue-on-error` anywhere**, and **no implicit narrowing either**: every platform, including the slow ones (macos-x86, windows-x86), runs the full suite by default; a `platforms=all` dispatch means every platform in the alias, full set. **`all` is `linux-x86,linux-arm64,macos-arm64,windows-x86`** (#305): `macos-x86` runs only when named, because GitHub is retiring the Intel macOS runners. TCG legs are slow (they get a 300-minute timeout when running the full suite) — pass `tcg-smoke=true` to bound them to the curated smoke subset when you only need a boot+REST pulse (the weekly sweep does): `anchor.test.ts`, plus `receive-ports.test.ts` and `forward-cli.test.ts` — host networking that behaves differently on Windows, where QEMU's IPC sockets sit on the port block's +6..+8 (#57; automatic forwards stay off them since #407, and `forward-cli.test.ts` checks it). Those two added ~1.5 min to windows-x86. **Examples are held to the same bar as the code** — a broken example REDS the workflow on every platform it ran on. `lint-powershell` (PSScriptAnalyzer, gating) runs whenever `run-examples` is on — it `uses:` the reusable `lint-powershell.yml`, which **also runs on its own** for any push/PR touching `examples/**/*.ps1` or `examples/PSScriptAnalyzerSettings.psd1` ([#28](https://github.com/tikoci/quickchr/issues/28)).
+A `plan` job resolves `platforms` × `routeros-targets` into one cross-OS matrix job (unknown platform ids, malformed targets, or two targets resolving to one version on one platform **fail the plan** — a typo never produces an empty green run, and a dispatch that cannot produce attributable results never runs). **There is no `continue-on-error` anywhere**, and **no implicit narrowing either**: every platform, including the slow ones (macos-x86, windows-x86), runs the full suite by default; a `platforms=all` dispatch means every platform in the alias, full set. **`all` is `linux-x86,linux-arm64,macos-arm64,windows-x86`** (#305): `macos-x86` runs only when named, because GitHub is retiring the Intel macOS runners. The extended-budget legs (`macos-x86`, `windows-x86`) are slow (a 290-minute test step on the full suite; see the platform table) — pass `tcg-smoke=true` to bound them to the curated smoke subset when you only need a boot+REST pulse (the weekly sweep does): `anchor.test.ts`, plus `receive-ports.test.ts` and `forward-cli.test.ts` — host networking that behaves differently on Windows, where QEMU's IPC sockets sit on the port block's +6..+8 (#57; automatic forwards stay off them since #407, and `forward-cli.test.ts` checks it). Those two added ~1.5 min to windows-x86. **Examples are held to the same bar as the code** — a broken example REDS the workflow on every platform it ran on. `lint-powershell` (PSScriptAnalyzer, gating) runs whenever `run-examples` is on — it `uses:` the reusable `lint-powershell.yml`, which **also runs on its own** for any push/PR touching `examples/**/*.ps1` or `examples/PSScriptAnalyzerSettings.psd1` ([#28](https://github.com/tikoci/quickchr/issues/28)).
 
 Every integration job records per-file wall-clock timing to `integration-timing.txt` and assembles `metrics.ndjson` (both in the artifact) — see "CI metrics (ci-data)" below ([#30](https://github.com/tikoci/quickchr/issues/30)).
 
@@ -735,7 +735,7 @@ The `windows-unit-tests` job runs `bun test test/unit/` on `windows-latest`. Win
 - `test/unit/windows-spawn.test.ts` — `spawnQemu` uses `node:child_process.spawn` with `detached: true` + `windowsHide: true`; calls `child.unref()`. The spawn path is shared with POSIX since #159; the non-Windows half is `test/unit/posix-detach.test.ts`, which signals a real process group and is skipped on Windows (no process groups to signal)
 
 **Windows integration tests** run via `platforms=windows-x86` on `integration.yml` —
-TCG-only, full suite by default (300-min timeout); a red job is a real failure
+TCG-only, full suite by default (290-min test step); a red job is a real failure
 (no `continue-on-error`). Narrow with `test-filter`, or pass `tcg-smoke=true` for
 the smoke subset: the anchor boot+REST pulse plus receive slots and the #57 forward
 probe. On Windows that probe asserts the *known* collision (QEMU's monitor greets on the
@@ -814,13 +814,18 @@ Inputs split into **platforms** (where), **targets** (which RouterOS), **modes**
 
 **Platform table** (one row per matrix leg; the `plan` job owns this mapping):
 
-| Platform id | Runner | CHR arch | Accel | Full-suite timeout |
-|-------------|--------|----------|-------|--------------------|
-| `linux-x86` | ubuntu-latest | x86 | KVM | 60 min |
-| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 100 min |
-| `macos-arm64` | macos-15 | arm64 | **TCG** | 100 min |
-| `macos-x86` | macos-15-intel | x86 | **HVF** | 300 min (90 with `tcg-smoke`/`test-filter`) |
-| `windows-x86` | windows-latest | x86 | TCG | 300 min (90 with `tcg-smoke`/`test-filter`) |
+| Platform id | Runner | CHR arch | Accel | Test step / base job, full suite | Filtered or smoke |
+|-------------|--------|----------|-------|----------------------------------|-------------------|
+| `linux-x86` | ubuntu-latest | x86 | KVM | 75 / 85 min | 50 / 60 min |
+| `linux-arm64` | ubuntu-24.04-arm | arm64 | **TCG** (no usable `/dev/kvm` in practice) | 100 / 110 min | 100 / 110 min |
+| `macos-arm64` | macos-15 | arm64 | **TCG** | 100 / 110 min | 100 / 110 min |
+| `macos-x86` | macos-15-intel | x86 | **HVF** | 290 / 300 min | 80 / 90 min |
+| `windows-x86` | windows-latest | x86 | TCG | 290 / 300 min | 80 / 90 min |
+
+The job values are **base** budgets. A full-suite leg also runs the cold prefetch, so
+the plan adds 60 min to its job (never to its test step), capped at GitHub's 360 min:
+the emitted full-suite jobs are 145 min (`linux-x86`), 170 min (the `long` legs) and
+360 min (extended). Filtered and smoke legs skip the prefetch and keep the base job.
 
 The two bold cells read HVF and TCG respectively until 2026-07-30; both were wrong
 and the `plan` job's own table already disagreed. `macos-arm64` is a hosted VM
@@ -870,7 +875,7 @@ PowerShell 5.1 `HEAD` request succeeded but took about 2.5 minutes. The x64
 
 **`linux-arm64` is a TCG leg.** It read "KVM if available" until 2026-10-22, but every
 `main.yml` run from 2026-09-20 on detected `tcg` (12 of 12). Its `long` budget class
-(now 100 min job / 90 min test step) exists because the full TCG suite outgrew the 50 min
+(now 110 min job / 100 min test step) exists because the full TCG suite outgrew the 50 min
 standard step once #189 added `restart-timeout.test.ts`: the last file, `start-stop`,
 needs about 488 s and was cut to a 457 s cap (#151). `long` is a measured size, not
 headroom for hangs. Re-measure before adding another slow file to the suite, and
@@ -894,16 +899,37 @@ took 52.1 min on the green run of 2026-11-30 (`6c566d2`, run 46511352088) and 62
 (run 46819777394, attempt 2). The watchdog keeps 5 min of the step back as a forensic
 reserve, so `start-stop` got a 445 s cap and was killed; every file that ran had passed.
 Every rerun at that commit would have failed the same way. At 90 min the same file
-times leave `start-stop` about 1,345 s, roughly 14 min beyond what it needs. At the
+times leave about 1,345 s of step allowance when `start-stop` begins, so its own
+1,080 s file cap binds, roughly 10 min beyond what it needs. At the
 past week's rate of growth that is about a week of new files, so re-measure before
 each new boot-heavy file, as the rule above says.
 
-**`linux-x86`'s `standard` full suite is 60 min step / 70 min job** (it was 50/60 until
-#361). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving
+It was 100/90 until #440. A week later, on `32ae670` (run 47994654483), `start-stop`
+got a 649 s cap against the ~486 s it needs, about 163 s spare, after #435 added
+`set-secure-login`. The leg passed, but the next boot-heavy file would have cut it.
+At 100 min the step leaves about 1,250 s of allowance when `start-stop` begins, so its
+own 1,080 s file cap binds, about 594 s beyond what it needs.
+
+**`linux-x86`'s `standard` full suite was 60 min step / 70 min base job** from #361
+until #440 (50/60 before that). On KVM the suite took 41.5–44 min on the green `main` runs of 2026-11-30, leaving
 about 6 min of a 50 min step. Run 46550903399 (`71b19a6`) ran every file 5–10% slower
 than the green run before it (`nic-properties` 79 s against 47 s, `device-mode` 340 s
 against 313 s), so `start-stop`, which needs about 340 s there, got a 322 s cap and the
-watchdog killed it; every file that ran had passed. A filtered dispatch keeps 50/60.
+watchdog killed it; every file that ran had passed. A filtered `linux-x86` dispatch
+keeps a 50 min step / 60 min job.
+
+It is **75 min step / 85 min base job** since #440. By 2026-12-07 the 2026-12-01 files
+had used most of #361's ~16 min: the green run at `0e306a3` (run 47877908266) gave
+`start-stop` a 579 s cap, about 4 min spare. On `32ae670` (run 47994654483), #435's
+`set-secure-login` (~176 s) plus ~180 s of ordinary variance across files left it a
+221 s cap against the ~337 s it needs, and the watchdog killed it. The files before it
+took 3,079 s from step start; at 75 min that leaves about 1,121 s of allowance when
+`start-stop` begins, so its own 1,080 s file cap binds, about 743 s beyond what it needs.
+
+**Raising a cap is a stopgap.** The full suite grows by a boot-heavy file or two a
+week, and each one re-opened this. Splitting the full suite across parallel jobs is
+the structural fix (#106). Until then, re-measure the linux-x86 and `long` legs before
+merging a file that boots a CHR, not only the TCG legs.
 
 **`macos-arm64` moved to `long` for the same reason.** #227 added `set-package.test.ts`
 (~84 s under TCG). Together with run-to-run variance (including MikroTik download
@@ -1185,8 +1211,9 @@ before the test loop; a download for either one inside a hosted full-suite test
 is a manifest/cache-contract failure. Local and read-only filtered runs may
 still acquire a missing fixture on demand.
 
-**Integration test timeout**: 60 minutes (70 min job) for the full suite in standard CI,
-50 minutes (60 min job) for a filtered run. This covers:
+**Integration test timeout** (`linux-x86`): a 75 min test step (85 min base job) for the
+full suite, and a 50 min step (60 min job) for a filtered run. Other platforms are in the
+platform table above. This covers:
 - Up to 4 parallel CHR boots with KVM (~60s each)
 - TCG fallback if KVM unavailable (significantly slower)
 

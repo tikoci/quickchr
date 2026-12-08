@@ -427,13 +427,16 @@ jobs:
             # `standard` full suite (linux-x86, KVM): 41.5–44 min on green main runs
             # by 2026-11-30, so the 50 min step left ~6 min, less than one slow
             # runner's spread; run 46550903399 ran every file 5–10% slower and the
-            # watchdog cut start-stop (#361). A filtered run keeps the tight cap.
-            [ "$budget" = "standard" ] && [ -z "$FILTER" ] && timeout=70
+            # watchdog cut start-stop (#361). Raised 70 → 85 when the files before
+            # start-stop reached ~51 min (3,079 s on 32ae670) and start-stop, which
+            # needs ~337 s, got a 221 s cap (#440). A filtered run keeps the tight cap.
+            [ "$budget" = "standard" ] && [ -z "$FILTER" ] && timeout=85
             # `long`: a full suite that runs on TCG every time — sized from the
             # measured suite plus `start-stop`'s ~486 s, not open-ended. Raised
             # 75 → 85 after #340/#341 added ~3.5 min of files, then 85 → 100 when
-            # four files landed on 2026-12-01 adding ~10 min (#374, ci.instructions.md).
-            [ "$budget" = "long" ] && timeout=100
+            # four files landed on 2026-12-01 adding ~10 min (#374, ci.instructions.md),
+            # then 100 → 110 when start-stop was down to ~163 s spare (#440).
+            [ "$budget" = "long" ] && timeout=110
             if [ "$budget" = "extended" ]; then
               if [ "$smoke" = "true" ] || [ -n "$FILTER" ]; then timeout=90; else timeout=300; fi
             fi
