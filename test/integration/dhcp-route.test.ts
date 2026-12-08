@@ -121,16 +121,19 @@ describe.skipIf(SKIP || IS_WINDOWS)("first-boot DHCP clients (#258)", () => {
 
 		// The active default route is the LAN's, and management over the user NIC's
 		// forwards still answers (this request is one) — G1.
-		// The route is installed a moment after the client reports "bound", so poll for it.
-		const activeGateways = async () => {
-			const res = await chrGet(client, "/rest/ip/route", auth(client));
-			expect(res.status).toBe(200);
-			return (JSON.parse(res.body) as Row[])
-				.filter((r) => r["dst-address"] === "0.0.0.0/0" && r.active === "true")
-				.map((r) => r.gateway);
-		};
-		await client.waitFor(async () => JSON.stringify(await activeGateways()) === JSON.stringify([GATEWAY]), 15_000);
-		expect(await activeGateways()).toEqual([GATEWAY]);
+		// The route is installed a moment after the client reports "bound", so poll for it
+		// with plain restGet (a failed poll is expected and retried; chrGet would stop to
+		// collect forensics), then assert once through chrGet.
+		const activeGateways = (body: string) => (JSON.parse(body) as Row[])
+			.filter((r) => r["dst-address"] === "0.0.0.0/0" && r.active === "true")
+			.map((r) => r.gateway);
+		await client.waitFor(async () => {
+			const res = await restGet(`http://127.0.0.1:${client.ports.http}/rest/ip/route`, auth(client)).catch(() => undefined);
+			return res?.status === 200 && JSON.stringify(activeGateways(res.body)) === JSON.stringify([GATEWAY]);
+		}, 15_000);
+		const routesRes = await chrGet(client, "/rest/ip/route", auth(client));
+		expect(routesRes.status).toBe(200);
+		expect(activeGateways(routesRes.body)).toEqual([GATEWAY]);
 		expect((await client.exec(":put ok")).output).toContain("ok");
 	}, bootTestTimeout({ boots: 2, extraMs: 60_000 }));
 });

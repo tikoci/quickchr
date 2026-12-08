@@ -344,7 +344,8 @@ function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, mac
  *  would get one. NIC options are fixed at creation, so an existing machine is re-added. */
 function dhcpOptOutHint(dhcp: boolean, machine: string | undefined): string {
 	if (!dhcp) return "";
-	const how = "add ,dhcp=off to the NICs that get a client (e.g. --add-network shared,dhcp=off) and drop " +
+	const how = "set dhcp=off on each NIC that gets a client — add ,dhcp=off (e.g. --add-network shared,dhcp=off), " +
+		"or change dhcp=on to dhcp=off, since a key given twice is refused — and drop " +
 		"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)";
 	return machine
 		? ` To boot without the DHCP clients, remove the machine and add it again: NIC options are fixed at creation. When you add it, ${how}.`

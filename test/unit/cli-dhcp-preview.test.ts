@@ -12,9 +12,13 @@ import { resolveStartNetworks } from "../../src/lib/network.ts";
 const TEST_DIR = join(import.meta.dir, ".tmp-cli-dhcp-preview");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const DEAD_PROXY = "http://127.0.0.1:9";
+/** Inside Bun's 5 s test limit, so a stalled CLI fails with its own report. */
+const SPAWN_TIMEOUT_MS = 4_000;
 
 async function runQuickchr(args: string[]) {
+	const started = Date.now();
 	const proc = Bun.spawn([process.execPath, CLI, ...args], {
+		timeout: SPAWN_TIMEOUT_MS,
 		env: {
 			...process.env,
 			QUICKCHR_DATA_DIR: TEST_DIR,
@@ -36,6 +40,12 @@ async function runQuickchr(args: string[]) {
 		new Response(proc.stderr).text(),
 		proc.exited,
 	]);
+	if (proc.signalCode !== null) {
+		throw new Error(
+			`quickchr ${args.join(" ")} was killed (${proc.signalCode}) after ${Date.now() - started} ms ` +
+			`(spawn timeout ${SPAWN_TIMEOUT_MS} ms)\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+		);
+	}
 	return { stdout, stderr, exitCode };
 }
 
