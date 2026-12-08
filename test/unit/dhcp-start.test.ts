@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { firstBootProvisioning, hasProvisioningRequest, pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -164,6 +164,16 @@ describe("dry run of an add()-created machine with a plan", () => {
 	});
 });
 
+describe("a refused first boot saves nothing", () => {
+	test("--no-wait --receive on a machine with a plan leaves machine.json as it was", async () => {
+		const state = savedMachine("planned", resolveStartNetworks(["user", "shared"]));
+		const before = readFileSync(join(state.machineDir, "machine.json"), "utf8");
+		const err = await QuickCHR.start({ name: "planned", wait: false, receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] }).catch((e) => e);
+		expect(err.code).toBe("INVALID_ARGUMENT");
+		expect(readFileSync(join(state.machineDir, "machine.json"), "utf8")).toBe(before);
+	});
+});
+
 describe("--fg with provisioning still checks NIC order", () => {
 	// Provisioning boots in the background and waits for REST even under --fg.
 	test("a new machine", async () => {
@@ -208,21 +218,27 @@ describe("first boot of an add()-created machine", () => {
 });
 
 describe("offline dry-run preview of a new machine (channel, no version lookup)", () => {
-	const code = (opts: StartOptions) => {
-		try { assertNewMachinePreview(opts); } catch (e) { return (e as { code?: string }).code; }
+	const code = async (opts: StartOptions) => {
+		try { await assertNewMachinePreview(opts); } catch (e) { return (e as { code?: string }).code; }
 		return undefined;
 	};
 
-	test("refuses what the start would, with no network I/O", () => {
-		expect(code({ channel: "stable", networks: ["user", "shared"], wait: false })).toBe("INVALID_ARGUMENT");
-		expect(code({ channel: "stable", networks: ["user", "shared"], frozen: true })).toBe("INVALID_ARGUMENT");
-		expect(code({ channel: "stable", networks: ["shared", "user"] })).toBe("INVALID_NETWORK");
-		expect(code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"] })).toBe("INVALID_NETWORK");
+	test("refuses what the start would, with no network I/O", async () => {
+		expect(await code({ channel: "stable", networks: ["user", "shared"], wait: false })).toBe("INVALID_ARGUMENT");
+		expect(await code({ channel: "stable", networks: ["user", "shared"], frozen: true })).toBe("INVALID_ARGUMENT");
+		expect(await code({ channel: "stable", networks: ["shared", "user"] })).toBe("INVALID_NETWORK");
+		expect(await code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"] })).toBe("INVALID_NETWORK");
 	});
 
-	test("accepts valid layouts", () => {
-		expect(code({ channel: "stable", networks: ["user", "shared"] })).toBeUndefined();
-		expect(code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"], wait: false })).toBeUndefined();
-		expect(code({ channel: "stable", networks: ["user", { type: "shared", dhcp: false }], wait: false })).toBeUndefined();
+	test("accepts valid layouts", async () => {
+		expect(await code({ channel: "stable", networks: ["user", "shared"] })).toBeUndefined();
+		expect(await code({ channel: "stable", networks: [{ type: "tap", ifname: "tap0" }, "user"], wait: false })).toBeUndefined();
+		expect(await code({ channel: "stable", networks: ["user", { type: "shared", dhcp: false }], wait: false })).toBeUndefined();
+	});
+
+	test("checks receive slots too", async () => {
+		expect(await code({ channel: "stable", receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] })).toBeUndefined();
+		// No user NIC: nothing can forward a receive slot.
+		expect(await code({ channel: "stable", networks: ["shared"], receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] })).toBeDefined();
 	});
 });

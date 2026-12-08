@@ -449,7 +449,10 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
  * and a channel is taken to accept provisioning (every channel is past 7.20.8). With
  * an explicit version the CLI asks `start({ dryRun })` instead, which knows the version.
  */
-export function assertNewMachinePreview(opts: StartOptions): void {
+export async function assertNewMachinePreview(opts: StartOptions): Promise<void> {
+	// Receive slots are checked against the NICs and every other machine's ports (#303
+	// review), which needs no version: the same allocation a real start makes, nothing saved.
+	if ((opts.receivePorts?.length ?? 0) > 0) await pickNewMachineResources(opts.name ?? "dry-run-preview", opts);
 	const networks = resolveStartNetworks(opts.networks, opts.network);
 	const dhcpClients = hasDhcpPlan(networks);
 	if (dhcpClients) assertUserNicFirstForPlan(networks);
@@ -4211,6 +4214,12 @@ export class QuickCHR {
 					: existing.receivePorts;
 				return createInstance({ ...existing, receivePorts });
 			}
+			// A stopped machine's launch refusals come before the receive change is saved:
+			// a refused start must leave machine.json as it was (#258 review).
+			if (!isMachineRunning(existing)) {
+				if (isProvisioningWindowOpen(existing)) checkedFirstBootProvisioning(existing, opts);
+				assertBootWaitReachable(existing.networks, startWaitsForBoot(opts), existing.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
+			}
 			// Receive slots are not provisioning — no guest I/O, no QEMU change — so an
 			// existing machine takes them now instead of refusing them (#299).
 			if ((opts.receivePorts?.length ?? 0) > 0) {
@@ -4236,8 +4245,7 @@ export class QuickCHR {
 					return QuickCHR._launchExisting(existing, opts.background ?? true, pendingOpts, logger, opts.wait ?? true, sessionLaunch(opts));
 				}
 			}
-			// Exists but stopped — restart it
-			assertBootWaitReachable(existing.networks, startWaitsForBoot(opts), existing.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
+			// Exists but stopped — restart it (reachability was checked above)
 			requireHostFor(existing.arch);
 			return QuickCHR._launchExisting(existing, opts.background ?? true, undefined, logger, opts.wait ?? true, sessionLaunch(opts));
 		}

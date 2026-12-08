@@ -1646,15 +1646,25 @@ export async function cmdStart(argv: string[]) {
 		const { isProvisioningWindowOpen: windowOpen } = await import("../lib/provisioning-window.ts");
 		const { assertNewMachinePreview } = await import("../lib/quickchr.ts");
 		const { isValidVersion } = await import("../lib/versions.ts");
-		if ((opts.receivePorts?.length ?? 0) > 0) {
-			await QuickCHR.start({ ...opts, dryRun: true });
-		} else if (target) {
-			if (!isMachineRunning(target.state) && windowOpen(target.state)) await QuickCHR.start({ ...opts, dryRun: true });
-		} else if (opts.version && isValidVersion(opts.version)) {
+		const { CHANNELS } = await import("../lib/types.ts");
+		const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
+		const versionIsChannel = opts.version !== undefined && (CHANNELS as readonly string[]).includes(opts.version);
+		if (target) {
+			// A saved machine boots its recorded version: version/channel are dropped so the
+			// preview never resolves a channel.
+			if (wantsReceive || (!isMachineRunning(target.state) && windowOpen(target.state))) {
+				await QuickCHR.start({ ...opts, version: undefined, channel: undefined, dryRun: true });
+			}
+		} else if (opts.version !== undefined && !versionIsChannel) {
+			// The same refusal the real start makes for a mistyped version.
+			if (!isValidVersion(opts.version)) throw new QuickCHRError("INVALID_VERSION", `Invalid version: ${opts.version}`);
 			const networks = resolveStartNetworks(opts.networks, opts.network);
-			if (hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) await QuickCHR.start({ ...opts, dryRun: true });
+			if (wantsReceive || hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
+				await QuickCHR.start({ ...opts, dryRun: true });
+			}
 		} else {
-			assertNewMachinePreview(opts);
+			// A channel (or a channel name given as --version): the offline subset.
+			await assertNewMachinePreview(opts);
 		}
 		// The PCI slot layout's device limits (#257), so a preview never promises a start
 		// that would be refused: the stored record for an existing machine, the options
