@@ -3,7 +3,8 @@
 **Status:** ⚠ Lab · four CHRs, six with `--two-pair` · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
 **Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7, 7.26beta8 and 7.26rc1, x86 CHR under KVM
-([version sweep](../../test/lab/mlag-approaches/REPORT.md), [7.26rc1](../../test/lab/mlag-sweep/REPORT.md#726rc1-431)); 7.25.2 in CI on
+([version sweep](../../test/lab/mlag-approaches/REPORT.md), [7.26rc1](../../test/lab/mlag-sweep/REPORT.md#726rc1-431),
+[MLAG state and ports-down reboot](../../test/lab/mlag-sweep/REPORT.md#mikrotiks-questions-on-the-726rc1-report-442-443)); 7.25.2 in CI on
 linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
 another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
 
@@ -314,6 +315,17 @@ bun run mlag.ts --two-pair --flood --capture ./caps --json run.json
 About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each CHR gets 256 MiB (1.5 GiB in all).
 
 ## Results
+
+**MLAG state and the ports-down reboot (#442, #443)**: 18 CI runs on 8 December 2026: 7.25.2,
+7.26beta8 and 7.26rc1, defaults and `--no-lacp-fallback`, three runs each. During a carrier-kept
+reboot, the survivor read `connected` throughout on 7.25.2 and 7.26beta8 (12 of 12). On
+7.26rc1 it read `connecting` at 1.1 s (6 of 6), and the pair reconnected 15 s after the notice
+in every 7.26rc1 reboot. With the ports down, the reboot cost what the lab took to drop them
+(1.6–1.7 s through switch1) on every build. The exception was 7.26rc1 with fallback on: there
+both streams lost 1.8–2.2 s. With the ports kept up and fallback on, 7.26rc1 cost both streams
+13–14 s in these runs, and 6–7 s in an earlier sweep, depending on a race the captures show.
+Details in
+[`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#mikrotiks-questions-on-the-726rc1-report-442-443).
 
 **7.26rc1 (#431)**: 18 CI runs on 7 December 2026, three per cell. Only the single pair with
 defaults had a same-day 7.26beta8 control; the two-pair 7.26beta8 numbers are from the earlier

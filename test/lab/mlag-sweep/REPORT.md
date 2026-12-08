@@ -814,6 +814,146 @@ The far pair's leg was out of its bond 4–10 s per reboot on 7.26rc1, as on 7.2
 - **The `--lacp-strict` and `--no-lacp-fallback` baselines.** Only the defaults had a same-day
   7.26beta8 control; the others compare with the earlier sweep's runs on older lab code.
 
+## MikroTik's questions on the 7.26rc1 report (#442, #443)
+
+MikroTik (EdPa, [274744 #67](https://forum.mikrotik.com/t/ros-mlag-use-cases-known-issues-and-fixes/274744/67))
+answered the 7.26rc1 section above with four questions and a check. PR #444 changed
+`examples/mlag` so the runs could answer them:
+
+- **The MLAG state.** From the peer-link steps on, both switches' `mlag-state` and
+  `mlag-active-role` are read from `/interface/bridge/monitor` about once a second. Each step
+  keeps the readings, the switches' new log lines, and EdPa's check: did the pair leave
+  `connected` before traffic came back, and was it `connected` again at the end? Every run
+  records `mlag-lacp-fallback` as read back from the bridge.
+- **Two streams.** For the primary's faults, the step's stream goes through switch1 both ways,
+  and a second, recorded-only stream goes through switch2 both ways. Each is aimed by its source
+  address and checked by a path probe before the step.
+- **A ports-down reboot.** Same `/system/reboot`, but once REST stops answering, the lab takes
+  every switch1 cable down at both ends, the peer link included. They come back once switch1
+  answers again. This is the lab's stand-in for a hardware switch that drops its ports in a
+  reboot.
+
+| | |
+| --- | --- |
+| Lab | `examples/mlag/mlag.ts` at `3b84d8d` (PR #444) |
+| Host | GitHub `ubuntu-latest`, KVM, `dgram` socket links, `--capture` on every run |
+| Runs | 6 `integration.yml` dispatches on 2026-12-08, defaults and `--no-lacp-fallback`, three rounds ([`control/dispatches.tsv`](control/dispatches.tsv)). Each dispatch ran 7.25.2, 7.26beta8 and 7.26rc1: 18 legs, all passed, three runs per cell |
+| Records | `control/runs/<run-id>/<build>.json`. `control/earlier/` holds the 7.26rc1 defaults records from an earlier sweep of the same lab at `9389ee7`. That commit predates two Codex fixes to the verdict, which don't change the gaps. Those runs are used only for the reboot timeline below |
+| Tables | `bun run test/lab/mlag-sweep/control-plane.ts test/lab/mlag-sweep/control/runs`; LACP timelines from `python3 -I test/lab/mlag-sweep/fallback-ids.py <run dir>...` on the CI artifacts |
+
+Times are in seconds from the fault. For both reboots, that is the request, and the switch
+starts rebooting about 1 s later: every reboot gap starts at 1.1 s. MLAG readings are about 1 s
+apart, so a state change is known to within a second.
+
+### Answers
+
+1. **Do reboots cause link downs in the CHR lab?** No. A CHR `/system/reboot` keeps carrier on
+   every cable, as the sweep found. The new ports-down step is the lab's version of a reboot
+   that drops the ports.
+2. **What is `mlag-state` on 7.26beta8 and 7.26rc1 during a peer reboot?**
+   - **7.25.2 and 7.26beta8: the survivor read `connected` throughout, 12 of 12 reboots.** Its
+     log shows `peer disconnected`, `peer link down`, `peer link up` and `peer connected` in
+     the same second, when the rebooted switch came back. The rebooted switch read `connected`
+     at its first answered reading (8.9–14.1 s).
+   - **7.26rc1: the survivor logged `peer rebooted` and read `connecting` at 1.1 s, 6 of 6.**
+     In all 12 7.26rc1 reboots (both kinds, both variants), the survivor logged `peer link up`
+     and `peer connected` exactly 15 s after `peer rebooted`, to the log's 1 s resolution. It read
+     `connected` again at 16.1 s, and switch1 at 16.0–17.0 s. That is about 7 s after switch1
+     first answered REST (8.8–9.5 s), so the pair waits on something other than the rebooted
+     switch being up.
+   - **Hang (20 s).** On the older builds the survivor logged `MLAG: remote heartbeat timeout`
+     twice, 5 s apart, and still read `connected`, 12 of 12. On 7.26rc1 it read `connecting` at
+     9.1–14.1 s and `connected` again at 21.1 s, 6 of 6. That is the heartbeat fix.
+   - So EdPa's check (the pair must leave `connected` before traffic comes back) passed on every
+     7.26rc1 reboot and failed on every 7.25.2 and 7.26beta8 one.
+3. **Is there any difference between `mlag-lacp-fallback=no` and `=yes` on 7.26beta8 or
+   older?** On 7.25.2 and 7.26beta8, the fallback ID can only have come into play when the
+   survivor left `connected`. In a hang or a CHR reboot it never did. In the captures, the
+   secondary never offered its own LACP ID in those steps, 6 of 6 runs with the default `yes`.
+   The gaps are the same either way: a reboot cost 2.4–3.3 s through switch1 and 0.0 s around
+   it, a hang 2.6–3.3 s and 0.0 s. Power loss and the ports-down reboot took the survivor to
+   `peer port not running` (1.1 s and 3.1–4.1 s). Those cost the same with either setting:
+   0.2–0.4 s and 1.6–1.7 s through switch1, and 0.0–0.5 s around it. The bridges read back
+   `mlag-lacp-fallback=true` with the defaults on all three builds.
+4. **Do the hosts load-balance the pings over both bond legs?** Not per stream. The hosts' bonds
+   use the default layer-2 hash, and one source/destination pair takes one leg each way. That is
+   why each step now runs two streams, one through each switch. Every step in these runs had
+   both: the through stream on switch1 both ways, and the around stream on switch2 both ways.
+
+### The ports-down reboot
+
+| Build | Variant | Through switch1 | Around it | Survivor left `connected` | Before traffic back? |
+| --- | --- | --- | --- | --- | --- |
+| 7.25.2 | defaults | 1.7 (1.6–1.7) | 0.5 (0.0–0.5) | `peer port not running`, 3.1–4.1 s | no, 3/3 |
+| 7.25.2 | `--no-lacp-fallback` | 1.7 (1.6–1.7) | 0.0 (0.0–0.5) | `peer port not running`, 3.1–4.1 s | no, 3/3 |
+| 7.26beta8 | defaults | 1.7 (1.6–1.7) | 0.4 (0.0–0.5) | `peer port not running`, 3.1–4.1 s | no, 3/3 |
+| 7.26beta8 | `--no-lacp-fallback` | 1.7 (1.6–1.7) | 0.0 | `peer port not running`, 3.1–4.1 s | no, 3/3 |
+| 7.26rc1 | defaults | **1.9 (1.8–2.2)** | **1.9 (1.8–2.2)** | `connecting`, 1.1 s | yes, 3/3 |
+| 7.26rc1 | `--no-lacp-fallback` | 1.7 (1.6–1.7) | 0.0 | `connecting`, 1.1 s | yes, 3/3 |
+
+Longest gap in s, median (range), three runs a cell.
+
+- **The through gap is mostly the lab's own delay.** The lab takes the ports down 2.7 s after
+  the request, 1.6 s after switch1 stopped forwarding (the 1.1 s gap start). That is how long
+  the lab needs to tell that REST stopped answering. In all 18 runs, the through stream started
+  losing at 1.1 s. In 15 of them it was back within 0.05 s of the ports going down. A hardware
+  switch that drops its ports sooner would lose less, and one that drops them later would lose
+  more. The step can't say which a CRS does.
+- **The exception is 7.26rc1 with the default `mlag-lacp-fallback=yes`.** Both streams stopped
+  together at 1.1 s, when the survivor got the reboot notice. They came back together 0.2–0.6 s
+  after the ports went down. So the stream that avoided the rebooting switch was also down for
+  as long as that switch kept its ports up. With `--no-lacp-fallback`, the around stream lost
+  nothing.
+- **This supports EdPa's account.** Once the ports drop, the 7.26rc1 reboot is no longer the
+  13–14 s of the carrier-kept case.
+- On 7.25.2 and 7.26beta8, the survivor moved to `peer port not running` 0.4–1.4 s after the
+  ports went down, and after traffic had come back. That is why the check reads "no" there.
+  Carrier loss had already moved the hosts, before MLAG noticed.
+
+### The carrier-kept reboot on 7.26rc1: 6–7 s or 13–14 s
+
+| Build | Variant | Through switch1 | Around it |
+| --- | --- | --- | --- |
+| 7.25.2 | defaults / `--no-lacp-fallback` | 3.1 (2.7–3.2) / 3.0 (2.4–3.1) | 0.0 / 0.0 |
+| 7.26beta8 | defaults / `--no-lacp-fallback` | 2.9 (2.7–3.2) / 3.0 (2.8–3.3) | 0.0 / 0.0 |
+| 7.26rc1 | defaults | **13.4 (13.0–14.4)** | **13.8 (13.7–14.4)** |
+| 7.26rc1 | `--no-lacp-fallback` | 6.2 (5.4–6.6) | 0.0 |
+
+With the defaults, both streams on 7.26rc1 lost the same 13–14 s in these runs. In the earlier
+sweep of this lab (`control/earlier/`), they lost 6.2–7.4 s, and so did the one 6.6 s run in the
+7.26rc1 section. The captures show two orders of events, and which one a run took fits a race:
+
+- In every run, the secondary offers its own ID at 1.2–2.0 s. Both hosts take their member to it
+  out of sync at once (1.3–2.2 s).
+- **6–7 s (4 runs):** both hosts brought that member back on the secondary's own ID at
+  6.9–8.5 s, 5.2–6.3 s after taking it out. In all four, that was before the rebooted primary
+  sent its first LACPDU (7.7–9.2 s).
+- **13–14 s (8 runs: this sweep's three, and five in the 7.26rc1 section, three of them with
+  `--lacp-strict`):** the primary's first LACPDU came first, at 5.1–7.6 s. Every host kept its
+  member to the secondary out. They came back only when the secondary returned to the shared
+  ID, at 16.1–16.9 s on host1's capture. That is when MLAG reconnected, 15 s after
+  `peer rebooted`. The primary itself took until 13.7–16.2 s to advertise Collecting and
+  Distributing.
+
+So with fallback on, a 7.26rc1 reboot that keeps carrier costs about 6–7 s if the rebooting
+switch is slow to come back, and 13–14 s if it is fast. It costs both streams the same. On CI
+runners that varies from run to run. With `--no-lacp-fallback`, the around stream lost nothing,
+and the through stream lost 5.4–6.6 s. In each of those three runs the longest gap was the
+second one, as in finding 2 of the 7.26rc1 section, and it ended at 15.0–16.1 s, around when
+MLAG reported `connected` again.
+
+### Open
+
+- **The ports-down timing.** The lab takes the ports down 1.6 s after switch1 stops
+  forwarding. A hardware switch's own delay is the number that matters, and only hardware has
+  it.
+- **The 7.26rc1 15 s hold.** After `peer rebooted`, the pair reconnected 15 s later in every
+  7.26rc1 reboot, though the rebooted switch answered REST at about 9 s. With fallback on and
+  carrier kept, that hold sets the 13–14 s case. Whether it is meant to be fixed, and what sets
+  it, is MikroTik's to say.
+- **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
+  as in the 7.26rc1 section.
+
 ## The lab changes the sweep needed
 
 The first verification dispatch (run 47030619351) failed on 7.24.7 with "the lab did not

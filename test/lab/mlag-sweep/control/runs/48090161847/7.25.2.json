@@ -1,0 +1,5819 @@
+{
+  "schema": 1,
+  "example": "mlag",
+  "outcome": "passed",
+  "startedAt": "2026-12-08T15:10:37.583Z",
+  "options": {
+    "version": "7.25.2",
+    "channel": null,
+    "cli": false,
+    "lacpStrict": false,
+    "noLacpFallback": false,
+    "twoPair": false,
+    "flood": false,
+    "mlagInitDelaySeconds": null,
+    "socketMode": "dgram",
+    "capture": true
+  },
+  "host": {
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "routeros": "7.25.2",
+  "machines": {
+    "switch1": {
+      "accel": "kvm",
+      "bootMs": 28776
+    },
+    "switch2": {
+      "accel": "kvm",
+      "bootMs": 28518
+    },
+    "host1": {
+      "accel": "kvm",
+      "bootMs": 26509
+    },
+    "host2": {
+      "accel": "kvm",
+      "bootMs": 25926
+    }
+  },
+  "bridges": {
+    "switch1": {
+      "mlag-heartbeat": "5s",
+      "mlag-init-delay": "1m",
+      "mlag-lacp-fallback": "true",
+      "mlag-peer-port": "ether2",
+      "mlag-priority": "64",
+      "protocol-mode": "none"
+    },
+    "switch2": {
+      "mlag-heartbeat": "5s",
+      "mlag-init-delay": "1m",
+      "mlag-lacp-fallback": "true",
+      "mlag-peer-port": "ether2",
+      "mlag-priority": "128",
+      "protocol-mode": "none"
+    }
+  },
+  "steps": [
+    {
+      "name": "cable host1–primary down",
+      "reference": "≤ 1 s",
+      "startedAt": "2026-12-08T15:11:37.165Z",
+      "windowMs": 8074,
+      "faultMs": 4,
+      "sent": 82,
+      "lost": 0,
+      "longestGapMs": 0,
+      "longestGapEndMs": null,
+      "gaps": [],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 98,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 906
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "cable host1–primary back",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:11:45.241Z",
+      "windowMs": 8060,
+      "faultMs": 2,
+      "sent": 81,
+      "lost": 25,
+      "longestGapMs": 2665,
+      "longestGapEndMs": 2662,
+      "gaps": [
+        [
+          -3,
+          2662
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 2662,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 8980
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "cable host1–secondary down",
+      "reference": "≤ 1 s",
+      "startedAt": "2026-12-08T15:11:59.234Z",
+      "windowMs": 8086,
+      "faultMs": 2,
+      "sent": 82,
+      "lost": 0,
+      "longestGapMs": 0,
+      "longestGapEndMs": null,
+      "gaps": [],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 95,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 904
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "cable host1–secondary back",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:12:07.321Z",
+      "windowMs": 8092,
+      "faultMs": 2,
+      "sent": 82,
+      "lost": 0,
+      "longestGapMs": 0,
+      "longestGapEndMs": null,
+      "gaps": [],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 98,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 8991
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "silent member, at switch1's end",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:12:21.322Z",
+      "windowMs": 8025,
+      "faultMs": 2,
+      "sent": 81,
+      "lost": 24,
+      "longestGapMs": 2536,
+      "longestGapEndMs": 2531,
+      "gaps": [
+        [
+          -6,
+          2531
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 2531,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 905
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "silent member at switch1, back",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:12:29.348Z",
+      "windowMs": 8035,
+      "faultMs": 1,
+      "sent": 81,
+      "lost": 25,
+      "longestGapMs": 2644,
+      "longestGapEndMs": 2642,
+      "gaps": [
+        [
+          -2,
+          2642
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 2642,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 8929
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "silent member, at host1's end (switch1)",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:12:43.288Z",
+      "windowMs": 12136,
+      "faultMs": 2,
+      "sent": 119,
+      "lost": 109,
+      "longestGapMs": 11237,
+      "longestGapEndMs": null,
+      "gaps": [
+        [
+          -3,
+          null
+        ]
+      ],
+      "recovered": false,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": null,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 903
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null,
+      "observed": {
+        "switch1Member": {
+          "flags": "ATGS--F-",
+          "key": "15",
+          "partner": null
+        }
+      }
+    },
+    {
+      "name": "silent member at host1 (switch1), back",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:12:55.428Z",
+      "windowMs": 8042,
+      "faultMs": 1,
+      "sent": 81,
+      "lost": 25,
+      "longestGapMs": 2560,
+      "longestGapEndMs": 2560,
+      "gaps": [
+        [
+          0,
+          2560
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": false,
+      "firstReplyAfterFaultMs": 2560,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 12140
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null,
+      "observed": {
+        "partnerIds": [
+          "02:FE:96:EB:44:AC",
+          "02:5D:5A:08:C5:33"
+        ]
+      }
+    },
+    {
+      "name": "one-way loss, host1 → switch1",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:13:09.400Z",
+      "windowMs": 21112,
+      "faultMs": 5,
+      "sent": 207,
+      "lost": 197,
+      "longestGapMs": 20212,
+      "longestGapEndMs": null,
+      "gaps": [
+        [
+          -3,
+          null
+        ]
+      ],
+      "recovered": false,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": null,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 904
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "one-way loss, host1 → switch1, cleared",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:13:30.512Z",
+      "windowMs": 29577,
+      "faultMs": 3,
+      "sent": 293,
+      "lost": 193,
+      "longestGapMs": 19745,
+      "longestGapEndMs": 19745,
+      "gaps": [
+        [
+          0,
+          19745
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": false,
+      "firstReplyAfterFaultMs": 19745,
+      "readyAfterFaultMs": 19505,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 21113
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null
+    },
+    {
+      "name": "one-way loss, switch1 → host1",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:14:06.008Z",
+      "windowMs": 21011,
+      "faultMs": 5,
+      "sent": 206,
+      "lost": 196,
+      "longestGapMs": 20113,
+      "longestGapEndMs": null,
+      "gaps": [
+        [
+          -5,
+          null
+        ]
+      ],
+      "recovered": false,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": null,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 903
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null
+    },
+    {
+      "name": "one-way loss, switch1 → host1, cleared",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:14:27.019Z",
+      "windowMs": 29529,
+      "faultMs": 4,
+      "sent": 293,
+      "lost": 187,
+      "longestGapMs": 19102,
+      "longestGapEndMs": 19102,
+      "gaps": [
+        [
+          0,
+          19102
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": false,
+      "firstReplyAfterFaultMs": 19102,
+      "readyAfterFaultMs": 19465,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 21012
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null
+    },
+    {
+      "name": "peer link down",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:15:02.478Z",
+      "windowMs": 15031,
+      "faultMs": 3,
+      "sent": 152,
+      "lost": 0,
+      "longestGapMs": 0,
+      "longestGapEndMs": null,
+      "gaps": [],
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 95,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 908
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null,
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -903,
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                96,
+                97,
+                "connected",
+                "primary"
+              ],
+              [
+                1095,
+                1097,
+                "peer port not running",
+                null
+              ],
+              [
+                2095,
+                2097,
+                "peer port not running",
+                null
+              ],
+              [
+                3095,
+                3096,
+                "peer port not running",
+                null
+              ],
+              [
+                4094,
+                4096,
+                "peer port not running",
+                null
+              ],
+              [
+                5094,
+                5096,
+                "peer port not running",
+                null
+              ],
+              [
+                6094,
+                6096,
+                "peer port not running",
+                null
+              ],
+              [
+                7095,
+                7096,
+                "peer port not running",
+                null
+              ],
+              [
+                8094,
+                8096,
+                "peer port not running",
+                null
+              ],
+              [
+                9094,
+                9096,
+                "peer port not running",
+                null
+              ],
+              [
+                10094,
+                10096,
+                "peer port not running",
+                null
+              ],
+              [
+                11094,
+                11096,
+                "peer port not running",
+                null
+              ],
+              [
+                12095,
+                12096,
+                "peer port not running",
+                null
+              ],
+              [
+                13095,
+                13096,
+                "peer port not running",
+                null
+              ],
+              [
+                14094,
+                14096,
+                "peer port not running",
+                null
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                1097,
+                "peer port not running",
+                null
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": 1097,
+            "firstNotConnectedState": "peer port not running"
+          },
+          "switch2": {
+            "samples": [
+              [
+                -903,
+                -901,
+                "connected",
+                "secondary"
+              ],
+              [
+                97,
+                98,
+                "connected",
+                "secondary"
+              ],
+              [
+                1096,
+                1098,
+                "peer port not running",
+                null
+              ],
+              [
+                2096,
+                2097,
+                "peer port not running",
+                null
+              ],
+              [
+                3095,
+                3096,
+                "peer port not running",
+                null
+              ],
+              [
+                4095,
+                4096,
+                "peer port not running",
+                null
+              ],
+              [
+                5095,
+                5096,
+                "peer port not running",
+                null
+              ],
+              [
+                6095,
+                6096,
+                "peer port not running",
+                null
+              ],
+              [
+                7095,
+                7096,
+                "peer port not running",
+                null
+              ],
+              [
+                8095,
+                8096,
+                "peer port not running",
+                null
+              ],
+              [
+                9095,
+                9096,
+                "peer port not running",
+                null
+              ],
+              [
+                10095,
+                10096,
+                "peer port not running",
+                null
+              ],
+              [
+                11095,
+                11096,
+                "peer port not running",
+                null
+              ],
+              [
+                12095,
+                12097,
+                "peer port not running",
+                null
+              ],
+              [
+                13095,
+                13096,
+                "peer port not running",
+                null
+              ],
+              [
+                14095,
+                14097,
+                "peer port not running",
+                null
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "secondary"
+              ],
+              [
+                1098,
+                "peer port not running",
+                null
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": 1098,
+            "firstNotConnectedState": "peer port not running"
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": true,
+          "trafficBackMs": null,
+          "noticedMs": 1097,
+          "noticedBy": "switch1",
+          "noticedState": "peer port not running",
+          "noticedBeforeTrafficBack": null,
+          "readThroughout": [],
+          "unknown": null,
+          "connectedAtEnd": false
+        },
+        "log": {
+          "switch2": [
+            {
+              "time": "2026-12-08 15:15:03",
+              "topics": "interface,info",
+              "message": "ether2 link down"
+            },
+            {
+              "time": "2026-12-08 15:15:03",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer link down"
+            }
+          ],
+          "switch1": [
+            {
+              "time": "2026-12-08 15:15:03",
+              "topics": "interface,info",
+              "message": "ether2 link down"
+            },
+            {
+              "time": "2026-12-08 15:15:03",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer link down"
+            }
+          ]
+        },
+        "switch1Mlag": {
+          "mlag-state": "peer port not running"
+        },
+        "switch2Mlag": {
+          "mlag-state": "peer port not running"
+        }
+      }
+    },
+    {
+      "name": "peer link back",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:15:18.582Z",
+      "windowMs": 31163,
+      "faultMs": 2,
+      "sent": 314,
+      "lost": 0,
+      "longestGapMs": 0,
+      "longestGapEndMs": null,
+      "gaps": [],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": false,
+      "firstReplyAfterFaultMs": 102,
+      "readyAfterFaultMs": 1008,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 16108
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                0,
+                3,
+                "peer port not running",
+                null
+              ],
+              [
+                999,
+                1001,
+                "connected",
+                "primary"
+              ],
+              [
+                1999,
+                2001,
+                "connected",
+                "primary"
+              ],
+              [
+                2999,
+                3000,
+                "connected",
+                "primary"
+              ],
+              [
+                3998,
+                3999,
+                "connected",
+                "primary"
+              ],
+              [
+                4998,
+                4999,
+                "connected",
+                "primary"
+              ],
+              [
+                5998,
+                6000,
+                "connected",
+                "primary"
+              ],
+              [
+                6998,
+                7000,
+                "connected",
+                "primary"
+              ],
+              [
+                7998,
+                7999,
+                "connected",
+                "primary"
+              ],
+              [
+                8998,
+                8999,
+                "connected",
+                "primary"
+              ],
+              [
+                9997,
+                9999,
+                "connected",
+                "primary"
+              ],
+              [
+                10997,
+                10999,
+                "connected",
+                "primary"
+              ],
+              [
+                11997,
+                11998,
+                "connected",
+                "primary"
+              ],
+              [
+                12997,
+                12998,
+                "connected",
+                "primary"
+              ],
+              [
+                13997,
+                13998,
+                "connected",
+                "primary"
+              ],
+              [
+                14997,
+                14998,
+                "connected",
+                "primary"
+              ],
+              [
+                15996,
+                15997,
+                "connected",
+                "primary"
+              ],
+              [
+                16996,
+                16997,
+                "connected",
+                "primary"
+              ],
+              [
+                17996,
+                17998,
+                "connected",
+                "primary"
+              ],
+              [
+                18996,
+                18998,
+                "connected",
+                "primary"
+              ],
+              [
+                19996,
+                19998,
+                "connected",
+                "primary"
+              ],
+              [
+                20996,
+                20998,
+                "connected",
+                "primary"
+              ],
+              [
+                21996,
+                21998,
+                "connected",
+                "primary"
+              ],
+              [
+                22997,
+                22999,
+                "connected",
+                "primary"
+              ],
+              [
+                23996,
+                23997,
+                "connected",
+                "primary"
+              ],
+              [
+                24996,
+                25000,
+                "connected",
+                "primary"
+              ],
+              [
+                25996,
+                25998,
+                "connected",
+                "primary"
+              ],
+              [
+                26996,
+                26997,
+                "connected",
+                "primary"
+              ],
+              [
+                27995,
+                27997,
+                "connected",
+                "primary"
+              ],
+              [
+                28995,
+                28996,
+                "connected",
+                "primary"
+              ],
+              [
+                29994,
+                29996,
+                "connected",
+                "primary"
+              ],
+              [
+                30994,
+                30995,
+                "connected",
+                "primary"
+              ]
+            ],
+            "changes": [
+              [
+                3,
+                "peer port not running",
+                null
+              ],
+              [
+                1001,
+                "connected",
+                "primary"
+              ]
+            ],
+            "stateAtFault": null,
+            "firstNotConnectedMs": 3,
+            "firstNotConnectedState": "peer port not running"
+          },
+          "switch2": {
+            "samples": [
+              [
+                0,
+                3,
+                "peer port not running",
+                null
+              ],
+              [
+                999,
+                1001,
+                "connected",
+                "secondary"
+              ],
+              [
+                1999,
+                2000,
+                "connected",
+                "secondary"
+              ],
+              [
+                2998,
+                3000,
+                "connected",
+                "secondary"
+              ],
+              [
+                3998,
+                3999,
+                "connected",
+                "secondary"
+              ],
+              [
+                4997,
+                4999,
+                "connected",
+                "secondary"
+              ],
+              [
+                5997,
+                5999,
+                "connected",
+                "secondary"
+              ],
+              [
+                6997,
+                6999,
+                "connected",
+                "secondary"
+              ],
+              [
+                7997,
+                7998,
+                "connected",
+                "secondary"
+              ],
+              [
+                8997,
+                8999,
+                "connected",
+                "secondary"
+              ],
+              [
+                9997,
+                9999,
+                "connected",
+                "secondary"
+              ],
+              [
+                10997,
+                10998,
+                "connected",
+                "secondary"
+              ],
+              [
+                11996,
+                11998,
+                "connected",
+                "secondary"
+              ],
+              [
+                12996,
+                12998,
+                "connected",
+                "secondary"
+              ],
+              [
+                13996,
+                13998,
+                "connected",
+                "secondary"
+              ],
+              [
+                14996,
+                14997,
+                "connected",
+                "secondary"
+              ],
+              [
+                15995,
+                15997,
+                "connected",
+                "secondary"
+              ],
+              [
+                16995,
+                16997,
+                "connected",
+                "secondary"
+              ],
+              [
+                17995,
+                17997,
+                "connected",
+                "secondary"
+              ],
+              [
+                18995,
+                18997,
+                "connected",
+                "secondary"
+              ],
+              [
+                19996,
+                19998,
+                "connected",
+                "secondary"
+              ],
+              [
+                20996,
+                20998,
+                "connected",
+                "secondary"
+              ],
+              [
+                21996,
+                21998,
+                "connected",
+                "secondary"
+              ],
+              [
+                22996,
+                22998,
+                "connected",
+                "secondary"
+              ],
+              [
+                23996,
+                23997,
+                "connected",
+                "secondary"
+              ],
+              [
+                24996,
+                25000,
+                "connected",
+                "secondary"
+              ],
+              [
+                25995,
+                25996,
+                "connected",
+                "secondary"
+              ],
+              [
+                26994,
+                26996,
+                "connected",
+                "secondary"
+              ],
+              [
+                27994,
+                27996,
+                "connected",
+                "secondary"
+              ],
+              [
+                28994,
+                28996,
+                "connected",
+                "secondary"
+              ],
+              [
+                29994,
+                29995,
+                "connected",
+                "secondary"
+              ],
+              [
+                30993,
+                30995,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "changes": [
+              [
+                3,
+                "peer port not running",
+                null
+              ],
+              [
+                1001,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "stateAtFault": null,
+            "firstNotConnectedMs": 3,
+            "firstNotConnectedState": "peer port not running"
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": false,
+          "trafficBackMs": null,
+          "noticedMs": null,
+          "noticedBy": null,
+          "noticedState": null,
+          "noticedBeforeTrafficBack": null,
+          "readThroughout": [],
+          "unknown": null,
+          "connectedAtEnd": true
+        },
+        "log": {
+          "switch2": [
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "interface,info",
+              "message": "ether2 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes secondary 02:CF:83:14:7E:35"
+            }
+          ],
+          "switch1": [
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "interface,info",
+              "message": "ether2 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:15:18",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes primary 02:CF:83:14:7E:35"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "hung primary (20 s)",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:16:03.467Z",
+      "windowMs": 37006,
+      "faultMs": 20011,
+      "sent": 372,
+      "lost": 24,
+      "longestGapMs": 2558,
+      "longestGapEndMs": 2554,
+      "gaps": [
+        [
+          -4,
+          2554
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 2554,
+      "readyAfterFaultMs": 21019,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 6815
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "second": {
+        "label": "alt1",
+        "path": {
+          "txSwitch": "switch2",
+          "rxSwitch": "switch2",
+          "ageMs": 909
+        },
+        "sent": 371,
+        "lost": 0,
+        "longestGapMs": 0,
+        "recovered": true,
+        "gaps": [],
+        "inconclusive": null,
+        "error": null
+      },
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -904,
+                -902,
+                "connected",
+                "primary"
+              ],
+              [
+                95,
+                95,
+                null,
+                null
+              ],
+              [
+                1094,
+                1095,
+                null,
+                null
+              ],
+              [
+                2094,
+                2094,
+                null,
+                null
+              ],
+              [
+                3093,
+                3093,
+                null,
+                null
+              ],
+              [
+                4092,
+                4092,
+                null,
+                null
+              ],
+              [
+                5091,
+                5092,
+                null,
+                null
+              ],
+              [
+                6091,
+                6091,
+                null,
+                null
+              ],
+              [
+                7090,
+                7090,
+                null,
+                null
+              ],
+              [
+                8089,
+                8089,
+                null,
+                null
+              ],
+              [
+                9089,
+                9089,
+                null,
+                null
+              ],
+              [
+                10088,
+                10088,
+                null,
+                null
+              ],
+              [
+                11087,
+                11087,
+                null,
+                null
+              ],
+              [
+                12086,
+                12087,
+                null,
+                null
+              ],
+              [
+                13086,
+                13086,
+                null,
+                null
+              ],
+              [
+                14085,
+                14085,
+                null,
+                null
+              ],
+              [
+                15084,
+                15084,
+                null,
+                null
+              ],
+              [
+                16084,
+                16084,
+                null,
+                null
+              ],
+              [
+                17083,
+                17083,
+                null,
+                null
+              ],
+              [
+                18082,
+                18082,
+                null,
+                null
+              ],
+              [
+                19081,
+                19082,
+                null,
+                null
+              ],
+              [
+                20081,
+                20082,
+                "connected",
+                "primary"
+              ],
+              [
+                21080,
+                21082,
+                "connected",
+                "primary"
+              ],
+              [
+                22080,
+                22081,
+                "connected",
+                "primary"
+              ],
+              [
+                23079,
+                23081,
+                "connected",
+                "primary"
+              ],
+              [
+                24079,
+                24081,
+                "connected",
+                "primary"
+              ],
+              [
+                25079,
+                25080,
+                "connected",
+                "primary"
+              ],
+              [
+                26078,
+                26080,
+                "connected",
+                "primary"
+              ],
+              [
+                27079,
+                27081,
+                "connected",
+                "primary"
+              ],
+              [
+                28079,
+                28081,
+                "connected",
+                "primary"
+              ],
+              [
+                29079,
+                29080,
+                "connected",
+                "primary"
+              ],
+              [
+                30079,
+                30084,
+                "connected",
+                "primary"
+              ],
+              [
+                31078,
+                31079,
+                "connected",
+                "primary"
+              ],
+              [
+                32077,
+                32079,
+                "connected",
+                "primary"
+              ],
+              [
+                33077,
+                33078,
+                "connected",
+                "primary"
+              ],
+              [
+                34076,
+                34077,
+                "connected",
+                "primary"
+              ],
+              [
+                35075,
+                35077,
+                "connected",
+                "primary"
+              ],
+              [
+                36075,
+                36077,
+                "connected",
+                "primary"
+              ]
+            ],
+            "changes": [
+              [
+                -902,
+                "connected",
+                "primary"
+              ],
+              [
+                95,
+                "unreadable",
+                null
+              ],
+              [
+                20082,
+                "connected",
+                "primary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          },
+          "switch2": {
+            "samples": [
+              [
+                -904,
+                -902,
+                "connected",
+                "secondary"
+              ],
+              [
+                95,
+                97,
+                "connected",
+                "secondary"
+              ],
+              [
+                1095,
+                1097,
+                "connected",
+                "secondary"
+              ],
+              [
+                2095,
+                2096,
+                "connected",
+                "secondary"
+              ],
+              [
+                3095,
+                3096,
+                "connected",
+                "secondary"
+              ],
+              [
+                4095,
+                4097,
+                "connected",
+                "secondary"
+              ],
+              [
+                5095,
+                5097,
+                "connected",
+                "secondary"
+              ],
+              [
+                6095,
+                6096,
+                "connected",
+                "secondary"
+              ],
+              [
+                7094,
+                7096,
+                "connected",
+                "secondary"
+              ],
+              [
+                8094,
+                8096,
+                "connected",
+                "secondary"
+              ],
+              [
+                9094,
+                9095,
+                "connected",
+                "secondary"
+              ],
+              [
+                10093,
+                10095,
+                "connected",
+                "secondary"
+              ],
+              [
+                11093,
+                11095,
+                "connected",
+                "secondary"
+              ],
+              [
+                12093,
+                12094,
+                "connected",
+                "secondary"
+              ],
+              [
+                13092,
+                13094,
+                "connected",
+                "secondary"
+              ],
+              [
+                14092,
+                14093,
+                "connected",
+                "secondary"
+              ],
+              [
+                15091,
+                15093,
+                "connected",
+                "secondary"
+              ],
+              [
+                16092,
+                16093,
+                "connected",
+                "secondary"
+              ],
+              [
+                17092,
+                17093,
+                "connected",
+                "secondary"
+              ],
+              [
+                18091,
+                18093,
+                "connected",
+                "secondary"
+              ],
+              [
+                19091,
+                19092,
+                "connected",
+                "secondary"
+              ],
+              [
+                20090,
+                20092,
+                "connected",
+                "secondary"
+              ],
+              [
+                21090,
+                21091,
+                "connected",
+                "secondary"
+              ],
+              [
+                22089,
+                22090,
+                "connected",
+                "secondary"
+              ],
+              [
+                23088,
+                23090,
+                "connected",
+                "secondary"
+              ],
+              [
+                24088,
+                24089,
+                "connected",
+                "secondary"
+              ],
+              [
+                25087,
+                25089,
+                "connected",
+                "secondary"
+              ],
+              [
+                26087,
+                26088,
+                "connected",
+                "secondary"
+              ],
+              [
+                27086,
+                27088,
+                "connected",
+                "secondary"
+              ],
+              [
+                28086,
+                28087,
+                "connected",
+                "secondary"
+              ],
+              [
+                29085,
+                29087,
+                "connected",
+                "secondary"
+              ],
+              [
+                30085,
+                30089,
+                "connected",
+                "secondary"
+              ],
+              [
+                31085,
+                31086,
+                "connected",
+                "secondary"
+              ],
+              [
+                32085,
+                32086,
+                "connected",
+                "secondary"
+              ],
+              [
+                33084,
+                33085,
+                "connected",
+                "secondary"
+              ],
+              [
+                34083,
+                34084,
+                "connected",
+                "secondary"
+              ],
+              [
+                35082,
+                35083,
+                "connected",
+                "secondary"
+              ],
+              [
+                36082,
+                36084,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "changes": [
+              [
+                -902,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": true,
+          "trafficBackMs": 2554,
+          "noticedMs": null,
+          "noticedBy": null,
+          "noticedState": null,
+          "noticedBeforeTrafficBack": false,
+          "readThroughout": [
+            "switch2"
+          ],
+          "unknown": null,
+          "connectedAtEnd": true
+        },
+        "log": {
+          "switch2": [
+            {
+              "time": "2026-12-08 15:16:18",
+              "topics": "bridge,warning",
+              "message": "MLAG: remote heartbeat timeout"
+            },
+            {
+              "time": "2026-12-08 15:16:23",
+              "topics": "bridge,warning",
+              "message": "MLAG: remote heartbeat timeout"
+            }
+          ],
+          "switch1": []
+        },
+        "switch1UptimeBefore": 308,
+        "switch1UptimeAfter": 338,
+        "switch1RanSeconds": 30
+      }
+    },
+    {
+      "name": "reboot of the primary",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:16:53.323Z",
+      "windowMs": 85217,
+      "faultMs": 8959,
+      "sent": 855,
+      "lost": 30,
+      "longestGapMs": 3199,
+      "longestGapEndMs": 4292,
+      "gaps": [
+        [
+          1093,
+          4292
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 96,
+      "readyAfterFaultMs": 8963,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 6835
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "second": {
+        "label": "alt1",
+        "path": {
+          "txSwitch": "switch2",
+          "rxSwitch": "switch2",
+          "ageMs": 908
+        },
+        "sent": 855,
+        "lost": 0,
+        "longestGapMs": 0,
+        "recovered": true,
+        "gaps": [],
+        "inconclusive": null,
+        "error": null
+      },
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -904,
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                96,
+                97,
+                "connected",
+                "primary"
+              ],
+              [
+                1095,
+                3096,
+                null,
+                null
+              ],
+              [
+                1095,
+                5096,
+                null,
+                null
+              ],
+              [
+                1095,
+                7096,
+                null,
+                null
+              ],
+              [
+                1095,
+                8958,
+                "connected",
+                "primary"
+              ],
+              [
+                8958,
+                8961,
+                "connected",
+                "primary"
+              ],
+              [
+                9958,
+                9960,
+                "connected",
+                "primary"
+              ],
+              [
+                10958,
+                10960,
+                "connected",
+                "primary"
+              ],
+              [
+                11958,
+                11959,
+                "connected",
+                "primary"
+              ],
+              [
+                12958,
+                12960,
+                "connected",
+                "primary"
+              ],
+              [
+                13958,
+                13959,
+                "connected",
+                "primary"
+              ],
+              [
+                14958,
+                14959,
+                "connected",
+                "primary"
+              ],
+              [
+                15957,
+                15959,
+                "connected",
+                "primary"
+              ],
+              [
+                16958,
+                16960,
+                "connected",
+                "primary"
+              ],
+              [
+                17958,
+                17959,
+                "connected",
+                "primary"
+              ],
+              [
+                18957,
+                18958,
+                "connected",
+                "primary"
+              ],
+              [
+                19956,
+                19958,
+                "connected",
+                "primary"
+              ],
+              [
+                20956,
+                20957,
+                "connected",
+                "primary"
+              ],
+              [
+                21955,
+                21956,
+                "connected",
+                "primary"
+              ],
+              [
+                22954,
+                22955,
+                "connected",
+                "primary"
+              ],
+              [
+                23953,
+                23955,
+                "connected",
+                "primary"
+              ],
+              [
+                24953,
+                24954,
+                "connected",
+                "primary"
+              ],
+              [
+                25952,
+                25953,
+                "connected",
+                "primary"
+              ],
+              [
+                26951,
+                26953,
+                "connected",
+                "primary"
+              ],
+              [
+                27951,
+                27952,
+                "connected",
+                "primary"
+              ],
+              [
+                28950,
+                28951,
+                "connected",
+                "primary"
+              ],
+              [
+                29949,
+                29951,
+                "connected",
+                "primary"
+              ],
+              [
+                30949,
+                30950,
+                "connected",
+                "primary"
+              ],
+              [
+                31948,
+                31950,
+                "connected",
+                "primary"
+              ],
+              [
+                32948,
+                32949,
+                "connected",
+                "primary"
+              ],
+              [
+                33947,
+                33949,
+                "connected",
+                "primary"
+              ],
+              [
+                34947,
+                34949,
+                "connected",
+                "primary"
+              ],
+              [
+                35947,
+                35948,
+                "connected",
+                "primary"
+              ],
+              [
+                36946,
+                36948,
+                "connected",
+                "primary"
+              ],
+              [
+                37947,
+                37949,
+                "connected",
+                "primary"
+              ],
+              [
+                38947,
+                38949,
+                "connected",
+                "primary"
+              ],
+              [
+                39947,
+                39949,
+                "connected",
+                "primary"
+              ],
+              [
+                40947,
+                40948,
+                "connected",
+                "primary"
+              ],
+              [
+                41947,
+                41948,
+                "connected",
+                "primary"
+              ],
+              [
+                42946,
+                42948,
+                "connected",
+                "primary"
+              ],
+              [
+                43946,
+                43948,
+                "connected",
+                "primary"
+              ],
+              [
+                44946,
+                44948,
+                "connected",
+                "primary"
+              ],
+              [
+                45946,
+                45947,
+                "connected",
+                "primary"
+              ],
+              [
+                46946,
+                46947,
+                "connected",
+                "primary"
+              ],
+              [
+                47945,
+                47947,
+                "connected",
+                "primary"
+              ],
+              [
+                48946,
+                48948,
+                "connected",
+                "primary"
+              ],
+              [
+                49946,
+                49948,
+                "connected",
+                "primary"
+              ],
+              [
+                50945,
+                50947,
+                "connected",
+                "primary"
+              ],
+              [
+                51945,
+                51947,
+                "connected",
+                "primary"
+              ],
+              [
+                52945,
+                52946,
+                "connected",
+                "primary"
+              ],
+              [
+                53944,
+                53946,
+                "connected",
+                "primary"
+              ],
+              [
+                54944,
+                54945,
+                "connected",
+                "primary"
+              ],
+              [
+                55943,
+                55945,
+                "connected",
+                "primary"
+              ],
+              [
+                56944,
+                56948,
+                "connected",
+                "primary"
+              ],
+              [
+                57944,
+                57945,
+                "connected",
+                "primary"
+              ],
+              [
+                58943,
+                58945,
+                "connected",
+                "primary"
+              ],
+              [
+                59943,
+                59944,
+                "connected",
+                "primary"
+              ],
+              [
+                60942,
+                60944,
+                "connected",
+                "primary"
+              ],
+              [
+                61942,
+                61944,
+                "connected",
+                "primary"
+              ],
+              [
+                62942,
+                62943,
+                "connected",
+                "primary"
+              ],
+              [
+                63941,
+                63943,
+                "connected",
+                "primary"
+              ],
+              [
+                64941,
+                64943,
+                "connected",
+                "primary"
+              ],
+              [
+                65941,
+                65943,
+                "connected",
+                "primary"
+              ],
+              [
+                66941,
+                66942,
+                "connected",
+                "primary"
+              ],
+              [
+                67940,
+                67942,
+                "connected",
+                "primary"
+              ],
+              [
+                68940,
+                68942,
+                "connected",
+                "primary"
+              ],
+              [
+                69941,
+                69943,
+                "connected",
+                "primary"
+              ],
+              [
+                70941,
+                70943,
+                "connected",
+                "primary"
+              ],
+              [
+                71941,
+                71942,
+                "connected",
+                "primary"
+              ],
+              [
+                72940,
+                72941,
+                "connected",
+                "primary"
+              ],
+              [
+                73940,
+                73941,
+                "connected",
+                "primary"
+              ],
+              [
+                74939,
+                74941,
+                "connected",
+                "primary"
+              ],
+              [
+                75939,
+                75940,
+                "connected",
+                "primary"
+              ],
+              [
+                76938,
+                76940,
+                "connected",
+                "primary"
+              ],
+              [
+                77938,
+                77940,
+                "connected",
+                "primary"
+              ],
+              [
+                78939,
+                78940,
+                "connected",
+                "primary"
+              ],
+              [
+                79938,
+                79939,
+                "connected",
+                "primary"
+              ],
+              [
+                80937,
+                80939,
+                "connected",
+                "primary"
+              ],
+              [
+                81937,
+                81939,
+                "connected",
+                "primary"
+              ],
+              [
+                82937,
+                82938,
+                "connected",
+                "primary"
+              ],
+              [
+                83936,
+                83938,
+                "connected",
+                "primary"
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                3096,
+                "unreadable",
+                null
+              ],
+              [
+                8958,
+                "connected",
+                "primary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          },
+          "switch2": {
+            "samples": [
+              [
+                -903,
+                -901,
+                "connected",
+                "secondary"
+              ],
+              [
+                97,
+                98,
+                "connected",
+                "secondary"
+              ],
+              [
+                1097,
+                1098,
+                "connected",
+                "secondary"
+              ],
+              [
+                2097,
+                2099,
+                "connected",
+                "secondary"
+              ],
+              [
+                3097,
+                3099,
+                "connected",
+                "secondary"
+              ],
+              [
+                4097,
+                4099,
+                "connected",
+                "secondary"
+              ],
+              [
+                5097,
+                5098,
+                "connected",
+                "secondary"
+              ],
+              [
+                6096,
+                6098,
+                "connected",
+                "secondary"
+              ],
+              [
+                7096,
+                7098,
+                "connected",
+                "secondary"
+              ],
+              [
+                8096,
+                8097,
+                "connected",
+                "secondary"
+              ],
+              [
+                9096,
+                9098,
+                "connected",
+                "secondary"
+              ],
+              [
+                10096,
+                10098,
+                "connected",
+                "secondary"
+              ],
+              [
+                11096,
+                11098,
+                "connected",
+                "secondary"
+              ],
+              [
+                12096,
+                12098,
+                "connected",
+                "secondary"
+              ],
+              [
+                13096,
+                13098,
+                "connected",
+                "secondary"
+              ],
+              [
+                14096,
+                14098,
+                "connected",
+                "secondary"
+              ],
+              [
+                15096,
+                15097,
+                "connected",
+                "secondary"
+              ],
+              [
+                16095,
+                16097,
+                "connected",
+                "secondary"
+              ],
+              [
+                17095,
+                17096,
+                "connected",
+                "secondary"
+              ],
+              [
+                18094,
+                18095,
+                "connected",
+                "secondary"
+              ],
+              [
+                19093,
+                19094,
+                "connected",
+                "secondary"
+              ],
+              [
+                20092,
+                20093,
+                "connected",
+                "secondary"
+              ],
+              [
+                21092,
+                21093,
+                "connected",
+                "secondary"
+              ],
+              [
+                22091,
+                22092,
+                "connected",
+                "secondary"
+              ],
+              [
+                23091,
+                23092,
+                "connected",
+                "secondary"
+              ],
+              [
+                24090,
+                24091,
+                "connected",
+                "secondary"
+              ],
+              [
+                25090,
+                25091,
+                "connected",
+                "secondary"
+              ],
+              [
+                26090,
+                26091,
+                "connected",
+                "secondary"
+              ],
+              [
+                27090,
+                27091,
+                "connected",
+                "secondary"
+              ],
+              [
+                28089,
+                28090,
+                "connected",
+                "secondary"
+              ],
+              [
+                29089,
+                29090,
+                "connected",
+                "secondary"
+              ],
+              [
+                30089,
+                30090,
+                "connected",
+                "secondary"
+              ],
+              [
+                31089,
+                31091,
+                "connected",
+                "secondary"
+              ],
+              [
+                32089,
+                32090,
+                "connected",
+                "secondary"
+              ],
+              [
+                33088,
+                33090,
+                "connected",
+                "secondary"
+              ],
+              [
+                34088,
+                34089,
+                "connected",
+                "secondary"
+              ],
+              [
+                35088,
+                35089,
+                "connected",
+                "secondary"
+              ],
+              [
+                36087,
+                36089,
+                "connected",
+                "secondary"
+              ],
+              [
+                37087,
+                37089,
+                "connected",
+                "secondary"
+              ],
+              [
+                38087,
+                38088,
+                "connected",
+                "secondary"
+              ],
+              [
+                39086,
+                39087,
+                "connected",
+                "secondary"
+              ],
+              [
+                40086,
+                40087,
+                "connected",
+                "secondary"
+              ],
+              [
+                41085,
+                41086,
+                "connected",
+                "secondary"
+              ],
+              [
+                42084,
+                42085,
+                "connected",
+                "secondary"
+              ],
+              [
+                43084,
+                43088,
+                "connected",
+                "secondary"
+              ],
+              [
+                44084,
+                44085,
+                "connected",
+                "secondary"
+              ],
+              [
+                45083,
+                45085,
+                "connected",
+                "secondary"
+              ],
+              [
+                46083,
+                46084,
+                "connected",
+                "secondary"
+              ],
+              [
+                47083,
+                47084,
+                "connected",
+                "secondary"
+              ],
+              [
+                48082,
+                48084,
+                "connected",
+                "secondary"
+              ],
+              [
+                49082,
+                49083,
+                "connected",
+                "secondary"
+              ],
+              [
+                50081,
+                50083,
+                "connected",
+                "secondary"
+              ],
+              [
+                51081,
+                51082,
+                "connected",
+                "secondary"
+              ],
+              [
+                52081,
+                52082,
+                "connected",
+                "secondary"
+              ],
+              [
+                53080,
+                53082,
+                "connected",
+                "secondary"
+              ],
+              [
+                54081,
+                54083,
+                "connected",
+                "secondary"
+              ],
+              [
+                55081,
+                55082,
+                "connected",
+                "secondary"
+              ],
+              [
+                56080,
+                56082,
+                "connected",
+                "secondary"
+              ],
+              [
+                57080,
+                57082,
+                "connected",
+                "secondary"
+              ],
+              [
+                58081,
+                58083,
+                "connected",
+                "secondary"
+              ],
+              [
+                59081,
+                59082,
+                "connected",
+                "secondary"
+              ],
+              [
+                60080,
+                60082,
+                "connected",
+                "secondary"
+              ],
+              [
+                61080,
+                61082,
+                "connected",
+                "secondary"
+              ],
+              [
+                62080,
+                62082,
+                "connected",
+                "secondary"
+              ],
+              [
+                63080,
+                63082,
+                "connected",
+                "secondary"
+              ],
+              [
+                64080,
+                64082,
+                "connected",
+                "secondary"
+              ],
+              [
+                65080,
+                65081,
+                "connected",
+                "secondary"
+              ],
+              [
+                66080,
+                66081,
+                "connected",
+                "secondary"
+              ],
+              [
+                67080,
+                67081,
+                "connected",
+                "secondary"
+              ],
+              [
+                68080,
+                68081,
+                "connected",
+                "secondary"
+              ],
+              [
+                69080,
+                69081,
+                "connected",
+                "secondary"
+              ],
+              [
+                70080,
+                70082,
+                "connected",
+                "secondary"
+              ],
+              [
+                71080,
+                71082,
+                "connected",
+                "secondary"
+              ],
+              [
+                72080,
+                72081,
+                "connected",
+                "secondary"
+              ],
+              [
+                73079,
+                73081,
+                "connected",
+                "secondary"
+              ],
+              [
+                74079,
+                74081,
+                "connected",
+                "secondary"
+              ],
+              [
+                75079,
+                75081,
+                "connected",
+                "secondary"
+              ],
+              [
+                76079,
+                76081,
+                "connected",
+                "secondary"
+              ],
+              [
+                77079,
+                77080,
+                "connected",
+                "secondary"
+              ],
+              [
+                78078,
+                78079,
+                "connected",
+                "secondary"
+              ],
+              [
+                79078,
+                79079,
+                "connected",
+                "secondary"
+              ],
+              [
+                80077,
+                80080,
+                "connected",
+                "secondary"
+              ],
+              [
+                81077,
+                81078,
+                "connected",
+                "secondary"
+              ],
+              [
+                82077,
+                82078,
+                "connected",
+                "secondary"
+              ],
+              [
+                83076,
+                83078,
+                "connected",
+                "secondary"
+              ],
+              [
+                84076,
+                84077,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": true,
+          "trafficBackMs": 4292,
+          "noticedMs": null,
+          "noticedBy": null,
+          "noticedState": null,
+          "noticedBeforeTrafficBack": false,
+          "readThroughout": [
+            "switch2"
+          ],
+          "unknown": null,
+          "connectedAtEnd": true
+        },
+        "log": {
+          "switch1": [
+            {
+              "time": "2026-12-08 15:16:59",
+              "topics": "system,info",
+              "message": "router rebooted by api:quickchr@::/reboot"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes primary 02:CF:83:14:7E:35"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "lo link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host1 link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host2 link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host1 link down"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host1 link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host2 link down"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "interface,info",
+              "message": "host2 link up"
+            },
+            {
+              "time": "2026-12-08 15:17:01",
+              "topics": "dhcp,info",
+              "message": "client1 on ether1 got IP address 10.0.2.15"
+            }
+          ],
+          "switch2": [
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer disconnected"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer link down"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:17:00",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes secondary 02:CF:83:14:7E:35"
+            }
+          ]
+        },
+        "switch1UptimeAfter": 80
+      }
+    },
+    {
+      "name": "power loss on the primary",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:18:31.183Z",
+      "windowMs": 8081,
+      "faultMs": 108,
+      "sent": 82,
+      "lost": 1,
+      "longestGapMs": 202,
+      "longestGapEndMs": 198,
+      "gaps": [
+        [
+          -4,
+          198
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 198,
+      "readyAfterFaultMs": null,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 6844
+      },
+      "inconclusive": null,
+      "settled": null,
+      "error": null,
+      "second": {
+        "label": "alt1",
+        "path": {
+          "txSwitch": "switch2",
+          "rxSwitch": "switch2",
+          "ageMs": 907
+        },
+        "sent": 82,
+        "lost": 0,
+        "longestGapMs": 0,
+        "recovered": true,
+        "gaps": [],
+        "inconclusive": null,
+        "error": null
+      },
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -903,
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                96,
+                97,
+                null,
+                null
+              ],
+              [
+                1096,
+                1097,
+                null,
+                null
+              ],
+              [
+                2096,
+                2096,
+                null,
+                null
+              ],
+              [
+                3095,
+                3096,
+                null,
+                null
+              ],
+              [
+                4095,
+                4095,
+                null,
+                null
+              ],
+              [
+                5094,
+                5095,
+                null,
+                null
+              ],
+              [
+                6094,
+                6094,
+                null,
+                null
+              ],
+              [
+                7093,
+                7094,
+                null,
+                null
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "primary"
+              ],
+              [
+                97,
+                "unreadable",
+                null
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          },
+          "switch2": {
+            "samples": [
+              [
+                -903,
+                -901,
+                "connected",
+                "secondary"
+              ],
+              [
+                97,
+                99,
+                "connected",
+                "secondary"
+              ],
+              [
+                1097,
+                1098,
+                "peer port not running",
+                null
+              ],
+              [
+                2097,
+                2098,
+                "peer port not running",
+                null
+              ],
+              [
+                3096,
+                3097,
+                "peer port not running",
+                null
+              ],
+              [
+                4095,
+                4096,
+                "peer port not running",
+                null
+              ],
+              [
+                5095,
+                5096,
+                "peer port not running",
+                null
+              ],
+              [
+                6094,
+                6096,
+                "peer port not running",
+                null
+              ],
+              [
+                7094,
+                7095,
+                "peer port not running",
+                null
+              ]
+            ],
+            "changes": [
+              [
+                -901,
+                "connected",
+                "secondary"
+              ],
+              [
+                1098,
+                "peer port not running",
+                null
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": 1098,
+            "firstNotConnectedState": "peer port not running"
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": true,
+          "trafficBackMs": 198,
+          "noticedMs": 1098,
+          "noticedBy": "switch2",
+          "noticedState": "peer port not running",
+          "noticedBeforeTrafficBack": false,
+          "readThroughout": [
+            "switch1",
+            "switch2"
+          ],
+          "unknown": null,
+          "connectedAtEnd": null
+        },
+        "log": {
+          "switch1": [
+            {
+              "time": "",
+              "topics": "unreadable",
+              "message": "connect ECONNREFUSED 127.0.0.1:8810"
+            }
+          ],
+          "switch2": [
+            {
+              "time": "2026-12-08 15:18:32",
+              "topics": "interface,info",
+              "message": "ether2 link down"
+            },
+            {
+              "time": "2026-12-08 15:18:32",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer link down"
+            }
+          ]
+        },
+        "switch2Mlag": {
+          "mlag-state": "peer port not running"
+        },
+        "partnerIds": [
+          "02:09:C5:3A:F9:BF",
+          "02:55:8D:E4:36:27"
+        ]
+      }
+    },
+    {
+      "name": "power back on the primary",
+      "reference": "≤ 4 s",
+      "startedAt": "2026-12-08T15:18:40.194Z",
+      "windowMs": 87923,
+      "faultMs": 8649,
+      "sent": 884,
+      "lost": 1,
+      "longestGapMs": 193,
+      "longestGapEndMs": 11360,
+      "gaps": [
+        [
+          11167,
+          11360
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": true,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 101,
+      "readyAfterFaultMs": 11668,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 15855
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "second": {
+        "label": "alt1",
+        "path": {
+          "txSwitch": "switch2",
+          "rxSwitch": "switch2",
+          "ageMs": 9918
+        },
+        "sent": 884,
+        "lost": 0,
+        "longestGapMs": 0,
+        "recovered": true,
+        "gaps": [],
+        "inconclusive": null,
+        "error": null
+      },
+      "pathsFrom": "the probe before the power cut",
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -904,
+                -903,
+                null,
+                null
+              ],
+              [
+                96,
+                2097,
+                null,
+                null
+              ],
+              [
+                96,
+                4097,
+                null,
+                null
+              ],
+              [
+                96,
+                6097,
+                null,
+                null
+              ],
+              [
+                96,
+                6643,
+                "connecting",
+                null
+              ],
+              [
+                7097,
+                7099,
+                "connecting",
+                null
+              ],
+              [
+                8097,
+                8098,
+                "connecting",
+                null
+              ],
+              [
+                9096,
+                9098,
+                "connected",
+                "primary"
+              ],
+              [
+                10096,
+                10097,
+                "connected",
+                "primary"
+              ],
+              [
+                11095,
+                11097,
+                "connected",
+                "primary"
+              ],
+              [
+                12095,
+                12096,
+                "connected",
+                "primary"
+              ],
+              [
+                13094,
+                13096,
+                "connected",
+                "primary"
+              ],
+              [
+                14094,
+                14095,
+                "connected",
+                "primary"
+              ],
+              [
+                15093,
+                15095,
+                "connected",
+                "primary"
+              ],
+              [
+                16093,
+                16094,
+                "connected",
+                "primary"
+              ],
+              [
+                17092,
+                17093,
+                "connected",
+                "primary"
+              ],
+              [
+                18091,
+                18093,
+                "connected",
+                "primary"
+              ],
+              [
+                19091,
+                19092,
+                "connected",
+                "primary"
+              ],
+              [
+                20090,
+                20092,
+                "connected",
+                "primary"
+              ],
+              [
+                21090,
+                21091,
+                "connected",
+                "primary"
+              ],
+              [
+                22089,
+                22092,
+                "connected",
+                "primary"
+              ],
+              [
+                23089,
+                23091,
+                "connected",
+                "primary"
+              ],
+              [
+                24090,
+                24091,
+                "connected",
+                "primary"
+              ],
+              [
+                25090,
+                25091,
+                "connected",
+                "primary"
+              ],
+              [
+                26090,
+                26091,
+                "connected",
+                "primary"
+              ],
+              [
+                27090,
+                27091,
+                "connected",
+                "primary"
+              ],
+              [
+                28089,
+                28091,
+                "connected",
+                "primary"
+              ],
+              [
+                29089,
+                29090,
+                "connected",
+                "primary"
+              ],
+              [
+                30088,
+                30090,
+                "connected",
+                "primary"
+              ],
+              [
+                31088,
+                31089,
+                "connected",
+                "primary"
+              ],
+              [
+                32088,
+                32090,
+                "connected",
+                "primary"
+              ],
+              [
+                33088,
+                33089,
+                "connected",
+                "primary"
+              ],
+              [
+                34088,
+                34089,
+                "connected",
+                "primary"
+              ],
+              [
+                35088,
+                35090,
+                "connected",
+                "primary"
+              ],
+              [
+                36088,
+                36090,
+                "connected",
+                "primary"
+              ],
+              [
+                37088,
+                37090,
+                "connected",
+                "primary"
+              ],
+              [
+                38088,
+                38089,
+                "connected",
+                "primary"
+              ],
+              [
+                39088,
+                39089,
+                "connected",
+                "primary"
+              ],
+              [
+                40088,
+                40090,
+                "connected",
+                "primary"
+              ],
+              [
+                41088,
+                41090,
+                "connected",
+                "primary"
+              ],
+              [
+                42088,
+                42090,
+                "connected",
+                "primary"
+              ],
+              [
+                43088,
+                43090,
+                "connected",
+                "primary"
+              ],
+              [
+                44088,
+                44089,
+                "connected",
+                "primary"
+              ],
+              [
+                45088,
+                45089,
+                "connected",
+                "primary"
+              ],
+              [
+                46088,
+                46089,
+                "connected",
+                "primary"
+              ],
+              [
+                47088,
+                47089,
+                "connected",
+                "primary"
+              ],
+              [
+                48088,
+                48089,
+                "connected",
+                "primary"
+              ],
+              [
+                49088,
+                49089,
+                "connected",
+                "primary"
+              ],
+              [
+                50088,
+                50090,
+                "connected",
+                "primary"
+              ],
+              [
+                51088,
+                51090,
+                "connected",
+                "primary"
+              ],
+              [
+                52088,
+                52089,
+                "connected",
+                "primary"
+              ],
+              [
+                53087,
+                53088,
+                "connected",
+                "primary"
+              ],
+              [
+                54086,
+                54088,
+                "connected",
+                "primary"
+              ],
+              [
+                55087,
+                55088,
+                "connected",
+                "primary"
+              ],
+              [
+                56086,
+                56087,
+                "connected",
+                "primary"
+              ],
+              [
+                57085,
+                57086,
+                "connected",
+                "primary"
+              ],
+              [
+                58085,
+                58086,
+                "connected",
+                "primary"
+              ],
+              [
+                59084,
+                59085,
+                "connected",
+                "primary"
+              ],
+              [
+                60084,
+                60086,
+                "connected",
+                "primary"
+              ],
+              [
+                61083,
+                61085,
+                "connected",
+                "primary"
+              ],
+              [
+                62083,
+                62084,
+                "connected",
+                "primary"
+              ],
+              [
+                63082,
+                63084,
+                "connected",
+                "primary"
+              ],
+              [
+                64082,
+                64083,
+                "connected",
+                "primary"
+              ],
+              [
+                65083,
+                65084,
+                "connected",
+                "primary"
+              ],
+              [
+                66082,
+                66084,
+                "connected",
+                "primary"
+              ],
+              [
+                67082,
+                67083,
+                "connected",
+                "primary"
+              ],
+              [
+                68082,
+                68084,
+                "connected",
+                "primary"
+              ],
+              [
+                69082,
+                69084,
+                "connected",
+                "primary"
+              ],
+              [
+                70082,
+                70083,
+                "connected",
+                "primary"
+              ],
+              [
+                71081,
+                71083,
+                "connected",
+                "primary"
+              ],
+              [
+                72081,
+                72083,
+                "connected",
+                "primary"
+              ],
+              [
+                73082,
+                73083,
+                "connected",
+                "primary"
+              ],
+              [
+                74082,
+                74083,
+                "connected",
+                "primary"
+              ],
+              [
+                75082,
+                75083,
+                "connected",
+                "primary"
+              ],
+              [
+                76081,
+                76083,
+                "connected",
+                "primary"
+              ],
+              [
+                77081,
+                77085,
+                "connected",
+                "primary"
+              ],
+              [
+                78080,
+                78082,
+                "connected",
+                "primary"
+              ],
+              [
+                79080,
+                79081,
+                "connected",
+                "primary"
+              ],
+              [
+                80080,
+                80081,
+                "connected",
+                "primary"
+              ],
+              [
+                81079,
+                81081,
+                "connected",
+                "primary"
+              ],
+              [
+                82079,
+                82081,
+                "connected",
+                "primary"
+              ],
+              [
+                83079,
+                83081,
+                "connected",
+                "primary"
+              ],
+              [
+                84079,
+                84081,
+                "connected",
+                "primary"
+              ],
+              [
+                85079,
+                85081,
+                "connected",
+                "primary"
+              ],
+              [
+                86079,
+                86081,
+                "connected",
+                "primary"
+              ],
+              [
+                87079,
+                87081,
+                "connected",
+                "primary"
+              ]
+            ],
+            "changes": [
+              [
+                -903,
+                "unreadable",
+                null
+              ],
+              [
+                6643,
+                "connecting",
+                null
+              ],
+              [
+                9098,
+                "connected",
+                "primary"
+              ]
+            ],
+            "stateAtFault": null,
+            "firstNotConnectedMs": 6643,
+            "firstNotConnectedState": "connecting"
+          },
+          "switch2": {
+            "samples": [
+              [
+                -903,
+                -902,
+                "peer port not running",
+                null
+              ],
+              [
+                96,
+                100,
+                "peer port not running",
+                null
+              ],
+              [
+                1095,
+                1097,
+                "peer port not running",
+                null
+              ],
+              [
+                2095,
+                2096,
+                "peer port not running",
+                null
+              ],
+              [
+                3094,
+                3096,
+                "peer port not running",
+                null
+              ],
+              [
+                4094,
+                4095,
+                "peer port not running",
+                null
+              ],
+              [
+                5093,
+                5095,
+                "peer port not running",
+                null
+              ],
+              [
+                6093,
+                6094,
+                "peer port not running",
+                null
+              ],
+              [
+                7092,
+                7094,
+                "peer port not running",
+                null
+              ],
+              [
+                8092,
+                8094,
+                "peer port not running",
+                null
+              ],
+              [
+                9092,
+                9094,
+                "connected",
+                "secondary"
+              ],
+              [
+                10092,
+                10093,
+                "connected",
+                "secondary"
+              ],
+              [
+                11092,
+                11095,
+                "connected",
+                "secondary"
+              ],
+              [
+                12091,
+                12092,
+                "connected",
+                "secondary"
+              ],
+              [
+                13090,
+                13094,
+                "connected",
+                "secondary"
+              ],
+              [
+                14090,
+                14091,
+                "connected",
+                "secondary"
+              ],
+              [
+                15089,
+                15091,
+                "connected",
+                "secondary"
+              ],
+              [
+                16089,
+                16091,
+                "connected",
+                "secondary"
+              ],
+              [
+                17089,
+                17091,
+                "connected",
+                "secondary"
+              ],
+              [
+                18089,
+                18090,
+                "connected",
+                "secondary"
+              ],
+              [
+                19088,
+                19090,
+                "connected",
+                "secondary"
+              ],
+              [
+                20088,
+                20090,
+                "connected",
+                "secondary"
+              ],
+              [
+                21089,
+                21090,
+                "connected",
+                "secondary"
+              ],
+              [
+                22089,
+                22091,
+                "connected",
+                "secondary"
+              ],
+              [
+                23089,
+                23091,
+                "connected",
+                "secondary"
+              ],
+              [
+                24089,
+                24091,
+                "connected",
+                "secondary"
+              ],
+              [
+                25089,
+                25091,
+                "connected",
+                "secondary"
+              ],
+              [
+                26089,
+                26090,
+                "connected",
+                "secondary"
+              ],
+              [
+                27088,
+                27090,
+                "connected",
+                "secondary"
+              ],
+              [
+                28088,
+                28090,
+                "connected",
+                "secondary"
+              ],
+              [
+                29088,
+                29089,
+                "connected",
+                "secondary"
+              ],
+              [
+                30087,
+                30089,
+                "connected",
+                "secondary"
+              ],
+              [
+                31087,
+                31089,
+                "connected",
+                "secondary"
+              ],
+              [
+                32088,
+                32089,
+                "connected",
+                "secondary"
+              ],
+              [
+                33088,
+                33089,
+                "connected",
+                "secondary"
+              ],
+              [
+                34087,
+                34089,
+                "connected",
+                "secondary"
+              ],
+              [
+                35088,
+                35090,
+                "connected",
+                "secondary"
+              ],
+              [
+                36088,
+                36090,
+                "connected",
+                "secondary"
+              ],
+              [
+                37088,
+                37089,
+                "connected",
+                "secondary"
+              ],
+              [
+                38087,
+                38089,
+                "connected",
+                "secondary"
+              ],
+              [
+                39087,
+                39089,
+                "connected",
+                "secondary"
+              ],
+              [
+                40088,
+                40090,
+                "connected",
+                "secondary"
+              ],
+              [
+                41088,
+                41090,
+                "connected",
+                "secondary"
+              ],
+              [
+                42088,
+                42089,
+                "connected",
+                "secondary"
+              ],
+              [
+                43088,
+                43089,
+                "connected",
+                "secondary"
+              ],
+              [
+                44087,
+                44089,
+                "connected",
+                "secondary"
+              ],
+              [
+                45087,
+                45089,
+                "connected",
+                "secondary"
+              ],
+              [
+                46088,
+                46089,
+                "connected",
+                "secondary"
+              ],
+              [
+                47088,
+                47089,
+                "connected",
+                "secondary"
+              ],
+              [
+                48087,
+                48089,
+                "connected",
+                "secondary"
+              ],
+              [
+                49087,
+                49089,
+                "connected",
+                "secondary"
+              ],
+              [
+                50088,
+                50090,
+                "connected",
+                "secondary"
+              ],
+              [
+                51088,
+                51090,
+                "connected",
+                "secondary"
+              ],
+              [
+                52087,
+                52088,
+                "connected",
+                "secondary"
+              ],
+              [
+                53086,
+                53088,
+                "connected",
+                "secondary"
+              ],
+              [
+                54086,
+                54087,
+                "connected",
+                "secondary"
+              ],
+              [
+                55086,
+                55087,
+                "connected",
+                "secondary"
+              ],
+              [
+                56085,
+                56086,
+                "connected",
+                "secondary"
+              ],
+              [
+                57084,
+                57086,
+                "connected",
+                "secondary"
+              ],
+              [
+                58084,
+                58085,
+                "connected",
+                "secondary"
+              ],
+              [
+                59083,
+                59084,
+                "connected",
+                "secondary"
+              ],
+              [
+                60082,
+                60084,
+                "connected",
+                "secondary"
+              ],
+              [
+                61082,
+                61084,
+                "connected",
+                "secondary"
+              ],
+              [
+                62082,
+                62083,
+                "connected",
+                "secondary"
+              ],
+              [
+                63082,
+                63083,
+                "connected",
+                "secondary"
+              ],
+              [
+                64082,
+                64083,
+                "connected",
+                "secondary"
+              ],
+              [
+                65082,
+                65084,
+                "connected",
+                "secondary"
+              ],
+              [
+                66081,
+                66083,
+                "connected",
+                "secondary"
+              ],
+              [
+                67081,
+                67083,
+                "connected",
+                "secondary"
+              ],
+              [
+                68082,
+                68083,
+                "connected",
+                "secondary"
+              ],
+              [
+                69082,
+                69084,
+                "connected",
+                "secondary"
+              ],
+              [
+                70082,
+                70083,
+                "connected",
+                "secondary"
+              ],
+              [
+                71082,
+                71083,
+                "connected",
+                "secondary"
+              ],
+              [
+                72082,
+                72084,
+                "connected",
+                "secondary"
+              ],
+              [
+                73081,
+                73082,
+                "connected",
+                "secondary"
+              ],
+              [
+                74080,
+                74082,
+                "connected",
+                "secondary"
+              ],
+              [
+                75080,
+                75081,
+                "connected",
+                "secondary"
+              ],
+              [
+                76079,
+                76081,
+                "connected",
+                "secondary"
+              ],
+              [
+                77079,
+                77083,
+                "connected",
+                "secondary"
+              ],
+              [
+                78078,
+                78080,
+                "connected",
+                "secondary"
+              ],
+              [
+                79078,
+                79080,
+                "connected",
+                "secondary"
+              ],
+              [
+                80079,
+                80081,
+                "connected",
+                "secondary"
+              ],
+              [
+                81079,
+                81081,
+                "connected",
+                "secondary"
+              ],
+              [
+                82079,
+                82081,
+                "connected",
+                "secondary"
+              ],
+              [
+                83079,
+                83081,
+                "connected",
+                "secondary"
+              ],
+              [
+                84079,
+                84080,
+                "connected",
+                "secondary"
+              ],
+              [
+                85079,
+                85080,
+                "connected",
+                "secondary"
+              ],
+              [
+                86079,
+                86080,
+                "connected",
+                "secondary"
+              ],
+              [
+                87079,
+                87080,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "changes": [
+              [
+                -902,
+                "peer port not running",
+                null
+              ],
+              [
+                9094,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "stateAtFault": "peer port not running",
+            "firstNotConnectedMs": 100,
+            "firstNotConnectedState": "peer port not running"
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": false,
+          "trafficBackMs": 11360,
+          "noticedMs": null,
+          "noticedBy": null,
+          "noticedState": null,
+          "noticedBeforeTrafficBack": null,
+          "readThroughout": [
+            "switch2"
+          ],
+          "unknown": null,
+          "connectedAtEnd": true
+        },
+        "log": {
+          "switch1": [
+            {
+              "time": "2026-12-08 15:18:45",
+              "topics": "system,error,critical",
+              "message": "router was rebooted without proper shutdown"
+            },
+            {
+              "time": "2026-12-08 15:18:46",
+              "topics": "interface,info",
+              "message": "lo link up"
+            },
+            {
+              "time": "2026-12-08 15:18:46",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:18:46",
+              "topics": "interface,info",
+              "message": "host2 link up"
+            },
+            {
+              "time": "2026-12-08 15:18:46",
+              "topics": "interface,info",
+              "message": "host1 link up"
+            },
+            {
+              "time": "2026-12-08 15:18:47",
+              "topics": "dhcp,info",
+              "message": "client1 on ether1 got IP address 10.0.2.15"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes primary 02:CF:83:14:7E:35"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "interface,info",
+              "message": "host1 link down"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "interface,info",
+              "message": "host1 link up"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "interface,info",
+              "message": "host2 link down"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "interface,info",
+              "message": "host2 link up"
+            }
+          ],
+          "switch2": [
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "interface,info",
+              "message": "ether2 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:18:49",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes secondary 02:CF:83:14:7E:35"
+            }
+          ]
+        },
+        "switch1Mlag": {
+          "mlag-active-role": "primary",
+          "mlag-state": "connected"
+        },
+        "switch2Mlag": {
+          "mlag-active-role": "secondary",
+          "mlag-state": "connected"
+        },
+        "partnerIds": [
+          "02:FE:96:EB:44:AC",
+          "02:5D:5A:08:C5:33"
+        ],
+        "switch1BootMs": 8618
+      }
+    },
+    {
+      "name": "ports-down reboot of the primary",
+      "reference": "—",
+      "startedAt": "2026-12-08T15:20:21.925Z",
+      "windowMs": 88457,
+      "faultMs": 7665,
+      "sent": 885,
+      "lost": 18,
+      "longestGapMs": 1645,
+      "longestGapEndMs": 2737,
+      "gaps": [
+        [
+          1092,
+          2737
+        ],
+        [
+          8521,
+          9027
+        ],
+        [
+          10923,
+          11125
+        ]
+      ],
+      "recovered": true,
+      "mustRecover": false,
+      "baseline": true,
+      "firstReplyAfterFaultMs": 95,
+      "readyAfterFaultMs": 11835,
+      "refusedRetries": 0,
+      "path": {
+        "tx": "h1-s1",
+        "txSwitch": "switch1",
+        "rx": "h1-s1",
+        "rxSwitch": "switch1",
+        "ageMs": 6824
+      },
+      "inconclusive": null,
+      "settled": true,
+      "error": null,
+      "second": {
+        "label": "alt1",
+        "path": {
+          "txSwitch": "switch2",
+          "rxSwitch": "switch2",
+          "ageMs": 908
+        },
+        "sent": 884,
+        "lost": 2,
+        "longestGapMs": 506,
+        "recovered": true,
+        "gaps": [
+          [
+            8522,
+            9028
+          ]
+        ],
+        "inconclusive": null,
+        "error": null
+      },
+      "observed": {
+        "mlag": {
+          "switch1": {
+            "samples": [
+              [
+                -905,
+                -903,
+                "connected",
+                "primary"
+              ],
+              [
+                94,
+                96,
+                "connected",
+                "primary"
+              ],
+              [
+                1094,
+                3095,
+                null,
+                null
+              ],
+              [
+                1094,
+                5095,
+                null,
+                null
+              ],
+              [
+                1094,
+                7095,
+                null,
+                null
+              ],
+              [
+                1094,
+                8913,
+                "connected",
+                "primary"
+              ],
+              [
+                8913,
+                8915,
+                "connected",
+                "primary"
+              ],
+              [
+                9913,
+                9914,
+                "connected",
+                "primary"
+              ],
+              [
+                10913,
+                10914,
+                "connected",
+                "primary"
+              ],
+              [
+                11913,
+                11915,
+                "connected",
+                "primary"
+              ],
+              [
+                12913,
+                12914,
+                "connected",
+                "primary"
+              ],
+              [
+                13913,
+                13914,
+                "connected",
+                "primary"
+              ],
+              [
+                14912,
+                14913,
+                "connected",
+                "primary"
+              ],
+              [
+                15911,
+                15913,
+                "connected",
+                "primary"
+              ],
+              [
+                16911,
+                16912,
+                "connected",
+                "primary"
+              ],
+              [
+                17910,
+                17911,
+                "connected",
+                "primary"
+              ],
+              [
+                18909,
+                18910,
+                "connected",
+                "primary"
+              ],
+              [
+                19908,
+                19909,
+                "connected",
+                "primary"
+              ],
+              [
+                20907,
+                20909,
+                "connected",
+                "primary"
+              ],
+              [
+                21907,
+                21908,
+                "connected",
+                "primary"
+              ],
+              [
+                22906,
+                22907,
+                "connected",
+                "primary"
+              ],
+              [
+                23905,
+                23907,
+                "connected",
+                "primary"
+              ],
+              [
+                24905,
+                24906,
+                "connected",
+                "primary"
+              ],
+              [
+                25905,
+                25906,
+                "connected",
+                "primary"
+              ],
+              [
+                26904,
+                26905,
+                "connected",
+                "primary"
+              ],
+              [
+                27904,
+                27905,
+                "connected",
+                "primary"
+              ],
+              [
+                28904,
+                28906,
+                "connected",
+                "primary"
+              ],
+              [
+                29904,
+                29905,
+                "connected",
+                "primary"
+              ],
+              [
+                30905,
+                30906,
+                "connected",
+                "primary"
+              ],
+              [
+                31904,
+                31906,
+                "connected",
+                "primary"
+              ],
+              [
+                32904,
+                32906,
+                "connected",
+                "primary"
+              ],
+              [
+                33904,
+                33905,
+                "connected",
+                "primary"
+              ],
+              [
+                34904,
+                34905,
+                "connected",
+                "primary"
+              ],
+              [
+                35904,
+                35906,
+                "connected",
+                "primary"
+              ],
+              [
+                36904,
+                36906,
+                "connected",
+                "primary"
+              ],
+              [
+                37904,
+                37906,
+                "connected",
+                "primary"
+              ],
+              [
+                38904,
+                38906,
+                "connected",
+                "primary"
+              ],
+              [
+                39904,
+                39905,
+                "connected",
+                "primary"
+              ],
+              [
+                40903,
+                40905,
+                "connected",
+                "primary"
+              ],
+              [
+                41904,
+                41906,
+                "connected",
+                "primary"
+              ],
+              [
+                42904,
+                42906,
+                "connected",
+                "primary"
+              ],
+              [
+                43904,
+                43906,
+                "connected",
+                "primary"
+              ],
+              [
+                44904,
+                44906,
+                "connected",
+                "primary"
+              ],
+              [
+                45904,
+                45905,
+                "connected",
+                "primary"
+              ],
+              [
+                46904,
+                46905,
+                "connected",
+                "primary"
+              ],
+              [
+                47904,
+                47906,
+                "connected",
+                "primary"
+              ],
+              [
+                48904,
+                48905,
+                "connected",
+                "primary"
+              ],
+              [
+                49904,
+                49905,
+                "connected",
+                "primary"
+              ],
+              [
+                50903,
+                50905,
+                "connected",
+                "primary"
+              ],
+              [
+                51903,
+                51905,
+                "connected",
+                "primary"
+              ],
+              [
+                52903,
+                52904,
+                "connected",
+                "primary"
+              ],
+              [
+                53903,
+                53905,
+                "connected",
+                "primary"
+              ],
+              [
+                54903,
+                54905,
+                "connected",
+                "primary"
+              ],
+              [
+                55903,
+                55905,
+                "connected",
+                "primary"
+              ],
+              [
+                56903,
+                56905,
+                "connected",
+                "primary"
+              ],
+              [
+                57903,
+                57905,
+                "connected",
+                "primary"
+              ],
+              [
+                58903,
+                58905,
+                "connected",
+                "primary"
+              ],
+              [
+                59903,
+                59904,
+                "connected",
+                "primary"
+              ],
+              [
+                60903,
+                60905,
+                "connected",
+                "primary"
+              ],
+              [
+                61903,
+                61905,
+                "connected",
+                "primary"
+              ],
+              [
+                62903,
+                62905,
+                "connected",
+                "primary"
+              ],
+              [
+                63903,
+                63905,
+                "connected",
+                "primary"
+              ],
+              [
+                64903,
+                64905,
+                "connected",
+                "primary"
+              ],
+              [
+                65903,
+                65905,
+                "connected",
+                "primary"
+              ],
+              [
+                66903,
+                66905,
+                "connected",
+                "primary"
+              ],
+              [
+                67903,
+                67905,
+                "connected",
+                "primary"
+              ],
+              [
+                68903,
+                68904,
+                "connected",
+                "primary"
+              ],
+              [
+                69903,
+                69904,
+                "connected",
+                "primary"
+              ],
+              [
+                70903,
+                70904,
+                "connected",
+                "primary"
+              ],
+              [
+                71902,
+                71904,
+                "connected",
+                "primary"
+              ],
+              [
+                72902,
+                72903,
+                "connected",
+                "primary"
+              ],
+              [
+                73901,
+                73904,
+                "connected",
+                "primary"
+              ],
+              [
+                74901,
+                74902,
+                "connected",
+                "primary"
+              ],
+              [
+                75900,
+                75902,
+                "connected",
+                "primary"
+              ],
+              [
+                76900,
+                76902,
+                "connected",
+                "primary"
+              ],
+              [
+                77900,
+                77901,
+                "connected",
+                "primary"
+              ],
+              [
+                78899,
+                78901,
+                "connected",
+                "primary"
+              ],
+              [
+                79899,
+                79900,
+                "connected",
+                "primary"
+              ],
+              [
+                80898,
+                80900,
+                "connected",
+                "primary"
+              ],
+              [
+                81898,
+                81900,
+                "connected",
+                "primary"
+              ],
+              [
+                82898,
+                82899,
+                "connected",
+                "primary"
+              ],
+              [
+                83897,
+                83898,
+                "connected",
+                "primary"
+              ],
+              [
+                84896,
+                84898,
+                "connected",
+                "primary"
+              ],
+              [
+                85896,
+                85897,
+                "connected",
+                "primary"
+              ],
+              [
+                86895,
+                86896,
+                "connected",
+                "primary"
+              ]
+            ],
+            "changes": [
+              [
+                -903,
+                "connected",
+                "primary"
+              ],
+              [
+                3095,
+                "unreadable",
+                null
+              ],
+              [
+                8913,
+                "connected",
+                "primary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": null,
+            "firstNotConnectedState": null
+          },
+          "switch2": {
+            "samples": [
+              [
+                -904,
+                -902,
+                "connected",
+                "secondary"
+              ],
+              [
+                95,
+                97,
+                "connected",
+                "secondary"
+              ],
+              [
+                1095,
+                1096,
+                "connected",
+                "secondary"
+              ],
+              [
+                2094,
+                2096,
+                "connected",
+                "secondary"
+              ],
+              [
+                3094,
+                3096,
+                "peer port not running",
+                null
+              ],
+              [
+                4093,
+                4095,
+                "peer port not running",
+                null
+              ],
+              [
+                5093,
+                5095,
+                "peer port not running",
+                null
+              ],
+              [
+                6094,
+                6096,
+                "peer port not running",
+                null
+              ],
+              [
+                7094,
+                7096,
+                "peer port not running",
+                null
+              ],
+              [
+                8094,
+                8095,
+                "connecting",
+                null
+              ],
+              [
+                9094,
+                9095,
+                "connected",
+                "secondary"
+              ],
+              [
+                10094,
+                10096,
+                "connected",
+                "secondary"
+              ],
+              [
+                11094,
+                11096,
+                "connected",
+                "secondary"
+              ],
+              [
+                12094,
+                12096,
+                "connected",
+                "secondary"
+              ],
+              [
+                13094,
+                13096,
+                "connected",
+                "secondary"
+              ],
+              [
+                14094,
+                14095,
+                "connected",
+                "secondary"
+              ],
+              [
+                15094,
+                15095,
+                "connected",
+                "secondary"
+              ],
+              [
+                16093,
+                16094,
+                "connected",
+                "secondary"
+              ],
+              [
+                17093,
+                17094,
+                "connected",
+                "secondary"
+              ],
+              [
+                18092,
+                18093,
+                "connected",
+                "secondary"
+              ],
+              [
+                19091,
+                19095,
+                "connected",
+                "secondary"
+              ],
+              [
+                20091,
+                20092,
+                "connected",
+                "secondary"
+              ],
+              [
+                21090,
+                21092,
+                "connected",
+                "secondary"
+              ],
+              [
+                22090,
+                22091,
+                "connected",
+                "secondary"
+              ],
+              [
+                23089,
+                23090,
+                "connected",
+                "secondary"
+              ],
+              [
+                24088,
+                24090,
+                "connected",
+                "secondary"
+              ],
+              [
+                25088,
+                25089,
+                "connected",
+                "secondary"
+              ],
+              [
+                26087,
+                26088,
+                "connected",
+                "secondary"
+              ],
+              [
+                27086,
+                27087,
+                "connected",
+                "secondary"
+              ],
+              [
+                28086,
+                28087,
+                "connected",
+                "secondary"
+              ],
+              [
+                29085,
+                29086,
+                "connected",
+                "secondary"
+              ],
+              [
+                30084,
+                30085,
+                "connected",
+                "secondary"
+              ],
+              [
+                31083,
+                31085,
+                "connected",
+                "secondary"
+              ],
+              [
+                32083,
+                32084,
+                "connected",
+                "secondary"
+              ],
+              [
+                33082,
+                33084,
+                "connected",
+                "secondary"
+              ],
+              [
+                34082,
+                34083,
+                "connected",
+                "secondary"
+              ],
+              [
+                35081,
+                35083,
+                "connected",
+                "secondary"
+              ],
+              [
+                36081,
+                36083,
+                "connected",
+                "secondary"
+              ],
+              [
+                37081,
+                37083,
+                "connected",
+                "secondary"
+              ],
+              [
+                38081,
+                38083,
+                "connected",
+                "secondary"
+              ],
+              [
+                39081,
+                39082,
+                "connected",
+                "secondary"
+              ],
+              [
+                40080,
+                40082,
+                "connected",
+                "secondary"
+              ],
+              [
+                41081,
+                41083,
+                "connected",
+                "secondary"
+              ],
+              [
+                42081,
+                42083,
+                "connected",
+                "secondary"
+              ],
+              [
+                43081,
+                43083,
+                "connected",
+                "secondary"
+              ],
+              [
+                44081,
+                44083,
+                "connected",
+                "secondary"
+              ],
+              [
+                45081,
+                45082,
+                "connected",
+                "secondary"
+              ],
+              [
+                46081,
+                46083,
+                "connected",
+                "secondary"
+              ],
+              [
+                47081,
+                47083,
+                "connected",
+                "secondary"
+              ],
+              [
+                48081,
+                48082,
+                "connected",
+                "secondary"
+              ],
+              [
+                49080,
+                49082,
+                "connected",
+                "secondary"
+              ],
+              [
+                50080,
+                50324,
+                "connected",
+                "secondary"
+              ],
+              [
+                51079,
+                51081,
+                "connected",
+                "secondary"
+              ],
+              [
+                52079,
+                52081,
+                "connected",
+                "secondary"
+              ],
+              [
+                53079,
+                53081,
+                "connected",
+                "secondary"
+              ],
+              [
+                54079,
+                54080,
+                "connected",
+                "secondary"
+              ],
+              [
+                55079,
+                55080,
+                "connected",
+                "secondary"
+              ],
+              [
+                56079,
+                56081,
+                "connected",
+                "secondary"
+              ],
+              [
+                57079,
+                57081,
+                "connected",
+                "secondary"
+              ],
+              [
+                58079,
+                58081,
+                "connected",
+                "secondary"
+              ],
+              [
+                59079,
+                59081,
+                "connected",
+                "secondary"
+              ],
+              [
+                60079,
+                60080,
+                "connected",
+                "secondary"
+              ],
+              [
+                61079,
+                61081,
+                "connected",
+                "secondary"
+              ],
+              [
+                62079,
+                62081,
+                "connected",
+                "secondary"
+              ],
+              [
+                63079,
+                63081,
+                "connected",
+                "secondary"
+              ],
+              [
+                64079,
+                64081,
+                "connected",
+                "secondary"
+              ],
+              [
+                65079,
+                65081,
+                "connected",
+                "secondary"
+              ],
+              [
+                66079,
+                66080,
+                "connected",
+                "secondary"
+              ],
+              [
+                67078,
+                67080,
+                "connected",
+                "secondary"
+              ],
+              [
+                68079,
+                68081,
+                "connected",
+                "secondary"
+              ],
+              [
+                69079,
+                69081,
+                "connected",
+                "secondary"
+              ],
+              [
+                70079,
+                70081,
+                "connected",
+                "secondary"
+              ],
+              [
+                71079,
+                71081,
+                "connected",
+                "secondary"
+              ],
+              [
+                72079,
+                72080,
+                "connected",
+                "secondary"
+              ],
+              [
+                73080,
+                73082,
+                "connected",
+                "secondary"
+              ],
+              [
+                74079,
+                74081,
+                "connected",
+                "secondary"
+              ],
+              [
+                75079,
+                75081,
+                "connected",
+                "secondary"
+              ],
+              [
+                76079,
+                76081,
+                "connected",
+                "secondary"
+              ],
+              [
+                77079,
+                77081,
+                "connected",
+                "secondary"
+              ],
+              [
+                78079,
+                78081,
+                "connected",
+                "secondary"
+              ],
+              [
+                79079,
+                79080,
+                "connected",
+                "secondary"
+              ],
+              [
+                80078,
+                80079,
+                "connected",
+                "secondary"
+              ],
+              [
+                81078,
+                81079,
+                "connected",
+                "secondary"
+              ],
+              [
+                82077,
+                82078,
+                "connected",
+                "secondary"
+              ],
+              [
+                83076,
+                83078,
+                "connected",
+                "secondary"
+              ],
+              [
+                84076,
+                84077,
+                "connected",
+                "secondary"
+              ],
+              [
+                85075,
+                85077,
+                "connected",
+                "secondary"
+              ],
+              [
+                86075,
+                86076,
+                "connected",
+                "secondary"
+              ],
+              [
+                87074,
+                87075,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "changes": [
+              [
+                -902,
+                "connected",
+                "secondary"
+              ],
+              [
+                3096,
+                "peer port not running",
+                null
+              ],
+              [
+                8095,
+                "connecting",
+                null
+              ],
+              [
+                9095,
+                "connected",
+                "secondary"
+              ]
+            ],
+            "stateAtFault": "connected",
+            "firstNotConnectedMs": 3096,
+            "firstNotConnectedState": "peer port not running"
+          }
+        },
+        "mlagVerdict": {
+          "connectedAtFault": true,
+          "trafficBackMs": 2737,
+          "noticedMs": 3096,
+          "noticedBy": "switch2",
+          "noticedState": "peer port not running",
+          "noticedBeforeTrafficBack": false,
+          "readThroughout": [
+            "switch2"
+          ],
+          "unknown": null,
+          "connectedAtEnd": true
+        },
+        "log": {
+          "switch1": [
+            {
+              "time": "2026-12-08 15:20:28",
+              "topics": "system,info",
+              "message": "router rebooted by api:quickchr@::/reboot"
+            },
+            {
+              "time": "2026-12-08 15:20:29",
+              "topics": "interface,info",
+              "message": "lo link up"
+            },
+            {
+              "time": "2026-12-08 15:20:29",
+              "topics": "dhcp,info",
+              "message": "client1 on ether1 got IP address 10.0.2.15"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "interface,info",
+              "message": "ether2 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes primary 02:CF:83:14:7E:35"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "interface,info",
+              "message": "host1 link up"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "interface,info",
+              "message": "host2 link up"
+            },
+            {
+              "time": "2026-12-08 15:20:32",
+              "topics": "interface,info",
+              "message": "ether3 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:20:32",
+              "topics": "interface,info",
+              "message": "ether4 link up (speed 10G, full duplex)"
+            }
+          ],
+          "switch2": [
+            {
+              "time": "2026-12-08 15:20:25",
+              "topics": "interface,info",
+              "message": "ether2 link down"
+            },
+            {
+              "time": "2026-12-08 15:20:25",
+              "topics": "bridge,warning",
+              "message": "\"bridge\" peer link down"
+            },
+            {
+              "time": "2026-12-08 15:20:30",
+              "topics": "interface,info",
+              "message": "ether2 link up (speed 10G, full duplex)"
+            },
+            {
+              "time": "2026-12-08 15:20:30",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer link up"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer connected"
+            },
+            {
+              "time": "2026-12-08 15:20:31",
+              "topics": "bridge,info",
+              "message": "\"bridge\" peer becomes secondary 02:CF:83:14:7E:35"
+            }
+          ]
+        },
+        "portsDownAfterMs": 2709,
+        "portsUpAfterMs": 7663,
+        "portsDownOn": "a read went unanswered for 1.5 s"
+      }
+    }
+  ],
+  "finishedAt": "2026-12-08T15:21:52.262Z"
+}
