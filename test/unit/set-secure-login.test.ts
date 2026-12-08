@@ -2,10 +2,10 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { managedKeyStillVerified, QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, matchesManagedSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, managedKeyDigest, matchesManagedSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
@@ -590,5 +590,60 @@ describe("a recorded key whose file is gone stops being advertised", () => {
 			expect(existsSync(key(state.machineDir).privateKeyPath)).toBe(true);
 		});
 		expect(loadMachine("ssl-kept")?.managedSshKey?.batchVerified).toBe(true);
+	}, 30_000);
+});
+
+describe("a re-check binds the verification to the key it ran with", () => {
+	test("a legacy record without a digest gains one, and a different key at the path is then refused", () => {
+		if (process.platform === "win32") return;
+		// A stand-in for host OpenSSH whose batch login always succeeds. Bun resolves
+		// `ssh` from the PATH a process starts with, so the scenario runs in a child.
+		const binDir = join(TEST_DIR, "fake-bin");
+		mkdirSync(binDir, { recursive: true });
+		writeFileSync(join(binDir, "ssh"), "#!/bin/sh\necho quickchr-ssh-batch-ok\n", { mode: 0o755 });
+		const machineDir = join(TEST_DIR, "m-recheck");
+		const privateKeyPath = join(machineDir, "ssh", "id_ed25519");
+		mkdirSync(join(machineDir, "ssh"), { recursive: true });
+		writeFileSync(privateKeyPath, "the verified key", { mode: 0o600 });
+		const lib = join(import.meta.dir, "../../src/lib");
+		const script = join(TEST_DIR, "recheck.ts");
+		writeFileSync(script, `
+			import { managedKeyDigest, QUICKCHR_USER, retrofitSecureLogin } from ${JSON.stringify(join(lib, "provision.ts"))};
+			import { managedKeyStillVerified } from ${JSON.stringify(join(lib, "quickchr.ts"))};
+			import { writeFileSync } from "node:fs";
+			const accepted = "Basic " + btoa(QUICKCHR_USER + ":managed-1");
+			const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(req) {
+				if (req.headers.get("authorization") !== accepted) return new Response("{}", { status: 401 });
+				const url = new URL(req.url).pathname;
+				if (url.endsWith("/rest/user")) return Response.json([{ ".id": "*1", name: "admin" }, { ".id": "*2", name: QUICKCHR_USER }]);
+				return Response.json({ "board-name": "CHR" });
+			} });
+			const path = ${JSON.stringify(privateKeyPath)};
+			const originalDigest = managedKeyDigest(path);
+			const result = await retrofitSecureLogin({
+				httpPort: server.port, sshPort: 2, machineName: "m-recheck", machineDir: ${JSON.stringify(machineDir)},
+				login: { user: QUICKCHR_USER, password: "managed-1" }, loginIsManaged: true,
+				managedSshKey: { privateKeyPath: path, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:00:00.000Z" },
+			});
+			const verifiedNow = managedKeyStillVerified(result.managedSshKey);
+			writeFileSync(path, "a different key");
+			console.log(JSON.stringify({
+				batchVerified: result.managedSshKey.batchVerified,
+				digestRecorded: originalDigest !== undefined && result.managedSshKey.privateKeyDigest === originalDigest,
+				verifiedNow,
+				verifiedAfterReplace: managedKeyStillVerified(result.managedSshKey),
+				diagnostic: result.batchDiagnostic,
+			}));
+			server.stop(true);
+		`);
+		const proc = spawnChecked(["bun", script], 25_000, { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}` });
+		const out = proc.stdout.toString().trim().split("\n").pop() ?? "";
+		expect({ exit: proc.exitCode, stderr: proc.exitCode === 0 ? "" : proc.stderr.toString() }).toEqual({ exit: 0, stderr: "" });
+		const r = JSON.parse(out) as { batchVerified: boolean; digestRecorded: boolean; verifiedNow: boolean; verifiedAfterReplace: boolean; diagnostic: string };
+		expect(r.batchVerified).toBe(true);
+		// The recorded digest is the verified key's, not the replacement's.
+		expect(r.digestRecorded).toBe(true);
+		expect(r.verifiedNow).toBe(true);
+		expect(r.verifiedAfterReplace).toBe(false);
 	}, 30_000);
 });

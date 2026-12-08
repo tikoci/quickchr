@@ -851,7 +851,7 @@ export async function installSshKey(
 	// actually authenticates a host-OpenSSH batch client. Non-fatal here: an
 	// unverified key is still installed, we just record batchVerified=false so the #71
 	// descriptor won't advertise batch key auth it can't stand behind.
-	const { verified: batchVerified, diagnostic: batchDiagnostic } = await verifyBatchLogin(sshPort, username, privateKeyPath);
+	const { verified: batchVerified, diagnostic: batchDiagnostic, digest } = await verifyManagedKeyLogin(sshPort, username, privateKeyPath);
 	if (!batchVerified) {
 		logger?.status(`  SSH batch login not verified: ${batchDiagnostic}`);
 	}
@@ -860,9 +860,28 @@ export async function installSshKey(
 		algorithm: MANAGED_SSH_KEY_ALGORITHM,
 		batchVerified,
 		verifiedAt: batchVerified ? new Date().toISOString() : undefined,
-		privateKeyDigest: batchVerified ? managedKeyDigest(privateKeyPath) : undefined,
+		privateKeyDigest: digest,
 		batchDiagnostic,
 	};
+}
+
+/** The batch login check, bound to the key bytes it ran with: the private key is hashed
+ *  before and after the probe, and a login only counts when both digests are readable
+ *  and equal — a key removed or replaced while ssh ran is not the one that logged in.
+ *  Every path that records a verification uses this, so the digest is always fresh. */
+async function verifyManagedKeyLogin(
+	sshPort: number,
+	username: string,
+	privateKeyPath: string,
+): Promise<BatchLoginResult & { digest: string | undefined }> {
+	const before = managedKeyDigest(privateKeyPath);
+	const probe = await verifyBatchLogin(sshPort, username, privateKeyPath);
+	if (!probe.verified) return { ...probe, digest: undefined };
+	const after = managedKeyDigest(privateKeyPath);
+	if (!before || before !== after) {
+		return { verified: false, diagnostic: `the key at ${privateKeyPath} changed or disappeared during the batch login check`, digest: undefined };
+	}
+	return { ...probe, digest: after };
 }
 
 /** SHA-256 of the private key file's bytes, or undefined when it cannot be read. Recorded
@@ -1239,13 +1258,15 @@ export async function retrofitSecureLogin(opts: SecureLoginRetrofitOptions): Pro
 	// next run, no longer verified, takes the install path, which repairs a lost key.
 	const known = opts.managedSshKey;
 	if (known?.batchVerified && login.user === QUICKCHR_USER && existsSync(known.privateKeyPath) && known.privateKeyPath === join(machineDir, "ssh", "id_ed25519")) {
-		const recheck = await verifyBatchLogin(sshPort, QUICKCHR_USER, known.privateKeyPath);
+		// A successful re-check records the digest of the key it just ran with, so a
+		// record from before digests were kept gains one here.
+		const recheck = await verifyManagedKeyLogin(sshPort, QUICKCHR_USER, known.privateKeyPath);
 		return {
 			managed,
 			createdUser,
 			managedSshKey: recheck.verified
-				? { ...known, batchVerified: true, verifiedAt: new Date().toISOString() }
-				: { ...known, batchVerified: false, verifiedAt: undefined },
+				? { ...known, batchVerified: true, verifiedAt: new Date().toISOString(), privateKeyDigest: recheck.digest }
+				: { ...known, batchVerified: false, verifiedAt: undefined, privateKeyDigest: undefined },
 			batchDiagnostic: recheck.diagnostic,
 		};
 	}
