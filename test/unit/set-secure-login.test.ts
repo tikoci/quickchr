@@ -2,10 +2,10 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { managedKeyStillVerified, QuickCHR } from "../../src/lib/quickchr.ts";
+import { QuickCHR } from "../../src/lib/quickchr.ts";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
 import { addedUserVerifier, addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, replaceInstanceCredentials, saveInstanceCredentials } from "../../src/lib/credentials.ts";
-import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, managedKeyDigest, matchesManagedSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
+import { assertLoginAccepted, assertManagedUserNameFree, consoleRejectionSummary, installSshKey, matchesManagedSshKey, pendingManagedLoginPath, provision, QUICKCHR_USER, retrofitSecureLogin, routerosString } from "../../src/lib/provision.ts";
 import { assertProvisioningWindow } from "../../src/lib/provisioning-window.ts";
 import { QuickCHRError, type MachineState } from "../../src/lib/types.ts";
 
