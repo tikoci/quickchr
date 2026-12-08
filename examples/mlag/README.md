@@ -43,7 +43,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole, or a stream still down, 4 min after switch1 answers again is reported and the run goes on (a lab whose state can't be read then fails as inconclusive) (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
-| Ports-down reboot of the primary | `/system/reboot` as a hardware switch takes it: once REST stops answering (two reads in a row that fail, or one left unanswered for 1.5 s; reads start 1 s after the request, once the reboot has run), `link(…, "down")` on **both** ends of every switch1 cable, the peer link included; `link(…, "up")` once switch1 answers again with a lower uptime. If the lab misses the shutdown (switch1 already back, or still answering 15 s on), the ports never go down and the step fails rather than measure a CHR reboot under this name. Probed like the reboot. Last, so it always starts from a whole pair; a pair still broken 4 min later fails the run (#443) |
+| Ports-down reboot of the primary | `/system/reboot` as a hardware switch takes it: once REST stops answering (two reads in a row that fail, or one left unanswered for 1.5 s; reads start 1 s after the request, once the reboot has run), `link(…, "down")` on **both** ends of every switch1 cable, the peer link included; `link(…, "up")` once switch1 answers again with a lower uptime and the read the lab gave up on has settled (up to rest()'s 10 s timeout, so the ports can stay down a few seconds past switch1's return; the record keeps when they came up). If the lab misses the shutdown (switch1 already back, or still answering 15 s on), the ports never go down and the step fails rather than measure a CHR reboot under this name. REST going quiet only triggers the cut: the step's stream, aimed through switch1 both ways, must already be in a gap when the cut begins, or the step fails (`portsDownCheck` in the record says what was checked). Probed like the reboot. Last, so it always starts from a whole pair; a pair still broken 4 min later fails the run (#443) |
 
 How each step is measured:
 
@@ -118,8 +118,8 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   (rebooting, paused, off) is recorded as `unreadable`, and the next read waits until it
   settles. Its answer, if one comes, is dropped: it could reflect the state at any point since
   it was sent. A "neither switch left connected" answer counts only readings answered within
-  500 ms, and a reading other than `connected` sent before traffic came back but answered
-  after it makes the order unknown. Each step prints the changes per switch, then EdPa's check: the first reading at or
+  500 ms, needs one of them during the gap itself, and a reading other than `connected` sent
+  before traffic came back but answered after it makes the order unknown. Each step prints the changes per switch, then EdPa's check: the first reading at or
   after the fault that was not `connected`, which switch gave it, whether it came before
   traffic came back (the end of the step's longest gap), and whether both switches read
   `connected` at the end. "Neither switch left connected before traffic came back" needs a

@@ -830,8 +830,10 @@ answered the 7.26rc1 section above with four questions and a check. PR #444 chan
   address and checked by a path probe before the step.
 - **A ports-down reboot.** Same `/system/reboot`, but once REST stops answering, the lab takes
   every switch1 cable down at both ends, the peer link included. They come back once switch1
-  answers again. This is the lab's stand-in for a hardware switch that drops its ports in a
-  reboot.
+  answers again with a lower uptime and the REST read the lab gave up on has settled. In this
+  sweep that was 7.3–11.3 s after the request, mostly 11.2 s: that read held the ports down
+  for up to 10 s (rest()'s timeout), 2–3 s past switch1 answering. This is the lab's stand-in
+  for a hardware switch that drops its ports in a reboot.
 
 | | |
 | --- | --- |
@@ -839,6 +841,7 @@ answered the 7.26rc1 section above with four questions and a check. PR #444 chan
 | Host | GitHub `ubuntu-latest`, KVM, `dgram` socket links, `--capture` on every run |
 | Runs | 6 `integration.yml` dispatches on 2026-12-08, defaults and `--no-lacp-fallback`, three rounds ([`control/dispatches.tsv`](control/dispatches.tsv)). Each dispatch ran 7.25.2, 7.26beta8 and 7.26rc1: 18 legs, all passed, three runs per cell |
 | Records | `control/runs/<run-id>/<build>.json`. `control/earlier/` holds the 7.26rc1 defaults records from an earlier sweep of the same lab at `9389ee7`. That commit predates two Codex fixes to the verdict, which don't change the gaps. Those runs are used only for the reboot timeline below |
+| Verdicts | Each record's `mlagVerdict` is from the rules at `3b84d8d`. The PR then tightened them (late answers dropped, coverage only from readings answered within 500 ms with one during the gap, a reading that straddles traffic coming back is unknown). Re-deriving the 126 verdicts from the recorded readings changes three, none quoted here: one peer-link-down and two power-loss "after" verdicts become unknown |
 | Tables | `bun run test/lab/mlag-sweep/control-plane.ts test/lab/mlag-sweep/control/runs`; LACP timelines from `python3 -I test/lab/mlag-sweep/fallback-ids.py <run dir>...` on the CI artifacts |
 
 Times are in seconds from the fault, except the capture times in the 6–7 s or 13–14 s list
@@ -935,28 +938,32 @@ before the fault (the lead-in), and on each host's own capture clock.
   sent its first LACPDU (7.7–9.2 s).
 - **13–14 s (8 runs: this sweep's three, and five in the 7.26rc1 section, three of them with
   `--lacp-strict`):** the primary's first LACPDU came first, at 5.1–7.6 s. Every host kept its
-  member to the secondary out. They came back only when the secondary returned to the shared
-  ID, at 16.1–16.9 s on host1's capture, about 15.1–15.9 s from the fault. MLAG read
-  `connected` again at 16.1 s from the fault, after `connecting` a second earlier, so the
-  return to the shared ID came with the reconnect, 15 s after `peer rebooted`. The primary itself took until 13.7–16.2 s to advertise Collecting and
-  Distributing.
+  member to the secondary out and stayed with the shared ID's aggregator, now the primary's.
+  The primary first advertised Collecting and Distributing at 13.7–16.2 s, 8.2–8.6 s after its
+  first LACPDU (finding 2 of the 7.26rc1 section). In this sweep's three runs, traffic came
+  back within about a second after that, through the primary, before the secondary returned
+  to the shared ID (16.3–16.7 s). The hosts' members to the secondary came back with that
+  return, which came with the MLAG reconnect: MLAG read `connecting` at about 15.1 s from the
+  fault and `connected` at 16.1 s, 15 s after `peer rebooted`.
 
 So with fallback on, a 7.26rc1 reboot that keeps carrier costs about 6–7 s if the rebooting
 switch is slow to come back, and 13–14 s if it is fast. It costs both streams the same. On CI
 runners that varies from run to run. With `--no-lacp-fallback`, the around stream lost nothing,
 and the through stream lost 5.4–6.6 s. In each of those three runs the longest gap was the
-second one, as in finding 2 of the 7.26rc1 section, and it ended at 15.0–16.1 s, around when
-MLAG reported `connected` again.
+second one, as in finding 2 of the 7.26rc1 section, and it ended at 15.0–16.1 s, within about
+a second after the primary first advertised Collecting and Distributing on that cable.
 
 ### Open
 
 - **The ports-down timing.** The lab takes the ports down 1.6 s after switch1 stops
   forwarding. A hardware switch's own delay is the number that matters, and only hardware has
   it.
-- **The 7.26rc1 15 s hold.** After `peer rebooted`, the pair reconnected 15 s later in every
-  7.26rc1 reboot, though the rebooted switch answered REST again by 7.9–9.5 s. With fallback on and
-  carrier kept, that hold sets the 13–14 s case. Whether it is meant to be fixed, and what sets
-  it, is MikroTik's to say.
+- **The 7.26rc1 rejoin.** The rebooted primary took 8.2–8.6 s from its first LACPDU to
+  Collecting and Distributing (2.3 s on 7.26beta8), and with fallback on and carrier kept,
+  the 13–14 s case waits for it. Separately, the pair reconnected exactly 15 s after
+  `peer rebooted` in every 7.26rc1 reboot, though the rebooted switch answered REST again by
+  7.9–9.5 s. Whether either is a fixed timer, and whether they are linked, is MikroTik's to
+  say.
 - **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
   as in the 7.26rc1 section.
 

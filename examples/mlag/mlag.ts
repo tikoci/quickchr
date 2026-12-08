@@ -438,7 +438,9 @@ async function reboot(lab: Lab, role: Role): Promise<void> {
  * shutdown (RouterOS already back, or still answering 15 s on), the ports never go down and
  * the step fails: it would otherwise measure a CHR reboot under this step's name.
  */
-interface PortsDown { downAfterMs?: number; upAfterMs?: number; downOn?: string }
+/** From the reboot request: when the cut began (cutAt) and was done (downAfterMs), and when
+ *  carrier came back (upAfterMs). */
+interface PortsDown { cutAt?: number; downAfterMs?: number; upAfterMs?: number; downOn?: string }
 /** `milestones` is filled in as each happens, so a caller has the ones reached if this throws. */
 async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Promise<void> {
 	checkInterrupted();
@@ -477,21 +479,16 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 			throw new Error(`the lab missed ${role}'s shutdown (${missed}): its ports never went down`);
 		}
+		milestones.cutAt = Math.round(performance.now() - requested);
 		await setLinks(lab, ends, false);
 		milestones.downAfterMs = Math.round(performance.now() - requested);
 		milestones.downOn = downOn ?? "";
-		// The cut is valid only if RouterOS wasn't serving REST when it took effect: a read sent
-		// now, after the links went down, must get no answer (any uptime) within 1.5 s. One that
-		// answers means the timeout was spurious (old uptime) or the reboot was already over
-		// (new uptime), and the step fails after the switch is back and its links restored.
-		const atCut = tracked(uptimeOf(lab[role]).then(uptime => uptime < before ? "rebooted" : "up", () => "failed" as const));
-		const answeredAtCut = await Promise.race([atCut, Bun.sleep(1500).then(() => "unanswered" as const)]);
-		// The unanswered read settles (rest() times out at 10 s) before the next one is sent. If
-		// it then answers with the old uptime, RouterOS was still serving REST when the lab
-		// stopped waiting: the timeout didn't show the shutdown under way, so the cut may have
-		// come before it, and the step fails rather than measure that.
-		const late = await Promise.race([pending, Bun.sleep(45_000).then(() => "unsettled" as const)]);
-		await Promise.race([atCut, Bun.sleep(45_000)]);
+		// REST timing only triggers the cut; whether it came after the switch stopped forwarding
+		// is checked on the data plane, by the caller (the stream through it must have lost
+		// replies before the cut). The unanswered read settles (rest() times out at 10 s) before
+		// the next one is sent, so the ports can stay down for a while after the switch is back:
+		// the record keeps when they came up.
+		await Promise.race([pending, Bun.sleep(45_000)]);
 		try {
 			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 		} catch (error) {
@@ -501,10 +498,6 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 		}
 		await setLinks(lab, ends, true);
 		milestones.upAfterMs = Math.round(performance.now() - requested);
-		if (late === "up") throw new Error(`the lab cut ${role}'s ports before its shutdown was under way: the read it timed out answered later with the old uptime`);
-		if (answeredAtCut === "up" || answeredAtCut === "rebooted") {
-			throw new Error(`${role} answered REST right after its ports went down (${answeredAtCut === "up" ? "the old uptime: the shutdown wasn't under way" : "a new uptime: the reboot was already over"})`);
-		}
 	})());
 }
 
@@ -970,6 +963,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		sent: outage.sent,
 		lost: outage.lost,
 		longestGapMs: Math.round(outage.longestGapMs),
+		longestGapStartMs: outage.longest ? Math.round(outage.longest.from - origin) : null,
 		longestGapEndMs: outage.longest ? (outage.longest.to === null ? null : Math.round(outage.longest.to - origin)) : null,
 		gaps: gapsOf(probes, origin),
 		recovered: outage.recovered,
@@ -1028,6 +1022,8 @@ interface StepRecord {
 	lost: number;
 	/** The longest time without a reply (see outageOf); 0 when no probe was lost. */
 	longestGapMs: number;
+	/** The last reply before the longest gap, in ms from the fault's start; null when nothing was lost. */
+	longestGapStartMs: number | null;
 	/** When the longest gap ended, in ms from the fault's start: when traffic came back. null
 	 *  when nothing was lost, or the longest gap was still open at the end. */
 	longestGapEndMs: number | null;
@@ -1368,11 +1364,12 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 }
 
 /** Whether a switch's prompt answered readings cover `from` to `to` with no stretch over
- *  MLAG_COVERAGE_MS, with at least one of them answered between the two: a stretch with no
- *  reading at all after the fault is not read, however short. */
-function readThroughout(trace: MlagTrace, from: number, to: number): boolean {
+ *  MLAG_COVERAGE_MS, with at least one of them answered during the gap itself (after
+ *  `gapFrom`, the last reply before it, and by `to`): an outage with no reading in it is not
+ *  read, however short. */
+function readThroughout(trace: MlagTrace, from: number, gapFrom: number, to: number): boolean {
 	const times = trace.samples.filter(s => s[2] !== null && s[1] - s[0] <= MLAG_PROMPT_MS).map(s => s[1]);
-	if (!times.some(t => t > from && t <= to)) return false;
+	if (!times.some(t => t > gapFrom && t <= to)) return false;
 	const first = times.findLast(t => t <= from);
 	if (first === undefined || from - first > MLAG_COVERAGE_MS) return false;
 	let previous = first;
@@ -1397,7 +1394,8 @@ function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>,
 	const noticedMs = noticed?.[1].firstNotConnectedMs ?? null;
 	let noticedBeforeTrafficBack: boolean | null = null;
 	let unknown: string | null = null;
-	const throughout = trafficBackMs === null ? [] : all.filter(([, trace]) => readThroughout(trace, 0, trafficBackMs)).map(([role]) => role);
+	const gapFrom = step.longestGapStartMs ?? 0;
+	const throughout = trafficBackMs === null ? [] : all.filter(([, trace]) => readThroughout(trace, 0, gapFrom, trafficBackMs)).map(([role]) => role);
 	if (connectedAtFault === null && !restore) unknown = "a switch had no answered reading before the fault";
 	// A reading other than "connected", sent before traffic came back and answered after it: the
 	// switch left "connected" somewhere before its answer, on either side of traffic coming back.
@@ -2061,6 +2059,24 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	if (ports.downAfterMs !== undefined) {
 		const up = ports.upAfterMs === undefined ? "never came back" : `came back at ${(ports.upAfterMs / 1000).toFixed(1)} s`;
 		console.log(`    switch1's ports went down ${(ports.downAfterMs / 1000).toFixed(1)} s after the reboot request (${ports.downOn}) and ${up}`);
+	}
+	// REST going quiet only triggered the cut. The data plane shows whether switch1 had stopped
+	// forwarding by then: the step's stream, aimed through it both ways, must have been in a gap
+	// that began after the fault and was still open when the cut began.
+	const portsRecord = record.steps.at(-1);
+	const cutAt = ports.cutAt;
+	if (portsRecord?.name === "ports-down reboot of the primary" && cutAt !== undefined) {
+		if (portsRecord.path?.txSwitch === primary && portsRecord.path.rxSwitch === primary) {
+			const stopped = portsRecord.gaps.find(([from, to]) => from >= 0 && from < cutAt && (to === null || to > cutAt));
+			if (!stopped) {
+				const why = "the stream through switch1 still had replies when the cut began: the cut may have come before the shutdown";
+				observe({ failedAfter: why });
+				throw new Error(`switch1's ports-down reboot: ${why}`);
+			}
+			observe({ portsDownCheck: `the stream through switch1 had its last reply at ${(stopped[0] / 1000).toFixed(2)} s, before the cut began at ${(cutAt / 1000).toFixed(2)} s` });
+		} else {
+			observe({ portsDownCheck: "unchecked: the step's stream did not go through switch1 both ways" });
+		}
 	}
 	if (!portsDown.settled || !portsDown.outage.recovered) {
 		observe({ failedAfter: portsDown.settled ? "host1 could not reach host2 at the end of the step" : "the lab was not whole 4 min later" });
