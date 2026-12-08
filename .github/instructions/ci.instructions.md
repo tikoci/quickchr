@@ -978,9 +978,9 @@ gh run download <run-id> -p 'integration-results-*'   # one mlag.json per leg
 The harness gives the lab `--json $EXAMPLE_OUTPUT_DIR/mlag.json` (a step env set to
 `$RUNNER_TEMP/example-output`). Repeats are more dispatches; the record's `outcome` says
 whether a leg's lab finished, and a leg killed mid-run keeps the steps it measured.
-`--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by twice the
-difference, since the reboot and power-back steps each wait it out. Each selected lab's fault
-windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 16m (but
+`--mlag-init-delay` past the 1 min default lengthens the harness's lab timeout by three times the
+difference, since the two reboot steps and power back each wait it out (#443). Each selected lab's fault
+windows plus that must fit the 50 min lab cap, so the harness refuses a delay above 11m (but
 measure with 3m or less: examples/mlag/README.md says why); with
 both mlag and mlag-ps1 selected (one Windows job) it refuses any delay above the 1m default. `--version`,
 `--channel` (the leg's target) and `--json` (the harness's record) are refused in
