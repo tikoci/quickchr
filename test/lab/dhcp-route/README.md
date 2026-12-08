@@ -50,7 +50,8 @@ client at distance 1 with no ether2 client before every trial:
 
 1. **User first:** set ether1's client to 100, then add ether2's client at 1.
 2. **LAN first:** add ether2's client at 1 and wait until bound, then set ether1
-   to 100. This deliberately includes the temporary equal-distance defaults.
+   to 100. This includes a brief interval with both configured distances at 1;
+   the intermediate snapshots do not demonstrate active ECMP.
 
 Before either change, the probe starts one synchronous REST `/execute` request
 and one OpenSSH command. Each stays open for 120 iterations with a 100 ms delay.
@@ -124,7 +125,7 @@ the initial distance 1. The 120-iteration, 100 ms sampling window is unchanged.
 | Question | Observation | Consequence |
 | --- | --- | --- |
 | G2, user first | Three trials: mutation replies succeeded, held REST returned HTTP 200, SSH exited 0; every lease/address sample stayed healthy | Set ether1 to 100 before adding LAN clients |
-| G2, LAN first | The same result in three trials, including the interval with both client distances at 1 | Management survival does not force LAN-first ordering |
+| G2, LAN first | The same result in three trials, including the brief interval with both configured client distances at 1; the new LAN default was inactive in every intermediate snapshot, and active ECMP was not observed | Management survival does not force LAN-first ordering; user-first avoids a potential equal-cost configuration as a precaution |
 | G1 | Preferred default through 192.0.2.1 at 1; user default at 100; fresh REST/SSH worked, guest ping and HTTP to 10.0.2.2 worked | Hostfwd does not need the user default to be preferred |
 | G3, no lease | LAN client `searching...`, user default at 100 active; fresh internet fetch finished with HTTP 200 | SLiRP remains usable until a LAN default exists |
 | G3, no upstream | A remained bound with LAN default active; internet fetch returned HTTP 400, `failure: Network unreachable`; management still worked | A valid lease/reachable next hop is not proof of internet access; no automatic fallback to user mode |
