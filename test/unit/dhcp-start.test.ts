@@ -236,6 +236,16 @@ describe("offline dry-run preview of a new machine (channel, no version lookup)"
 		expect(await code({ channel: "stable", networks: ["user", { type: "shared", dhcp: false }], wait: false })).toBeUndefined();
 	});
 
+	test("an unnamed preview sees a machine named dry-run-preview", async () => {
+		const state = savedMachine("dry-run-preview", resolveStartNetworks(["user"]));
+		writeFileSync(join(state.machineDir, "machine.json"), JSON.stringify({ ...state, receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] }));
+		expect(await code({ channel: "stable", receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] })).toBeDefined();
+	});
+
+	test("refuses --no-wait with --fg", async () => {
+		expect(await code({ channel: "stable", wait: false, background: false })).toBe("INVALID_ARGUMENT");
+	});
+
 	test("checks receive slots too", async () => {
 		expect(await code({ channel: "stable", receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] })).toBeUndefined();
 		// No user NIC: nothing can forward a receive slot.

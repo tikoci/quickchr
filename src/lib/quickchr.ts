@@ -443,6 +443,22 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 	return pendingOpts;
 }
 
+/** Start flags that can never go together, refused before any I/O. */
+function assertStartFlagsCompatible(opts: StartOptions): void {
+	if (opts.wait === false && opts.background === false) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			"--no-wait (wait: false) cannot be combined with --fg (background: false): a foreground start holds the serial console until QEMU exits, so there is nothing to return early from.",
+		);
+	}
+	if (opts.frozen && opts.background === false) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			"--frozen (frozen: true) cannot be combined with --fg (background: false): a frozen start holds the guest at reset for gdb and a later continue, and a foreground start holds the serial console until QEMU exits instead.",
+		);
+	}
+}
+
 /**
  * The first-boot refusals a new machine's `--dry-run` can make **offline** (#258):
  * dry-run never resolves a channel (DESIGN.md, #216), so the version is unknown here,
@@ -452,7 +468,10 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 export async function assertNewMachinePreview(opts: StartOptions): Promise<void> {
 	// Receive slots are checked against the NICs and every other machine's ports (#303
 	// review), which needs no version: the same allocation a real start makes, nothing saved.
-	if ((opts.receivePorts?.length ?? 0) > 0) await pickNewMachineResources(opts.name ?? "dry-run-preview", opts);
+	assertStartFlagsCompatible(opts);
+	// An unnamed preview takes a name no machine can have ("/" is never in one), so the
+	// allocator's "every other machine" includes them all.
+	if ((opts.receivePorts?.length ?? 0) > 0) await pickNewMachineResources(opts.name ?? "/dry-run-preview", opts);
 	const networks = resolveStartNetworks(opts.networks, opts.network);
 	const dhcpClients = hasDhcpPlan(networks);
 	if (dhcpClients) assertUserNicFirstForPlan(networks);
@@ -4054,19 +4073,7 @@ export class QuickCHR {
 		// Before, the new-machine checks ran against a machine that already existed.
 		if (opts.name !== undefined) opts = { ...opts, name: resolveMachineName(opts.name) };
 
-		if (opts.wait === false && opts.background === false) {
-			throw new QuickCHRError(
-				"INVALID_ARGUMENT",
-				"--no-wait (wait: false) cannot be combined with --fg (background: false): a foreground start holds the serial console until QEMU exits, so there is nothing to return early from.",
-			);
-		}
-
-		if (opts.frozen && opts.background === false) {
-			throw new QuickCHRError(
-				"INVALID_ARGUMENT",
-				"--frozen (frozen: true) cannot be combined with --fg (background: false): a frozen start holds the guest at reset for gdb and a later continue, and a foreground start holds the serial console until QEMU exits instead.",
-			);
-		}
+		assertStartFlagsCompatible(opts);
 
 		const logger = createLogger(opts.onProgress);
 
@@ -4216,17 +4223,22 @@ export class QuickCHR {
 			}
 			// A stopped machine's launch refusals come before the receive change is saved:
 			// a refused start must leave machine.json as it was (#258 review).
-			if (!isMachineRunning(existing)) {
-				if (isProvisioningWindowOpen(existing)) checkedFirstBootProvisioning(existing, opts);
-				assertBootWaitReachable(existing.networks, startWaitsForBoot(opts), existing.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
-			}
+			const refuseLaunch = (m: MachineState) => {
+				if (isMachineRunning(m)) return;
+				if (isProvisioningWindowOpen(m)) checkedFirstBootProvisioning(m, opts);
+				assertBootWaitReachable(m.networks, startWaitsForBoot(opts), m.name, "start", EXISTING_MACHINE_NO_USER_NIC_HINT);
+			};
+			refuseLaunch(existing);
 			// Receive slots are not provisioning — no guest I/O, no QEMU change — so an
 			// existing machine takes them now instead of refusing them (#299).
 			if ((opts.receivePorts?.length ?? 0) > 0) {
 				// This start goes on to launch a stopped machine, so a record its PCI layout
-				// can't hold is refused before the receive change is saved (#257).
+				// can't hold is refused before the receive change is saved (#257) — and the
+				// launch refusals again, against the record re-read under the lock (a
+				// concurrent clean may have reopened the provisioning window).
 				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
 					if (!isMachineRunning(current)) assertMachineFitsPciLayout(current);
+					refuseLaunch(current);
 				});
 			}
 			if (isMachineRunning(existing)) {

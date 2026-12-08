@@ -69,8 +69,21 @@ describe("start --dry-run stays offline", () => {
 	});
 });
 
-describe("start --dry-run with a mistyped version", () => {
-	test("is refused as the real start would", async () => {
+describe("start --dry-run refuses what the real start would", () => {
+	test("--no-wait with --fg on a channel, with --receive", async () => {
+		const r = await runQuickchr(["start", "--name", "fg", "--channel", "stable", "--arch", "x86", "--dry-run", "--receive", "tzsp", "--no-wait", "--fg"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("INVALID_ARGUMENT");
+	});
+
+	test("a mistyped version on a saved machine", async () => {
+		savedMachine("lab");
+		const r = await runQuickchr(["start", "lab", "--dry-run", "--version", "typo", "--receive", "tzsp"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("INVALID_VERSION");
+	});
+
+	test("a mistyped version on a new machine", async () => {
 		const r = await runQuickchr(["start", "--name", "typo", "--version", "typo", "--arch", "x86", "--dry-run", "--add-network", "user", "--add-network", "shared"]);
 		expect(r.exitCode).toBe(1);
 		expect(r.stderr).toContain("INVALID_VERSION");

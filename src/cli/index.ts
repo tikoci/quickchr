@@ -1649,15 +1649,17 @@ export async function cmdStart(argv: string[]) {
 		const { CHANNELS } = await import("../lib/types.ts");
 		const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 		const versionIsChannel = opts.version !== undefined && (CHANNELS as readonly string[]).includes(opts.version);
+		// The same refusal the real start makes for a mistyped version, saved machine or not.
+		if (opts.version !== undefined && !versionIsChannel && !isValidVersion(opts.version)) {
+			throw new QuickCHRError("INVALID_VERSION", `Invalid version: ${opts.version}`);
+		}
 		if (target) {
-			// A saved machine boots its recorded version: version/channel are dropped so the
-			// preview never resolves a channel.
+			// A saved machine boots its recorded version: the preview is given that version
+			// and no channel, so even a machine removed meanwhile can't resolve a channel.
 			if (wantsReceive || (!isMachineRunning(target.state) && windowOpen(target.state))) {
-				await QuickCHR.start({ ...opts, version: undefined, channel: undefined, dryRun: true });
+				await QuickCHR.start({ ...opts, version: target.state.version, channel: undefined, dryRun: true });
 			}
 		} else if (opts.version !== undefined && !versionIsChannel) {
-			// The same refusal the real start makes for a mistyped version.
-			if (!isValidVersion(opts.version)) throw new QuickCHRError("INVALID_VERSION", `Invalid version: ${opts.version}`);
 			const networks = resolveStartNetworks(opts.networks, opts.network);
 			if (wantsReceive || hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
 				await QuickCHR.start({ ...opts, dryRun: true });
