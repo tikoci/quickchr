@@ -1677,6 +1677,9 @@ function createInstance(state: MachineState): ChrInstance {
 		);
 
 		const sshPM = state.ports.ssh;
+		// Login and key come from this handle's snapshot, like every other field here, so
+		// they always describe the same login. A change made by another process (`set
+		// --secure-login`, a stop) shows in a new handle from QuickCHR.get().
 		const sshUsername = state.user?.name ?? "admin";
 		const managedKey = state.managedSshKey;
 		// A verified record is advertised only while its private key file exists: a key
@@ -2365,21 +2368,6 @@ function createInstance(state: MachineState): ChrInstance {
 		},
 
 		async descriptor(): Promise<Descriptor> {
-			// Every field from the current record, not this handle's snapshot: another
-			// handle or process may have switched the login (set --secure-login),
-			// invalidated the key, or stopped the machine since this one was made. The whole
-			// state is refreshed at once, so login, credentials and key always agree. A
-			// machine removed, or removed and created again under the same name, is not
-			// this one, and is not described with its data.
-			const fresh = loadMachine(state.name);
-			if (!fresh || fresh.createdAt !== state.createdAt) {
-				throw new QuickCHRError(
-					"MACHINE_NOT_FOUND",
-					`Machine "${state.name}" was removed${fresh ? " and created again" : ""} after this handle was made. ` +
-					`Get a new handle with QuickCHR.get(${JSON.stringify(state.name)}).`,
-				);
-			}
-			refreshMachineState(state);
 			return buildDescriptor();
 		},
 

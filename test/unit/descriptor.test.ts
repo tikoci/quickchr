@@ -217,70 +217,34 @@ describe("descriptor() — v1 shape", () => {
 		}
 	});
 
-	test("ssh: a handle made before the key was invalidated reads the record on disk", async () => {
-		const keyDir = join(TEST_DIR, "keys-stale");
-		mkdirSync(keyDir, { recursive: true });
-		const privateKeyPath = join(keyDir, "id_ed25519");
-		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
-		const managedSshKey = { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" };
-		writeMachine(baseState("router", { managedSshKey }));
-		const handle = QuickCHR.get("router");
-		// Another process (set --secure-login repairing the key) records it unverified.
-		writeMachine(baseState("router", { managedSshKey: { ...managedSshKey, batchVerified: false, verifiedAt: undefined } }));
-		const ssh = (await handle?.descriptor())?.services.ssh;
-		expect(ssh?.available).toBe(true);
-		if (ssh?.available) expect(ssh.auth.batchModes).toEqual([]);
-	});
-
-	test("ssh: a handle made before another process's retrofit advertises the key under quickchr", async () => {
+	test("ssh: a handle describes one snapshot; a new handle sees another process's retrofit", async () => {
 		const keyDir = join(TEST_DIR, "keys-retrofit");
 		mkdirSync(keyDir, { recursive: true });
 		const privateKeyPath = join(keyDir, "id_ed25519");
 		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
 		writeMachine(baseState("router", { user: { name: "lab", password: "lab-pass" }, secureLogin: false }));
-		const handle = QuickCHR.get("router");
+		const before = QuickCHR.get("router");
 		// Another process runs set --secure-login: login and key switch together on disk.
 		writeMachine(baseState("router", {
 			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" },
 		}));
-		const descriptor = await handle?.descriptor();
-		const ssh = descriptor?.services.ssh;
-		expect(ssh?.available).toBe(true);
-		if (ssh?.available) {
-			expect(ssh.auth.username).toBe("quickchr");
-			expect(ssh.auth.batchModes).toEqual(["private-key"]);
+
+		// The older handle never mixes the two: its login with its (absent) key.
+		const stale = await before?.descriptor();
+		const staleSsh = stale?.services.ssh;
+		if (staleSsh?.available) {
+			expect(staleSsh.auth.username).toBe("lab");
+			expect(staleSsh.auth.batchModes).toEqual([]);
 		}
-		// Every service describes the same login: no stale "lab" left on REST.
-		const rest = descriptor?.services["rest-api"];
-		if (rest?.available) expect(rest.auth?.username).toBe("quickchr");
-	});
+		const staleRest = stale?.services["rest-api"];
+		if (staleRest?.available) expect(staleRest.auth?.username).toBe("lab");
 
-	test("a handle whose machine was removed and created again is refused, not described", async () => {
-		// The old handle had a verified key; the replacement writes its own, not yet
-		// verified, at the same path. Neither may be described through the old handle.
-		const keyDir = join(TEST_DIR, "keys-reused");
-		mkdirSync(keyDir, { recursive: true });
-		const privateKeyPath = join(keyDir, "id_ed25519");
-		writeFileSync(privateKeyPath, "old key", { mode: 0o600 });
-		writeMachine(baseState("router", {
-			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt: "2026-01-01T00:02:00.000Z" },
-		}));
-		const handle = QuickCHR.get("router");
-		writeFileSync(privateKeyPath, "replacement key", { mode: 0o600 });
-		writeMachine(baseState("router", {
-			createdAt: "2026-02-01T00:00:00.000Z",
-			managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: false },
-		}));
-		await expect(handle?.descriptor() ?? Promise.resolve()).rejects.toMatchObject({ code: "MACHINE_NOT_FOUND" });
 		const fresh = (await QuickCHR.get("router")?.descriptor())?.services.ssh;
-		if (fresh?.available) expect(fresh.auth.batchModes).toEqual([]);
-	});
-
-	test("a handle whose machine was removed is refused", async () => {
-		writeMachine(baseState("router"));
-		const handle = QuickCHR.get("router");
-		rmSync(join(TEST_DIR, "machines", "router"), { recursive: true, force: true });
-		await expect(handle?.descriptor() ?? Promise.resolve()).rejects.toMatchObject({ code: "MACHINE_NOT_FOUND" });
+		expect(fresh?.available).toBe(true);
+		if (fresh?.available) {
+			expect(fresh.auth.username).toBe("quickchr");
+			expect(fresh.auth.batchModes).toEqual(["private-key"]);
+		}
 	});
 
 	test("ssh: a verified record whose private key file is gone is not advertised", async () => {

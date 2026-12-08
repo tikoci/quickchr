@@ -1296,11 +1296,11 @@ export interface ChrInstance {
 	/** Build a stable machine-readable connection descriptor for a running instance —
 	 *  the quickchr <-> centrs interface contract (issue #71, docs/centrs-interface.md).
 	 *
-	 *  Reads the machine's current record first and refreshes this handle from it, so a
-	 *  login or key another process changed (`set --secure-login`) is described as it is
-	 *  now, with every service agreeing on the login. Throws `MACHINE_NOT_FOUND` when the
-	 *  machine was removed, or removed and created again under the same name, after this
-	 *  handle was made, and `MACHINE_STOPPED` when it is not running. */
+	 *  Describes this handle's snapshot of the machine: every service, the SSH login and
+	 *  its managed key come from the same state. A change another process makes later (a
+	 *  stop, `set --secure-login`) shows in a new handle from `QuickCHR.get()`. A managed
+	 *  key is advertised only while its private key file exists. Throws `MACHINE_STOPPED`
+	 *  when the snapshot is not running. */
 	descriptor(): Promise<Descriptor>;
 
 	/** Sample QEMU guest load from the monitor. Returns null when the monitor is
