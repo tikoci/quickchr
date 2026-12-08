@@ -729,6 +729,9 @@ interface Window {
 	mustSettle?: boolean;
 	/** Called with the fault's start on the probes' clock, right before the fault runs. */
 	onFault?: (at: number) => void;
+	/** Called once the step's own pinger stops, with its last probe's return on the same
+	 *  clock: when probing ended, before measure() waits on the second stream or anything else. */
+	onProbingEnded?: (at: number) => void;
 	/** A second stream from host1, probed alongside the step's own and only recorded: it
 	 *  doesn't decide when the window ends, and it can't fail the step. */
 	second?: SecondStream | undefined;
@@ -816,6 +819,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 			}
 		} finally {
 			pingerDone = true;
+			window.onProbingEnded?.(probes.at(-1)?.returned ?? now());
 		}
 	})();
 	pinger.catch((error: unknown) => { pingerError = error; });
@@ -1503,16 +1507,19 @@ async function newLogLines(lab: Lab, roles: Role[]): Promise<Partial<Record<Role
  * right before the step, so lines from the recovery or path probes before it aren't counted.
  */
 async function withMlagWatch(lab: Lab, roles: Role[], name: string,
-	run: (onFault: (at: number) => void, ended: () => void) => Promise<Step>, restore = false): Promise<Step> {
+	run: (onFault: (at: number) => void, ended: (at?: number) => void) => Promise<Step>, restore = false): Promise<Step> {
 	const baseline = await newLogLines(lab, roles);
 	// A switch whose log couldn't be read before the step has no baseline: what the read after
 	// it finds may be from before the step, so it's not kept (that read still seeds the next).
 	const noBaseline = roles.filter(role => baseline[role]?.[0]?.topics === LOG_UNREADABLE);
 	const watch = watchMlag(lab, roles);
-	// When probing ended: `run` calls `ended()` as measure() returns, before any work of its own.
+	// When probing ended: `run` passes `ended` to measure() as onProbingEnded, which calls it with
+	// the step's own last probe's return as its pinger stops, before measure() waits on the
+	// second stream; readings answered after that are not counted. If nothing called it (a
+	// step that threw first), the cutoff is when `run` settled.
 	let endedAt: number | undefined;
 	try {
-		return await run(watch.onFault, () => { endedAt ??= performance.now(); });
+		return await run(watch.onFault, at => { endedAt ??= at ?? performance.now(); });
 	} finally {
 		const traces = await watch.stop(endedAt ?? performance.now());
 		const log = await newLogLines(lab, roles);
@@ -1885,7 +1892,8 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// every second through each, and their log lines are kept (#442).
 	const switches: Role[] = ["switch1", "switch2"];
 	const mlagWatched = (name: string, reference: string, fault: () => Promise<void>, window: Window, restore = false) =>
-		withMlagWatch(lab, switches, name, onFault => measure(lab, name, reference, fault, { ...window, onFault: at => { window.onFault?.(at); onFault(at); } }), restore);
+		withMlagWatch(lab, switches, name, (onFault, ended) => measure(lab, name, reference, fault,
+			{ ...window, onFault: at => { window.onFault?.(at); onFault(at); }, onProbingEnded: ended }), restore);
 
 	// Peer-link loss: the peer link is pulled at both ends while every host cable stays up. Each
 	// switch loses its MLAG peer; what the pair does next (both acting alone, or one standing down)
@@ -2480,7 +2488,7 @@ async function exerciseTwoPair(lab: Lab): Promise<void> {
 		try {
 			step = await withMlagWatch(lab, switches, name, async (onMlagFault, ended) => {
 				try {
-					return await measure(lab, name, "—", fault, { ...window, onFault: at => { watch.onFault(at); onMlagFault(at); } });
+					return await measure(lab, name, "—", fault, { ...window, onFault: at => { watch.onFault(at); onMlagFault(at); }, onProbingEnded: ended });
 				} finally {
 					ended();
 					legs = watch.stop();
