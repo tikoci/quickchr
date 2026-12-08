@@ -1825,7 +1825,7 @@ Options per NIC, after a comma like `speed=`:
 |---|---|
 | `dhcp=on\|off` | Override the automatic choice. `dhcp=on` gives a `socket` or `tap` NIC a client. `dhcp=off` is refused on `user`. |
 | `route-distance=<1-255>` | The client's `default-route-distance`, in place of its position. Implies `dhcp=on`. |
-| `default-route=yes\|no` | `no` gets an address without a default route (RouterOS `add-default-route=no`). Implies `dhcp=on`. |
+| `default-route=yes\|no` | `no` gets an address without a default route (RouterOS `add-default-route=no`). Implies `dhcp=on`. `route-distance=` is refused with it, since there's no route to apply it to. |
 
 `user` takes `route-distance=` and `default-route=` too. For example,
 `--add-network user,route-distance=1 --add-network shared,route-distance=2` keeps
@@ -1841,8 +1841,9 @@ position, so adding one never renumbers the others.
 - **`--no-wait` and `--frozen` are refused** when a NIC has a planned client, as
   for any provisioning. To boot without waiting, add `,dhcp=off` to those NICs.
 - **`user` must come first** (`ether1`). A `user` NIC listed later is refused
-  when the start waits for the boot, or when any NIC has a planned client. That
-  start used to time out.
+  when the start waits for the boot, when any NIC has a planned client, or when it
+  has `dhcp=on` itself (only `ether1` has RouterOS's own client). That start used to
+  time out. `--dry-run` refuses the same things the start would.
 - **Without a `user` NIC** quickchr can't reach the guest, so it adds no clients.
   An option that asks for one is refused.
 - **RouterOS 6, and 7.x before 7.20.8,** take no provisioning. An automatic client

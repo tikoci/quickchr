@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { firstBootProvisioning, hasProvisioningRequest, pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import type { MachineState, StartOptions } from "../../src/lib/types.ts";
 import { resolveStartNetworks } from "../../src/lib/network.ts";
+import { assertNamedSocketsHaveRoom } from "../../src/lib/quickchr.ts";
+import { createLogger } from "../../src/lib/log.ts";
 
 /** How start()/add() treat the first-boot DHCP plan (#258). Dry runs and refusals only. */
 
@@ -114,6 +116,42 @@ describe("start: versions that take no provisioning", () => {
 			expect(err.message).toContain("configure DHCP clients");
 		});
 	}
+});
+
+/** An add()-created machine on disk: window open, nothing started. */
+function savedMachine(name: string, networks: MachineState["networks"]): MachineState {
+	const machineDir = join(TEST_DIR, "machines", name);
+	const state = {
+		name, version: "7.24.5", arch: "x86", cpu: 1, mem: 512, networks,
+		ports: { http: { name: "http", host: 19300, guest: 80, proto: "tcp" } },
+		packages: [], portBase: 19300, excludePorts: [], extraPorts: [],
+		createdAt: "2026-01-01T00:00:00.000Z", status: "stopped", machineDir,
+	} as unknown as MachineState;
+	mkdirSync(machineDir, { recursive: true });
+	writeFileSync(join(machineDir, "machine.json"), `${JSON.stringify(state, null, "\t")}\n`);
+	return state;
+}
+
+describe("dry run of an add()-created machine with a plan", () => {
+	test("refuses --no-wait, as the real first boot would", async () => {
+		savedMachine("planned", resolveStartNetworks(["user", "shared"]));
+		const err = await QuickCHR.start({ name: "planned", dryRun: true, wait: false }).catch((e) => e);
+		expect(err.code).toBe("INVALID_ARGUMENT");
+		expect(err.message).toContain("remove the machine and add it again with ,dhcp=off");
+	});
+
+	test("refuses --frozen", async () => {
+		savedMachine("planned", resolveStartNetworks(["user", "shared"]));
+		const err = await QuickCHR.start({ name: "planned", dryRun: true, frozen: true }).catch((e) => e);
+		expect(err.code).toBe("INVALID_ARGUMENT");
+	});
+});
+
+describe("saved machines are not re-planned", () => {
+	test("a pre-#258 shared,user layout passes the named-socket room check", () => {
+		// The planner would refuse this layout for a new machine; a saved one boots its record.
+		expect(() => assertNamedSocketsHaveRoom({ name: "old", networks: ["shared", "user"] }, createLogger(() => {}))).not.toThrow();
+	});
 });
 
 describe("first boot of an add()-created machine", () => {

@@ -633,6 +633,16 @@ first-boot provisioning step (`dhcp-plan.ts` plans, `dhcp-client.ts` applies):
   is open, since a booted disk may have been fixed by hand.
 - **Versions without provisioning** (6.x, 7.x below 7.20.8): automatic plan dropped
   with a warning, explicit option refused.
+- **Refused combinations:** `dhcp=off` with a route option; `default-route=no` with
+  `route-distance=` (nothing to apply it to, so it would be stored but never sent);
+  `user,dhcp=on` when user isn't ether1 (no factory client there to satisfy it).
+- **Saved machines are never re-planned.** Checks that run before the machine is
+  loaded (the named-socket room check) read specifiers only, so a pre-#258 layout
+  such as `shared,user` that was fixed by hand still starts.
+- **The REST step checks the menu by row shape**: every `/ip/dhcp-client` row must
+  carry `add-default-route` and every `/interface/ethernet` row `mac-address`. The
+  post-boot REST race can answer with another menu's *array* (`/ip/address` rows
+  have `.id` and `interface` too), and `set` on such an `.id` hits the wrong row.
 
 For a machine whose window has closed, the manual recipe is the same order: first
 set ether1's client to `default-route-distance=100`, then add the LAN client at 1.

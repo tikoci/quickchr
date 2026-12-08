@@ -24,15 +24,17 @@ function fakeRouterOs(opts: {
 	leaseStatus?: string;
 	/** First N GETs of /ip/dhcp-client answer with another menu's data. */
 	wrongMenuGets?: number;
+	/** That data as an array of `/ip/address` rows rather than an object. */
+	wrongMenuArray?: boolean;
 } = {}): Fake {
 	let clock = 0;
 	let nextId = 2;
 	let posts = 0;
 	let wrongMenu = opts.wrongMenuGets ?? 0;
 	const ethernet = opts.ethernet ?? [
-		{ name: "ether1", "mac-address": "02:AA:00:00:00:01" },
-		{ name: "ether2", "mac-address": "02:AA:00:00:00:02" },
-		{ name: "ether3", "mac-address": "02:AA:00:00:00:03" },
+		{ ".id": "*1", name: "ether1", "mac-address": "02:AA:00:00:00:01" },
+		{ ".id": "*2", name: "ether2", "mac-address": "02:AA:00:00:00:02" },
+		{ ".id": "*3", name: "ether3", "mac-address": "02:AA:00:00:00:03" },
 	];
 	const fake: Fake = {
 		clients: opts.clients ?? [
@@ -49,7 +51,14 @@ function fakeRouterOs(opts: {
 				const path = new URL(url).pathname.replace(/^\/rest/, "");
 				if (path === "/interface/ethernet") return { status: 200, body: JSON.stringify(ethernet) };
 				if (path === "/ip/dhcp-client") {
-					if (wrongMenu-- > 0) return { status: 200, body: JSON.stringify({ "board-name": "CHR" }) };
+					if (wrongMenu-- > 0) {
+						return {
+							status: 200,
+							body: JSON.stringify(opts.wrongMenuArray
+								? [{ ".id": "*9", address: "10.0.2.15/24", interface: "ether1", network: "10.0.2.0" }]
+								: { "board-name": "CHR" }),
+						};
+					}
 					return { status: 200, body: JSON.stringify(fake.clients) };
 				}
 				return { status: 404, body: "{}" };
@@ -100,8 +109,8 @@ describe("applyDhcpClients", () => {
 	test("finds each NIC by MAC, case-insensitively, not by position", async () => {
 		const fake = fakeRouterOs({
 			ethernet: [
-				{ name: "ether1", "mac-address": "02:AA:00:00:00:01" },
-				{ name: "ether7", "mac-address": "02:AA:00:00:00:02" },
+				{ ".id": "*1", name: "ether1", "mac-address": "02:AA:00:00:00:01" },
+				{ ".id": "*7", name: "ether7", "mac-address": "02:AA:00:00:00:02" },
 			],
 		});
 		await applyDhcpClients(9100, NETWORKS, "Basic x", log(fake), fake.io);
@@ -126,6 +135,13 @@ describe("applyDhcpClients", () => {
 		expect(fake.clients.find((c) => c.interface === "ether2")).toBeDefined();
 	});
 
+	test("another menu's rows are never used for an .id", async () => {
+		// `/ip/address` rows have `.id` and `interface` too: setting `*9` would hit the wrong row.
+		const fake = fakeRouterOs({ wrongMenuGets: 2, wrongMenuArray: true });
+		await applyDhcpClients(9100, NETWORKS, "Basic x", log(fake), fake.io);
+		expect(fake.posts.map((p) => p.body.numbers).filter((n) => n !== undefined)).toEqual(["*1"]);
+	});
+
 	test("a RouterOS 4xx is final", async () => {
 		const fake = fakeRouterOs({ postFault: { nth: 2, response: { status: 400, body: '{"detail":"bad"}' }, lands: false } });
 		const err = await applyDhcpClients(9100, NETWORKS, "Basic x", log(fake), fake.io).catch((e) => e);
@@ -134,7 +150,7 @@ describe("applyDhcpClients", () => {
 	});
 
 	test("a missing MAC fails within the budget", async () => {
-		const fake = fakeRouterOs({ ethernet: [{ name: "ether1", "mac-address": "02:AA:00:00:00:01" }] });
+		const fake = fakeRouterOs({ ethernet: [{ ".id": "*1", name: "ether1", "mac-address": "02:AA:00:00:00:01" }] });
 		const err = await applyDhcpClients(9100, NETWORKS, "Basic x", log(fake), fake.io, 5000).catch((e) => e);
 		expect(err.code).toBe("PROCESS_FAILED");
 		expect(err.message).toContain("02:aa:00:00:00:02");

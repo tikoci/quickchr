@@ -118,6 +118,7 @@ import {
 	appliedDeviceModeRecord,
 	assertProvisioningWindow,
 	hasProvisioningRequest,
+	type ProvisioningRequest,
 	isProvisioningWindowOpen,
 	firstBootProvisioning,
 	withRecordedLicenseLevel,
@@ -400,6 +401,42 @@ function assertUserNicFirstForWait(networks: NetworkConfig[], willWait: boolean)
 	if (userIndex > 0) throw userNicNotFirst(userIndex, "this start waits for the guest to boot");
 }
 
+/**
+ * The provisioning an existing machine's first boot runs, after the refusals that
+ * must come before the boot: a user NIC that isn't ether1, a version that takes no
+ * provisioning, `--no-wait`/`--frozen`, no user NIC. `undefined` when nothing is
+ * pending (identity rides along and never provisions on its own, and a
+ * `{ mode: "skip" }` left by `--no-device-mode` asks for nothing, #265). Shared by
+ * `start()` and its dry run, so a preview refuses what the start would.
+ */
+function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions): ProvisioningRequest | undefined {
+	assertUserNicFirstForWait(existing.networks, startWaitsForBoot(opts));
+	const pendingOpts = firstBootProvisioning(existing, {
+		installAllPackages: opts.installAllPackages,
+		packages: opts.packages,
+		deviceMode: opts.deviceMode,
+		user: opts.user,
+		disableAdmin: opts.disableAdmin,
+		license: opts.license,
+		secureLogin: opts.secureLogin,
+		identity: opts.identity,
+	});
+	if (!pendingOpts) return undefined;
+	const pendingMutations = {
+		...pendingOpts,
+		hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(pendingOpts.deviceMode)),
+	};
+	const operation = describeProvisioningOperation(pendingMutations);
+	// Before the boot, not after it: `_provisionInstance()` re-checks the version, but
+	// only once the guest is up — on RouterOS 6 that is a download-free boot spent on a
+	// refusal known in advance.
+	assertProvisioningSupportedVersion(existing.version, operation);
+	assertWaitAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
+	assertFrozenAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
+	assertProvisioningReachable(existing.networks, existing.name);
+	return pendingOpts;
+}
+
 const NEW_MACHINE_NO_USER_NIC_HINT =
 	"Add a user-mode NIC alongside the others (--add-network user --add-network <spec>), or pass --no-wait (wait: false) to boot without waiting.";
 const EXISTING_MACHINE_NO_USER_NIC_HINT =
@@ -460,8 +497,12 @@ function linkTwiceError(state: MachineState, link: string, first: string, second
  *  (#352): the join drops it under the link's lock and takes its end, so refusing here
  *  would keep the link stuck. This check only reads; it never prunes. Exported for tests. */
 export function assertNamedSocketsHaveRoom(opts: StartOptions, logger: ProgressLogger): void {
-	const named = resolveStartNetworks(opts.networks, opts.network)
-		.map((n) => n.specifier)
+	// Specifiers only, not resolveStartNetworks(): this runs for saved machines too, and
+	// the first-boot DHCP planner (#258) would refuse a layout a saved machine already has.
+	const specifiers = opts.networks
+		? opts.networks.map((input) => normalizeNetworkInput(input).specifier)
+		: resolveStartNetworks(undefined, opts.network).map((n) => n.specifier);
+	const named = specifiers
 		.filter((spec): spec is { type: "socket"; name: string } =>
 			typeof spec === "object" && spec !== null && spec.type === "socket");
 	for (const { name } of named) {
@@ -4123,8 +4164,12 @@ export class QuickCHR {
 			// A dry run never launches: preview the receive change without saving it.
 			if (opts.dryRun) {
 				// A real start would launch a stopped machine, and refuse a record its PCI
-				// layout can't hold (#257); a running one is returned as it is.
-				if (!isMachineRunning(existing)) assertMachineFitsPciLayout(existing);
+				// layout can't hold (#257); a running one is returned as it is. A first boot
+				// is refused the same way the real one would be (#258 review).
+				if (!isMachineRunning(existing)) {
+					assertMachineFitsPciLayout(existing);
+					if (isProvisioningWindowOpen(existing)) checkedFirstBootProvisioning(existing, opts);
+				}
 				const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 				if (wantsReceive) assertReceiveReachable(existing.networks, existing.name);
 				const receivePorts = wantsReceive
@@ -4146,32 +4191,8 @@ export class QuickCHR {
 			}
 			// First boot of add()-created machine: apply pending provisioning from stored state
 			if (isProvisioningWindowOpen(existing)) {
-				assertUserNicFirstForWait(existing.networks, startWaitsForBoot(opts));
-				const pendingOpts = firstBootProvisioning(existing, {
-					installAllPackages: opts.installAllPackages,
-					packages: opts.packages,
-					deviceMode: opts.deviceMode,
-					user: opts.user,
-					disableAdmin: opts.disableAdmin,
-					license: opts.license,
-					secureLogin: opts.secureLogin,
-					identity: opts.identity,
-				});
-				// Undefined unless a step changes something: identity rides along and
-				// never makes a first boot provision on its own, and a `{ mode: "skip" }`
-				// left by `--no-device-mode` asks for nothing (#265).
+				const pendingOpts = checkedFirstBootProvisioning(existing, opts);
 				if (pendingOpts) {
-					const pendingMutations = {
-						...pendingOpts,
-						hasDeviceModeProvisioning: shouldApplyDeviceMode(resolveDeviceModeOptions(pendingOpts.deviceMode)),
-					};
-					// Before the boot, not after it: `_provisionInstance()` re-checks the
-					// version, but only once the guest is up — on RouterOS 6 that is a
-					// download-free boot spent on a refusal known in advance.
-					assertProvisioningSupportedVersion(existing.version, describeProvisioningOperation(pendingMutations));
-					assertWaitAllowsProvisioning(opts, describeProvisioningOperation(pendingMutations), existing.name, pendingOpts.dhcpClients === true);
-					assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(pendingMutations), existing.name, pendingOpts.dhcpClients === true);
-					assertProvisioningReachable(existing.networks, existing.name);
 					pendingOpts.license = await resolveLicenseForBoot(pendingOpts.license);
 					// Only what the caller said: an omitted identity is read from the state
 					// _launchExisting() re-reads under the machine lock, so an opt-out stored
@@ -4948,6 +4969,18 @@ export class QuickCHR {
 				maxSizeBytes: resolveSetting("cache-max-size").value as number | undefined,
 			});
 		} catch { /* never propagate */ }
+
+		// Foreground + first-boot provisioning, as for a new machine in start(): the
+		// guest was booted in the background to provision it, so stop it and relaunch
+		// with the console attached. Without this, `start <m> --fg` on an add()- or
+		// clean()-reset machine with provisioning to run (a DHCP plan, #258, makes that
+		// the default for user + shared) returned with no console at all.
+		if (!background && hasProvisioning) {
+			await stopUnderLock(state);
+			await Bun.sleep(1000);
+			lock.release();
+			return QuickCHR._launchExisting(state, false, undefined, logger);
+		}
 
 		return instance;
 		} catch (err) {

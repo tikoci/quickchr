@@ -86,17 +86,26 @@ function matches(row: Row, client: NicDhcpClient): boolean {
 	return Object.entries(clientProperties(client)).every(([key, value]) => String(row[key]) === value);
 }
 
-/** A JSON array of rows, or a reason it is not one (another menu's data answering
- *  is the post-boot REST race in provisioning.instructions.md). */
-function parseRows(response: RestResponse, what: string): Row[] | string {
+/** A JSON array of rows that all carry `field`, or a reason it is not one. Another
+ *  menu's data answering is the post-boot REST race in provisioning.instructions.md,
+ *  and it can be an array too (`/ip/address` rows also have `.id` and `interface`), so
+ *  the rows are checked for a field only the asked-for menu has. Acting on such a row
+ *  would `set` an `.id` from the wrong menu. */
+function parseRows(response: RestResponse, what: string, field: string): Row[] | string {
 	if (response.status < 200 || response.status >= 300) return `${what}: HTTP ${response.status} ${response.body.slice(0, 200)}`;
+	let data: unknown;
 	try {
-		const data: unknown = JSON.parse(response.body);
-		return Array.isArray(data) ? data as Row[] : `${what} answered another menu's data: ${response.body.slice(0, 120)}`;
+		data = JSON.parse(response.body);
 	} catch {
 		return `${what}: unreadable body ${response.body.slice(0, 120)}`;
 	}
+	const isMenuRow = (row: unknown) => !!row && typeof row === "object" && field in row && typeof (row as Row)[".id"] === "string";
+	if (!Array.isArray(data) || !data.every(isMenuRow)) return `${what} answered another menu's data: ${response.body.slice(0, 120)}`;
+	return data as Row[];
 }
+
+const ETHERNET_FIELD = "mac-address";
+const DHCP_CLIENT_FIELD = "add-default-route";
 
 function refused(what: string, status: number, body: string): QuickCHRError {
 	return new QuickCHRError("PROCESS_FAILED", `Configuring the first-boot DHCP clients failed: ${what} answered HTTP ${status} ${body}`);
@@ -147,13 +156,13 @@ export async function applyDhcpClients(
 	 *  change was applied, else the reason nothing could be done yet. */
 	const step = async (): Promise<string | undefined> => {
 		if (!names) {
-			const ethernet = parseRows(await io.get(`${base}/interface/ethernet`, auth, requestTimeout()), "/interface/ethernet");
+			const ethernet = parseRows(await io.get(`${base}/interface/ethernet`, auth, requestTimeout()), "/interface/ethernet", ETHERNET_FIELD);
 			if (typeof ethernet === "string") return ethernet;
 			const resolved = resolveInterfaces(planned, ethernet);
 			if (typeof resolved === "string") return resolved;
 			names = resolved;
 		}
-		const clients = parseRows(await io.get(`${base}/ip/dhcp-client`, auth, requestTimeout()), "/ip/dhcp-client");
+		const clients = parseRows(await io.get(`${base}/ip/dhcp-client`, auth, requestTimeout()), "/ip/dhcp-client", DHCP_CLIENT_FIELD);
 		if (typeof clients === "string") return clients;
 		for (const nic of planned) {
 			const iface = names.get(nic) as string;
@@ -227,7 +236,7 @@ async function reportLeases(
 	let rows: Row[] = [];
 	for (;;) {
 		try {
-			const parsed = parseRows(await io.get(`${base}/ip/dhcp-client`, auth, Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - io.now()))), "/ip/dhcp-client");
+			const parsed = parseRows(await io.get(`${base}/ip/dhcp-client`, auth, Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - io.now()))), "/ip/dhcp-client", DHCP_CLIENT_FIELD);
 			if (typeof parsed !== "string") rows = parsed;
 		} catch { /* reported below as unknown */ }
 		const bound = lan.every((nic) => rows.find((r) => r.interface === names.get(nic))?.status === "bound");

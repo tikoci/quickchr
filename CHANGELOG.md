@@ -36,6 +36,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   show the plan in the same form. RouterOS 6 and 7.x before 7.20.8 skip the automatic
   clients with a warning and refuse an explicit option. (#258)
 
+### Fixed
+
+- **`start <name> --fg` on a machine whose first boot provisions now opens the
+  console.** For an `add`-created or `clean`ed machine with recorded provisioning, the
+  guest booted in the background to provision and `start` returned "session ended"
+  with no console; it now stops and relaunches in the foreground, as a new machine
+  does. (#258 review)
+
 - **`quickchr set <name> --secure-login` adds the managed login to a running machine**
   (`instance.setSecureLogin()`). A machine created without `--secure-login` gets the
   `quickchr` user and its batch-verified SSH key without being recreated, so

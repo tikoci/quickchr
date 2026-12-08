@@ -63,9 +63,10 @@ describe("automatic plan", () => {
 
 describe("NIC options", () => {
 	test("parse into the input object", () => {
-		expect(parseNetworkInput("bridged:en0,dhcp=on,route-distance=2,default-route=no")).toEqual({
-			type: "bridged", iface: "en0", dhcp: true, routeDistance: 2, defaultRoute: false,
+		expect(parseNetworkInput("bridged:en0,dhcp=on,route-distance=2,default-route=yes")).toEqual({
+			type: "bridged", iface: "en0", dhcp: true, routeDistance: 2, defaultRoute: true,
 		} as NetworkInput);
+		expect(parseNetworkInput("tap:tap0,default-route=no")).toEqual({ type: "tap", ifname: "tap0", defaultRoute: false } as NetworkInput);
 		expect(parseNetworkInput("shared,dhcp=off")).toEqual({ type: "shared", dhcp: false } as NetworkInput);
 	});
 
@@ -147,6 +148,7 @@ describe("NIC options", () => {
 		"shared,default-route=off",
 		"shared,dhcp=off,route-distance=2",
 		"shared,dhcp=off,default-route=no",
+		"shared,default-route=no,route-distance=7",
 		"user,dhcp=off",
 	]) {
 		test(`refuses ${bad}`, () => {
@@ -174,6 +176,8 @@ describe("refusals", () => {
 		// A real ether1 has RouterOS's own client but is still planned: dhcp=off is the way out.
 		expect(code(() => plan("shared", "user"))).toBe("INVALID_NETWORK");
 		expect(code(() => plan("socket::lab", "user,route-distance=3"))).toBe("INVALID_NETWORK");
+		// dhcp=on on a user NIC that isn't ether1 would be dropped: it has no client there.
+		expect(code(() => plan("tap:tap0", "user,dhcp=on"))).toBe("INVALID_NETWORK");
 		expect(plan("socket::lab", "user")).toEqual([undefined, undefined]);
 		expect(plan("shared,dhcp=off", "user")).toEqual([undefined, undefined]);
 	});

@@ -77,6 +77,12 @@ export function assertNicDhcpOptions(specifier: NetworkSpecifier, options: NicDh
 			`${where}: dhcp=off contradicts ${routeDistance !== undefined ? "route-distance" : "default-route"}, which configures the DHCP client. Drop one of them.`,
 		);
 	}
+	if (defaultRoute === false && routeDistance !== undefined) {
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`${where}: route-distance has no effect with default-route=no, which installs no default route. Drop one of them.`,
+		);
+	}
 	if (specifier === "user" && dhcp === false) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
@@ -137,7 +143,9 @@ export function planDhcpClients(entries: ReadonlyArray<{ specifier: NetworkSpeci
 		plan[userIndex] = { distance: user.routeDistance ?? ROUTEROS_DEFAULT_DISTANCE, defaultRoute: user.defaultRoute ?? true };
 	}
 
-	if (userIndex > 0 && plan.some((p) => p !== undefined)) {
+	// `user,dhcp=on` counts too: it asks for nothing on ether1, where RouterOS's own client
+	// is, but a user NIC elsewhere has no client, and the request would be dropped.
+	if (userIndex > 0 && (plan.some((p) => p !== undefined) || asksForDhcpClient(user))) {
 		throw userNicNotFirst(userIndex, "it has DHCP clients to configure");
 	}
 	return plan;
