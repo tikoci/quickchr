@@ -19,9 +19,11 @@
  *   and which switch gave it. "traffic back": the end of the through stream's longest gap.
  *   EdPa's check (274744 #67) is whether the first came before the second.
  *
- * The summary counts a gap only when it measures what its column claims: a stream that ran
- * through (or around) switch1 both ways at a path probe made right before the step, and whose
- * step (or second stream) was neither inconclusive nor failed.
+ * The summary counts only steps that were measured (neither inconclusive nor failed): a failed
+ * step's row is printed, marked, but adds nothing. A gap counts only when it measures what its
+ * column claims: a stream that ran through (or around) switch1 both ways at a path probe made
+ * for this step (not kept from before an earlier fault, `pathsFrom`) and at most 20 s before
+ * it, and a second stream that wasn't itself inconclusive.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -44,6 +46,7 @@ interface Step {
 	inconclusive: string | null;
 	error: string | null;
 	path: Path | null;
+	pathsFrom?: string;
 	second?: { label: string; path: Path | null; longestGapMs: number; recovered: boolean; inconclusive: string | null; error: string | null };
 	observed?: { mlag?: unknown; mlagVerdict?: Verdict; portsDownAfterMs?: number; portsUpAfterMs?: number };
 }
@@ -64,11 +67,28 @@ function* walk(dir: string): Generator<string> {
 	}
 }
 
-/** An examples/mlag single-pair run record with MLAG traces. */
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const numberOrNull = (v: unknown) => v === null || isNumber(v);
+const stringOrNull = (v: unknown) => v === null || typeof v === "string";
+const isPath = (v: unknown) => v === null || v === undefined || isObject(v);
+function isVerdict(v: unknown): v is Verdict {
+	return isObject(v) && typeof v.connectedAtFault === "boolean" && numberOrNull(v.trafficBackMs) && numberOrNull(v.noticedMs)
+		&& stringOrNull(v.noticedBy) && stringOrNull(v.noticedState) && (v.noticedBeforeTrafficBack === null || typeof v.noticedBeforeTrafficBack === "boolean")
+		&& (v.connectedAtEnd === null || typeof v.connectedAtEnd === "boolean");
+}
+/** A step with the fields this script reads, and a verdict. */
+function isStep(v: unknown): v is Step {
+	if (!isObject(v) || typeof v.name !== "string" || !isNumber(v.longestGapMs) || typeof v.recovered !== "boolean" || !isPath(v.path)) return false;
+	const second = v.second;
+	if (second !== undefined && !(isObject(second) && typeof second.label === "string" && isNumber(second.longestGapMs)
+		&& typeof second.recovered === "boolean" && isPath(second.path))) return false;
+	return isObject(v.observed) && isVerdict(v.observed.mlagVerdict);
+}
+/** An examples/mlag single-pair run record with at least one step carrying MLAG traces. */
 function usable(value: unknown): value is Run {
-	const run = value as Partial<Run> | null;
-	return !!run && typeof run === "object" && run.example === "mlag" && !!run.options && typeof run.options === "object"
-		&& !run.options.twoPair && Array.isArray(run.steps) && run.steps.some(s => s?.observed?.mlagVerdict);
+	if (!isObject(value) || value.example !== "mlag" || !isObject(value.options) || value.options.twoPair || !Array.isArray(value.steps)) return false;
+	return value.steps.some(isStep);
 }
 
 const root = process.argv[2];
@@ -108,24 +128,27 @@ interface Cell { through: number[]; around: number[]; before: number; after: num
 const summary = new Map<string, Cell>();
 for (const { id, run } of runs) {
 	for (const step of run.steps) {
-		const v = step.observed?.mlagVerdict;
-		if (!v) continue;
+		if (!isStep(step)) continue;
+		const v = step.observed?.mlagVerdict as Verdict;
 		const bad = step.inconclusive || step.error ? " (not measured)" : "";
-		const old = (p: Path | null | undefined) => p && !fresh(p) ? " (old path)" : "";
+		const old = (p: Path | null | undefined) => p && step.pathsFrom ? " (path from before)" : p && !fresh(p) ? " (old path)" : "";
 		const second = step.second;
 		const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";
 		const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${old(second.path)}${second.recovered ? "" : " still down"}${secondBad}` : "–";
 		const left = !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
 		const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : "**no**";
-		const end = v.connectedAtEnd === null ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
+		const end = v.connectedAtEnd === null || v.connectedAtEnd === undefined ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
 		const ports = step.observed?.portsDownAfterMs !== undefined ? ` (ports down ${sec(step.observed.portsDownAfterMs)}, up ${sec(step.observed.portsUpAfterMs)})` : "";
 		console.log(`| ${id} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${old(step.path)}${step.recovered ? "" : " still down"}${bad} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${end} |`);
 
+		// A failed or inconclusive step adds nothing: neither stream nor the verdict measured it.
+		if (bad) continue;
 		const key = `${build(run)}\t${variant(run)}\t${step.name}`;
 		const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, endOk: 0, endUnknown: 0, n: 0 };
 		cell.n++;
-		if (!bad && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
-		if (second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
+		const ownPaths = !step.pathsFrom;
+		if (ownPaths && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
+		if (ownPaths && second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
 		if (v.noticedBeforeTrafficBack === true) cell.before++;
 		else if (v.noticedBeforeTrafficBack === false) (v.noticedMs === null ? cell.never++ : cell.after++);
 		else if (v.unknown) cell.unknown++;

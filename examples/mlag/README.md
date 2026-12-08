@@ -42,7 +42,7 @@ every 100 ms. Each fault reports the longest run of lost pings:
 | Reboot of the primary | `/system/reboot`: RouterOS restarts inside the same QEMU, so every cable keeps carrier; probed like power back, except that a lab still not whole, or a stream still down, 4 min after switch1 answers again is reported and the run goes on (a lab whose state can't be read then fails as inconclusive) (on 7.24.7 the rebooted primary kept offering the hosts its own LACP system ID in three runs of four, #380). The power loss after such a reboot has no lead-in check: it is measured as the way back |
 | Power loss on the primary | `stop()` (QEMU power cut), then `link(…, "down")` on the far end of each of its cables |
 | Power back on the primary | start it again and give its neighbors carrier; probing goes on until MLAG has reconnected and both host bonds are whole, then through an observation period 15 s longer than `mlag-init-delay` (75 s by default) that restarts if that stops holding |
-| Ports-down reboot of the primary | `/system/reboot` as a hardware switch takes it: once REST stops answering (two readings in a row that fail or go 1.5 s unanswered, from 1 s after the request), `link(…, "down")` on **both** ends of every switch1 cable, the peer link included; `link(…, "up")` once switch1 answers again with a lower uptime. If the lab misses the shutdown (switch1 already back, or still answering 15 s on), the ports never go down and the step fails rather than measure a CHR reboot under this name. Probed like the reboot. Last, so it always starts from a whole pair; a pair still broken 4 min later fails the run (#443) |
+| Ports-down reboot of the primary | `/system/reboot` as a hardware switch takes it: once REST stops answering (two reads in a row that fail, or one left unanswered for 1.5 s; reads start 1 s after the request, once the reboot has run), `link(…, "down")` on **both** ends of every switch1 cable, the peer link included; `link(…, "up")` once switch1 answers again with a lower uptime. If the lab misses the shutdown (switch1 already back, or still answering 15 s on), the ports never go down and the step fails rather than measure a CHR reboot under this name. Probed like the reboot. Last, so it always starts from a whole pair; a pair still broken 4 min later fails the run (#443) |
 
 How each step is measured:
 
@@ -106,9 +106,10 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   step's stream takes one that does either way, else another source than the second's; when
   none avoids switch1, there is no second stream. The line before each step says which sources
   were picked, and the record keeps each stream's path with its age at the fault. Power back
-  keeps the power cut's streams (their paths are then that old): with switch1 off both ran
-  through switch2, and the one aimed at switch1 goes back to it as switch1 rejoins. After a
-  reboot that left the pair broken, the power cut keeps the reboot's streams too.
+  keeps the power cut's streams: with switch1 off both ran through switch2, and the one aimed
+  at switch1 goes back to it as switch1 rejoins. After a reboot that left the pair broken, the
+  power cut keeps the reboot's streams too. Such a step's record names where its paths came
+  from (`pathsFrom`), since a fault came between the probe and the step.
 - **MLAG state.** Through the peer-link steps and each of the primary's faults, each switch's
   `mlag-state` and `mlag-active-role` (`/interface/bridge/monitor once`) are read about once a
   second, each switch on its own loop, one read at a time. A read unanswered after 2 s
@@ -117,8 +118,10 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   after the fault that was not `connected`, which switch gave it, whether it came before
   traffic came back (the end of the step's longest gap), and whether both switches read
   `connected` at the end. "Neither switch left connected before traffic came back" needs a
-  switch read at least every 2.5 s from the fault until then; otherwise the answer is
-  unknown, and so is the end state when a switch's last read went unanswered. It is reported,
+  switch read at least every 2.5 s from the fault until then, and speaks for the switches
+  that answered: the one rebooting, paused or off can't report anything, and the line names
+  the switches read throughout. With none, the answer is unknown, and so is the end state
+  when a switch's last read went unanswered (or was still out when probing ended). It is reported,
   never failed: on a build where nothing ends the MLAG session during a CHR reboot, "neither
   switch left connected" is the finding. The record keeps every reading (sent, answered,
   state, role).
