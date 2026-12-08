@@ -68,21 +68,20 @@ const EXAMPLE_ARGS = (process.env.EXAMPLE_ARGS ?? "").split(/\s+/).filter(Boolea
 });
 /**
  * `--two-pair` (#345) runs the lab's six-CHR layout: nine boots (six, two reboots and an in-place
- * power cycle) instead of six, three observation windows instead of two, and its own progress
- * lines.
+ * power cycle) instead of seven, and its own progress lines.
  */
 const TWO_PAIR = EXAMPLE_ARGS.includes("--two-pair");
 /**
- * The lab's observation windows (single pair: the reboot and power back; two pairs: both
+ * The lab's observation windows (single pair: both reboots and power back, #443; two pairs: both
  * reboots and power back) each last mlag-init-delay plus 15 s, so a delay past the 1 min
- * default lengthens the run by that many times the difference.
+ * default lengthens the run by three times the difference.
  */
 const INIT_DELAY_EXTRA_MS = (() => {
 	const value = EXAMPLE_ARGS[EXAMPLE_ARGS.indexOf("--mlag-init-delay") + 1];
 	if (!EXAMPLE_ARGS.includes("--mlag-init-delay") || !value) return 0;
 	const [, n, unit] = value.match(/^(\d+)(s|m|h)?$/) ?? [];
 	const seconds = Number(n) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
-	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 1000 * (TWO_PAIR ? 3 : 2) : 0;
+	return Number.isFinite(seconds) ? Math.max(0, seconds - 60) * 1000 * 3 : 0;
 })();
 /** Under integration.yml's 60 min job budget, so a slow leg fails as a test with forensics. */
 const LAB_CAP_MS = 50 * 60_000;
@@ -269,7 +268,7 @@ if (!SKIP && EXAMPLE_ARGS.length > 0 && !RUNNABLE.some((r) => r.takesArgs && wan
 
 // A delay the cap would cut short fails here instead of as a killed lab with no power-back result:
 // each selected lab's fault windows (20 min of budget; about 6 min under KVM) plus what the delay
-// adds must fit in the cap, which allows up to 16m. The boots' share is the budget's pessimistic
+// adds must fit in the cap, which allows up to 11m. The boots' share is the budget's pessimistic
 // part (a KVM boot takes seconds, and #380's 5m runs finished in 18 to 23 min), so it is left to
 // the cap. Two labs (mlag and mlag-ps1, one after another in one Windows job, each with its own
 // cap) get no added delay at all: the job's 60 min has no room for it on a TCG runner.
@@ -278,7 +277,7 @@ if (!SKIP && labsWithArgs.length > 1 && INIT_DELAY_EXTRA_MS > 0) {
 	throw new Error(`--mlag-init-delay above 1m in EXAMPLE_ARGS needs one lab, not ${labsWithArgs.join(" and ")} in one job; select one with EXAMPLE_FILTER`);
 }
 if (!SKIP && 1_200_000 + INIT_DELAY_EXTRA_MS > LAB_CAP_MS) {
-	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 16m or less`);
+	throw new Error(`--mlag-init-delay in EXAMPLE_ARGS adds ${INIT_DELAY_EXTRA_MS / 60_000} min, more than the lab's ${LAB_CAP_MS / 60_000} min cap can hold; use 11m or less`);
 }
 
 /** The command line, with the lab options and the results file for an entry that takes them. */

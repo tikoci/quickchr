@@ -5,41 +5,50 @@
  *
  *   bun run test/lab/mlag-sweep/control-plane.ts <runs dir>
  *
- * Reads every `*.json` run record under the directory (single pair only) and prints markdown:
- * one row per run and step, then a summary per build, variant and step. Records from before
- * the lab read the MLAG state (no `observed.mlag`) are skipped.
+ * Reads every `*.json` under the directory that is an examples/mlag single-pair run record
+ * with MLAG traces (`observed.mlag`); anything else (two-pair records, other probes' records,
+ * runs from before #442) is skipped and counted. Prints markdown: one row per run and step,
+ * then a summary per build, variant and step.
  *
  * Columns, times in s from the fault's start:
- * - "through": the step's own stream, aimed through the primary; "around": the second stream,
- *   aimed through the secondary. Each is the longest gap, with the switches its pings and replies
- *   went out and back through (s1, s2), from the path probe before the fault.
- * - "left connected": the first MLAG state reading at or after the fault that was not
- *   "connected", and which switch gave it. "traffic back": the end of the through stream's
- *   longest gap. EdPa's check (274744 #67) is whether the first came before the second.
+ * - "through": the step's own stream, aimed through switch1; "around": the second stream, aimed
+ *   through switch2. Each is the longest gap, with the switches its pings and replies went out
+ *   and back through (s1/s2) at the path probe before the step. A path older than 20 s at the
+ *   fault (power back keeps the power cut's) is marked "(old path)".
+ * - "left connected": the first MLAG reading at or after the fault that was not "connected",
+ *   and which switch gave it. "traffic back": the end of the through stream's longest gap.
+ *   EdPa's check (274744 #67) is whether the first came before the second.
+ *
+ * The summary counts a gap only when it measures what its column claims: a stream that ran
+ * through (or around) switch1 both ways at a path probe made right before the step, and whose
+ * step (or second stream) was neither inconclusive nor failed.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-type Trace = { changes: [number, string, string | null][]; firstNotConnectedMs: number | null; lastState: string | null };
 interface Verdict {
-	/** Absent in records from before it existed. */
-	connectedAtFault?: boolean;
+	connectedAtFault: boolean;
 	trafficBackMs: number | null;
 	noticedMs: number | null;
 	noticedBy: string | null;
 	noticedState: string | null;
 	noticedBeforeTrafficBack: boolean | null;
-	connectedAtEnd: boolean;
+	unknown?: string | null;
+	connectedAtEnd: boolean | null;
 }
+interface Path { txSwitch?: string; rxSwitch?: string; ageMs?: number; error?: string }
 interface Step {
 	name: string;
 	longestGapMs: number;
 	recovered: boolean;
-	path: { txSwitch?: string; rxSwitch?: string } | null;
-	second?: { label: string; path: { txSwitch: string; rxSwitch: string } | null; longestGapMs: number; recovered: boolean; inconclusive: string | null; error: string | null };
-	observed?: { mlag?: Record<string, Trace>; mlagVerdict?: Verdict; portsDownAfterMs?: number; portsUpAfterMs?: number };
+	inconclusive: string | null;
+	error: string | null;
+	path: Path | null;
+	second?: { label: string; path: Path | null; longestGapMs: number; recovered: boolean; inconclusive: string | null; error: string | null };
+	observed?: { mlag?: unknown; mlagVerdict?: Verdict; portsDownAfterMs?: number; portsUpAfterMs?: number };
 }
 interface Run {
+	example: string;
 	outcome: string;
 	routeros: string | null;
 	options: { twoPair?: boolean; lacpStrict: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
@@ -55,12 +64,30 @@ function* walk(dir: string): Generator<string> {
 	}
 }
 
+/** An examples/mlag single-pair run record with MLAG traces. */
+function usable(value: unknown): value is Run {
+	const run = value as Partial<Run> | null;
+	return !!run && typeof run === "object" && run.example === "mlag" && !!run.options && typeof run.options === "object"
+		&& !run.options.twoPair && Array.isArray(run.steps) && run.steps.some(s => s?.observed?.mlagVerdict);
+}
+
 const root = process.argv[2];
 if (!root) throw new Error("usage: control-plane.ts <runs dir>");
-const runs = [...walk(root)]
-	.map(file => ({ id: relative(root, file), run: JSON.parse(readFileSync(file, "utf8")) as Run }))
-	.filter(({ run }) => !run.options.twoPair && run.steps.some(s => s.observed?.mlag));
+let skipped = 0;
+const runs: { id: string; run: Run }[] = [];
+for (const file of walk(root)) {
+	let value: unknown;
+	try {
+		value = JSON.parse(readFileSync(file, "utf8"));
+	} catch {
+		skipped++;
+		continue;
+	}
+	if (usable(value)) runs.push({ id: relative(root, file).replace(/\.json$/, ""), run: value });
+	else skipped++;
+}
 
+const FRESH_MS = 20_000;
 const build = (r: Run) => r.routeros?.split(" ")[0] ?? "?";
 const variant = (r: Run) => [
 	r.options.lacpStrict ? "--lacp-strict" : "",
@@ -68,34 +95,43 @@ const variant = (r: Run) => [
 	r.options.mlagInitDelaySeconds !== null ? `--mlag-init-delay ${r.options.mlagInitDelaySeconds / 60}m` : "",
 ].filter(Boolean).join(" ") || "defaults";
 const sec = (ms: number | null | undefined) => ms === null || ms === undefined ? "–" : (ms / 1000).toFixed(1);
-const short = (role: string | undefined) => role?.replace("switch", "s") ?? "?";
-const way = (p: { txSwitch?: string | undefined; rxSwitch?: string | undefined } | null | undefined) => p?.txSwitch ? `${short(p.txSwitch)}/${short(p.rxSwitch)}` : "?";
+const short = (role: string | null | undefined) => role?.replace("switch", "s") ?? "?";
+const way = (p: Path | null | undefined) => p?.txSwitch ? `${short(p.txSwitch)}/${short(p.rxSwitch)}` : "path ?";
+const fresh = (p: Path | null | undefined) => p?.ageMs !== undefined && p.ageMs <= FRESH_MS;
+/** Both ways through `role`, at a fresh probe. */
+const via = (p: Path | null | undefined, role: string) => fresh(p) && p?.txSwitch === role && p.rxSwitch === role;
 const fallback = (r: Run) => [...new Set(Object.values(r.bridges ?? {}).map(b => b["mlag-lacp-fallback"] ?? "?"))].join("/") || "?";
 
-console.log("| Run | Build | Variant (fallback) | Step | Through: gap (path) | Around: gap (path) | Left connected | Traffic back | Before? | Connected at end |");
+console.log("| Run | Build | Variant (fallback) | Step | Through: gap (path) | Around: gap (source, path) | Left connected | Traffic back | Before? | Connected at end |");
 console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-type Key = string;
-const summary = new Map<Key, { through: number[]; around: number[]; before: number; after: number; never: number; noGap: number; endOk: number; n: number }>();
+interface Cell { through: number[]; around: number[]; before: number; after: number; never: number; unknown: number; na: number; endOk: number; endUnknown: number; n: number }
+const summary = new Map<string, Cell>();
 for (const { id, run } of runs) {
 	for (const step of run.steps) {
 		const v = step.observed?.mlagVerdict;
 		if (!v) continue;
+		const bad = step.inconclusive || step.error ? " (not measured)" : "";
+		const old = (p: Path | null | undefined) => p && !fresh(p) ? " (old path)" : "";
 		const second = step.second;
-		const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${second.recovered ? "" : " still down"}${second.inconclusive || second.error ? " ?" : ""}` : "–";
-		const left = v.connectedAtFault === false ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy ?? undefined)} ${v.noticedState}`;
-		const before = v.noticedBeforeTrafficBack === null ? "–" : v.noticedBeforeTrafficBack ? "yes" : "**no**";
+		const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";
+		const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${old(second.path)}${second.recovered ? "" : " still down"}${secondBad}` : "–";
+		const left = !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
+		const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : "**no**";
+		const end = v.connectedAtEnd === null ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
 		const ports = step.observed?.portsDownAfterMs !== undefined ? ` (ports down ${sec(step.observed.portsDownAfterMs)}, up ${sec(step.observed.portsUpAfterMs)})` : "";
-		console.log(`| ${id.replace(/\.json$/, "")} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${step.recovered ? "" : " still down"} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${v.connectedAtEnd ? "yes" : "**no**"} |`);
+		console.log(`| ${id} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${old(step.path)}${step.recovered ? "" : " still down"}${bad} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${end} |`);
+
 		const key = `${build(run)}\t${variant(run)}\t${step.name}`;
-		const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, noGap: 0, endOk: 0, n: 0 };
+		const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, endOk: 0, endUnknown: 0, n: 0 };
 		cell.n++;
-		cell.through.push(step.longestGapMs);
-		if (second) cell.around.push(second.longestGapMs);
-		if (v.connectedAtFault === false || v.noticedBeforeTrafficBack === null) cell.noGap++;
-		else if (v.noticedBeforeTrafficBack) cell.before++;
-		else if (v.noticedMs === null) cell.never++;
-		else cell.after++;
-		if (v.connectedAtEnd) cell.endOk++;
+		if (!bad && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
+		if (second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
+		if (v.noticedBeforeTrafficBack === true) cell.before++;
+		else if (v.noticedBeforeTrafficBack === false) (v.noticedMs === null ? cell.never++ : cell.after++);
+		else if (v.unknown) cell.unknown++;
+		else cell.na++;
+		if (v.connectedAtEnd === null) cell.endUnknown++;
+		else if (v.connectedAtEnd) cell.endOk++;
 		summary.set(key, cell);
 	}
 }
@@ -108,9 +144,10 @@ const range = (values: number[]) => {
 	const high = sorted.at(-1) as number;
 	return low === high ? `${sec(median)} n=${values.length}` : `${sec(median)} (${sec(low)}–${sec(high)}) n=${values.length}`;
 };
-console.log("\n| Build | Variant | Step | Through | Around | Left connected before traffic back / after / never / n.a. (no gap, or apart at the start) | Connected at end |");
+console.log("\n| Build | Variant | Step | Through switch1 | Around it | Left connected: before traffic back / after / never / unknown / n.a. | Connected at end (unknown) |");
 console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const [key, c] of [...summary].sort(([a], [b]) => a.localeCompare(b))) {
 	const [b, v, s] = key.split("\t");
-	console.log(`| ${b} | ${v} | ${s} | ${range(c.through)} | ${range(c.around)} | ${c.before} / ${c.after} / ${c.never} / ${c.noGap} | ${c.endOk}/${c.n} |`);
+	console.log(`| ${b} | ${v} | ${s} | ${range(c.through)} | ${range(c.around)} | ${c.before} / ${c.after} / ${c.never} / ${c.unknown} / ${c.na} | ${c.endOk}/${c.n}${c.endUnknown ? ` (${c.endUnknown})` : ""} |`);
 }
+console.log(`\n${runs.length} run records read; ${skipped} other JSON files skipped (two-pair, other probes, or no MLAG traces).`);
