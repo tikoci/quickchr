@@ -1,44 +1,44 @@
 {
-  "started": "2026-12-08T03:07:25.286Z",
+  "started": "2026-12-08T04:05:28.816Z",
   "version": "7.25.2",
   "bun": "1.4.5",
-  "base": "262df130209c88b7bc4830e5dfb6e94b42d2fdc1",
+  "base": "6c33053d3f4381c2c0c0436f9b1134453ad5dd67",
   "qemu": "QEMU emulator version 11.1.2",
   "centrs": "0.2.0-next",
   "events": [
     {
-      "at": "2026-12-08T03:07:25.460Z",
+      "at": "2026-12-08T04:05:28.992Z",
       "label": "boot",
       "data": {
-        "name": "lab-258-2063716-4ee98e-b"
+        "name": "lab-258-2078946-d296b7-b"
       }
     },
     {
-      "at": "2026-12-08T03:07:49.296Z",
+      "at": "2026-12-08T04:05:52.834Z",
       "label": "boot",
       "data": {
-        "name": "lab-258-2063716-4ee98e-a"
+        "name": "lab-258-2078946-d296b7-a"
       }
     },
     {
-      "at": "2026-12-08T03:08:31.969Z",
+      "at": "2026-12-08T04:06:36.358Z",
       "label": "environment",
       "data": {
         "a": {
-          "name": "lab-258-2063716-4ee98e-a",
+          "name": "lab-258-2078946-d296b7-a",
           "arch": "x86",
           "accel": "kvm",
           "ports": {
-            "http": 8820,
-            "https": 8821,
-            "ssh": 8822,
-            "api": 8823,
-            "apiSsl": 8824,
-            "winbox": 8825
+            "http": 8830,
+            "https": 8831,
+            "ssh": 8832,
+            "api": 8833,
+            "apiSsl": 8834,
+            "winbox": 8835
           }
         },
         "b": {
-          "name": "lab-258-2063716-4ee98e-b",
+          "name": "lab-258-2078946-d296b7-b",
           "arch": "x86",
           "accel": "kvm",
           "ports": {
@@ -50,47 +50,47 @@
             "winbox": 8815
           }
         },
-        "link": "lab-258-2063716-4ee98e"
+        "link": "lab-258-2078946-d296b7"
       }
     },
     {
-      "at": "2026-12-08T03:08:31.977Z",
-      "label": "lab-258-2063716-4ee98e-a:mac-matches",
+      "at": "2026-12-08T04:06:36.366Z",
+      "label": "lab-258-2078946-d296b7-a:mac-matches",
       "data": [
         {
           "index": 0,
-          "mac": "02:9f:5a:d2:94:a7",
+          "mac": "02:66:6f:e6:4f:db",
           "id": "*2",
           "name": "ether1"
         },
         {
           "index": 1,
-          "mac": "02:47:c1:51:6c:90",
+          "mac": "02:be:a8:44:6a:0e",
           "id": "*3",
           "name": "ether2"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:08:31.984Z",
-      "label": "lab-258-2063716-4ee98e-b:mac-matches",
+      "at": "2026-12-08T04:06:36.373Z",
+      "label": "lab-258-2078946-d296b7-b:mac-matches",
       "data": [
         {
           "index": 0,
-          "mac": "02:2d:7f:d8:00:9a",
+          "mac": "02:b9:37:e5:c5:36",
           "id": "*2",
           "name": "ether1"
         },
         {
           "index": 1,
-          "mac": "02:c2:0b:8c:1b:3f",
+          "mac": "02:eb:b7:2a:7d:70",
           "id": "*3",
           "name": "ether2"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:08:32.585Z",
+      "at": "2026-12-08T04:06:36.970Z",
       "label": "user-first-1:before",
       "data": {
         "clients": [
@@ -106,7 +106,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m28s",
+            "expires-after": "23h59m32s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -149,7 +149,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -167,18 +167,18 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:32.908Z",
+      "at": "2026-12-08T04:06:37.295Z",
       "label": "user-first-1:sessions-armed",
       "data": {
-        "ms": 323
+        "ms": 325
       }
     },
     {
-      "at": "2026-12-08T03:08:32.954Z",
+      "at": "2026-12-08T04:06:37.340Z",
       "label": "user-first-1:hostfwd-peers",
       "data": [
         {
-          ".id": "*D",
+          ".id": "*C",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -187,7 +187,19 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:34246"
+          "remote": "10.0.2.2:56314"
+        },
+        {
+          ".id": "*D",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:60882"
         },
         {
           ".id": "*E",
@@ -199,32 +211,20 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:41768"
-        },
-        {
-          ".id": "*C",
-          "connection": "true",
-          "disabled": "false",
-          "dynamic": "true",
-          "invalid": "false",
-          "local": "10.0.2.15",
-          "name": "www",
-          "port": "80",
-          "proto": "tcp",
-          "remote": "10.0.2.2:41816"
+          "remote": "10.0.2.2:60928"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:08:32.961Z",
+      "at": "2026-12-08T04:06:37.348Z",
       "label": "user-first-1:user-distance-100",
       "data": {
         "response": [],
-        "ms": 376
+        "ms": 378
       }
     },
     {
-      "at": "2026-12-08T03:08:32.971Z",
+      "at": "2026-12-08T04:06:37.359Z",
       "label": "user-first-1:between",
       "data": {
         "clients": [
@@ -240,7 +240,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m28s",
+            "expires-after": "23h59m32s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -283,7 +283,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -301,28 +301,30 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:33.702Z",
+      "at": "2026-12-08T04:06:38.190Z",
       "label": "user-first-1:lan-bound",
       "data": {
         "response": {
           "ret": "*2"
         },
-        "ms": 1117
+        "ms": 1220
       }
     },
     {
-      "at": "2026-12-08T03:08:45.078Z",
+      "at": "2026-12-08T04:06:49.606Z",
       "label": "user-first-1:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12493
+        "restLanBoundSamples": 111,
+        "sshLanBoundSamples": 110,
+        "ms": 12636
       }
     },
     {
-      "at": "2026-12-08T03:08:45.085Z",
+      "at": "2026-12-08T04:06:49.614Z",
       "label": "user-first-1:after",
       "data": {
         "clients": [
@@ -338,7 +340,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m15s",
+            "expires-after": "23h59m19s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -430,7 +432,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -463,7 +465,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:45.278Z",
+      "at": "2026-12-08T04:06:49.803Z",
       "label": "lan-first-1:before",
       "data": {
         "clients": [
@@ -479,7 +481,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m15s",
+            "expires-after": "23h59m19s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -522,7 +524,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -555,14 +557,14 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:45.496Z",
+      "at": "2026-12-08T04:06:50.020Z",
       "label": "lan-first-1:sessions-armed",
       "data": {
-        "ms": 218
+        "ms": 217
       }
     },
     {
-      "at": "2026-12-08T03:08:45.506Z",
+      "at": "2026-12-08T04:06:50.027Z",
       "label": "lan-first-1:hostfwd-peers",
       "data": [
         {
@@ -575,19 +577,7 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:44784"
-        },
-        {
-          ".id": "*12",
-          "connection": "true",
-          "disabled": "false",
-          "dynamic": "true",
-          "invalid": "false",
-          "local": "10.0.2.15",
-          "name": "www",
-          "port": "80",
-          "proto": "tcp",
-          "remote": "10.0.2.2:48592"
+          "remote": "10.0.2.2:37876"
         },
         {
           ".id": "*10",
@@ -599,22 +589,34 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:48616"
+          "remote": "10.0.2.2:45010"
+        },
+        {
+          ".id": "*12",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:45040"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:08:47.045Z",
+      "at": "2026-12-08T04:06:50.953Z",
       "label": "lan-first-1:lan-bound",
       "data": {
         "response": {
           "ret": "*3"
         },
-        "ms": 1767
+        "ms": 1150
       }
     },
     {
-      "at": "2026-12-08T03:08:47.050Z",
+      "at": "2026-12-08T04:06:50.960Z",
       "label": "lan-first-1:between",
       "data": {
         "clients": [
@@ -630,7 +632,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m14s",
+            "expires-after": "23h59m18s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -722,7 +724,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -740,26 +742,28 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:47.055Z",
+      "at": "2026-12-08T04:06:50.964Z",
       "label": "lan-first-1:user-distance-100",
       "data": {
         "response": [],
-        "ms": 1777
+        "ms": 1161
       }
     },
     {
-      "at": "2026-12-08T03:08:57.659Z",
+      "at": "2026-12-08T04:07:02.374Z",
       "label": "lan-first-1:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12381
+        "restLanBoundSamples": 108,
+        "sshLanBoundSamples": 110,
+        "ms": 12571
       }
     },
     {
-      "at": "2026-12-08T03:08:57.666Z",
+      "at": "2026-12-08T04:07:02.381Z",
       "label": "lan-first-1:after",
       "data": {
         "clients": [
@@ -775,7 +779,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m3s",
+            "expires-after": "23h59m7s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -867,7 +871,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -900,7 +904,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:57.871Z",
+      "at": "2026-12-08T04:07:02.574Z",
       "label": "user-first-2:before",
       "data": {
         "clients": [
@@ -916,7 +920,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m3s",
+            "expires-after": "23h59m6s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -959,7 +963,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -992,18 +996,18 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:58.089Z",
+      "at": "2026-12-08T04:07:02.792Z",
       "label": "user-first-2:sessions-armed",
       "data": {
         "ms": 218
       }
     },
     {
-      "at": "2026-12-08T03:08:58.095Z",
+      "at": "2026-12-08T04:07:02.798Z",
       "label": "user-first-2:hostfwd-peers",
       "data": [
         {
-          ".id": "*13",
+          ".id": "*15",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -1012,7 +1016,7 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:36754"
+          "remote": "10.0.2.2:36124"
         },
         {
           ".id": "*14",
@@ -1024,10 +1028,10 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:41222"
+          "remote": "10.0.2.2:41378"
         },
         {
-          ".id": "*15",
+          ".id": "*13",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -1036,20 +1040,20 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:41254"
+          "remote": "10.0.2.2:41418"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:08:58.099Z",
+      "at": "2026-12-08T04:07:02.803Z",
       "label": "user-first-2:user-distance-100",
       "data": {
         "response": [],
-        "ms": 228
+        "ms": 229
       }
     },
     {
-      "at": "2026-12-08T03:08:58.105Z",
+      "at": "2026-12-08T04:07:02.809Z",
       "label": "user-first-2:between",
       "data": {
         "clients": [
@@ -1065,7 +1069,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h59m2s",
+            "expires-after": "23h59m6s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1108,7 +1112,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1126,28 +1130,30 @@
       }
     },
     {
-      "at": "2026-12-08T03:08:59.341Z",
+      "at": "2026-12-08T04:07:03.836Z",
       "label": "user-first-2:lan-bound",
       "data": {
         "response": {
           "ret": "*4"
         },
-        "ms": 1470
+        "ms": 1262
       }
     },
     {
-      "at": "2026-12-08T03:09:10.386Z",
+      "at": "2026-12-08T04:07:15.110Z",
       "label": "user-first-2:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12515
+        "restLanBoundSamples": 108,
+        "sshLanBoundSamples": 110,
+        "ms": 12536
       }
     },
     {
-      "at": "2026-12-08T03:09:10.392Z",
+      "at": "2026-12-08T04:07:15.117Z",
       "label": "user-first-2:after",
       "data": {
         "clients": [
@@ -1163,7 +1169,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m50s",
+            "expires-after": "23h58m54s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1255,7 +1261,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1288,7 +1294,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:10.590Z",
+      "at": "2026-12-08T04:07:15.310Z",
       "label": "lan-first-2:before",
       "data": {
         "clients": [
@@ -1304,7 +1310,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m50s",
+            "expires-after": "23h58m54s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1347,7 +1353,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1380,18 +1386,18 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:10.810Z",
+      "at": "2026-12-08T04:07:15.529Z",
       "label": "lan-first-2:sessions-armed",
       "data": {
-        "ms": 220
+        "ms": 219
       }
     },
     {
-      "at": "2026-12-08T03:09:10.817Z",
+      "at": "2026-12-08T04:07:15.535Z",
       "label": "lan-first-2:hostfwd-peers",
       "data": [
         {
-          ".id": "*16",
+          ".id": "*17",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -1400,7 +1406,7 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:60738"
+          "remote": "10.0.2.2:53876"
         },
         {
           ".id": "*18",
@@ -1412,10 +1418,10 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:35622"
+          "remote": "10.0.2.2:55452"
         },
         {
-          ".id": "*17",
+          ".id": "*16",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -1424,22 +1430,22 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:56186"
+          "remote": "10.0.2.2:55466"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:09:11.844Z",
+      "at": "2026-12-08T04:07:16.257Z",
       "label": "lan-first-2:lan-bound",
       "data": {
         "response": {
           "ret": "*5"
         },
-        "ms": 1254
+        "ms": 947
       }
     },
     {
-      "at": "2026-12-08T03:09:11.850Z",
+      "at": "2026-12-08T04:07:16.263Z",
       "label": "lan-first-2:between",
       "data": {
         "clients": [
@@ -1455,7 +1461,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m49s",
+            "expires-after": "23h58m53s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1547,7 +1553,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1565,26 +1571,28 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:11.855Z",
+      "at": "2026-12-08T04:07:16.268Z",
       "label": "lan-first-2:user-distance-100",
       "data": {
         "response": [],
-        "ms": 1265
+        "ms": 958
       }
     },
     {
-      "at": "2026-12-08T03:09:22.997Z",
+      "at": "2026-12-08T04:07:27.878Z",
       "label": "lan-first-2:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12407
+        "restLanBoundSamples": 110,
+        "sshLanBoundSamples": 112,
+        "ms": 12568
       }
     },
     {
-      "at": "2026-12-08T03:09:23.003Z",
+      "at": "2026-12-08T04:07:27.885Z",
       "label": "lan-first-2:after",
       "data": {
         "clients": [
@@ -1600,7 +1608,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m38s",
+            "expires-after": "23h58m41s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1623,7 +1631,7 @@
             "dhcp-server": "192.0.2.1",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "9m49s",
+            "expires-after": "9m48s",
             "gateway": "192.0.2.1",
             "interface": "ether2",
             "invalid": "false",
@@ -1692,7 +1700,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1725,7 +1733,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:23.194Z",
+      "at": "2026-12-08T04:07:28.080Z",
       "label": "user-first-3:before",
       "data": {
         "clients": [
@@ -1741,7 +1749,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m37s",
+            "expires-after": "23h58m41s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1784,7 +1792,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1817,18 +1825,18 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:23.416Z",
+      "at": "2026-12-08T04:07:28.300Z",
       "label": "user-first-3:sessions-armed",
       "data": {
-        "ms": 222
+        "ms": 220
       }
     },
     {
-      "at": "2026-12-08T03:09:23.422Z",
+      "at": "2026-12-08T04:07:28.306Z",
       "label": "user-first-3:hostfwd-peers",
       "data": [
         {
-          ".id": "*19",
+          ".id": "*1B",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -1837,19 +1845,7 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:32842"
-        },
-        {
-          ".id": "*1B",
-          "connection": "true",
-          "disabled": "false",
-          "dynamic": "true",
-          "invalid": "false",
-          "local": "10.0.2.15",
-          "name": "www",
-          "port": "80",
-          "proto": "tcp",
-          "remote": "10.0.2.2:55380"
+          "remote": "10.0.2.2:54698"
         },
         {
           ".id": "*1A",
@@ -1861,20 +1857,32 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:55418"
+          "remote": "10.0.2.2:38818"
+        },
+        {
+          ".id": "*19",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:38852"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:09:23.427Z",
+      "at": "2026-12-08T04:07:28.310Z",
       "label": "user-first-3:user-distance-100",
       "data": {
         "response": [],
-        "ms": 233
+        "ms": 230
       }
     },
     {
-      "at": "2026-12-08T03:09:23.432Z",
+      "at": "2026-12-08T04:07:28.316Z",
       "label": "user-first-3:between",
       "data": {
         "clients": [
@@ -1890,7 +1898,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m37s",
+            "expires-after": "23h58m41s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -1933,7 +1941,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -1951,28 +1959,30 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:24.563Z",
+      "at": "2026-12-08T04:07:29.240Z",
       "label": "user-first-3:lan-bound",
       "data": {
         "response": {
           "ret": "*6"
         },
-        "ms": 1369
+        "ms": 1160
       }
     },
     {
-      "at": "2026-12-08T03:09:35.565Z",
+      "at": "2026-12-08T04:07:40.641Z",
       "label": "user-first-3:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12371
+        "restLanBoundSamples": 109,
+        "sshLanBoundSamples": 111,
+        "ms": 12561
       }
     },
     {
-      "at": "2026-12-08T03:09:35.572Z",
+      "at": "2026-12-08T04:07:40.649Z",
       "label": "user-first-3:after",
       "data": {
         "clients": [
@@ -1988,7 +1998,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m25s",
+            "expires-after": "23h58m28s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2011,7 +2021,7 @@
             "dhcp-server": "192.0.2.1",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "9m49s",
+            "expires-after": "9m48s",
             "gateway": "192.0.2.1",
             "interface": "ether2",
             "invalid": "false",
@@ -2080,7 +2090,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2113,7 +2123,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:35.768Z",
+      "at": "2026-12-08T04:07:40.844Z",
       "label": "lan-first-3:before",
       "data": {
         "clients": [
@@ -2129,7 +2139,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m25s",
+            "expires-after": "23h58m28s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2172,7 +2182,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2205,18 +2215,18 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:35.991Z",
+      "at": "2026-12-08T04:07:41.066Z",
       "label": "lan-first-3:sessions-armed",
       "data": {
-        "ms": 223
+        "ms": 222
       }
     },
     {
-      "at": "2026-12-08T03:09:35.998Z",
+      "at": "2026-12-08T04:07:41.072Z",
       "label": "lan-first-3:hostfwd-peers",
       "data": [
         {
-          ".id": "*1D",
+          ".id": "*1C",
           "connection": "true",
           "disabled": "false",
           "dynamic": "true",
@@ -2225,7 +2235,19 @@
           "name": "ssh",
           "port": "22",
           "proto": "tcp",
-          "remote": "10.0.2.2:33280"
+          "remote": "10.0.2.2:36338"
+        },
+        {
+          ".id": "*1D",
+          "connection": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "invalid": "false",
+          "local": "10.0.2.15",
+          "name": "www",
+          "port": "80",
+          "proto": "tcp",
+          "remote": "10.0.2.2:40026"
         },
         {
           ".id": "*1E",
@@ -2237,34 +2259,22 @@
           "name": "www",
           "port": "80",
           "proto": "tcp",
-          "remote": "10.0.2.2:42000"
-        },
-        {
-          ".id": "*1C",
-          "connection": "true",
-          "disabled": "false",
-          "dynamic": "true",
-          "invalid": "false",
-          "local": "10.0.2.15",
-          "name": "www",
-          "port": "80",
-          "proto": "tcp",
-          "remote": "10.0.2.2:42022"
+          "remote": "10.0.2.2:40064"
         }
       ]
     },
     {
-      "at": "2026-12-08T03:09:37.334Z",
+      "at": "2026-12-08T04:07:41.803Z",
       "label": "lan-first-3:lan-bound",
       "data": {
         "response": {
           "ret": "*7"
         },
-        "ms": 1566
+        "ms": 959
       }
     },
     {
-      "at": "2026-12-08T03:09:37.340Z",
+      "at": "2026-12-08T04:07:41.816Z",
       "label": "lan-first-3:between",
       "data": {
         "clients": [
@@ -2280,7 +2290,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m23s",
+            "expires-after": "23h58m27s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2372,7 +2382,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2390,26 +2400,28 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:37.345Z",
+      "at": "2026-12-08T04:07:41.821Z",
       "label": "lan-first-3:user-distance-100",
       "data": {
         "response": [],
-        "ms": 1577
+        "ms": 977
       }
     },
     {
-      "at": "2026-12-08T03:09:48.133Z",
+      "at": "2026-12-08T04:07:53.435Z",
       "label": "lan-first-3:survived",
       "data": {
         "status": 200,
         "sshCode": 0,
         "restSamples": 120,
         "sshSamples": 120,
-        "ms": 12365
+        "restLanBoundSamples": 110,
+        "sshLanBoundSamples": 112,
+        "ms": 12591
       }
     },
     {
-      "at": "2026-12-08T03:09:48.140Z",
+      "at": "2026-12-08T04:07:53.442Z",
       "label": "lan-first-3:after",
       "data": {
         "clients": [
@@ -2425,7 +2437,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m12s",
+            "expires-after": "23h58m15s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2448,7 +2460,7 @@
             "dhcp-server": "192.0.2.1",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "9m49s",
+            "expires-after": "9m48s",
             "gateway": "192.0.2.1",
             "interface": "ether2",
             "invalid": "false",
@@ -2517,7 +2529,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2550,7 +2562,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:48.145Z",
+      "at": "2026-12-08T04:07:53.448Z",
       "label": "G1:routes",
       "data": {
         "clients": [
@@ -2566,7 +2578,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m12s",
+            "expires-after": "23h58m15s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2589,7 +2601,7 @@
             "dhcp-server": "192.0.2.1",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "9m49s",
+            "expires-after": "9m48s",
             "gateway": "192.0.2.1",
             "interface": "ether2",
             "invalid": "false",
@@ -2658,7 +2670,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2691,49 +2703,49 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:51.350Z",
+      "at": "2026-12-08T04:07:56.694Z",
       "label": "G1:management",
       "data": {
         "version": "7.25.2",
         "ssh": "SSH-HOSTFWD-OK",
         "ping": [
           {
-            "avg-rtt": "137us",
+            "avg-rtt": "172us",
             "host": "10.0.2.2",
-            "max-rtt": "137us",
-            "min-rtt": "137us",
+            "max-rtt": "172us",
+            "min-rtt": "172us",
             "packet-loss": "0",
             "received": "1",
             "sent": "1",
             "seq": "0",
             "size": "56",
-            "time": "137us",
+            "time": "172us",
             "ttl": "255"
           },
           {
-            "avg-rtt": "147us",
+            "avg-rtt": "231us",
             "host": "10.0.2.2",
-            "max-rtt": "157us",
-            "min-rtt": "137us",
+            "max-rtt": "290us",
+            "min-rtt": "172us",
             "packet-loss": "0",
             "received": "2",
             "sent": "2",
             "seq": "1",
             "size": "56",
-            "time": "157us",
+            "time": "290us",
             "ttl": "255"
           },
           {
-            "avg-rtt": "180us",
+            "avg-rtt": "240us",
             "host": "10.0.2.2",
-            "max-rtt": "247us",
-            "min-rtt": "137us",
+            "max-rtt": "290us",
+            "min-rtt": "172us",
             "packet-loss": "0",
             "received": "3",
             "sent": "3",
             "seq": "2",
             "size": "56",
-            "time": "247us",
+            "time": "260us",
             "ttl": "255"
           }
         ],
@@ -2745,7 +2757,7 @@
           {
             ".section": "1",
             "code": "200",
-            "data": "LAB258-2063716-4ee98e",
+            "data": "LAB258-2078946-d296b7",
             "downloaded": "1",
             "duration": "1s",
             "status": "finished",
@@ -2755,7 +2767,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:52.355Z",
+      "at": "2026-12-08T04:07:57.689Z",
       "label": "G3:LAN-upstream-control",
       "data": {
         "status": 200,
@@ -2772,11 +2784,11 @@
             "status": "finished"
           }
         ],
-        "ms": 1005
+        "ms": 994
       }
     },
     {
-      "at": "2026-12-08T03:09:52.725Z",
+      "at": "2026-12-08T04:07:58.063Z",
       "label": "G3:no-lease-routes",
       "data": {
         "clients": [
@@ -2792,7 +2804,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m8s",
+            "expires-after": "23h58m11s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -2853,7 +2865,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -2886,7 +2898,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:53.727Z",
+      "at": "2026-12-08T04:07:59.065Z",
       "label": "G3:no-lease-fetch",
       "data": {
         "status": 200,
@@ -2903,11 +2915,11 @@
             "status": "finished"
           }
         ],
-        "ms": 1002
+        "ms": 1001
       }
     },
     {
-      "at": "2026-12-08T03:09:55.939Z",
+      "at": "2026-12-08T04:08:01.261Z",
       "label": "G3:no-lease-management",
       "data": {
         "version": "7.25.2",
@@ -2927,22 +2939,22 @@
             "ttl": "255"
           },
           {
-            "avg-rtt": "129us",
+            "avg-rtt": "127us",
             "host": "10.0.2.2",
-            "max-rtt": "174us",
+            "max-rtt": "170us",
             "min-rtt": "84us",
             "packet-loss": "0",
             "received": "2",
             "sent": "2",
             "seq": "1",
             "size": "56",
-            "time": "174us",
+            "time": "170us",
             "ttl": "255"
           },
           {
-            "avg-rtt": "142us",
+            "avg-rtt": "141us",
             "host": "10.0.2.2",
-            "max-rtt": "174us",
+            "max-rtt": "170us",
             "min-rtt": "84us",
             "packet-loss": "0",
             "received": "3",
@@ -2957,7 +2969,7 @@
           {
             ".section": "0",
             "code": "200",
-            "data": "LAB258-2063716-4ee98e",
+            "data": "LAB258-2078946-d296b7",
             "downloaded": "1",
             "duration": "0s",
             "status": "finished",
@@ -2967,7 +2979,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:57.648Z",
+      "at": "2026-12-08T04:08:05.411Z",
       "label": "G3:gateway-no-default",
       "data": {
         "clients": [
@@ -2982,7 +2994,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h57m43s",
+            "expires-after": "23h57m35s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -3022,7 +3034,7 @@
         ],
         "routes": [
           {
-            ".id": "*20183010",
+            ".id": "*20183030",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -3055,7 +3067,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:57.654Z",
+      "at": "2026-12-08T04:08:05.418Z",
       "label": "G3:dead-upstream-routes",
       "data": {
         "clients": [
@@ -3071,7 +3083,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h58m3s",
+            "expires-after": "23h58m4s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -3163,7 +3175,7 @@
             "vrf-interface": "ether2"
           },
           {
-            ".id": "*20183030",
+            ".id": "*20183010",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -3196,7 +3208,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:09:58.658Z",
+      "at": "2026-12-08T04:08:06.422Z",
       "label": "G3:dead-upstream-fetch",
       "data": {
         "status": 400,
@@ -3209,49 +3221,49 @@
       }
     },
     {
-      "at": "2026-12-08T03:10:01.856Z",
+      "at": "2026-12-08T04:08:09.610Z",
       "label": "G3:dead-upstream-management",
       "data": {
         "version": "7.25.2",
         "ssh": "SSH-HOSTFWD-OK",
         "ping": [
           {
-            "avg-rtt": "94us",
+            "avg-rtt": "84us",
             "host": "10.0.2.2",
-            "max-rtt": "94us",
-            "min-rtt": "94us",
+            "max-rtt": "84us",
+            "min-rtt": "84us",
             "packet-loss": "0",
             "received": "1",
             "sent": "1",
             "seq": "0",
             "size": "56",
-            "time": "94us",
+            "time": "84us",
             "ttl": "255"
           },
           {
-            "avg-rtt": "185us",
+            "avg-rtt": "168us",
             "host": "10.0.2.2",
-            "max-rtt": "276us",
-            "min-rtt": "94us",
+            "max-rtt": "253us",
+            "min-rtt": "84us",
             "packet-loss": "0",
             "received": "2",
             "sent": "2",
             "seq": "1",
             "size": "56",
-            "time": "276us",
+            "time": "253us",
             "ttl": "255"
           },
           {
-            "avg-rtt": "204us",
+            "avg-rtt": "209us",
             "host": "10.0.2.2",
-            "max-rtt": "276us",
-            "min-rtt": "94us",
+            "max-rtt": "290us",
+            "min-rtt": "84us",
             "packet-loss": "0",
             "received": "3",
             "sent": "3",
             "seq": "2",
             "size": "56",
-            "time": "244us",
+            "time": "290us",
             "ttl": "255"
           }
         ],
@@ -3263,7 +3275,7 @@
           {
             ".section": "1",
             "code": "200",
-            "data": "LAB258-2063716-4ee98e",
+            "data": "LAB258-2078946-d296b7",
             "downloaded": "1",
             "duration": "1s",
             "status": "finished",
@@ -3273,7 +3285,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:10:02.108Z",
+      "at": "2026-12-08T04:08:09.806Z",
       "label": "G3:gateway-restored",
       "data": {
         "clients": [
@@ -3289,7 +3301,7 @@
             "dhcp-server": "10.0.2.2",
             "disabled": "false",
             "dynamic": "false",
-            "expires-after": "23h57m38s",
+            "expires-after": "23h57m31s",
             "gateway": "10.0.2.2",
             "interface": "ether1",
             "invalid": "false",
@@ -3344,7 +3356,7 @@
             "vrf-interface": "ether1"
           },
           {
-            ".id": "*20183010",
+            ".id": "*20183030",
             "active": "true",
             "connect": "true",
             "distance": "0",
@@ -3377,7 +3389,7 @@
       }
     },
     {
-      "at": "2026-12-08T03:10:03.103Z",
+      "at": "2026-12-08T04:08:10.800Z",
       "label": "G3:upstream-restored-control",
       "data": {
         "status": 200,
@@ -3394,7 +3406,7 @@
             "status": "finished"
           }
         ],
-        "ms": 995
+        "ms": 994
       }
     }
   ],
@@ -3404,5 +3416,5 @@
     "linkOwned": false,
     "errors": []
   },
-  "finished": "2026-12-08T03:10:03.419Z"
+  "finished": "2026-12-08T04:08:11.016Z"
 }

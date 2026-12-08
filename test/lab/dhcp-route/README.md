@@ -57,10 +57,14 @@ and one OpenSSH command. Each stays open for 120 iterations with a 100 ms delay.
 Distinct RouterOS users prevent a held REST request from serializing the
 mutations behind it. A log marker from each command confirms both have begun
 before mutation. Each command samples user-client status, address, the presence
-of `10.0.2.15/24` on ether1, lease expiry, and route distance. It must return all
-120 samples and its completion marker; the samples must include distances 1
-and 100. A missing address, non-bound status, lost connection, missing sample,
-or unsuccessful mutation fails the run. Snapshots capture the clients,
+of `10.0.2.15/24` on ether1, lease expiry, route distance, and ether2's client
+status (`absent` before addition). It must return all 120 samples and its
+completion marker; each observer must sample the initial distance 1 and the
+final state with ether1 at 100 **and ether2 bound**. A session that finishes
+before LAN binding fails the trial, with no extension of the sampling window.
+The trial summary records each transport's count of final-state samples.
+A missing address, non-bound user status, lost connection, missing sample,
+or unsuccessful mutation also fails the run. Snapshots capture the clients,
 addresses and routes before, between and after the changes.
 
 Measurement HTTP uses the repo's `rest.ts`, without connection retries or
@@ -81,10 +85,13 @@ timeout; HTTP has a 15 s deadline. Cases:
 
 - Working B upstream: positive control through the preferred LAN route.
 - No LAN lease: disable B's DHCP server, recreate A's LAN client, verify
-  `searching`, then fetch with the user default still at 100.
+  `searching...`, then fetch with the user default still at 100.
 - Bound LAN with no upstream: restore DHCP, wait for A's lease, remove B's
   default route using `add-default-route=no` on its user client, then fetch.
   B retains its link address and connected management network.
+  This negative control must return HTTP 400 with error 400 and
+  `failure: Network unreachable`; an unrelated failure does not pass. Positive
+  controls require HTTP 200 and a `finished` response row.
 - Restore B's default route, observe it active in B's route table, and fetch
   again as a recovery control. A successful configuration response alone does
   not establish route convergence.
@@ -106,9 +113,13 @@ summaries, MAC matches, management probes, all G3 fetch responses, restored
 routes, and successful cleanup. The reproduction also writes the full per-trial
 REST and SSH sample transcripts.
 
-The 2026-12-07 run (2026-12-08 UTC) uses Linux x86_64, KVM, QEMU 11.1.2,
-Bun 1.4.5, CHR 7.25.2 (current stable), and centrs 0.2.0-next. The checkout
-started at main `262df130209c88b7bc4830e5dfb6e94b42d2fdc1`.
+The recorded rerun on 2026-12-07 (2026-12-08 UTC) uses Linux x86_64, KVM,
+QEMU 11.1.2, Bun 1.4.5, CHR 7.25.2 (current stable), and centrs 0.2.0-next.
+The research branch started at main `262df130209c88b7bc4830e5dfb6e94b42d2fdc1`;
+this rerun applies the two CodeRabbit assertion fixes atop
+`6c33053d3f4381c2c0c0436f9b1134453ad5dd67`. Every held observer recorded
+108–112 samples with ether1 at 100 and ether2 bound, in addition to sampling
+the initial distance 1. The 120-iteration, 100 ms sampling window is unchanged.
 
 | Question | Observation | Consequence |
 | --- | --- | --- |
@@ -151,8 +162,12 @@ was handled by increasing a timeout or skipping a case.
 - The full probe completed with `passed: true` and no remaining owned guests or
   link. All six held REST requests returned HTTP 200 and SSH commands exited 0;
   each returned 120 healthy samples (1,440 samples in total).
+- Adversarial assertion checks rejected transcripts without final LAN coverage,
+  LAN coverage only before ether1 moved to 100, HTTP 500, unrelated HTTP 400,
+  and unfinished positive fetch responses.
 - `bun run check` passed.
-- `bun test test/unit/`: 2,451 passed, 26 skipped, zero failures.
+- The original `bun test test/unit/` run: 2,451 passed, 26 skipped, zero
+  failures. The review fixes change only the lab and its recorded evidence.
 - `QUICKCHR_INTEGRATION=1 bun test test/integration/network-mac.test.ts`:
   one live integration test passed (16 assertions).
 

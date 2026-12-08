@@ -140,7 +140,7 @@ async function mapMacs(chr: ChrInstance) {
 }
 // Each returned line proves the user client and its connected address existed at
 // that sample. Read errors abort the loop, so a missing client cannot look healthy.
-const sample = ':local c [/ip/dhcp-client/find where interface="ether1"]; :put ("SAMPLE|" . [/system/resource/get uptime] . "|" . [/ip/dhcp-client/get $c status] . "|" . [/ip/dhcp-client/get $c address] . "|" . [:len [/ip/address/find where interface="ether1" and address="10.0.2.15/24"]] . "|" . [/ip/dhcp-client/get $c expires-after] . "|" . [/ip/dhcp-client/get $c default-route-distance]);';
+const sample = ':local c [/ip/dhcp-client/find where interface="ether1"]; :local lan [/ip/dhcp-client/find where interface="ether2"]; :local lanStatus "absent"; :if ([:len $lan] > 0) do={ :set lanStatus [/ip/dhcp-client/get $lan status]; }; :put ("SAMPLE|" . [/system/resource/get uptime] . "|" . [/ip/dhcp-client/get $c status] . "|" . [/ip/dhcp-client/get $c address] . "|" . [:len [/ip/address/find where interface="ether1" and address="10.0.2.15/24"]] . "|" . [/ip/dhcp-client/get $c expires-after] . "|" . [/ip/dhcp-client/get $c default-route-distance] . "|" . $lanStatus);';
 function observer(marker: string) {
 	return `:log info "${marker}"; :for i from=1 to=120 do={ ${sample} :delay 100ms; }; :put "DONE-${marker}"`;
 }
@@ -149,9 +149,13 @@ function checkSamples(output: string, marker: string) {
 	const samples = output.split(/\r?\n/).filter(line => line.startsWith("SAMPLE|"));
 	assert.equal(samples.length, 120, output);
 	for (const line of samples) assert.match(line, /^SAMPLE\|[^|]+\|bound\|10\.0\.2\.15\/24\|1\|/);
-	assert(samples.some(line => line.endsWith("|1")), "sampled initial distance 1");
-	assert(samples.some(line => line.endsWith("|100")), "sampled final distance 100");
-	return samples.length;
+	assert(samples.some(line => line.split("|")[6] === "1"), "sampled initial distance 1");
+	const lanBoundSamples = samples.filter(line => {
+		const fields = line.split("|");
+		return fields[6] === "100" && fields[7] === "bound";
+	}).length;
+	assert(lanBoundSamples > 0, "observer must sample ether1 at 100 with ether2 bound");
+	return { samples: samples.length, lanBoundSamples };
 }
 async function g2(a: ChrInstance, order: "user-first" | "lan-first", trial: number) {
 	await command(a, '/ip/dhcp-client/remove [find where interface="ether2"]; /ip/dhcp-client/set [find where interface="ether1"] default-route-distance=1');
@@ -201,9 +205,12 @@ async function g2(a: ChrInstance, order: "user-first" | "lan-first", trial: numb
 	const response = rest.value as RestResponse;
 	await Bun.write(`${out}/${marker}-rest.json`, response.body);
 	assert.equal(response.status, 200, response.body);
-	const restSamples = checkSamples((JSON.parse(response.body) as { ret: string }).ret, `REST-${marker}`);
-	const sshSamples = checkSamples(shell.stdout, `SSH-${marker}`);
-	record(`${marker}:survived`, { status: response.status, sshCode: shell.code, restSamples, sshSamples, ms: Date.now() - start });
+	const restCoverage = checkSamples((JSON.parse(response.body) as { ret: string }).ret, `REST-${marker}`);
+	const sshCoverage = checkSamples(shell.stdout, `SSH-${marker}`);
+	record(`${marker}:survived`, { status: response.status, sshCode: shell.code,
+		restSamples: restCoverage.samples, sshSamples: sshCoverage.samples,
+		restLanBoundSamples: restCoverage.lanBoundSamples, sshLanBoundSamples: sshCoverage.lanBoundSamples,
+		ms: Date.now() - start });
 	await snapshot(a, `${marker}:after`);
 }
 async function management(a: ChrInstance, label: string) {
@@ -218,6 +225,17 @@ async function management(a: ChrInstance, label: string) {
 	assert.equal(ping.length, 3);
 	assert(ping.every((row: Record<string, string>) => row.received === "3" || row.time));
 }
+function checkFetchResponse(res: RestResponse, success: boolean) {
+	const body = JSON.parse(res.body);
+	if (success) {
+		assert.equal(res.status, 200, res.body);
+		assert(Array.isArray(body) && body.some(row => row.status === "finished"), res.body);
+	} else {
+		assert.equal(res.status, 400, res.body);
+		assert.equal(body.error, 400, res.body);
+		assert.equal(body.detail, "failure: Network unreachable", res.body);
+	}
+}
 async function fetchInternet(a: ChrInstance, label: string, success: boolean) {
 	// Literal IP excludes DNS as a confound; no account credentials or license changes.
 	const started = Date.now();
@@ -226,7 +244,7 @@ async function fetchInternet(a: ChrInstance, label: string, success: boolean) {
 	}, 15_000);
 	const body = JSON.parse(res.body);
 	record(label, { status: res.status, body, ms: Date.now() - started });
-	assert.equal(res.status === 200 && body.some?.((row: Record<string, string>) => row.status === "finished"), success, res.body);
+	checkFetchResponse(res, success);
 }
 try {
 	createNamedSocket(link, { mode: "dgram" }); linkOwned = true;
