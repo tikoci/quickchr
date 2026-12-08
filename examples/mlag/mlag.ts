@@ -480,8 +480,11 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 		await setLinks(lab, ends, false);
 		milestones.downAfterMs = Math.round(performance.now() - requested);
 		milestones.downOn = downOn ?? "";
-		// The unanswered read settles (rest() times out at 10 s) before the next one is sent.
-		await Promise.race([pending, Bun.sleep(45_000)]);
+		// The unanswered read settles (rest() times out at 10 s) before the next one is sent. If
+		// it then answers with the old uptime, RouterOS was still serving REST when the lab
+		// stopped waiting: the timeout didn't show the shutdown under way, so the cut may have
+		// come before it, and the step fails rather than measure that.
+		const late = await Promise.race([pending, Bun.sleep(45_000).then(() => "unsettled" as const)]);
 		try {
 			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 		} catch (error) {
@@ -491,6 +494,7 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 		}
 		await setLinks(lab, ends, true);
 		milestones.upAfterMs = Math.round(performance.now() - requested);
+		if (late === "up") throw new Error(`the lab cut ${role}'s ports before its shutdown was under way: the read it timed out answered later with the old uptime`);
 	})());
 }
 
@@ -784,8 +788,8 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let pingerDone = false;
 	const pinger = (async () => {
 		try {
-			while (!stop) {
-				const p = await probe(lab);
+			while (!stop && !interrupt.requested) {
+				const p = await tracked(probe(lab));
 				probes.push(p);
 				if (doneAt(p.sent) && !(probeUntil !== undefined && p.sent <= probeUntil && !recoveredAt(probes))) break;
 				const wait = INTERVAL_MS - (p.returned - p.sent);
@@ -800,8 +804,8 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	let secondError: unknown;
 	const secondFrom = window.second?.from;
 	const secondPinger = secondFrom === undefined ? undefined : (async () => {
-		while (!stop && !pingerDone) {
-			const p = await probe(lab, secondFrom);
+		while (!stop && !pingerDone && !interrupt.requested) {
+			const p = await tracked(probe(lab, secondFrom));
 			secondProbes.push(p);
 			const wait = INTERVAL_MS - (p.returned - p.sent);
 			if (wait > 0) await Bun.sleep(wait);
@@ -940,7 +944,11 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	// Host UTC. A capture's timestamps follow its VM's clock, which stops while that VM is paused,
 	// so after the hung-primary step switch1's files run behind: align on frames both ends saw.
 	if (captureDir) console.log(`    pcap window (host UTC) ${wallStarted.toISOString()} → ${new Date().toISOString()}`);
-	// Kept before the recovery check, so a step that fails it is in the record too.
+	// Kept before the recovery check, so a step that fails it is in the record too, with the
+	// failure as its error.
+	if (failure === undefined && !inconclusive && window.mustRecover !== false && !outage.recovered) {
+		failure = new Error(`${name}: host1 could not reach host2 at the end of the step`);
+	}
 	const first = probes[0];
 	const last = probes.at(-1);
 	record.steps.push({
@@ -971,7 +979,6 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 	saveRecord();
 	if (failure !== undefined) throw failure;
 	if (inconclusive) throw inconclusive;
-	if (window.mustRecover !== false) check(outage.recovered, `${name}: host1 could not reach host2 at the end of the step`);
 	return { name, reference, outage, ...(window.until ? { settled: settledWhole } : {}) };
 }
 
@@ -1259,12 +1266,16 @@ interface MlagVerdict {
 
 /** The longest stretch between two answered readings that still counts as read throughout. */
 const MLAG_COVERAGE_MS = 2500;
+/** A reading answered within this long of being sent is placed at its answer; a slower one only
+ *  says the state held at some point between the two, so it doesn't count toward coverage. */
+const MLAG_PROMPT_MS = 500;
 
 /**
  * Read each switch's MLAG state about once a second while a step runs, each switch on its own
  * loop, so one that is rebooting or paused doesn't hold up the other. A read gets 2 s (tens of
- * ms under KVM); one that takes longer is recorded as unanswered, and no other read goes to
- * that switch until it settles, so reads never pile up. Each read is tracked, so an
+ * ms under KVM); one that takes longer is recorded as unanswered (again every 2 s while it is
+ * out), its eventual answer is dropped, and no other read goes to that switch until it
+ * settles, so reads never pile up. Each read is tracked, so an
  * interrupt's teardown waits for it, and no read starts after an interrupt. Pass `onFault` to
  * the step's window, and call `stop()` with the time probing ended: a read sent by then but
  * answered later (or not at all) counts as unanswered at that time, a read sent later is left
@@ -1282,12 +1293,17 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 		while (running && !interrupt.requested) {
 			const started = performance.now();
 			let out = pending.get(role);
+			// A read already recorded as unanswered: its answer, whenever it comes, is not used.
+			// It could reflect the state anywhere since it was sent (for a rebooting switch, even
+			// from after the reboot), so a fresh read starts as soon as it settles.
+			const overdue = out !== undefined;
 			if (!out) {
 				out = { sent: started, read: tracked(mlagState(lab[role]).catch(() => undefined)) };
 				pending.set(role, out);
 			}
 			const row = await Promise.race([out.read, Bun.sleep(2000).then(() => "late" as const)]);
 			if (row !== "late") pending.delete(role);
+			if (overdue && row !== "late") continue;
 			const answered = row !== "late" && row !== undefined ? row : undefined;
 			samples.push({ sent: out.sent, at: performance.now(), state: answered ? answered["mlag-state"] ?? "none" : null, role: answered?.["mlag-active-role"] ?? null });
 			const wait = 1000 - (performance.now() - started);
@@ -1301,8 +1317,13 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 			await Promise.race([Promise.all(loops), Bun.sleep(3000)]);
 			const stillOut = new Map([...pending].map(([role, out]) => [role, out.sent]));
 			// Reads still out settle (rest() times out at 10 s), so none runs into the next step.
-			// Up to 45 s: one rest() can retry a reset connection three times after 10 s each.
-			await Promise.race([Promise.all([...pending.values()].map(out => out.read)), Bun.sleep(45_000)]);
+			// Up to 45 s: one rest() can retry a reset connection three times after 10 s each. The
+			// timer is cleared, so it can't keep the process alive after the last step.
+			if (pending.size > 0) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				await Promise.race([Promise.all([...pending.values()].map(out => out.read)), new Promise(resolve => { timer = setTimeout(resolve, 45_000); })]);
+				clearTimeout(timer);
+			}
 			const start = faultAt ?? endedAt;
 			const ms = (t: number) => Math.round(t - start);
 			const result: Partial<Record<Role, MlagTrace>> = {};
@@ -1333,9 +1354,9 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 	};
 }
 
-/** Whether a switch's answered readings cover `from` to `to` with no stretch over MLAG_COVERAGE_MS. */
+/** Whether a switch's prompt answered readings cover `from` to `to` with no stretch over MLAG_COVERAGE_MS. */
 function readThroughout(trace: MlagTrace, from: number, to: number): boolean {
-	const times = trace.samples.filter(s => s[2] !== null).map(s => s[1]);
+	const times = trace.samples.filter(s => s[2] !== null && s[1] - s[0] <= MLAG_PROMPT_MS).map(s => s[1]);
 	const first = times.findLast(t => t <= from);
 	if (first === undefined || from - first > MLAG_COVERAGE_MS) return false;
 	let previous = first;
@@ -1362,11 +1383,16 @@ function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>,
 	let unknown: string | null = null;
 	const throughout = trafficBackMs === null ? [] : all.filter(([, trace]) => readThroughout(trace, 0, trafficBackMs)).map(([role]) => role);
 	if (connectedAtFault === null && !restore) unknown = "a switch had no answered reading before the fault";
+	// A reading other than "connected", sent before traffic came back and answered after it: the
+	// switch left "connected" somewhere before its answer, on either side of traffic coming back.
+	const straddles = trafficBackMs === null ? [] : all.filter(([, trace]) => trace.samples.some(([sent, at, state]) =>
+		state !== null && state !== "connected" && sent < trafficBackMs && at >= trafficBackMs)).map(([role]) => role);
 	if (connectedAtFault && !restore && trafficBackMs !== null) {
 		if (noticedMs !== null && noticedMs < trafficBackMs) noticedBeforeTrafficBack = true;
+		else if (straddles.length > 0) unknown = `${straddles.join(", ")} answered a reading other than connected only after traffic came back, to a read sent before it`;
 		// "No" needs a switch read throughout, from the fault until traffic came back.
 		else if (throughout.length > 0) noticedBeforeTrafficBack = false;
-		else unknown = `no switch was read every ${MLAG_COVERAGE_MS / 1000} s or less from the fault until traffic came back`;
+		else unknown = `no switch was read every ${MLAG_COVERAGE_MS / 1000} s or less (each read answered within ${MLAG_PROMPT_MS} ms) from the fault until traffic came back`;
 	}
 	const lastOf = (trace: MlagTrace) => trace.samples.at(-1)?.[2];
 	return {

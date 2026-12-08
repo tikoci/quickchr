@@ -116,8 +116,10 @@ MLAG state through the fault, not only the ping gaps. From the peer-link steps o
   `mlag-state` and `mlag-active-role` (`/interface/bridge/monitor once`) are read about once a
   second, each switch on its own loop, one read at a time. A read unanswered after 2 s
   (rebooting, paused, off) is recorded as `unreadable`, and the next read waits until it
-  settles. If it then answers, that reading counts at the time it came: the switch was in that
-  state by then. Each step prints the changes per switch, then EdPa's check: the first reading at or
+  settles. Its answer, if one comes, is dropped: it could reflect the state at any point since
+  it was sent. A "neither switch left connected" answer counts only readings answered within
+  500 ms, and a reading other than `connected` sent before traffic came back but answered
+  after it makes the order unknown. Each step prints the changes per switch, then EdPa's check: the first reading at or
   after the fault that was not `connected`, which switch gave it, whether it came before
   traffic came back (the end of the step's longest gap), and whether both switches read
   `connected` at the end. "Neither switch left connected before traffic came back" needs a

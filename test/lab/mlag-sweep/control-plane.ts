@@ -50,6 +50,8 @@ interface Step {
 	name: string;
 	longestGapMs: number;
 	recovered: boolean;
+	/** Older records: a step that had to recover, didn't, and kept `error: null`. */
+	mustRecover?: boolean;
 	inconclusive: string | null;
 	error: string | null;
 	path: Path | null;
@@ -142,7 +144,8 @@ for (const { id, run } of runs) {
 		try {
 			const v = step.observed?.mlagVerdict as Verdict;
 			const bad = step.inconclusive || step.error ? " (not measured)" : step.observed?.failedAfter ? ` (failed: ${step.observed.failedAfter})`
-				: step.settled === false ? " (lab not whole after)" : "";
+				: step.settled === false ? " (lab not whole after)"
+				: !step.recovered && step.mustRecover !== false ? " (failed: still down at the end)" : "";
 			const old = (p: Path | null | undefined) => p && step.pathsFrom ? " (path from before)" : p && !fresh(p) ? " (old path)" : "";
 			const second = step.second;
 			const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";

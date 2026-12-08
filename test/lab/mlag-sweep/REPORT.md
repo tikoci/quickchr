@@ -842,7 +842,9 @@ answered the 7.26rc1 section above with four questions and a check. PR #444 chan
 | Tables | `bun run test/lab/mlag-sweep/control-plane.ts test/lab/mlag-sweep/control/runs`; LACP timelines from `python3 -I test/lab/mlag-sweep/fallback-ids.py <run dir>...` on the CI artifacts |
 
 Times are in seconds from the fault. For both reboots, that is the request, and the switch
-starts rebooting about 1 s later: every reboot gap starts at 1.1 s. MLAG readings are about 1 s
+starts rebooting about 1 s later: in every reboot the step's own stream started losing at
+1.1 s (1.085–1.095 s). Where the around stream lost probes at the reboot notice (7.26rc1 with
+fallback on), it started at 1.0–1.1 s. MLAG readings are about 1 s
 apart, so a state change is known to within a second.
 
 ### Answers
@@ -854,13 +856,13 @@ apart, so a state change is known to within a second.
    - **7.25.2 and 7.26beta8: the survivor read `connected` throughout, 12 of 12 reboots.** Its
      log shows `peer disconnected`, `peer link down`, `peer link up` and `peer connected` in
      the same second, when the rebooted switch came back. The rebooted switch read `connected`
-     at its first answered reading (8.9–14.1 s).
+     at its first answered MLAG reading (8.9–14.1 s).
    - **7.26rc1: the survivor logged `peer rebooted` and read `connecting` at 1.1 s, 6 of 6.**
      In all 12 7.26rc1 reboots (both kinds, both variants), the survivor logged `peer link up`
      and `peer connected` exactly 15 s after `peer rebooted`, to the log's 1 s resolution. It read
-     `connected` again at 16.1 s, and switch1 at 16.0–17.0 s. That is about 7 s after switch1
-     first answered REST (8.8–9.5 s), so the pair waits on something other than the rebooted
-     switch being up.
+     `connected` again at 16.1 s, and switch1 at 16.0–17.0 s. switch1 was answering REST again
+     by 7.9–9.5 s (the earlier of the lab's uptime check and its MLAG reads), 6.6–8.2 s before
+     that, so the pair waits on something other than the rebooted switch being up.
    - **Hang (20 s).** On the older builds the survivor logged `MLAG: remote heartbeat timeout`
      twice, 5 s apart, and still read `connected`, 12 of 12. On 7.26rc1 it read `connecting` at
      9.1–14.1 s and `connected` again at 21.1 s, 6 of 6. That is the heartbeat fix.
@@ -948,7 +950,7 @@ MLAG reported `connected` again.
   forwarding. A hardware switch's own delay is the number that matters, and only hardware has
   it.
 - **The 7.26rc1 15 s hold.** After `peer rebooted`, the pair reconnected 15 s later in every
-  7.26rc1 reboot, though the rebooted switch answered REST at about 9 s. With fallback on and
+  7.26rc1 reboot, though the rebooted switch answered REST again by 7.9–9.5 s. With fallback on and
   carrier kept, that hold sets the 13–14 s case. Whether it is meant to be fixed, and what sets
   it, is MikroTik's to say.
 - **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
