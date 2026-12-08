@@ -438,9 +438,10 @@ async function reboot(lab: Lab, role: Role): Promise<void> {
  * shutdown (RouterOS already back, or still answering 15 s on), the ports never go down and
  * the step fails: it would otherwise measure a CHR reboot under this step's name.
  */
-/** From the reboot request: when the cut began (cutAt) and was done (downAfterMs), and when
- *  carrier came back (upAfterMs). */
-interface PortsDown { cutAt?: number; downAfterMs?: number; upAfterMs?: number; downOn?: string }
+/** When the cut began (cutStartedAt, performance.now(), for the caller to put on the step's
+ *  clock), and from the reboot request when it was done (downAfterMs) and when carrier came
+ *  back (upAfterMs). */
+interface PortsDown { cutStartedAt?: number; downAfterMs?: number; upAfterMs?: number; downOn?: string }
 /** `milestones` is filled in as each happens, so a caller has the ones reached if this throws. */
 async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Promise<void> {
 	checkInterrupted();
@@ -479,7 +480,7 @@ async function rebootPortsDown(lab: Lab, role: Role, milestones: PortsDown): Pro
 			await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 			throw new Error(`the lab missed ${role}'s shutdown (${missed}): its ports never went down`);
 		}
-		milestones.cutAt = Math.round(performance.now() - requested);
+		milestones.cutStartedAt = performance.now();
 		await setLinks(lab, ends, false);
 		milestones.downAfterMs = Math.round(performance.now() - requested);
 		milestones.downOn = downOn ?? "";
@@ -629,6 +630,21 @@ function recoveredAt(probes: Probe[]): boolean {
  * before it, to the first reply after it, or null when the stream was still down at the end],
  * in ms from `origin` (the fault's start). The end of the longest is when traffic came back.
  */
+/** For each of gapsOf()'s gaps, in order: when its first lost probe came back failed, in ms
+ *  from the fault's start. Unlike the gap's start (the last reply before it), this shows the
+ *  stream had already lost a probe by then. */
+function firstLossesOf(probes: Probe[], origin: number): number[] {
+	const losses: number[] = [];
+	let open = false;
+	for (const p of probes) {
+		if (!p.ok) {
+			if (!open) losses.push(Math.round(p.returned - origin));
+			open = true;
+		} else open = false;
+	}
+	return losses;
+}
+
 function gapsOf(probes: Probe[], origin: number): [number, number | null][] {
 	const gaps: [number, number | null][] = [];
 	let lastReply = probes[0]?.ok ? probes[0].returned : (probes[0]?.sent ?? origin);
@@ -966,6 +982,7 @@ async function measure(lab: Lab, name: string, reference: string, fault: () => P
 		longestGapStartMs: outage.longest ? Math.round(outage.longest.from - origin) : null,
 		longestGapEndMs: outage.longest ? (outage.longest.to === null ? null : Math.round(outage.longest.to - origin)) : null,
 		gaps: gapsOf(probes, origin),
+		gapFirstLossMs: firstLossesOf(probes, origin),
 		recovered: outage.recovered,
 		mustRecover: window.mustRecover !== false,
 		baseline: window.baseline !== false,
@@ -1029,6 +1046,8 @@ interface StepRecord {
 	longestGapEndMs: number | null;
 	/** Every stretch without a reply, in ms from the fault's start (gapsOf()). */
 	gaps: [number, number | null][];
+	/** Per gap, when its first lost probe came back failed (firstLossesOf()). */
+	gapFirstLossMs: number[];
 	/** The last probes came back (see outageOf). */
 	recovered: boolean;
 	/** false: a stream still down at the end is reported, not failed. */
@@ -1364,12 +1383,12 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 }
 
 /** Whether a switch's prompt answered readings cover `from` to `to` with no stretch over
- *  MLAG_COVERAGE_MS, with at least one of them answered during the gap itself (after
- *  `gapFrom`, the last reply before it, and by `to`): an outage with no reading in it is not
- *  read, however short. */
+ *  MLAG_COVERAGE_MS, with at least one of them answered during the gap itself, after both
+ *  `from` and `gapFrom` (the last reply before it) and by `to`: an outage with no reading in
+ *  it is not read, however short. */
 function readThroughout(trace: MlagTrace, from: number, gapFrom: number, to: number): boolean {
 	const times = trace.samples.filter(s => s[2] !== null && s[1] - s[0] <= MLAG_PROMPT_MS).map(s => s[1]);
-	if (!times.some(t => t > gapFrom && t <= to)) return false;
+	if (!times.some(t => t > Math.max(from, gapFrom) && t <= to)) return false;
 	const first = times.findLast(t => t <= from);
 	if (first === undefined || from - first > MLAG_COVERAGE_MS) return false;
 	let previous = first;
@@ -1866,7 +1885,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// every second through each, and their log lines are kept (#442).
 	const switches: Role[] = ["switch1", "switch2"];
 	const mlagWatched = (name: string, reference: string, fault: () => Promise<void>, window: Window, restore = false) =>
-		withMlagWatch(lab, switches, name, onFault => measure(lab, name, reference, fault, { ...window, onFault }), restore);
+		withMlagWatch(lab, switches, name, onFault => measure(lab, name, reference, fault, { ...window, onFault: at => { window.onFault?.(at); onFault(at); } }), restore);
 
 	// Peer-link loss: the peer link is pulled at both ends while every host cable stays up. Each
 	// switch loses its MLAG peer; what the pair does next (both acting alone, or one standing down)
@@ -2045,10 +2064,11 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	// left broken, so the run then fails, with the step recorded.
 	console.log(`  (${await aim()})`);
 	const ports: PortsDown = {};
+	let portsFaultAt: number | undefined;
 	let portsDown: Step;
 	try {
 		portsDown = await mlagWatched("ports-down reboot of the primary", "—", () => rebootPortsDown(lab, primary, ports),
-			{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false, second });
+			{ minSeconds: 0, settleSeconds: initDelayWindowSeconds(), readyDeadlineSeconds: 240, ...untilWhole, mustSettle: false, mustRecover: false, second, onFault: at => { portsFaultAt = at; } });
 	} finally {
 		// The step's record gets whichever milestones were reached, also when the reboot failed.
 		if (record.steps.at(-1)?.name === "ports-down reboot of the primary" && ports.downAfterMs !== undefined) {
@@ -2062,18 +2082,23 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	}
 	// REST going quiet only triggered the cut. The data plane shows whether switch1 had stopped
 	// forwarding by then: the step's stream, aimed through it both ways, must have been in a gap
-	// that began after the fault and was still open when the cut began.
+	// that began after the fault, with a probe already lost (come back failed) before the cut
+	// began, and still open then. Both times are on the step's clock (from the fault).
 	const portsRecord = record.steps.at(-1);
-	const cutAt = ports.cutAt;
+	const cutAt = ports.cutStartedAt !== undefined && portsFaultAt !== undefined ? ports.cutStartedAt - portsFaultAt : undefined;
 	if (portsRecord?.name === "ports-down reboot of the primary" && cutAt !== undefined) {
 		if (portsRecord.path?.txSwitch === primary && portsRecord.path.rxSwitch === primary) {
-			const stopped = portsRecord.gaps.find(([from, to]) => from >= 0 && from < cutAt && (to === null || to > cutAt));
-			if (!stopped) {
-				const why = "the stream through switch1 still had replies when the cut began: the cut may have come before the shutdown";
+			const index = portsRecord.gaps.findIndex(([from, to], i) => {
+				const lost = portsRecord.gapFirstLossMs[i];
+				return from >= 0 && lost !== undefined && lost < cutAt && (to === null || to > cutAt);
+			});
+			if (index < 0) {
+				const why = "the stream through switch1 had lost no probe when the cut began: the cut may have come before the shutdown";
 				observe({ failedAfter: why });
 				throw new Error(`switch1's ports-down reboot: ${why}`);
 			}
-			observe({ portsDownCheck: `the stream through switch1 had its last reply at ${(stopped[0] / 1000).toFixed(2)} s, before the cut began at ${(cutAt / 1000).toFixed(2)} s` });
+			const lost = (portsRecord.gapFirstLossMs[index] ?? 0) / 1000;
+			observe({ portsDownCheck: `the stream through switch1 had lost a probe by ${lost.toFixed(2)} s, before the cut began at ${(cutAt / 1000).toFixed(2)} s` });
 		} else {
 			observe({ portsDownCheck: "unchecked: the step's stream did not go through switch1 both ways" });
 		}

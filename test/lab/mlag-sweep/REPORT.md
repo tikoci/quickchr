@@ -941,8 +941,10 @@ before the fault (the lead-in), and on each host's own capture clock.
   member to the secondary out and stayed with the shared ID's aggregator, now the primary's.
   The primary first advertised Collecting and Distributing at 13.7–16.2 s, 8.2–8.6 s after its
   first LACPDU (finding 2 of the 7.26rc1 section). In this sweep's three runs, traffic came
-  back within about a second after that, through the primary, before the secondary returned
-  to the shared ID (16.3–16.7 s). The hosts' members to the secondary came back with that
+  back through the primary around then (in run 48090161847, the through stream's first reply
+  on host1's cable to the primary came at 14.46 s, and the primary's first LACPDU advertising
+  Collecting and Distributing at 14.52 s), before the secondary returned to the shared ID
+  (16.3–16.7 s). The hosts' members to the secondary came back with that
   return, which came with the MLAG reconnect: MLAG read `connecting` at about 15.1 s from the
   fault and `connected` at 16.1 s, 15 s after `peer rebooted`.
 
@@ -950,8 +952,10 @@ So with fallback on, a 7.26rc1 reboot that keeps carrier costs about 6–7 s if 
 switch is slow to come back, and 13–14 s if it is fast. It costs both streams the same. On CI
 runners that varies from run to run. With `--no-lacp-fallback`, the around stream lost nothing,
 and the through stream lost 5.4–6.6 s. In each of those three runs the longest gap was the
-second one, as in finding 2 of the 7.26rc1 section, and it ended at 15.0–16.1 s, within about
-a second after the primary first advertised Collecting and Distributing on that cable.
+second one, as in finding 2 of the 7.26rc1 section, and it ended at 15.0–16.1 s, around when
+the primary first advertised Collecting and Distributing on that cable (in run 48090178755,
+the first reply at 16.26 s and that LACPDU at 16.42 s, on host1's capture clock from the
+step's start).
 
 ### Open
 
