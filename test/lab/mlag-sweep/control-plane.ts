@@ -29,7 +29,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 interface Verdict {
-	connectedAtFault: boolean;
+	connectedAtFault: boolean | null;
 	trafficBackMs: number | null;
 	noticedMs: number | null;
 	noticedBy: string | null;
@@ -48,7 +48,8 @@ interface Step {
 	path: Path | null;
 	pathsFrom?: string;
 	second?: { label: string; path: Path | null; longestGapMs: number; recovered: boolean; inconclusive: string | null; error: string | null };
-	observed?: { mlag?: unknown; mlagVerdict?: Verdict; portsDownAfterMs?: number; portsUpAfterMs?: number };
+	observed?: { mlag?: unknown; mlagVerdict?: Verdict; portsDownAfterMs?: number; portsUpAfterMs?: number; failedAfter?: string };
+	settled?: boolean | null;
 }
 interface Run {
 	example: string;
@@ -73,7 +74,7 @@ const numberOrNull = (v: unknown) => v === null || isNumber(v);
 const stringOrNull = (v: unknown) => v === null || typeof v === "string";
 const isPath = (v: unknown) => v === null || v === undefined || isObject(v);
 function isVerdict(v: unknown): v is Verdict {
-	return isObject(v) && typeof v.connectedAtFault === "boolean" && numberOrNull(v.trafficBackMs) && numberOrNull(v.noticedMs)
+	return isObject(v) && (v.connectedAtFault === null || typeof v.connectedAtFault === "boolean") && numberOrNull(v.trafficBackMs) && numberOrNull(v.noticedMs)
 		&& stringOrNull(v.noticedBy) && stringOrNull(v.noticedState) && (v.noticedBeforeTrafficBack === null || typeof v.noticedBeforeTrafficBack === "boolean")
 		&& (v.connectedAtEnd === null || typeof v.connectedAtEnd === "boolean");
 }
@@ -126,36 +127,44 @@ console.log("| Run | Build | Variant (fallback) | Step | Through: gap (path) | A
 console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 interface Cell { through: number[]; around: number[]; before: number; after: number; never: number; unknown: number; na: number; endOk: number; endUnknown: number; n: number }
 const summary = new Map<string, Cell>();
+let unformatted = 0;
 for (const { id, run } of runs) {
 	for (const step of run.steps) {
 		if (!isStep(step)) continue;
-		const v = step.observed?.mlagVerdict as Verdict;
-		const bad = step.inconclusive || step.error ? " (not measured)" : "";
-		const old = (p: Path | null | undefined) => p && step.pathsFrom ? " (path from before)" : p && !fresh(p) ? " (old path)" : "";
-		const second = step.second;
-		const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";
-		const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${old(second.path)}${second.recovered ? "" : " still down"}${secondBad}` : "–";
-		const left = !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
-		const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : "**no**";
-		const end = v.connectedAtEnd === null || v.connectedAtEnd === undefined ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
-		const ports = step.observed?.portsDownAfterMs !== undefined ? ` (ports down ${sec(step.observed.portsDownAfterMs)}, up ${sec(step.observed.portsUpAfterMs)})` : "";
-		console.log(`| ${id} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${old(step.path)}${step.recovered ? "" : " still down"}${bad} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${end} |`);
-
-		// A failed or inconclusive step adds nothing: neither stream nor the verdict measured it.
-		if (bad) continue;
-		const key = `${build(run)}\t${variant(run)}\t${step.name}`;
-		const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, endOk: 0, endUnknown: 0, n: 0 };
-		cell.n++;
-		const ownPaths = !step.pathsFrom;
-		if (ownPaths && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
-		if (ownPaths && second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
-		if (v.noticedBeforeTrafficBack === true) cell.before++;
-		else if (v.noticedBeforeTrafficBack === false) (v.noticedMs === null ? cell.never++ : cell.after++);
-		else if (v.unknown) cell.unknown++;
-		else cell.na++;
-		if (v.connectedAtEnd === null) cell.endUnknown++;
-		else if (v.connectedAtEnd) cell.endOk++;
-		summary.set(key, cell);
+		// A record this script can't format (a field of an unexpected type) is counted, not fatal.
+		try {
+			const v = step.observed?.mlagVerdict as Verdict;
+			const bad = step.inconclusive || step.error ? " (not measured)" : step.observed?.failedAfter ? ` (failed: ${step.observed.failedAfter})`
+				: step.settled === false ? " (lab not whole after)" : "";
+			const old = (p: Path | null | undefined) => p && step.pathsFrom ? " (path from before)" : p && !fresh(p) ? " (old path)" : "";
+			const second = step.second;
+			const secondBad = second && (second.inconclusive || second.error) ? " (not measured)" : "";
+			const around = second ? `${sec(second.longestGapMs)} (${second.label}, ${way(second.path)})${old(second.path)}${second.recovered ? "" : " still down"}${secondBad}` : "–";
+			const left = v.connectedAtFault === null ? "unknown at the start" : !v.connectedAtFault ? "apart at the start" : v.noticedMs === null ? "never" : `${sec(v.noticedMs)} ${short(v.noticedBy)} ${v.noticedState}`;
+			const before = v.noticedBeforeTrafficBack === null ? (v.unknown ? "unknown" : "–") : v.noticedBeforeTrafficBack ? "yes" : "**no**";
+			const end = v.connectedAtEnd === null || v.connectedAtEnd === undefined ? "unknown" : v.connectedAtEnd ? "yes" : "**no**";
+			const ports = step.observed?.portsDownAfterMs !== undefined ? ` (ports down ${sec(step.observed.portsDownAfterMs)}, up ${sec(step.observed.portsUpAfterMs)})` : "";
+			console.log(`| ${id} | ${build(run)} | ${variant(run)} (${fallback(run)}) | ${step.name}${ports} | ${sec(step.longestGapMs)} (${way(step.path)})${old(step.path)}${step.recovered ? "" : " still down"}${bad} | ${around} | ${left} | ${sec(v.trafficBackMs)} | ${before} | ${end} |`);
+	
+			// A failed or inconclusive step adds nothing: neither stream nor the verdict measured it.
+			if (bad) continue;
+			const key = `${build(run)}\t${variant(run)}\t${step.name}`;
+			const cell = summary.get(key) ?? { through: [], around: [], before: 0, after: 0, never: 0, unknown: 0, na: 0, endOk: 0, endUnknown: 0, n: 0 };
+			cell.n++;
+			// Records from before pathsFrom existed: power back always kept the power cut's paths.
+			const ownPaths = !step.pathsFrom && !step.name.startsWith("power back");
+			if (ownPaths && via(step.path, "switch1")) cell.through.push(step.longestGapMs);
+			if (ownPaths && second && !secondBad && via(second.path, "switch2")) cell.around.push(second.longestGapMs);
+			if (v.noticedBeforeTrafficBack === true) cell.before++;
+			else if (v.noticedBeforeTrafficBack === false) (v.noticedMs === null ? cell.never++ : cell.after++);
+			else if (v.unknown) cell.unknown++;
+			else cell.na++;
+			if (v.connectedAtEnd === null) cell.endUnknown++;
+			else if (v.connectedAtEnd) cell.endOk++;
+			summary.set(key, cell);
+		} catch {
+			unformatted++;
+		}
 	}
 }
 
@@ -173,4 +182,4 @@ for (const [key, c] of [...summary].sort(([a], [b]) => a.localeCompare(b))) {
 	const [b, v, s] = key.split("\t");
 	console.log(`| ${b} | ${v} | ${s} | ${range(c.through)} | ${range(c.around)} | ${c.before} / ${c.after} / ${c.never} / ${c.unknown} / ${c.na} | ${c.endOk}/${c.n}${c.endUnknown ? ` (${c.endUnknown})` : ""} |`);
 }
-console.log(`\n${runs.length} run records read; ${skipped} other JSON files skipped (two-pair, other probes, or no MLAG traces).`);
+console.log(`\n${runs.length} run records read; ${skipped} other JSON files skipped (two-pair, other probes, or no MLAG traces)${unformatted ? `; ${unformatted} steps with fields of an unexpected type skipped` : ""}.`);

@@ -478,7 +478,7 @@ async function rebootPortsDown(lab: Lab, role: Role): Promise<{ downAfterMs: num
 		await setLinks(lab, ends, false);
 		const downAfterMs = Math.round(performance.now() - requested);
 		// The unanswered read settles (rest() times out at 10 s) before the next one is sent.
-		await Promise.race([pending, Bun.sleep(30_000)]);
+		await Promise.race([pending, Bun.sleep(45_000)]);
 		await until(`${role} to come back from its reboot`, async () => await uptimeOf(lab[role]) < before, 600_000);
 		await setLinks(lab, ends, true);
 		return { downAfterMs, upAfterMs: Math.round(performance.now() - requested), downOn: downOn ?? "" };
@@ -1221,9 +1221,10 @@ interface MlagTrace {
  * the readings can't settle it, the answer is null (unknown), with the reason.
  */
 interface MlagVerdict {
-	/** Both switches read "connected" by the fault's start. A step that undoes a fault (peer
-	 *  link back, power back) starts with them apart, and the check doesn't apply. */
-	connectedAtFault: boolean;
+	/** Both switches read "connected" by the fault's start. false: one answered otherwise (a
+	 *  step that undoes a fault, peer link back or power back, starts with them apart), and the
+	 *  check doesn't apply. null: one had no answered reading by then, so it is unknown. */
+	connectedAtFault: boolean | null;
 	/** The end of the longest gap (the one longestGapMs reports), in ms from the fault; null
 	 *  when no probe was lost, or the stream was still down at the end. */
 	trafficBackMs: number | null;
@@ -1287,7 +1288,8 @@ function watchMlag(lab: Lab, roles: Role[]): { onFault: (at: number) => void; st
 			await Promise.race([Promise.all(loops), Bun.sleep(3000)]);
 			const stillOut = new Map([...pending].map(([role, out]) => [role, out.sent]));
 			// Reads still out settle (rest() times out at 10 s), so none runs into the next step.
-			await Promise.race([Promise.all([...pending.values()].map(out => out.read)), Bun.sleep(30_000)]);
+			// Up to 45 s: one rest() can retry a reset connection three times after 10 s each.
+			await Promise.race([Promise.all([...pending.values()].map(out => out.read)), Bun.sleep(45_000)]);
 			const start = faultAt ?? endedAt;
 			const ms = (t: number) => Math.round(t - start);
 			const result: Partial<Record<Role, MlagTrace>> = {};
@@ -1335,7 +1337,8 @@ function readThroughout(trace: MlagTrace, from: number, to: number): boolean {
 function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>): MlagVerdict {
 	const all = Object.entries(traces) as [Role, MlagTrace][];
 	const trafficBackMs = step.longestGapEndMs;
-	const connectedAtFault = all.length > 0 && all.every(([, trace]) => trace.stateAtFault === "connected");
+	const connectedAtFault = all.length === 0 || all.some(([, trace]) => trace.stateAtFault !== null && trace.stateAtFault !== "connected") ? false
+		: all.every(([, trace]) => trace.stateAtFault === "connected") ? true : null;
 	let noticed: [Role, MlagTrace] | undefined;
 	for (const [role, trace] of connectedAtFault ? all : []) {
 		if (trace.firstNotConnectedMs !== null && (!noticed || trace.firstNotConnectedMs < (noticed[1].firstNotConnectedMs ?? 0))) noticed = [role, trace];
@@ -1344,6 +1347,7 @@ function mlagVerdict(step: StepRecord, traces: Partial<Record<Role, MlagTrace>>)
 	let noticedBeforeTrafficBack: boolean | null = null;
 	let unknown: string | null = null;
 	const throughout = trafficBackMs === null ? [] : all.filter(([, trace]) => readThroughout(trace, 0, trafficBackMs)).map(([role]) => role);
+	if (connectedAtFault === null) unknown = "a switch had no answered reading before the fault";
 	if (connectedAtFault && trafficBackMs !== null) {
 		if (noticedMs !== null && noticedMs < trafficBackMs) noticedBeforeTrafficBack = true;
 		// "No" needs a switch read throughout, from the fault until traffic came back.
@@ -1372,8 +1376,9 @@ function describeMlag(traces: Partial<Record<Role, MlagTrace>>, verdict: MlagVer
 	const end = verdict.connectedAtEnd === null ? "a switch didn't answer at the end"
 		: verdict.connectedAtEnd ? "both connected at the end" : "NOT both connected at the end";
 	const back = verdict.trafficBackMs === null ? "" : `traffic came back at ${s(verdict.trafficBackMs)}`;
-	if (!verdict.connectedAtFault) {
-		lines.push(`not both connected when the step began${back ? `; ${back}` : ""}; ${end}`);
+	if (verdict.connectedAtFault !== true) {
+		const start = verdict.connectedAtFault === null ? "unknown whether both were connected when the step began (a switch had no answered reading)" : "not both connected when the step began";
+		lines.push(`${start}${back ? `; ${back}` : ""}; ${end}`);
 		return lines;
 	}
 	const noticed = verdict.noticedMs === null ? "neither switch left connected"
@@ -1984,6 +1989,7 @@ async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 		console.log(`    switch1's ports went down ${(ports.downAfterMs / 1000).toFixed(1)} s after the reboot request (${ports.downOn}) and came back at ${(ports.upAfterMs / 1000).toFixed(1)} s`);
 	}
 	if (!portsDown.settled || !portsDown.outage.recovered) {
+		observe({ failedAfter: portsDown.settled ? "host1 could not reach host2 at the end of the step" : "the lab was not whole 4 min later" });
 		throw new Error(`switch1 rebooted with its ports down, but ${portsDown.settled ? "host1 could not reach host2 at the end of the step" : `the lab was not whole 4 min later: ${labSeen}`}`);
 	}
 	await connected();
