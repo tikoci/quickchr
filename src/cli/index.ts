@@ -1644,13 +1644,16 @@ export async function cmdStart(argv: string[]) {
 		// (a saved machine, or --version), and the offline subset for a channel.
 		const { hasDhcpPlan } = await import("../lib/dhcp-plan.ts");
 		const { isProvisioningWindowOpen: windowOpen } = await import("../lib/provisioning-window.ts");
-		const { assertNewMachinePreview } = await import("../lib/quickchr.ts");
+		const { assertNewMachinePreview, assertStartFlagsCompatible } = await import("../lib/quickchr.ts");
 		const { isValidVersion } = await import("../lib/versions.ts");
 		const { CHANNELS } = await import("../lib/types.ts");
 		const wantsReceive = (opts.receivePorts?.length ?? 0) > 0;
 		const versionIsChannel = opts.version !== undefined && (CHANNELS as readonly string[]).includes(opts.version);
-		// The same refusal the real start makes for a mistyped version, saved machine or not.
-		if (opts.version !== undefined && !versionIsChannel && !isValidVersion(opts.version)) {
+		// Flags that never go together, on every preview path, as start() refuses them.
+		assertStartFlagsCompatible(opts);
+		// The same refusal the real start makes for a mistyped version, saved machine or not
+		// (an empty --version= is omitted, as in start()).
+		if (opts.version && !versionIsChannel && !isValidVersion(opts.version)) {
 			throw new QuickCHRError("INVALID_VERSION", `Invalid version: ${opts.version}`);
 		}
 		if (target) {
@@ -1659,7 +1662,7 @@ export async function cmdStart(argv: string[]) {
 			if (wantsReceive || (!isMachineRunning(target.state) && windowOpen(target.state))) {
 				await QuickCHR.start({ ...opts, version: target.state.version, channel: undefined, dryRun: true });
 			}
-		} else if (opts.version !== undefined && !versionIsChannel) {
+		} else if (opts.version && !versionIsChannel) {
 			const networks = resolveStartNetworks(opts.networks, opts.network);
 			if (wantsReceive || hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
 				await QuickCHR.start({ ...opts, dryRun: true });

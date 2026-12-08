@@ -444,7 +444,7 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 }
 
 /** Start flags that can never go together, refused before any I/O. */
-function assertStartFlagsCompatible(opts: StartOptions): void {
+export function assertStartFlagsCompatible(opts: StartOptions): void {
 	if (opts.wait === false && opts.background === false) {
 		throw new QuickCHRError(
 			"INVALID_ARGUMENT",

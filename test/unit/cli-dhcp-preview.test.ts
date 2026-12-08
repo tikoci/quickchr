@@ -76,6 +76,19 @@ describe("start --dry-run refuses what the real start would", () => {
 		expect(r.stderr).toContain("INVALID_ARGUMENT");
 	});
 
+	test("--no-wait with --fg on a saved machine, no receive", async () => {
+		savedMachine("lab");
+		const r = await runQuickchr(["start", "lab", "--dry-run", "--no-wait", "--fg"]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("INVALID_ARGUMENT");
+	});
+
+	test("an empty --version= on a saved machine is omitted, as in start()", async () => {
+		savedMachine("lab");
+		const r = await runQuickchr(["start", "lab", "--dry-run", "--version="]);
+		expect(r.stderr).not.toContain("INVALID_VERSION");
+	});
+
 	test("a mistyped version on a saved machine", async () => {
 		savedMachine("lab");
 		const r = await runQuickchr(["start", "lab", "--dry-run", "--version", "typo", "--receive", "tzsp"]);
