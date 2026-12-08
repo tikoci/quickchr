@@ -137,13 +137,35 @@ describe("dry run of an add()-created machine with a plan", () => {
 		savedMachine("planned", resolveStartNetworks(["user", "shared"]));
 		const err = await QuickCHR.start({ name: "planned", dryRun: true, wait: false }).catch((e) => e);
 		expect(err.code).toBe("INVALID_ARGUMENT");
-		expect(err.message).toContain("remove the machine and add it again with ,dhcp=off");
+		expect(err.message).toContain("remove the machine and add it again");
+		expect(err.message).toContain(",dhcp=off");
 	});
 
 	test("refuses --frozen", async () => {
 		savedMachine("planned", resolveStartNetworks(["user", "shared"]));
 		const err = await QuickCHR.start({ name: "planned", dryRun: true, frozen: true }).catch((e) => e);
 		expect(err.code).toBe("INVALID_ARGUMENT");
+	});
+});
+
+describe("--fg with provisioning still checks NIC order", () => {
+	// Provisioning boots in the background and waits for REST even under --fg.
+	test("a new machine", async () => {
+		const err = await refusal({ networks: [{ type: "tap", ifname: "tap0" }, "user"], background: false, secureLogin: true });
+		expect(err.code).toBe("INVALID_NETWORK");
+		expect(err.message).toContain("ether2, not ether1");
+	});
+
+	test("an add()-created machine with recorded provisioning", async () => {
+		const state = savedMachine("fg-provision", [{ specifier: { type: "tap", ifname: "tap0" }, id: "net0" }, { specifier: "user", id: "net1" }]);
+		writeFileSync(join(state.machineDir, "machine.json"), JSON.stringify({ ...state, packages: ["container"] }));
+		const err = await QuickCHR.start({ name: "fg-provision", dryRun: true, background: false }).catch((e) => e);
+		expect(err.code).toBe("INVALID_NETWORK");
+	});
+
+	test("--fg without provisioning is still allowed", async () => {
+		const instance = await dryRun({ networks: [{ type: "tap", ifname: "tap0" }, "user"], background: false, secureLogin: false });
+		expect(instance.state.networks).toHaveLength(2);
 	});
 });
 

@@ -341,9 +341,11 @@ function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, mac
  *  would get one. NIC options are fixed at creation, so an existing machine is re-added. */
 function dhcpOptOutHint(dhcp: boolean, machine: string | undefined): string {
 	if (!dhcp) return "";
+	const how = "add ,dhcp=off to the NICs that get a client (e.g. --add-network shared,dhcp=off) and drop " +
+		"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)";
 	return machine
-		? ` To boot without the DHCP clients, remove the machine and add it again with ,dhcp=off on those NICs (e.g. --add-network shared,dhcp=off).`
-		: ` To boot without the DHCP clients, add ,dhcp=off to those NICs (e.g. --add-network shared,dhcp=off).`;
+		? ` To boot without the DHCP clients, remove the machine and add it again: NIC options are fixed at creation. When you add it, ${how}.`
+		: ` To boot without the DHCP clients, ${how}.`;
 }
 
 /** `frozen` returns before the guest has booted, like `wait: false` — and
@@ -410,7 +412,6 @@ function assertUserNicFirstForWait(networks: NetworkConfig[], willWait: boolean)
  * `start()` and its dry run, so a preview refuses what the start would.
  */
 function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions): ProvisioningRequest | undefined {
-	assertUserNicFirstForWait(existing.networks, startWaitsForBoot(opts));
 	const pendingOpts = firstBootProvisioning(existing, {
 		installAllPackages: opts.installAllPackages,
 		packages: opts.packages,
@@ -421,6 +422,8 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 		secureLogin: opts.secureLogin,
 		identity: opts.identity,
 	});
+	// Pending provisioning boots in the background and waits even under --fg (#258 review).
+	assertUserNicFirstForWait(existing.networks, startWaitsForBoot(opts) || pendingOpts !== undefined);
 	if (!pendingOpts) return undefined;
 	const pendingMutations = {
 		...pendingOpts,
@@ -4070,7 +4073,8 @@ export class QuickCHR {
 			});
 			if (wantsProvisioning) assertProvisioningReachable(requestedNetworks, opts.name);
 			else assertBootWaitReachable(requestedNetworks, startWaitsForBoot(opts), opts.name, "start", NEW_MACHINE_NO_USER_NIC_HINT);
-			assertUserNicFirstForWait(requestedNetworks, startWaitsForBoot(opts));
+			// Provisioning boots in the background and waits even under --fg, so it counts.
+			assertUserNicFirstForWait(requestedNetworks, startWaitsForBoot(opts) || wantsProvisioning);
 		}
 
 		// Resolve version
@@ -4538,7 +4542,8 @@ export class QuickCHR {
 			// Release the lock before re-launching — _launchExisting acquires its own.
 			// The outer finally releases again, which is a no-op.
 			lock.release();
-			return QuickCHR._launchExisting(state, false, undefined, logger);
+			// The session's qemuArgs/timeoutExtra carry over to the console boot.
+			return QuickCHR._launchExisting(state, false, undefined, logger, true, sessionLaunch(opts));
 		}
 
 			return instance;
@@ -4979,7 +4984,8 @@ export class QuickCHR {
 			await stopUnderLock(state);
 			await Bun.sleep(1000);
 			lock.release();
-			return QuickCHR._launchExisting(state, false, undefined, logger);
+			// The session's qemuArgs/timeoutExtra carry over to the console boot.
+			return QuickCHR._launchExisting(state, false, undefined, logger, true, launch);
 		}
 
 		return instance;

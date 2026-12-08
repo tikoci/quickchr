@@ -1839,7 +1839,11 @@ position, so adding one never renumbers the others.
   `clean` re-applies it on the next start. A later `start` that names different
   options is refused.
 - **`--no-wait` and `--frozen` are refused** when a NIC has a planned client, as
-  for any provisioning. To boot without waiting, add `,dhcp=off` to those NICs.
+  for any provisioning. To boot a new machine without waiting, add `,dhcp=off` to
+  the NICs that get a client, and drop any `route-distance=`/`default-route=`
+  options (on `user` those are the whole plan, and `user` can't take `dhcp=off`).
+  A machine that already exists keeps the plan it was created with, so remove it and
+  add it again with those options.
 - **`user` must come first** (`ether1`). A `user` NIC listed later is refused
   when the start waits for the boot, when any NIC has a planned client, or when it
   has `dhcp=on` itself (only `ether1` has RouterOS's own client). That start used to

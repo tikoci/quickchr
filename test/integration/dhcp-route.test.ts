@@ -1,8 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createNamedSocket, removeNamedSocket } from "../../src/index.ts";
+import { createNamedSocket, getNamedSocket, removeNamedSocket } from "../../src/index.ts";
+import { getInstanceCredentials } from "../../src/lib/credentials.ts";
+import { restGet } from "../../src/lib/rest.ts";
 import { _resetSocketCache } from "../../src/lib/socket-registry.ts";
 import { loadMachine } from "../../src/lib/state.ts";
+import type { ChrInstance } from "../../src/lib/types.ts";
+import { basicAuth, chrGet } from "./chr-rest.ts";
 import { imageTarget } from "./image-target.ts";
+import { assertMachineAbsent, cleanupMachine } from "./managed-network-harness.ts";
 import { bootTestTimeout } from "./timeouts.ts";
 
 /**
@@ -28,31 +33,48 @@ const GATEWAY = "10.58.0.1";
 
 type Row = Record<string, string>;
 
-async function cleanupMachine(name: string): Promise<void> {
-	const { QuickCHR } = await import("../../src/lib/quickchr.ts");
-	const existing = QuickCHR.get(name);
-	if (!existing) return;
-	try { await existing.stop(); } catch { /* already stopped */ }
-	try { await existing.remove(); } catch { /* reported by the leak check below */ }
+/** What this run created, so cleanup never touches a machine or link it didn't make. */
+const owned = { machines: [] as string[], link: false };
+
+/** Remove what this run created. Every step is attempted; failures are collected and
+ *  thrown together, and each machine has to be gone for cleanup to count. */
+async function cleanup(): Promise<void> {
+	const problems: string[] = [];
+	for (const name of [...owned.machines].reverse()) problems.push(...await cleanupMachine(name));
+	_resetSocketCache();
+	if (owned.link) {
+		try { removeNamedSocket(LINK); } catch (e) { problems.push(`remove link ${LINK}: ${e instanceof Error ? e.message : String(e)}`); }
+		if (getNamedSocket(LINK)) problems.push(`link ${LINK} still exists after cleanup`);
+	}
+	if (problems.length > 0) throw new Error(`cleanup left resources behind:\n${problems.join("\n")}`);
 }
 
-async function cleanup(): Promise<void> {
-	await cleanupMachine(CLIENT);
-	await cleanupMachine(SERVER);
-	_resetSocketCache();
-	removeNamedSocket(LINK);
+function auth(instance: ChrInstance): string {
+	const creds = getInstanceCredentials(instance.name);
+	return basicAuth(creds?.user ?? "admin", creds?.password ?? "");
 }
 
 describe.skipIf(SKIP || IS_WINDOWS)("first-boot DHCP clients (#258)", () => {
-	beforeAll(cleanup);
+	beforeAll(async () => {
+		// A developer's data directory may hold machines or a link with these names:
+		// refuse rather than stop or delete what this test did not create.
+		await assertMachineAbsent(SERVER);
+		await assertMachineAbsent(CLIENT);
+		_resetSocketCache();
+		if (getNamedSocket(LINK)) throw new Error(`A named socket ${LINK} already exists. This test creates and removes its own; remove it first (quickchr networks sockets remove ${LINK}).`);
+	});
+	// Cleanup runs in afterAll, so a test failure is reported as itself and a cleanup
+	// failure fails the hook separately rather than masking it.
 	afterAll(cleanup);
 
 	test("a LAN client at distance 1, the user NIC at 100, and REST still answers", async () => {
 		const { QuickCHR } = await import("../../src/lib/quickchr.ts");
 		createNamedSocket(LINK);
+		owned.link = true;
 
 		// SERVER: user + link with no option, so a socket NIC gets no client. No plan,
 		// so it boots exactly as before #258.
+		owned.machines.push(SERVER);
 		const server = await QuickCHR.start({
 			...imageTarget(),
 			name: SERVER,
@@ -66,6 +88,7 @@ describe.skipIf(SKIP || IS_WINDOWS)("first-boot DHCP clients (#258)", () => {
 			`/ip/dhcp-server/network/add address=10.58.0.0/24 gateway=${GATEWAY}`,
 		);
 
+		owned.machines.push(CLIENT);
 		const client = await QuickCHR.start({
 			...imageTarget(),
 			name: CLIENT,
@@ -82,7 +105,11 @@ describe.skipIf(SKIP || IS_WINDOWS)("first-boot DHCP clients (#258)", () => {
 
 		// What RouterOS has. The lease is polled for at first boot but never waited on,
 		// so allow it to land here.
-		const clients = async () => (await client.rest("/ip/dhcp-client")) as Row[];
+		// Polling: plain restGet, where a transient failure is just another poll.
+		const clients = async () => {
+			const res = await restGet(`http://127.0.0.1:${client.ports.http}/rest/ip/dhcp-client`, auth(client)).catch(() => undefined);
+			return res?.status === 200 ? JSON.parse(res.body) as Row[] : [];
+		};
 		expect(await client.waitFor(async () => (await clients()).some((c) => c.interface === "ether2" && c.status === "bound"), 30_000)).toBe(true);
 		const rows = await clients();
 		const user = rows.find((c) => c.interface === "ether1");
@@ -94,7 +121,9 @@ describe.skipIf(SKIP || IS_WINDOWS)("first-boot DHCP clients (#258)", () => {
 
 		// The active default route is the LAN's, and management over the user NIC's
 		// forwards still answers (this request is one) — G1.
-		const routes = (await client.rest("/ip/route")) as Row[];
+		const routesRes = await chrGet(client, "/rest/ip/route", auth(client));
+		expect(routesRes.status).toBe(200);
+		const routes = JSON.parse(routesRes.body) as Row[];
 		const active = routes.filter((r) => r["dst-address"] === "0.0.0.0/0" && r.active === "true");
 		expect(active.map((r) => r.gateway)).toEqual([GATEWAY]);
 		expect((await client.exec(":put ok")).output).toContain("ok");
