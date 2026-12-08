@@ -1677,14 +1677,16 @@ function createInstance(state: MachineState): ChrInstance {
 		);
 
 		const sshPM = state.ports.ssh;
-		// Login and key come from this handle's snapshot, like every other field here, so
-		// they always describe the same login. A change made by another process (`set
-		// --secure-login`, a stop) shows in a new handle from QuickCHR.get().
-		const sshUsername = state.user?.name ?? "admin";
-		const managedKey = state.managedSshKey;
-		// A verified record is advertised only while its private key file exists: a key
-		// deleted on the host no longer logs in, whatever the record says.
-		const batchVerified = managedKey?.batchVerified === true && existsSync(managedKey.privateKeyPath);
+		// One login for every service: SSH takes the same resolved credentials REST and the
+		// native API use. A stored-password login resolves from the live credential store,
+		// which another process may have switched (`set --secure-login`) after this handle's
+		// snapshot was taken; the snapshot's own key is then not this login's, so it is not
+		// advertised. With no usable credentials, SSH keeps the snapshot's login, whose
+		// managed key still works without a password.
+		const snapshotLogin = state.user?.name ?? "admin";
+		const sshUsername = credentialsAvailable ? creds.user : snapshotLogin;
+		const managedKey = sshUsername === snapshotLogin ? state.managedSshKey : undefined;
+		const batchVerified = managedKeyStillVerified(managedKey);
 		const sshModes: Array<"private-key" | "agent-or-config" | "password"> = [];
 		if (managedKey) sshModes.push("private-key");
 		sshModes.push("agent-or-config");
@@ -2125,12 +2127,12 @@ function createInstance(state: MachineState): ChrInstance {
 			// guest between creating `quickchr` and recording it. State is re-read under the
 			// lock — this handle's snapshot may predate another process's stop/start.
 			return withMachineLock(state, "secure-login", async () => {
-				// First, before any precondition or repair: a recorded key whose file is gone no
-				// longer works, so it is recorded unverified now. The repair may generate a new
+				// First, before any precondition or repair: a recorded key whose file is gone, or
+				// was replaced after it was verified, is recorded unverified now. The repair may generate a new
 				// key at the same path, and nothing may advertise that one until its own batch
 				// check passes and the success path below records it.
 				const recordedKey = state.managedSshKey;
-				if (recordedKey?.batchVerified === true && !existsSync(recordedKey.privateKeyPath)) {
+				if (recordedKey?.batchVerified === true && !managedKeyStillVerified(recordedKey)) {
 					invalidateMissingManagedKey(state, recordedKey);
 				}
 				assertSecureLoginApplicable(state);
@@ -3055,6 +3057,23 @@ function assertDeviceModeApplicable(state: MachineState): void {
 /** Preconditions a post-boot `set --secure-login` inherits from provisioning (#280):
  *  a running guest reachable over localhost REST, and an SSH forward, without which the
  *  batch login that makes the key worth advertising cannot be checked. */
+/** Does a managed-key record still vouch for the file at its path? Verification belongs
+ *  to the file that was checked: a key deleted on the host no longer logs in, and a file
+ *  written after `verifiedAt` is a replacement (a repair regenerating the key at the same
+ *  path) that its own batch check has not passed yet. The slack covers filesystems with
+ *  coarse timestamps; a replacement is never written seconds after the original check. */
+export function managedKeyStillVerified(key: ManagedSshKey | undefined): boolean {
+	if (key?.batchVerified !== true) return false;
+	let modifiedMs: number;
+	try {
+		modifiedMs = statSync(key.privateKeyPath).mtimeMs;
+	} catch {
+		return false;
+	}
+	const verifiedMs = key.verifiedAt ? Date.parse(key.verifiedAt) : Number.NaN;
+	return Number.isNaN(verifiedMs) || modifiedMs <= verifiedMs + 2_000;
+}
+
 function invalidateMissingManagedKey(state: MachineState, recordedKey: ManagedSshKey): void {
 	// Only a record still claiming the missing key verified is rewritten; a newer record
 	// (a failed batch check that already recorded false) is left as it is.

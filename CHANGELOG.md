@@ -42,8 +42,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   ignored the reply to `/user add`, did not escape the values it typed, and installed
   the managed key as `admin` after `--disable-admin` had already disabled it. (#280)
 - `descriptor()` no longer advertises a managed SSH key whose private key file has been
-  deleted from the host, and `set --secure-login` records such a key as unverified before
-  it repairs it. A key
+  deleted from the host or replaced after it was verified, and `set --secure-login`
+  records such a key as unverified before it repairs it. SSH names the same login REST
+  and the native API resolve. A key
   already on the guest is recognized by its fingerprint, so an edited `.pub` comment no
   longer adds it twice. A `.pub` that cannot be checked against its private key is never
   added to the guest. (#280)

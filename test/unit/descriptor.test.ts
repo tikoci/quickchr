@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import packageJson from "../../package.json";
-import { STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
+import { replaceInstanceCredentials, saveInstanceCredentials, STORED_IN_SECRETS_PASSWORD } from "../../src/lib/credentials.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 import { QUICKCHR_DESCRIPTOR_VERSION } from "../../src/lib/types.ts";
@@ -197,6 +197,8 @@ describe("descriptor() — v1 shape", () => {
 		mkdirSync(keyDir, { recursive: true });
 		const privateKeyPath = join(keyDir, "id_ed25519");
 		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
+		// Written before the verification the record carries, as a real key is.
+		utimesSync(privateKeyPath, new Date("2025-12-31T00:00:00Z"), new Date("2025-12-31T00:00:00Z"));
 		const state = baseState("router", {
 			managedSshKey: {
 				privateKeyPath,
@@ -222,6 +224,8 @@ describe("descriptor() — v1 shape", () => {
 		mkdirSync(keyDir, { recursive: true });
 		const privateKeyPath = join(keyDir, "id_ed25519");
 		writeFileSync(privateKeyPath, "key", { mode: 0o600 });
+		// Written before the verification the record carries, as a real key is.
+		utimesSync(privateKeyPath, new Date("2025-12-31T00:00:00Z"), new Date("2025-12-31T00:00:00Z"));
 		writeMachine(baseState("router", { user: { name: "lab", password: "lab-pass" }, secureLogin: false }));
 		const before = QuickCHR.get("router");
 		// Another process runs set --secure-login: login and key switch together on disk.
@@ -244,6 +248,43 @@ describe("descriptor() — v1 shape", () => {
 		if (fresh?.available) {
 			expect(fresh.auth.username).toBe("quickchr");
 			expect(fresh.auth.batchModes).toEqual(["private-key"]);
+		}
+	});
+
+	test("a handle older than a completed login switch describes one login on every service", async () => {
+		// The stored-password marker, as a real machine has: the password lives in the
+		// credential store, which set --secure-login switches under the older handle.
+		const stored = { name: "lab", password: STORED_IN_SECRETS_PASSWORD, passwordStored: true as const };
+		writeMachine(baseState("router", { user: stored, secureLogin: false }));
+		saveInstanceCredentials("router", "lab", "lab-pass");
+		const before = QuickCHR.get("router");
+		replaceInstanceCredentials("router", "quickchr", "managed-pass");
+
+		const descriptor = await before?.descriptor();
+		const ssh = descriptor?.services.ssh;
+		const rest = descriptor?.services["rest-api"];
+		expect(ssh?.available).toBe(true);
+		expect(rest?.available).toBe(true);
+		if (ssh?.available && rest?.available) {
+			expect(ssh.auth.username).toBe(rest.auth?.username ?? "<no rest login>");
+			// The snapshot's key (none here) is never attached to another login.
+			expect(ssh.auth.batchModes).toEqual([]);
+		}
+	});
+
+	test("ssh: a key file written after its verification is a replacement, not advertised", async () => {
+		const keyDir = join(TEST_DIR, "keys-replaced");
+		mkdirSync(keyDir, { recursive: true });
+		const privateKeyPath = join(keyDir, "id_ed25519");
+		// Verified a minute ago; the file at that path was written just now.
+		writeFileSync(privateKeyPath, "replacement", { mode: 0o600 });
+		const verifiedAt = new Date(Date.now() - 60_000).toISOString();
+		writeMachine(baseState("router", { managedSshKey: { privateKeyPath, algorithm: "ed25519", batchVerified: true, verifiedAt } }));
+		const ssh = (await QuickCHR.get("router")?.descriptor())?.services.ssh;
+		expect(ssh?.available).toBe(true);
+		if (ssh?.available) {
+			expect(ssh.auth.batchModes).toEqual([]);
+			expect(ssh.auth.privateKeyPath).toBeUndefined();
 		}
 	});
 

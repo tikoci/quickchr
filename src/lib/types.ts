@@ -1298,8 +1298,10 @@ export interface ChrInstance {
 	 *
 	 *  Describes this handle's snapshot of the machine: every service, the SSH login and
 	 *  its managed key come from the same state. A change another process makes later (a
-	 *  stop, `set --secure-login`) shows in a new handle from `QuickCHR.get()`. A managed
-	 *  key is advertised only while its private key file exists. Throws `MACHINE_STOPPED`
+	 *  stop, `set --secure-login`) shows in a new handle from `QuickCHR.get()`; until then
+	 *  every service still names one login, and a key is never attached to another login.
+	 *  A managed key is advertised only while the file it verified is at its path: not
+	 *  once deleted, and not when replaced after `verifiedAt`. Throws `MACHINE_STOPPED`
 	 *  when the snapshot is not running. */
 	descriptor(): Promise<Descriptor>;
 

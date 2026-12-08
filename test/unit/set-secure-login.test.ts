@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
@@ -583,6 +583,7 @@ describe("a recorded key whose file is gone stops being advertised", () => {
 			const state = machine("ssl-kept", { status: "running", pid: process.pid, ports: { http: { name: "http", host: port, guest: 80, proto: "tcp" }, ssh: { name: "ssh", host: 2, guest: 22, proto: "tcp" } } });
 			mkdirSync(join(state.machineDir, "ssh"), { recursive: true });
 			writeFileSync(key(state.machineDir).privateKeyPath, "kept", { mode: 0o600 });
+			utimesSync(key(state.machineDir).privateKeyPath, new Date("2025-12-31T00:00:00Z"), new Date("2025-12-31T00:00:00Z"));
 			saveMachine({ ...state, managedSshKey: key(state.machineDir) });
 			saveInstanceCredentials("ssl-kept", QUICKCHR_USER, "rotated-elsewhere");
 			const err = await rejection(QuickCHR.get("ssl-kept")?.setSecureLogin() ?? Promise.resolve());
