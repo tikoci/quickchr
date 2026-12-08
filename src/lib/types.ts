@@ -521,6 +521,11 @@ export interface ManagedSshKey {
 	batchVerified: boolean;
 	/** ISO timestamp of the successful batch verification, when one happened. */
 	verifiedAt?: string | undefined;
+	/** SHA-256 (hex) of the private key file's bytes at that verification. The record
+	 *  vouches only for that exact key: a different file at `privateKeyPath` (a repair
+	 *  regenerating it, a restore) is not advertised until its own check passes. Absent
+	 *  on records written before quickchr kept it. */
+	privateKeyDigest?: string | undefined;
 }
 
 /** What {@link ChrInstance.setSecureLogin} did. */
@@ -831,9 +836,12 @@ export type ServiceEndpoint =
 export type SshServiceEndpoint =
 	| ({ available: true } & Omit<Extract<ServiceEndpoint, { available: true }>, "auth"> & {
 				auth: {
-					/** `state.user?.name ?? "admin"`. */
+					/** The login every service in this descriptor resolves (the stored login, as
+					 *  REST and the native API use it); the snapshot's `state.user?.name ??
+					 *  "admin"` when no usable credentials resolve. */
 					username: string;
-					/** `managedSshKey.privateKeyPath` — ONLY set when `batchVerified === true`.
+					/** `managedSshKey.privateKeyPath` — ONLY set when `batchVerified === true`
+					 *  for the key file now at that path, and the key belongs to `username`.
 					 *  Never emit an unverified path. */
 					privateKeyPath?: string;
 					/** Modes centrs *may* try (broader, not all vouched-for). */
@@ -1300,8 +1308,8 @@ export interface ChrInstance {
 	 *  its managed key come from the same state. A change another process makes later (a
 	 *  stop, `set --secure-login`) shows in a new handle from `QuickCHR.get()`; until then
 	 *  every service still names one login, and a key is never attached to another login.
-	 *  A managed key is advertised only while the file it verified is at its path: not
-	 *  once deleted, and not when replaced after `verifiedAt`. Throws `MACHINE_STOPPED`
+	 *  A managed key is advertised only while the key it verified is at its path: not
+	 *  once deleted, and not when another key replaced it. Throws `MACHINE_STOPPED`
 	 *  when the snapshot is not running. */
 	descriptor(): Promise<Descriptor>;
 

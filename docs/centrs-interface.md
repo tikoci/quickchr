@@ -264,8 +264,12 @@ Mapping rules:
   *may* try) but **never** added to `batchModes` (implemented: `batchModes` only ever
   contains `"private-key"` when `batchVerified === true`, or is empty — matching this
   doc's own Done-when example for the unverified/absent case, `batchModes: []`).
-- `auth.username` = `state.user?.name` (the managed/provisioned user, e.g.
-  `"quickchr"`) when a managed user exists, else `"admin"`.
+- `auth.username` = the login the descriptor's REST and native-API entries resolve (the
+  stored login, e.g. `"quickchr"` after `--secure-login`), so every service names one
+  login. With no usable credentials it is the machine's recorded user, else `"admin"`.
+- `auth.privateKeyPath` / `"private-key"` in `batchModes` appear only while the key file
+  at that path is the exact key that passed the batch check (its recorded SHA-256), and
+  only when that key belongs to `auth.username`.
 - `auth.passwordAvailable` = whether the credential store has a resolvable password for
   that user today (same source `resolveAuth`/`resolveCreds` use — `src/lib/auth.ts`).
 - **Absent `managedSshKey`** (machine started with `--no-secure-login`, or an explicit

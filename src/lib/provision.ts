@@ -860,8 +860,20 @@ export async function installSshKey(
 		algorithm: MANAGED_SSH_KEY_ALGORITHM,
 		batchVerified,
 		verifiedAt: batchVerified ? new Date().toISOString() : undefined,
+		privateKeyDigest: batchVerified ? managedKeyDigest(privateKeyPath) : undefined,
 		batchDiagnostic,
 	};
+}
+
+/** SHA-256 of the private key file's bytes, or undefined when it cannot be read. Recorded
+ *  with a verification so the record vouches for that exact key, not for whatever file
+ *  later sits at the path. A one-way digest of the key, never the key itself. */
+export function managedKeyDigest(privateKeyPath: string): string | undefined {
+	try {
+		return createHash("sha256").update(readFileSync(privateKeyPath)).digest("hex");
+	} catch {
+		return undefined;
+	}
 }
 
 /** Drop the diagnostic {@link installSshKey} returns alongside the persisted fact. */

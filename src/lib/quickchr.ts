@@ -85,7 +85,7 @@ import { assertCaptureDirsOutside, captureCommand, captureFilesOf, carryCaptureF
 import { monitorCommand, withMonitorSession, serialStreams, qgaCommand, channelEndpoint, channelFileExists, channelPath, MONITOR_FAST_QUERY_TIMEOUT_MS, MONITOR_SAVEVM_TIMEOUT_MS, MONITOR_LOADVM_TIMEOUT_MS, MONITOR_DELVM_TIMEOUT_MS, monitorReportedError } from "./channels.ts";
 import { captureBootFailure, newBootProbeStats, preserveOnFailure, type BootFailureReport, type BootProbeStats, type FailureTrigger } from "./diagnostics.ts";
 import { installPackages, installAllPackages, downloadAndListPackages, downloadPackages, findPackageFile, uploadPackages } from "./packages.ts";
-import { assertManagedUserNameFree, clearPendingManagedLogin, ensureEmptySshConfig, pendingManagedLoginPath, stagedManagedLoginMatches, provision, QUICKCHR_USER, retrofitSecureLogin } from "./provision.ts";
+import { assertManagedUserNameFree, clearPendingManagedLogin, ensureEmptySshConfig, managedKeyDigest, pendingManagedLoginPath, stagedManagedLoginMatches, provision, QUICKCHR_USER, retrofitSecureLogin } from "./provision.ts";
 import { renewLicense, getLicenseInfo, licenseLevelOf, normalizeLicenseInput, normalizeLicenseLevel } from "./license.ts";
 import { resolveAuth, resolveCreds } from "./auth.ts";
 import { type ScpOptions, scpPush, scpPull } from "./scp.ts";
@@ -2128,7 +2128,7 @@ function createInstance(state: MachineState): ChrInstance {
 			// lock — this handle's snapshot may predate another process's stop/start.
 			return withMachineLock(state, "secure-login", async () => {
 				// First, before any precondition or repair: a recorded key whose file is gone, or
-				// was replaced after it was verified, is recorded unverified now. The repair may generate a new
+				// is no longer the key that was verified, is recorded unverified now. The repair may generate a new
 				// key at the same path, and nothing may advertise that one until its own batch
 				// check passes and the success path below records it.
 				const recordedKey = state.managedSshKey;
@@ -3058,20 +3058,15 @@ function assertDeviceModeApplicable(state: MachineState): void {
  *  a running guest reachable over localhost REST, and an SSH forward, without which the
  *  batch login that makes the key worth advertising cannot be checked. */
 /** Does a managed-key record still vouch for the file at its path? Verification belongs
- *  to the file that was checked: a key deleted on the host no longer logs in, and a file
- *  written after `verifiedAt` is a replacement (a repair regenerating the key at the same
- *  path) that its own batch check has not passed yet. The slack covers filesystems with
- *  coarse timestamps; a replacement is never written seconds after the original check. */
+ *  to the key that was checked: a key deleted on the host no longer logs in, and a
+ *  different key at the same path (a repair regenerating it, a restore) has not passed
+ *  its own batch check. The recorded digest of the verified bytes tells them apart; a
+ *  record written before digests were kept is trusted while its file exists. */
 export function managedKeyStillVerified(key: ManagedSshKey | undefined): boolean {
 	if (key?.batchVerified !== true) return false;
-	let modifiedMs: number;
-	try {
-		modifiedMs = statSync(key.privateKeyPath).mtimeMs;
-	} catch {
-		return false;
-	}
-	const verifiedMs = key.verifiedAt ? Date.parse(key.verifiedAt) : Number.NaN;
-	return Number.isNaN(verifiedMs) || modifiedMs <= verifiedMs + 2_000;
+	const digest = managedKeyDigest(key.privateKeyPath);
+	if (!digest) return false;
+	return !key.privateKeyDigest || key.privateKeyDigest === digest;
 }
 
 function invalidateMissingManagedKey(state: MachineState, recordedKey: ManagedSshKey): void {
