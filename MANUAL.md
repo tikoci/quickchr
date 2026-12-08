@@ -1844,10 +1844,11 @@ position, so adding one never renumbers the others.
   change `dhcp=on` to `dhcp=off` (a key given twice is refused). Drop any
   `route-distance=`/`default-route=` options too (on `user` those are the whole
   plan, and `user` can't take `dhcp=off`). The refusal applies only to the first
-  boot: a machine that was `add`ed but never started keeps the plan it was created
-  with, so remove it and add it again with those options (it has never booted, so
-  nothing on its disk is lost). A machine that has already booted starts with
-  `--no-wait` as before.
+  boot, which is a machine that was `add`ed but never started, or one reset by
+  `clean`. Either keeps the plan it was created with, so remove it and add it
+  again with those options; its disk is the factory image, so nothing on it is
+  lost. Otherwise, start it once without `--no-wait`. Any later start can use
+  `--no-wait`.
 - **`user` must come first** (`ether1`). A `user` NIC listed later is refused
   when the start waits for the boot, when any NIC has a planned client, or when it
   has `dhcp=on` itself (only `ether1` has RouterOS's own client). That start used to
