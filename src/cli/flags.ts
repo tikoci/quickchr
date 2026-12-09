@@ -47,6 +47,7 @@ const SET_ONLY_FLAGS = [
 	"receive", "no-receive",
 	"secure-login",
 	"link", "capture", "fault",
+	"add-network", "remove-network",
 ] as const;
 
 export const ADD_FLAGS: readonly string[] = CREATE_FLAGS;
@@ -93,6 +94,8 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
 	"via", "user", "password", "timeout", "path", "data", "script",
 	// set --license / --package / --receive / --link / --capture / --fault
 	"account", "account-file", "password-file", "level", "package", "no-receive", "link", "capture", "fault",
+	// set --remove-network (#408; --add-network is listed with add / start)
+	"remove-network",
 	// networks sockets create
 	"mode", "port", "group",
 	// completions / logs

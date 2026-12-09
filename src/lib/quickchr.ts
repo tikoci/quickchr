@@ -128,6 +128,8 @@ import {
 import type { LicenseOptions } from "./types.ts";
 import type { ReceivePort } from "./types.ts";
 import type { ManagedSshKey, SecureLoginResult } from "./types.ts";
+import type { NetworkChange, NetworkChangeResult, NetworkInput, NetworkSpecifier } from "./types.ts";
+import { planNetworkChange } from "./nic-change.ts";
 import { normalizeReceivePort, planReceiveChange, receiveEndpoints, validateReceivePorts, type ReceiveCheckMachine } from "./receive-spec.ts";
 import type { GuestExec } from "./guest-snapshot.ts";
 import { toChrPorts } from "./network.ts";
@@ -1370,6 +1372,68 @@ function linkFailureMessage(
 	return parts.join(" ");
 }
 
+/** `changeNetworks()` (#408): add and remove NICs on a stopped machine as one change.
+ *  Planned on the locked, re-read record (`planNetworkChange()` in nic-change.ts), checked
+ *  as a start would check the new list, and saved once: a refusal saves nothing. New
+ *  NICs get their MACs under the allocation lock, like a creation (#140), so a
+ *  concurrent `add` cannot be handed the same address. A removed `socket::` NIC gives up
+ *  its end of the link once the record is saved, unless another NIC still uses it. */
+export async function changeNetworks(state: MachineState, change: NetworkChange): Promise<NetworkChangeResult> {
+	// Option errors before the lock wait, as the CLI parses them before anything runs.
+	for (const input of change.add ?? []) normalizeNetworkInput(input);
+	return withMachineLock(state, "networks", async () => {
+		assertOwnQemu(state, "set", "--add-network/--remove-network");
+		const live: MachineState = { ...state, status: isMachineRunning(state) ? "running" : state.status === "running" ? "stopped" : state.status };
+		const plan = planNetworkChange(live, change);
+		const next: MachineState = { ...state, networks: plan.networks };
+		assertNoMcastOnWindows(plan.networks);
+		assertCaptureDirsOutside(plan.networks, getDataDir());
+		assertNoLinkTwice(next);
+
+		if (plan.added.length > 0) {
+			ensureDir(getDataDir());
+			const allocation = await acquireLock(allocationLockPath(), "allocate", {
+				waitMs: ALLOCATION_LOCK_WAIT_MS,
+				subject: "The port allocator",
+			});
+			try {
+				// Every other machine's MACs and in-flight creations'. This machine's own come
+				// from the new list inside assignMacs(), so a removed NIC's address is free.
+				const taken = new Set<string>();
+				for (const m of loadAllMachines()) {
+					if (m.name === state.name) continue;
+					for (const n of m.networks ?? []) if (n.mac) taken.add(n.mac);
+				}
+				for (const r of listReservations(state.name)) for (const mac of r.macs) taken.add(mac);
+				assignMacs(state.name, plan.networks, taken);
+				saveMachine(next);
+			} finally {
+				allocation.release();
+			}
+		} else {
+			saveMachine(next);
+		}
+		state.networks = plan.networks;
+
+		const stillUsed = getSocketNamedNetworks(next);
+		for (const { network } of plan.removed) {
+			const spec = network.specifier;
+			if (typeof spec !== "object" || spec.type !== "socket") continue;
+			if (stillUsed.some((name) => sameSocketLink(name, spec.name))) continue;
+			unregisterSocketMembers(state, [spec.name]);
+		}
+
+		return {
+			networks: plan.networks,
+			added: plan.added.map((i) => `ether${i + 1}`),
+			removed: plan.removed,
+			firstBoot: plan.firstBoot,
+			guestCommands: plan.guestCommands,
+			warnings: plan.warnings,
+		};
+	});
+}
+
 /** `fault()` (#369): validate against the locked, refreshed state, then bring each port
  *  in order from the fault QEMU has now (one `info network` snapshot) to the one asked for. A
  *  port already there costs no change. As with `link()`, the first failure stops the
@@ -2002,6 +2066,18 @@ function createInstance(state: MachineState): ChrInstance {
 
 		changeReceivePorts(change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined }): Promise<ReceivePort[]> {
 			return changeReceivePorts(state, change);
+		},
+
+		changeNetworks(change: NetworkChange): Promise<NetworkChangeResult> {
+			return changeNetworks(state, change);
+		},
+
+		addNetwork(network: NetworkInput): Promise<NetworkChangeResult> {
+			return changeNetworks(state, { add: [network] });
+		},
+
+		removeNetwork(nic: string | NetworkSpecifier): Promise<NetworkChangeResult> {
+			return changeNetworks(state, { remove: [nic] });
 		},
 
 		async waitForBoot(timeoutMs?: number, stats?: BootProbeStats): Promise<boolean> {

@@ -640,7 +640,7 @@ function describeValue(value: unknown): string {
 
 /** Whether two stored-form specifiers name the same transport: equal strings, or the
  *  same object type with equal defining fields (key order and extra keys ignored). */
-function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
+export function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
 	if (typeof a === "string" || typeof b === "string") return a === b;
 	if (a.type !== b.type) return false;
 	// A named link's name is case-insensitive (#417): `socket::Sw` and `socket::sw` are one

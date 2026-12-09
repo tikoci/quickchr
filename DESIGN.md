@@ -702,6 +702,45 @@ Otherwise it follows #258:
   is always a row, and `[]` is another (empty) menu answering. A disabled matching
   row is enabled rather than duplicated. A 4xx fails the run.
 
+#### Changing a stopped machine's NICs (#408)
+
+`set --add-network` / `--remove-network` (`changeNetworks()`; `nic-change.ts` plans,
+`quickchr.ts` locks and saves). What makes it safe is the fixed PCI layout (#257): disks
+have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
+
+- **Pre-layout machines are refused** (maintainer, 2026-12-05): with QEMU's placement a
+  NIC change renames the disks, the #257 bug. The refusal says to recreate.
+- **Stopped only, one change, saved once.** Planned on the record re-read under the
+  machine lock; a refusal saves nothing. New MACs are derived under the allocation lock,
+  with every other machine's MACs and in-flight creations' as `taken`, the same rule as
+  a creation (#140). This machine's removed NIC does not count as taken, so removing
+  and re-adding a NIC gives it the same MAC back.
+- **A new NIC goes last; existing NICs keep their id, MAC, slot and plans.** A new id is
+  `net<position>`, or the next free one when a removal left that id further down.
+- **Removal never renumbers a booted machine.** RouterOS keeps an interface's name by
+  MAC, but quickchr numbers NICs by position (`--link etherN`, the plans, `list`).
+  Removing a middle NIC would leave the two disagreeing, so on a booted machine only
+  trailing NICs can go. Before the first boot there are no RouterOS names yet, so any
+  NIC can go. This is a decision of the #408 PR, not of the issue: a persisted per-NIC
+  slot and port name was the alternative, and is more machinery than the case needs.
+- **The user NIC is never removed:** it is the management path. Also a PR decision.
+- **Named sockets:** a removed `socket::` NIC gives up its end of the link (unless
+  another NIC of the machine still uses it); an added one joins at the next start like
+  any NIC.
+- **First-boot plans follow the window** (maintainer, 2026-12-08). While it is open the
+  new NIC is planned by `planDhcpClients()` / `planStaticAddresses()` over the whole
+  list. Existing NICs go in with their stored result spelled as explicit options, so
+  they keep it, and the new NIC takes the position `add` would have given it. The user
+  NIC's *automatic* plan (`{100, yes}`, or none) is recomputed, so it moves to 100 with
+  the first DHCP NIC and back with the last; an explicit `user,route-distance=100` is
+  indistinguishable from the automatic one once stored and is treated as automatic.
+  Once the window has closed nothing is planned: DHCP/`address=` options are refused
+  (never dropped), naming the RouterOS commands, and an automatic-DHCP NIC gets the
+  `/ip/dhcp-client` commands printed, plus ether1's move to 100 while its stored plan
+  leaves it at RouterOS's default distance.
+- **Not combinable with other `set` flags**, like `--link`: they need a running machine
+  or are separate changes.
+
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 
 QEMU's default NIC address is `52:54:00:12:34:56`, incremented per NIC **within** a

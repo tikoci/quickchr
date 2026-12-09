@@ -79,7 +79,8 @@ export type LockOperation =
 	| "credentials"
 	| "link"
 	| "capture"
-	| "fault";
+	| "fault"
+	| "networks";
 
 /** Resources a machine creation has claimed but not yet persisted in `machine.json`.
  *  Carried in the creator's machine lock, so it lives exactly as long as the create
