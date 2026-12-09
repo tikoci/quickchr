@@ -1470,13 +1470,21 @@ async function cmdSetup() {
  *  window, a `--no-wait` start (#159), a `--frozen` start (#214), and a RouterOS 6
  *  machine (#182). Otherwise a user with `secure-login=true` configured could never
  *  use any of them. An explicit `--secure-login` is still passed through, and
- *  refused by name. */
+ *  refused by name.
+ *
+ *  `recorded` is the machine's stored `secureLogin`. An explicit `false` there is a
+ *  flag the user gave at `add` (`--no-secure-login`, or `secureLogin: false` /
+ *  `noAuth` in the library), and an explicit flag wins over the setting even when it
+ *  was given on an earlier command (#439). Required for the same reason as
+ *  {@link resolveSecureLoginFlag}'s `applySetting`: a caller that forgets it is a
+ *  type error, not a silent default. */
 export function secureLoginSettingApplies(
 	flags: Record<string, string | boolean | string[]>,
 	windowOpen: boolean,
 	version: string | undefined,
+	recorded: boolean | undefined,
 ): boolean {
-	return windowOpen && flags.wait !== false && flags.frozen !== true && !isRouterOs6(version ?? "");
+	return windowOpen && recorded !== false && flags.wait !== false && flags.frozen !== true && !isRouterOs6(version ?? "");
 }
 
 /** `--bg` never did what it reads as (#159): background is the default, and the flag
@@ -1534,7 +1542,7 @@ export async function cmdStart(argv: string[]) {
 			console.log(`Starting ${bold(m.name)}...`);
 			// Per machine, not per invocation: a never-started machine in this batch is
 			// still entitled to the secure-login setting on its first boot.
-			const secureLogin = await resolveSecureLoginFlag(flags, secureLoginSettingApplies(flags, isProvisioningWindowOpen(m), m.version));
+			const secureLogin = await resolveSecureLoginFlag(flags, secureLoginSettingApplies(flags, isProvisioningWindowOpen(m), m.version, m.secureLogin));
 			const instance = await QuickCHR.start({ name: m.name, background: true, wait, timeoutExtra, secureLogin, identity });
 			const creds = await resolveDisplayCredentials(instance.state);
 			const endpoint = isRouterOs6(instance.state.version)
@@ -1615,10 +1623,12 @@ export async function cmdStart(argv: string[]) {
 		// so the setting applies. Only a closed window suppresses it — otherwise a
 		// plain `quickchr start <booted-name>` would ask to provision a booted guest
 		// and be refused.
+		// A `--no-secure-login` recorded at `add` also suppresses it (#439).
 		opts.secureLogin = await resolveSecureLoginFlag(flags, secureLoginSettingApplies(
 			flags,
 			!target || isProvisioningWindowOpen(target.state),
 			target?.state.version ?? opts.version,
+			target?.state.secureLogin,
 		));
 	}
 	opts.identity = flags.identity === false ? false : undefined;

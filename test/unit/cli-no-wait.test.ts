@@ -45,12 +45,12 @@ describe("flag resolution", () => {
 	});
 
 	test("the secure-login setting stays out of starts that cannot provision", () => {
-		expect(secureLoginSettingApplies({}, true, "7.24.5")).toBe(true);
-		expect(secureLoginSettingApplies({}, false, "7.24.5")).toBe(false);
-		expect(secureLoginSettingApplies({ wait: false }, true, "7.24.5")).toBe(false);
-		expect(secureLoginSettingApplies({}, true, "6.49.23")).toBe(false);
+		expect(secureLoginSettingApplies({}, true, "7.24.5", undefined)).toBe(true);
+		expect(secureLoginSettingApplies({}, false, "7.24.5", undefined)).toBe(false);
+		expect(secureLoginSettingApplies({ wait: false }, true, "7.24.5", undefined)).toBe(false);
+		expect(secureLoginSettingApplies({}, true, "6.49.23", undefined)).toBe(false);
 		// No version known yet (channel start): the setting applies as before.
-		expect(secureLoginSettingApplies({}, true, undefined)).toBe(true);
+		expect(secureLoginSettingApplies({}, true, undefined, undefined)).toBe(true);
 	});
 });
 

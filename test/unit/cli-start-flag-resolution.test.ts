@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseFlags, resolveTimeoutExtraMs, resolveSecureLoginFlag, applyTimeoutExtraShortFlag, applyAccelFlag, flagOptionalBool } from "../../src/cli/index.ts";
+import { parseFlags, resolveTimeoutExtraMs, resolveSecureLoginFlag, secureLoginSettingApplies, applyTimeoutExtraShortFlag, applyAccelFlag, flagOptionalBool } from "../../src/cli/index.ts";
 import { pendingProvisioningFor } from "../../src/lib/provisioning-window.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 import { settingsFilePath } from "../../src/lib/settings.ts";
@@ -199,6 +199,45 @@ describe("resolveSecureLoginFlag", () => {
 	test("an explicit flag still wins when the setting is suppressed", async () => {
 		expect(await resolveSecureLoginFlag(parseFlags(["--secure-login"]).flags, false)).toBe(true);
 		expect(await resolveSecureLoginFlag(parseFlags(["--no-secure-login"]).flags, false)).toBe(false);
+	});
+});
+
+describe("secure-login setting vs a --no-secure-login recorded at add (#439)", () => {
+	// Both start paths (single target and --all) call the same two functions with the
+	// target's own record, so the composition is what is tested here.
+	async function startSecureLogin(argv: string[], m: MachineState): Promise<boolean | undefined> {
+		const { flags } = parseFlags(argv);
+		return resolveSecureLoginFlag(flags, secureLoginSettingApplies(flags, true, m.version, m.secureLogin));
+	}
+	const neverBooted = (secureLogin: boolean | undefined) =>
+		({ name: "m", version: "7.24.5", packages: [], secureLogin, user: { name: "ops", password: "pw" }, disableAdmin: true }) as unknown as MachineState;
+
+	test("a recorded false keeps the setting off the machine's first start", async () => {
+		writeSettingsFile("QUICKCHR_SECURE_LOGIN=true\n");
+		const m = neverBooted(false);
+		const secureLogin = await startSecureLogin(["m"], m);
+		expect(secureLogin).toBeUndefined();
+		expect(pendingProvisioningFor(m, { secureLogin }).secureLogin).toBe(false);
+	});
+
+	test("the env var is held off the same way", async () => {
+		process.env.QUICKCHR_SECURE_LOGIN = "true";
+		expect(await startSecureLogin(["m"], neverBooted(false))).toBeUndefined();
+	});
+
+	test("with nothing recorded, the setting still applies on the first start", async () => {
+		writeSettingsFile("QUICKCHR_SECURE_LOGIN=true\n");
+		expect(await startSecureLogin(["m"], neverBooted(undefined))).toBe(true);
+	});
+
+	test("an explicit --secure-login on start still wins over a recorded false", async () => {
+		expect(await startSecureLogin(["m", "--secure-login"], neverBooted(false))).toBe(true);
+	});
+
+	test("secureLoginSettingApplies is false for a recorded false, whatever else holds", () => {
+		expect(secureLoginSettingApplies({}, true, "7.24.5", false)).toBe(false);
+		expect(secureLoginSettingApplies({}, true, "7.24.5", true)).toBe(true);
+		expect(secureLoginSettingApplies({}, true, "7.24.5", undefined)).toBe(true);
 	});
 });
 

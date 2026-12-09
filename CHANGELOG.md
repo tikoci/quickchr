@@ -88,6 +88,11 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   already on the guest is recognized by its fingerprint, so an edited `.pub` comment no
   longer adds it twice. A `.pub` that cannot be checked against its private key is never
   added to the guest. (#280)
+- **`add --no-secure-login` now holds on the machine's first start when the
+  `secure-login` setting is on.** `start` (and `start --all`) used to apply the setting
+  anyway, creating the managed `quickchr` user and making it the stored login. A
+  `--no-secure-login` given at `add` now counts as the explicit flag it is; an explicit
+  `start --secure-login` still turns it on. (#439)
 
 ## [0.9.0] — 2026-12-07
 
