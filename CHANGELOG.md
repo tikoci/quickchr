@@ -98,6 +98,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   saved packages, device-mode, users or DHCP plan, and mark the first boot done. It now
   fails with `MACHINE_LOCKED` before starting anything; running `start` again applies
   the setup. (#447)
+- **`exec --via=console` fails clearly on commands that open the pager or an
+  interactive view** (`exec(…, { via: "console" })` in the library). The line quickchr
+  types after the command to mark the end of the reply was read as keystrokes, and its
+  `Q` quit the view, so a long `print`, `print follow`, `monitor` or `/cmr/device/pair`
+  returned its first screen plus `expected command name` as if that were the result.
+  Such a reply is now `EXEC_FAILED`, naming the forms that print once and return
+  (`without-paging`, `as-value`, `count=`, `once`) or `--via=rest`. (#321)
 
 ## [0.9.0] — 2026-12-07
 

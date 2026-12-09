@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { createServer, type Server, type Socket as NetSocket } from "node:net";
 // Nonces below are verbatim from live 7.21.5 captures — random strings, not vocabulary.
 // cspell:ignore juey tljt gnr tupmemlevdf tzzzzzzzzzz
-import { stripAnsi, consoleExec, extractOutput, isConsoleReady } from "../../src/lib/console.ts";
+import { stripAnsi, consoleExec, extractOutput, isConsoleReady, opensInteractiveView } from "../../src/lib/console.ts";
 
 // Use tmpdir() because Unix domain sockets don't work on FUSE/sshfs mounts (e.g. Multipass)
 const TMP = join(tmpdir(), "quickchr-tmp-console-test");
@@ -98,6 +98,20 @@ describe("extractOutput (captured RouterOS 7.21.5 wire shapes)", () => {
 	// A guest that does not echo must not lose its first output line.
 	test("keeps the first line when there is no echo to strip", () => {
 		expect(extractOutput("only-line\r\n", ":put x")).toBe("only-line");
+	});
+});
+
+describe("opensInteractiveView (#321)", () => {
+	test("matches the view and pager footers at a line start", () => {
+		expect(opensInteractiveView("row\n-- [Q quit|D dump|C-z pause]")).toBe(true);
+		expect(opensInteractiveView("-- [Q quit|D dump|down]")).toBe(true);
+		expect(opensInteractiveView("row\n  -- [Q quit|D dump|C-z pause]\nexpected command name")).toBe(true);
+	});
+
+	test("ordinary replies and mid-line mentions are left alone", () => {
+		expect(opensInteractiveView("")).toBe(false);
+		expect(opensInteractiveView("0  ether1  ether\n1  ether2  ether")).toBe(false);
+		expect(opensInteractiveView('comment="see -- [Q quit| in the docs"')).toBe(false);
 	});
 });
 
@@ -360,6 +374,45 @@ describe("consoleExec", () => {
 			expect(result.output).toContain("ether");
 			// Multiple lines present
 			expect(result.output.split("\n").length).toBeGreaterThanOrEqual(3);
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	// #321: a command that opens an interactive view (or the pager) reads the
+	// typed-ahead sentinel as keystrokes; its `Q` quits the view at the first screen
+	// and the rest of the line fails. Captured on 7.26beta7 (`/cmr/device/pair`).
+	const CMR_PAIR_FIRST_SCREEN = [
+		"Columns: DEVICE, STATUS",
+		"DEVICE                STATUS",
+		"cmr-client@192.0.2.2  device:password required, cmr:waiting confirmation",
+		"-- [Q quit|D dump|C-z pause]",
+		"expected command name (line 1 column 1)",
+	].join("\r\n");
+
+	test("an interactive view's reply fails with EXEC_FAILED, not a first screen (sentinel eaten)", async () => {
+		if (process.platform === "win32") return;
+		// The real guest never prints the marker: the view ate the sentinel line. The
+		// prompt fallback ends the reply (4 s budget => 500 ms stable window).
+		const server = await createRouterOsMock(TMP, () => CMR_PAIR_FIRST_SCREEN, { dropSentinel: true });
+		try {
+			await expect(consoleExec(TMP, "/cmr/device/pair", "admin", "", 4_000)).rejects.toMatchObject({
+				code: "EXEC_FAILED",
+				message: expect.stringContaining("interactive RouterOS view"),
+			});
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	test("the pager's footer fails the same way, even when the reply is framed", async () => {
+		if (process.platform === "win32") return;
+		const pager = ["0  ether1  ether", "1  ether2  ether", "-- [Q quit|D dump|down]"].join("\r\n");
+		const server = await createRouterOsMock(TMP, () => pager);
+		try {
+			const failure = await consoleExec(TMP, "/log print", "admin", "", 10_000).then(() => undefined, (e: unknown) => e);
+			expect(failure).toMatchObject({ code: "EXEC_FAILED" });
+			expect((failure as { installHint?: string }).installHint).toContain("without-paging");
 		} finally {
 			await closeServer(server);
 		}

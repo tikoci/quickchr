@@ -468,6 +468,20 @@ export function extractOutput(raw: string, command: string, nonce?: string): str
 	return lines.slice(startIdx, endIdx).join("\n").trim();
 }
 
+/** RouterOS draws this footer under the pager (`-- [Q quit|D dump|down]`) and under
+ *  interactive views (`-- [Q quit|D dump|C-z pause]`: `monitor`, `print follow`,
+ *  `/cmr/device/pair` on 7.26beta7). Both read the next keystrokes as commands, and
+ *  `consoleExec` types the end-of-reply sentinel ahead, whose `Q` quits them (#321).
+ *  Matched at a line start, after the command's echo is removed. */
+const INTERACTIVE_VIEW_FOOTER = /(?:^|\n)\s*-- \[Q quit\|/;
+
+/** True when a console reply shows the pager or an interactive view's footer (#321).
+ *  Typing ahead is kept because provisioning's console steps rely on its timing;
+ *  such replies fail clearly instead of returning a first screen as the result. */
+export function opensInteractiveView(output: string): boolean {
+	return INTERACTIVE_VIEW_FOOTER.test(output);
+}
+
 /** Result of one console command.
  *
  * `framed` says the reply was delimited by the end-of-reply sentinel — i.e. the
@@ -553,6 +567,13 @@ export async function consoleExec(
 		const rawOutput = session.buffer.slice(preCommandOffset, sliceEnd);
 
 		const output = extractOutput(rawOutput, command, sentinel.nonce);
+		if (opensInteractiveView(output)) {
+			throw new QuickCHRError(
+				"EXEC_FAILED",
+				`Console exec: "${command}" opened an interactive RouterOS view or the pager ("-- [Q quit|…"), which a serial-console exec can't drive. The typed-ahead end-of-reply line quit it, so its output was cut short.`,
+				"Use a form that prints once and returns: add without-paging (or as-value) to print and drop follow, count= to /ping, once to monitor commands. Or run it over REST (--via rest, or via: 'rest' in the library).",
+			);
+		}
 		return { output, framed };
 	} finally {
 		session.socket.destroy();
