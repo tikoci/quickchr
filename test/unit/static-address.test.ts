@@ -145,6 +145,19 @@ describe("the machine as a whole", () => {
 		expect(message(() => resolveStartNetworks([{ ...TAP, address: "10.58.0.1/24" }, "user"]))).toContain("ether2, not ether1");
 	});
 
+	test("the hint for keeping that order names dhcp=off and --no-wait", () => {
+		let hint = "";
+		try {
+			configs("shared,address=10.58.0.1/24", "user");
+		} catch (e) {
+			hint = (e as { installHint?: string }).installHint ?? "";
+		}
+		expect(hint).toContain("put dhcp=off in their place");
+		expect(hint).toContain("--no-wait");
+		// Following it works: no plan, so --no-wait boots that order as before.
+		expect(configs("shared,dhcp=off", "user").every((n) => !n.dhcpClient && !n.staticAddress)).toBe(true);
+	});
+
 	test("refuses overlapping subnets on two NICs (decision 5)", () => {
 		const m = message(() => configs("user", "socket::lab-a,address=10.58.0.1/24", "socket::lab-b,address=10.58.0.2/24"));
 		expect(m).toContain("ether3: address=10.58.0.2/24 overlaps ether2");
@@ -279,6 +292,17 @@ describe("start", () => {
 			}
 		});
 	}
+
+	test("with an explicit DHCP option too, the version refusal names both", async () => {
+		const err = await refusal({
+			version: "7.10.0",
+			networks: ["user", { type: "shared", dhcp: true }, { ...TAP, address: "10.58.0.1/24" }],
+			secureLogin: false,
+		});
+		expect(err.code).toBe("PROVISIONING_VERSION_UNSUPPORTED");
+		expect(err.message).toContain("configure DHCP clients and add static addresses");
+		expect((err as { installHint?: string }).installHint).toContain("drop the address= options");
+	});
 
 	test("add() refuses a version without provisioning too", async () => {
 		const err = await QuickCHR.add({ name: "addr", version: "7.10.0", arch: "x86", networks: ADDRESSED, secureLogin: false }).catch((e) => e);

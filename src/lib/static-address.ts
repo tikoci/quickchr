@@ -168,17 +168,21 @@ export function planStaticAddresses(entries: ReadonlyArray<{ specifier: NetworkS
 	const first = plan.findIndex((a) => a !== undefined);
 	if (first < 0) return plan;
 	const userIndex = entries.findIndex((n) => n.specifier === "user");
-	const dropHint = "or drop the address= options and add the addresses after boot";
+	// Without user on ether1 the boot wait can't reach the guest either, so keeping this
+	// layout means --no-wait, and a shared/bridged NIC needs dhcp=off where address= was,
+	// or it would plan a DHCP client and be refused the same way (#451 review).
+	const keepLayout = "To keep this NIC order, drop the address= options (on a shared, bridged or vmnet NIC, " +
+		"put dhcp=off in their place), start with --no-wait, and add the addresses after boot.";
 	if (userIndex < 0) {
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
 			`ether${first + 1} has address=${plan[first]}, but the machine has no user-mode NIC. ` +
 			"quickchr adds static addresses over REST at first boot, through the user NIC's port forwards.",
-			`Add a user-mode NIC first (--add-network user --add-network <spec>), ${dropHint}.`,
+			`Add a user-mode NIC first (--add-network user --add-network <spec>). ${keepLayout}`,
 		);
 	}
 	if (userIndex > 0) {
-		throw userNicNotFirst(userIndex, "a NIC has a static address to add", `List user first (--add-network user --add-network <spec>), ${dropHint}.`);
+		throw userNicNotFirst(userIndex, "a NIC has a static address to add", `List user first (--add-network user --add-network <spec>). ${keepLayout}`);
 	}
 	plan.forEach((address, i) => {
 		if (address === undefined) return;

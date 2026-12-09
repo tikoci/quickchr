@@ -310,7 +310,12 @@ function dhcpPlanApplies(opts: StartOptions, version: string, logger?: ProgressL
 		return true;
 	}
 	if ((opts.networks ?? []).some((input) => asksForDhcpClient(normalizeNetworkInput(input)))) {
-		assertProvisioningSupportedVersion(version, DHCP_OPERATION);
+		// Static addresses on the same machine are refused on this version too: name both,
+		// so the command can be corrected in one pass (#451 review).
+		const addresses = hasStaticAddressPlan(networks);
+		const operation = addresses ? `${DHCP_OPERATION} and add static addresses` : DHCP_OPERATION;
+		assertStaticAddressesSupported(version, addresses, operation);
+		assertProvisioningSupportedVersion(version, operation);
 	}
 	logger?.warn(
 		`RouterOS ${version} takes no provisioning, so quickchr adds no DHCP clients (planned: ${describeDhcpPlan(networks)}). ` +
