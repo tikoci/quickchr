@@ -112,3 +112,26 @@ describe("start --dry-run refuses what the real start would", () => {
 		expect(r.stderr).toContain("INVALID_VERSION");
 	});
 });
+
+describe("start --dry-run with address= (#448)", () => {
+	const addressed = ["--add-network", "user", "--add-network", "socket::lab,address=10.58.0.1/24"];
+
+	test("--version 6.x refuses it offline, as the real start would", async () => {
+		const r = await runQuickchr(["start", "--name", "addr-v6", "--version", "6.49.23", "--arch", "x86", "--dry-run", "--no-secure-login", ...addressed]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("PROVISIONING_VERSION_UNSUPPORTED");
+	});
+
+	test("--no-wait on a channel refuses it offline", async () => {
+		const r = await runQuickchr(["start", "--name", "addr-nowait", "--channel", "stable", "--arch", "x86", "--dry-run", "--no-wait", ...addressed]);
+		expect(r.exitCode).toBe(1);
+		expect(r.stderr).toContain("INVALID_ARGUMENT");
+		expect(r.stderr).not.toContain("DOWNLOAD_FAILED");
+	});
+
+	test("a valid layout on a channel previews offline", async () => {
+		const r = await runQuickchr(["start", "--name", "addr-ok", "--channel", "stable", "--arch", "x86", "--dry-run", ...addressed]);
+		expect(r.stderr).not.toContain("DOWNLOAD_FAILED");
+		expect(r.exitCode).toBe(0);
+	});
+});

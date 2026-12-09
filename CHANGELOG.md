@@ -35,6 +35,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `user,route-distance=1` keeps user mode as the default route. `list` and `status`
   show the plan in the same form. RouterOS 6 and 7.x before 7.20.8 skip the automatic
   clients with a warning and refuse an explicit option. (#258)
+- **NIC option `,address=<ip>/<prefix>`: a static IPv4 address at first boot**
+  (library `address`), e.g. `--add-network socket::lab,address=10.58.0.1/24`. It adds
+  the `/ip/address` entry only, with no route. It turns that NIC's automatic DHCP
+  client off. It's refused on `user`, next to `dhcp=on` or a route option, inside
+  user mode's `10.0.2.0/24` (a host in it, or a `/24` or longer inside it), and on
+  a subnet that overlaps another NIC's. It's saved in `machine.json`, shown by
+  `list`/`status`, and re-added after `clean`. Like the DHCP plan it needs `user`
+  first, refuses `--no-wait`/`--frozen` on the first boot, and is refused on
+  RouterOS 6 and 7.x before 7.20.8. (#448)
 
 ### Fixed
 

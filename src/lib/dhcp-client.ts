@@ -20,40 +20,29 @@
  * carrying traffic until a lease arrives.
  */
 
-import { restGet, restPost, type RestResponse } from "./rest.ts";
+import {
+	defaultNicRestIo,
+	ETHERNET_FIELD,
+	MAX_CHANGES_PER_NIC,
+	type NicRestIo,
+	type NicStepLog,
+	parseRows,
+	REQUEST_TIMEOUT_MS,
+	resolveInterfaces,
+	type Row,
+	runUntilSettled,
+} from "./nic-rest.ts";
 import type { NetworkConfig, NicDhcpClient } from "./types.ts";
 import { QuickCHRError } from "./types.ts";
 
-export interface DhcpClientIo {
-	post: (url: string, auth: string, body: Record<string, unknown>, timeoutMs: number) => Promise<RestResponse>;
-	get: (url: string, auth: string, timeoutMs: number) => Promise<RestResponse>;
-	sleep: (ms: number) => Promise<void>;
-	now: () => number;
-}
+export type DhcpClientIo = NicRestIo;
+export type DhcpClientLog = NicStepLog;
 
-const defaultIo: DhcpClientIo = {
-	post: (url, auth, body, timeoutMs) => restPost(url, auth, body, timeoutMs),
-	get: (url, auth, timeoutMs) => restGet(url, auth, timeoutMs),
-	sleep: (ms) => Bun.sleep(ms),
-	now: () => Date.now(),
-};
-
-export interface DhcpClientLog {
-	status: (message: string) => void;
-	warn: (message: string) => void;
-}
-
-const REQUEST_TIMEOUT_MS = 10_000;
-const RETRY_DELAY_MS = 1000;
 /** How long the configure phase may take before it fails the provisioning run. */
 export const DHCP_CONFIGURE_BUDGET_MS = 30_000;
 /** How long to wait for LAN leases before reporting and moving on. */
 export const DHCP_LEASE_POLL_MS = 10_000;
 const LEASE_POLL_INTERVAL_MS = 1000;
-/** A change that RouterOS accepted but that does not read back is not retried forever. */
-const MAX_CHANGES_PER_NIC = 3;
-
-type Row = Record<string, unknown>;
 
 /** One NIC with a planned client, in NIC order. */
 interface PlannedNic {
@@ -86,46 +75,10 @@ function matches(row: Row, client: NicDhcpClient): boolean {
 	return Object.entries(clientProperties(client)).every(([key, value]) => String(row[key]) === value);
 }
 
-/** A JSON array of rows that all carry `field`, or a reason it is not one. Another
- *  menu's data answering is the post-boot REST race in provisioning.instructions.md,
- *  and it can be an array too (`/ip/address` rows also have `.id` and `interface`), so
- *  the rows are checked for a field only the asked-for menu has. Acting on such a row
- *  would `set` an `.id` from the wrong menu. */
-function parseRows(response: RestResponse, what: string, field: string): Row[] | string {
-	if (response.status < 200 || response.status >= 300) return `${what}: HTTP ${response.status} ${response.body.slice(0, 200)}`;
-	let data: unknown;
-	try {
-		data = JSON.parse(response.body);
-	} catch {
-		return `${what}: unreadable body ${response.body.slice(0, 120)}`;
-	}
-	const isMenuRow = (row: unknown) => !!row && typeof row === "object" && field in row && typeof (row as Row)[".id"] === "string";
-	if (!Array.isArray(data) || !data.every(isMenuRow)) return `${what} answered another menu's data: ${response.body.slice(0, 120)}`;
-	return data as Row[];
-}
-
-const ETHERNET_FIELD = "mac-address";
 const DHCP_CLIENT_FIELD = "add-default-route";
 
 function refused(what: string, status: number, body: string): QuickCHRError {
 	return new QuickCHRError("PROCESS_FAILED", `Configuring the first-boot DHCP clients failed: ${what} answered HTTP ${status} ${body}`);
-}
-
-/** The interface name for each planned NIC, by MAC; a missing NIC is a retryable reason. */
-function resolveInterfaces(planned: PlannedNic[], ethernet: Row[]): Map<PlannedNic, string> | string {
-	const byMac = new Map<string, string>();
-	for (const row of ethernet) {
-		if (typeof row["mac-address"] === "string" && typeof row.name === "string") byMac.set(row["mac-address"].toLowerCase(), row.name);
-	}
-	const names = new Map<PlannedNic, string>();
-	for (const nic of planned) {
-		// Machines created since #154 always carry a MAC; position is the fallback only
-		// for a record without one.
-		const name = nic.mac ? byMac.get(nic.mac.toLowerCase()) : nic.ether;
-		if (!name) return `no /interface/ethernet row has ${nic.ether}'s MAC ${nic.mac}`;
-		names.set(nic, name);
-	}
-	return names;
 }
 
 /**
@@ -138,7 +91,7 @@ export async function applyDhcpClients(
 	networks: readonly NetworkConfig[],
 	auth: string,
 	log: DhcpClientLog,
-	io: DhcpClientIo = defaultIo,
+	io: DhcpClientIo = defaultNicRestIo,
 	budgetMs = DHCP_CONFIGURE_BUDGET_MS,
 	leasePollMs = DHCP_LEASE_POLL_MS,
 ): Promise<void> {
@@ -193,26 +146,7 @@ export async function applyDhcpClients(
 		return undefined;
 	};
 
-	let last = "no attempt";
-	for (;;) {
-		let outcome: string | undefined;
-		try {
-			outcome = await step();
-		} catch (e) {
-			if (e instanceof QuickCHRError) throw e;
-			outcome = e instanceof Error ? e.message : String(e);
-		}
-		if (outcome === undefined) break;
-		if (remaining() <= 0) {
-			throw new QuickCHRError(
-				"PROCESS_FAILED",
-				`The first-boot DHCP clients did not read back as planned within ${Math.round(budgetMs / 1000)} s (last: ${outcome === "progress" ? last : outcome}).`,
-			);
-		}
-		if (outcome === "progress") continue;
-		last = outcome;
-		await io.sleep(Math.min(RETRY_DELAY_MS, remaining()));
-	}
+	await runUntilSettled(step, io, deadline, budgetMs, "The first-boot DHCP clients");
 
 	await reportLeases(base, planned.filter((p) => !p.isUser), names as Map<PlannedNic, string>, auth, log, io, leasePollMs);
 }

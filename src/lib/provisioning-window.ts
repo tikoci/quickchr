@@ -17,6 +17,7 @@
 
 import { addedUserVerifierMatches, getAddedUserVerifier, getInstanceCredentials, resolveUserIntent } from "./credentials.ts";
 import { hasDhcpPlan } from "./dhcp-plan.ts";
+import { hasStaticAddressPlan } from "./static-address.ts";
 import { licenseLevelOf } from "./license.ts";
 import { shellQuote } from "./names.ts";
 import {
@@ -57,6 +58,10 @@ export interface ProvisioningRequest {
 	 *  are checked against the stored NICs (`assertNicPropertiesUnchanged()`), not by
 	 *  this module, so {@link classifyProvisioningRequest} never sees it. */
 	dhcpClients?: boolean | undefined;
+	/** True when the machine's NICs carry first-boot static addresses (#448). Like
+	 *  `dhcpClients`, not a caller option: read from `NetworkConfig.staticAddress` by
+	 *  {@link pendingProvisioningFor}, and never seen by {@link classifyProvisioningRequest}. */
+	staticAddresses?: boolean | undefined;
 }
 
 /**
@@ -283,6 +288,7 @@ export function pendingProvisioningFor(
 		identity: request.identity ?? existing.identity,
 		// `?? []`: a hand-edited or partial record without NICs plans nothing.
 		dhcpClients: hasDhcpPlan(existing.networks ?? []) || undefined,
+		staticAddresses: hasStaticAddressPlan(existing.networks ?? []) || undefined,
 	};
 }
 
@@ -345,7 +351,8 @@ export function hasProvisioningRequest(request: ProvisioningRequest): boolean {
 		request.user ||
 		request.disableAdmin ||
 		request.secureLogin === true ||
-		request.dhcpClients === true
+		request.dhcpClients === true ||
+		request.staticAddresses === true
 	);
 }
 

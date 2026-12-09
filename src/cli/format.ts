@@ -126,7 +126,7 @@ export function formatReceive(slots: { name: string; port: number; proto: string
 }
 
 /** Format a network config array for display. */
-export function formatNetworks(networks: { specifier: unknown; id: string; speed?: number | undefined; duplex?: string | undefined; capture?: { start: string; dir?: string } | undefined; dhcpClient?: { distance: number; defaultRoute: boolean } | undefined }[]): string {
+export function formatNetworks(networks: { specifier: unknown; id: string; speed?: number | undefined; duplex?: string | undefined; capture?: { start: string; dir?: string } | undefined; dhcpClient?: { distance: number; defaultRoute: boolean } | undefined; staticAddress?: string | undefined }[]): string {
 	if (!networks || networks.length === 0) return "none";
 	return networks.map((n) => {
 		// The same suffix `--add-network` takes (#335, #338), so a NIC reads back as it was given.
@@ -136,7 +136,9 @@ export function formatNetworks(networks: { specifier: unknown; id: string; speed
 		const capture = n.capture ? `,capture=${n.capture.start}${dir}` : "";
 		// The first-boot DHCP client (#258), as the option that would plan it.
 		const dhcp = n.dhcpClient ? (n.dhcpClient.defaultRoute ? `,route-distance=${n.dhcpClient.distance}` : ",default-route=no") : "";
-		const props = `${n.speed !== undefined ? `,speed=${n.speed}` : ""}${n.duplex !== undefined ? `,duplex=${n.duplex}` : ""}${capture}${dhcp}`;
+		// The first-boot static address (#448).
+		const address = n.staticAddress !== undefined ? `,address=${n.staticAddress}` : "";
+		const props = `${n.speed !== undefined ? `,speed=${n.speed}` : ""}${n.duplex !== undefined ? `,duplex=${n.duplex}` : ""}${capture}${dhcp}${address}`;
 		return `${formatSpecifier(n.specifier)}${props}`;
 	}).join(", ");
 }

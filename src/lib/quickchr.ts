@@ -51,6 +51,7 @@ import {
 import { applyIdentity } from "./identity.ts";
 import { asksForDhcpClient, assertUserNicFirstForPlan, describeDhcpPlan, hasDhcpPlan, userNicNotFirst } from "./dhcp-plan.ts";
 import { applyDhcpClients } from "./dhcp-client.ts";
+import { applyStaticAddresses, describeStaticAddressPlan, hasStaticAddressPlan } from "./static-address.ts";
 import { assertNicPropertiesUnchanged, normalizeNetworkInput, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
@@ -177,6 +178,7 @@ function hasProvisioningMutations(opts: {
 	license?: LicenseInput | undefined;
 	secureLogin?: boolean | undefined;
 	dhcpClients?: boolean | undefined;
+	staticAddresses?: boolean | undefined;
 }): boolean {
 	return !!(
 		opts.installAllPackages ||
@@ -186,7 +188,8 @@ function hasProvisioningMutations(opts: {
 		opts.disableAdmin ||
 		opts.license ||
 		opts.secureLogin === true ||
-		opts.dhcpClients === true
+		opts.dhcpClients === true ||
+		opts.staticAddresses === true
 	);
 }
 
@@ -233,6 +236,7 @@ function listProvisioningMutations(opts: {
 	license?: LicenseInput | undefined;
 	secureLogin?: boolean | undefined;
 	dhcpClients?: boolean | undefined;
+	staticAddresses?: boolean | undefined;
 }): string[] {
 	const operations: string[] = [];
 	if (opts.installAllPackages) {
@@ -257,11 +261,38 @@ function listProvisioningMutations(opts: {
 	if (opts.dhcpClients) {
 		operations.push(DHCP_OPERATION);
 	}
+	if (opts.staticAddresses) {
+		operations.push("add static addresses");
+	}
 	return operations;
 }
 
 /** The first-boot DHCP step (#258) as refusals name it. */
 const DHCP_OPERATION = "configure DHCP clients";
+
+/** How to boot without the first-boot static addresses (#448). Dropping `address=` on a
+ *  shared or bridged NIC brings its automatic DHCP client back, so that NIC needs
+ *  `dhcp=off` in its place, or it is still a first-boot step. */
+const ADDRESS_OPT_OUT = "drop the address= options (on a shared, bridged or vmnet NIC, replace address= with dhcp=off, " +
+	"or it gets a DHCP client instead) and add the addresses after boot";
+
+/** A version without provisioning refuses static addresses (#448) by name: the generic
+ *  refusal talks about provisioning flags, and `address=` is a NIC option. */
+function assertStaticAddressesSupported(version: string, planned: boolean, operation: string): void {
+	if (!planned) return;
+	try {
+		assertProvisioningSupportedVersion(version, operation);
+	} catch (e) {
+		if (!(e instanceof QuickCHRError)) throw e;
+		throw new QuickCHRError(e.code, e.message, `${e.installHint ?? ""} To boot ${version} without the static addresses, ${ADDRESS_OPT_OUT}.`.trim());
+	}
+}
+
+/** Which first-boot NIC steps a refusal's opt-out hint should name. */
+interface NicPlanSteps {
+	dhcp?: boolean | undefined;
+	addresses?: boolean | undefined;
+}
 
 /**
  * Whether a new machine's first-boot DHCP plan (#258) applies on `version`.
@@ -279,7 +310,12 @@ function dhcpPlanApplies(opts: StartOptions, version: string, logger?: ProgressL
 		return true;
 	}
 	if ((opts.networks ?? []).some((input) => asksForDhcpClient(normalizeNetworkInput(input)))) {
-		assertProvisioningSupportedVersion(version, DHCP_OPERATION);
+		// Static addresses on the same machine are refused on this version too: name both,
+		// so the command can be corrected in one pass (#451 review).
+		const addresses = hasStaticAddressPlan(networks);
+		const operation = addresses ? `${DHCP_OPERATION} and add static addresses` : DHCP_OPERATION;
+		assertStaticAddressesSupported(version, addresses, operation);
+		assertProvisioningSupportedVersion(version, operation);
 	}
 	logger?.warn(
 		`RouterOS ${version} takes no provisioning, so quickchr adds no DHCP clients (planned: ${describeDhcpPlan(networks)}). ` +
@@ -328,7 +364,7 @@ function sessionLaunch(opts: StartOptions): SessionLaunch | undefined {
  *  guest — so the pair is refused by name rather than the provisioning silently
  *  skipped (#159). `machine` is set when the provisioning is first-boot intent that
  *  `add()` recorded, which the caller may not have typed on this command line. */
-function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, dhcp = false): void {
+function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, nicPlan: NicPlanSteps = {}): void {
 	if (opts.wait !== false) return;
 	const source = machine
 		? `machine "${machine}" has first-boot provisioning recorded by 'add' (${operation})`
@@ -336,25 +372,32 @@ function assertWaitAllowsProvisioning(opts: StartOptions, operation: string, mac
 	throw new QuickCHRError(
 		"INVALID_ARGUMENT",
 		`--no-wait (wait: false) cannot be combined with provisioning: ${source}, and provisioning runs against the booted guest, so start has to wait for it. ` +
-		"Drop --no-wait for this first boot — later starts can use it." + dhcpOptOutHint(dhcp, machine),
+		"Drop --no-wait for this first boot — later starts can use it." + nicPlanOptOutHint(nicPlan, machine),
 	);
 }
 
-/** How to boot without the first-boot DHCP clients (#258): `dhcp=off` on the NICs that
- *  would get one. NIC options are fixed at creation, so an existing machine is re-added. */
-function dhcpOptOutHint(dhcp: boolean, machine: string | undefined): string {
-	if (!dhcp) return "";
-	const how = "set dhcp=off on each NIC that gets a client — add ,dhcp=off (e.g. --add-network shared,dhcp=off), " +
-		"or change dhcp=on to dhcp=off, since a key given twice is refused — and drop " +
-		"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)";
+/** How to boot without the first-boot NIC steps: `dhcp=off` on the NICs that would get
+ *  a DHCP client (#258), and no `address=` (#448). NIC options are fixed at creation, so
+ *  an existing machine is re-added. */
+function nicPlanOptOutHint(plan: NicPlanSteps, machine: string | undefined): string {
+	const steps: string[] = [];
+	if (plan.dhcp) {
+		steps.push("set dhcp=off on each NIC that gets a client — add ,dhcp=off (e.g. --add-network shared,dhcp=off), " +
+			"or change dhcp=on to dhcp=off, since a key given twice is refused — and drop " +
+			"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)");
+	}
+	if (plan.addresses) steps.push(ADDRESS_OPT_OUT);
+	if (steps.length === 0) return "";
+	const what = plan.dhcp && plan.addresses ? "the DHCP clients and static addresses" : plan.dhcp ? "the DHCP clients" : "the static addresses";
+	const how = steps.join("; ");
 	return machine
-		? ` To boot without the DHCP clients, remove the machine and add it again: NIC options are fixed at creation. When you add it, ${how}.`
-		: ` To boot without the DHCP clients, ${how}.`;
+		? ` To boot without ${what}, remove the machine and add it again: NIC options are fixed at creation. When you add it, ${how}.`
+		: ` To boot without ${what}, ${how}.`;
 }
 
 /** `frozen` returns before the guest has booted, like `wait: false` — and
  *  provisioning needs a booted guest, so the pair is refused by name (#214). */
-function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, dhcp = false): void {
+function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, machine?: string, nicPlan: NicPlanSteps = {}): void {
 	if (!opts.frozen) return;
 	const source = machine
 		? `machine "${machine}" has first-boot provisioning recorded by 'add' (${operation})`
@@ -362,7 +405,7 @@ function assertFrozenAllowsProvisioning(opts: StartOptions, operation: string, m
 	throw new QuickCHRError(
 		"INVALID_ARGUMENT",
 		`--frozen (frozen: true) cannot be combined with provisioning: ${source}, and provisioning runs against the booted guest, so a frozen start cannot provision it. ` +
-		"Drop --frozen for this first boot — later starts can use it." + dhcpOptOutHint(dhcp, machine),
+		"Drop --frozen for this first boot — later starts can use it." + nicPlanOptOutHint(nicPlan, machine),
 	);
 }
 
@@ -451,9 +494,11 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 	// Before the boot, not after it: `_provisionInstance()` re-checks the version, but
 	// only once the guest is up — on RouterOS 6 that is a download-free boot spent on a
 	// refusal known in advance.
+	assertStaticAddressesSupported(existing.version, pendingOpts.staticAddresses === true, operation);
 	assertProvisioningSupportedVersion(existing.version, operation);
-	assertWaitAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
-	assertFrozenAllowsProvisioning(opts, operation, existing.name, pendingOpts.dhcpClients === true);
+	const nicPlan = { dhcp: pendingOpts.dhcpClients === true, addresses: pendingOpts.staticAddresses === true };
+	assertWaitAllowsProvisioning(opts, operation, existing.name, nicPlan);
+	assertFrozenAllowsProvisioning(opts, operation, existing.name, nicPlan);
 	assertProvisioningReachable(existing.networks, existing.name);
 	return pendingOpts;
 }
@@ -490,6 +535,7 @@ export async function assertNewMachinePreview(opts: StartOptions): Promise<void>
 	const networks = resolveStartNetworks(opts.networks, opts.network);
 	const dhcpClients = hasDhcpPlan(networks);
 	if (dhcpClients) assertUserNicFirstForPlan(networks);
+	const staticAddresses = hasStaticAddressPlan(networks);
 	const mutations = {
 		installAllPackages: opts.installAllPackages,
 		packages: opts.packages,
@@ -499,12 +545,13 @@ export async function assertNewMachinePreview(opts: StartOptions): Promise<void>
 		license: opts.license,
 		secureLogin: opts.secureLogin,
 		dhcpClients,
+		staticAddresses,
 	};
 	const provisioning = hasProvisioningMutations(mutations);
 	assertUserNicFirstForWait(networks, startWaitsForBoot(opts) || provisioning);
 	if (!provisioning) return;
-	assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
-	assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpClients);
+	assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, { dhcp: dhcpClients, addresses: staticAddresses });
+	assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, { dhcp: dhcpClients, addresses: staticAddresses });
 }
 
 const NEW_MACHINE_NO_USER_NIC_HINT =
@@ -3932,6 +3979,9 @@ export class QuickCHR {
 		const hasDeviceModeProvisioning = shouldApplyDeviceMode(resolvedDeviceMode);
 		// The first-boot DHCP plan (#258): recorded on the NICs, applied at first boot.
 		const dhcpPlanned = dhcpPlanApplies(opts, version, logger);
+		// Static addresses (#448) are always asked for, never automatic: a version that
+		// takes no provisioning refuses them below rather than dropping them.
+		const addressesPlanned = hasStaticAddressPlan(resolveStartNetworks(opts.networks, opts.network));
 		const mutations = {
 			installAllPackages: opts.installAllPackages,
 			packages: opts.packages,
@@ -3941,10 +3991,12 @@ export class QuickCHR {
 			license: opts.license,
 			secureLogin: opts.secureLogin,
 			dhcpClients: dhcpPlanned,
+			staticAddresses: addressesPlanned,
 		};
 		// Version refusals before host checks: a request that can never succeed should
 		// say why, not first ask for QEMU to be installed.
 		if (hasProvisioningMutations(mutations)) {
+			assertStaticAddressesSupported(version, addressesPlanned, describeProvisioningOperation(mutations));
 			assertProvisioningSupportedVersion(version, describeProvisioningOperation(mutations));
 			// Provisioning runs at first boot over the user NIC's forwards. A machine saved
 			// without one could never apply it, and a later start cannot add the NIC: it
@@ -4125,6 +4177,7 @@ export class QuickCHR {
 				disableAdmin: opts.disableAdmin,
 				license: opts.license,
 				secureLogin: opts.secureLogin,
+				staticAddresses: hasStaticAddressPlan(requestedNetworks),
 			});
 			if (wantsProvisioning) assertProvisioningReachable(requestedNetworks, opts.name);
 			else assertBootWaitReachable(requestedNetworks, startWaitsForBoot(opts), opts.name, "start", NEW_MACHINE_NO_USER_NIC_HINT);
@@ -4161,6 +4214,9 @@ export class QuickCHR {
 		// A new machine's first-boot DHCP plan (#258), once the version is known. An existing
 		// machine boots its stored NICs, and their plan is read back as pending provisioning.
 		const dhcpPlanned = !existingByName && dhcpPlanApplies(opts, version, logger);
+		// Static addresses (#448): always explicit, so refused (never dropped) below on a
+		// version that takes no provisioning.
+		const addressesPlanned = !existingByName && hasStaticAddressPlan(resolveStartNetworks(opts.networks, opts.network));
 		const mutations = {
 			installAllPackages: opts.installAllPackages,
 			packages: opts.packages,
@@ -4170,11 +4226,14 @@ export class QuickCHR {
 			license: opts.license,
 			secureLogin: opts.secureLogin,
 			dhcpClients: dhcpPlanned,
+			staticAddresses: addressesPlanned,
 		};
 		if (hasProvisioningMutations(mutations)) {
+			const nicPlan = { dhcp: dhcpPlanned, addresses: addressesPlanned };
+			assertStaticAddressesSupported(version, addressesPlanned, describeProvisioningOperation(mutations));
 			assertProvisioningSupportedVersion(version, describeProvisioningOperation(mutations));
-			assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpPlanned);
-			assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, dhcpPlanned);
+			assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, nicPlan);
+			assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, nicPlan);
 		}
 
 		// Resolve architecture
@@ -4355,7 +4414,8 @@ export class QuickCHR {
 			opts.license ||
 			hasDeviceModeProvisioning ||
 			opts.secureLogin === true ||
-			dhcpPlanned
+			dhcpPlanned ||
+			addressesPlanned
 		);
 
 		let claimed: Awaited<ReturnType<typeof claimNewMachine>>;
@@ -4595,6 +4655,7 @@ export class QuickCHR {
 					secureLogin: opts.secureLogin,
 					identity: opts.identity,
 					dhcpClients: dhcpPlanned,
+					staticAddresses: addressesPlanned,
 				}, launchConfig, logger);
 			} catch (err) {
 				// This call created the machine, so a failed run takes it away again.
@@ -4656,6 +4717,7 @@ export class QuickCHR {
 			secureLogin?: boolean | undefined;
 			identity?: boolean | undefined;
 			dhcpClients?: boolean | undefined;
+			staticAddresses?: boolean | undefined;
 		},
 		launchConfig: QemuLaunchConfig,
 		logger?: ProgressLogger,
@@ -4675,6 +4737,7 @@ export class QuickCHR {
 			license: opts.license,
 			secureLogin: opts.secureLogin,
 			dhcpClients: opts.dhcpClients,
+			staticAddresses: opts.staticAddresses,
 		}));
 		for (const warning of resolvedDeviceMode.warnings) {
 			log.warn(`Device-mode: ${warning}`);
@@ -4773,6 +4836,15 @@ export class QuickCHR {
 			applied.push("dhcpClients");
 		}
 
+		// Static addresses (#448): after license and packages too, since an address can put
+		// an upstream host on a link; before the login step, as factory `admin:`. No route
+		// is added, so the order against the DHCP clients does not matter.
+		if (opts.staticAddresses) {
+			log.status(`Adding static addresses (${describeStaticAddressPlan(machineState.networks)})...`);
+			await applyStaticAddresses(chrPorts.http, machineState.networks, FACTORY_AUTH_HEADER, log);
+			applied.push("staticAddresses");
+		}
+
 		if (opts.user || opts.disableAdmin || opts.secureLogin === true) {
 			if (opts.user) applied.push("user");
 			if (opts.disableAdmin) applied.push("disableAdmin");
@@ -4835,6 +4907,7 @@ export class QuickCHR {
 			secureLogin?: boolean | undefined;
 			identity?: boolean | undefined;
 			dhcpClients?: boolean | undefined;
+			staticAddresses?: boolean | undefined;
 		},
 		logger?: ProgressLogger,
 		wait = true,

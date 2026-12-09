@@ -652,6 +652,56 @@ first-boot provisioning step (`dhcp-plan.ts` plans, `dhcp-client.ts` applies):
 For a machine whose window has closed, the manual recipe is the same order: first
 set ether1's client to `default-route-distance=100`, then add the LAN client at 1.
 
+#### First-boot static addresses (#448)
+
+The static counterpart of the DHCP plan, built the same way piece by piece
+(`static-address.ts` plans and applies; the REST plumbing both steps share is
+`nic-rest.ts`). `address=<ip>/<prefix>` adds one `/ip/address` entry and **no
+route**: the static path is for links where routing is the user's business
+(`socket::`, `tap`, lab segments). Default-route behaviour stays with the DHCP plan.
+
+Maintainer decisions (2026-12-08, on #448):
+
+1. **One source of addressing per NIC.** `address=` turns the NIC's automatic DHCP
+   client off, as if `dhcp=off`, so the DHCP distances number only NICs that have
+   clients. With an explicit `dhcp=on`, `route-distance=` or `default-route=` it is
+   refused. That is also why no 7.x grounding was needed: RouterOS never sees a
+   static address next to a client quickchr added.
+2. **Refused on `user`:** SLiRP gives it `10.0.2.15`. On any other NIC, a host
+   inside `10.0.2.0/24`, or a connected route of `/24` or longer inside it, is
+   refused as well: it would tie with or outrank ether1's route for the hostfwd
+   replies to `10.0.2.2`. A broader prefix around it (`10.58.0.1/8`) loses the
+   longest-prefix match to ether1's `/24`, so it is accepted (#451 review).
+3. **One per NIC; IPv4 only** (IPv6 needs the `ipv6` package, which varies by
+   version). Repeating `address=` later would be additive.
+4. **Overlapping subnets on two NICs of one machine are refused** at creation
+   (compared at the shorter prefix, so `/16` over a `/24` counts).
+5. The option is `address=`, RouterOS's own term.
+
+Otherwise it follows #258:
+
+- **Persisted at creation** on `NetworkConfig.staticAddress`, canonical CIDR.
+  `assertNicPropertiesUnchanged()` compares a restated `address=` against it, and a
+  restated `dhcp=off` on such a NIC is no change.
+- **A provisioning trigger** (`ProvisioningRequest.staticAddresses`, step
+  `staticAddresses`), never applied after the window closes; `clean()` replays it.
+  Always explicit, so a version without provisioning refuses it rather than
+  dropping it as the automatic DHCP plan does.
+- **Refusals:** no user NIC, a user NIC that isn't ether1 (both at planning time,
+  like an explicit DHCP option), `--no-wait`/`--frozen` on the first boot, each
+  naming "drop the address= options" as the way out. A `shared`/`bridged` NIC needs
+  `dhcp=off` in its place, or dropping `address=` brings its automatic client back
+  and the first boot still provisions. The version refusal names `address=` too.
+- **Step order:** after license and packages (an address can put an upstream host
+  on a link) and before the login step (factory `admin:`). It adds no route, so its
+  order against the DHCP step does not matter; it runs after it.
+- **REST step:** each NIC is found by MAC in `/interface/ethernet`; every attempt
+  re-reads `/ip/address` (rows must carry `network`, the menu-shape check) and adds
+  only what is missing, so a lost response never adds an address twice. An empty
+  list is retried, never added on: REST answers through the user NIC, so its lease
+  is always a row, and `[]` is another (empty) menu answering. A disabled matching
+  row is enabled rather than duplicated. A 4xx fails the run.
+
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 
 QEMU's default NIC address is `52:54:00:12:34:56`, incremented per NIC **within** a

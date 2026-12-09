@@ -1648,11 +1648,12 @@ export async function cmdStart(argv: string[]) {
 		// Receive slots are checked against the machine's NICs and every other machine's
 		// ports; the library's dry run does that without launching or saving, so a slot
 		// the real start would refuse is refused here too (#303 review).
-		// Likewise the first-boot checks (#258): a DHCP plan's refusals (--no-wait, --frozen,
+		// Likewise the first-boot checks (#258, #448): a DHCP plan or static address's refusals (--no-wait, --frozen,
 		// a version without provisioning) and a user NIC that isn't ether1. Offline, like
 		// the rest of dry-run: the library preview only where the version is already known
 		// (a saved machine, or --version), and the offline subset for a channel.
 		const { hasDhcpPlan } = await import("../lib/dhcp-plan.ts");
+		const { hasStaticAddressPlan } = await import("../lib/static-address.ts");
 		const { isProvisioningWindowOpen: windowOpen } = await import("../lib/provisioning-window.ts");
 		const { assertNewMachinePreview, assertStartFlagsCompatible } = await import("../lib/quickchr.ts");
 		const { isValidVersion } = await import("../lib/versions.ts");
@@ -1674,7 +1675,7 @@ export async function cmdStart(argv: string[]) {
 			}
 		} else if (opts.version && !versionIsChannel) {
 			const networks = resolveStartNetworks(opts.networks, opts.network);
-			if (wantsReceive || hasDhcpPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
+			if (wantsReceive || hasDhcpPlan(networks) || hasStaticAddressPlan(networks) || networks.findIndex((n) => n.specifier === "user") > 0) {
 				await QuickCHR.start({ ...opts, dryRun: true });
 			}
 		} else {
@@ -4436,6 +4437,8 @@ Options:
                         client, at route distance 1, 2, ... in NIC order, and user moves to
                         100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
                         ,default-route=yes|no set the client (and imply dhcp=on).
+                        ,address=<ip>/<prefix> adds a static IPv4 address at first boot
+                        (no route; not on user; turns that NIC's DHCP client off).
   --no-network          Start with no NICs (headless)
   --qemu-arg <arg>      Extra QEMU argv element, appended verbatim after quickchr's
                         own args (repeatable, one element per flag; use
@@ -4568,6 +4571,8 @@ Options:
                         client, at route distance 1, 2, ... in NIC order, and user moves to
                         100. ,dhcp=on|off overrides; ,route-distance=<1-255> and
                         ,default-route=yes|no set the client (and imply dhcp=on).
+                        ,address=<ip>/<prefix> adds a static IPv4 address at first boot
+                        (no route; not on user; turns that NIC's DHCP client off).
   --no-network          Start with no NICs (headless)
   --install-all-packages  Install all packages from all_packages.zip
   --license-level <l>   Apply trial license: p1 (1 Gbps), p10 (10 Gbps), p-unlimited
