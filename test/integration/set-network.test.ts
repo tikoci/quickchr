@@ -3,7 +3,7 @@
  *
  * 1. A booted machine with an extra disk gains a `socket::` NIC while stopped. After the
  *    next start RouterOS shows it as ether2 with the persisted MAC, at PCI slot 0x0e, and
- *    the disk keeps its name and slot. Removing it puts machine.json and the guest back
+ *    the disk keeps its name and slot. Removing it puts the NIC list and the guest back
  *    as they were.
  * 2. A machine that has not booted yet gains a `socket::` NIC with `address=`, which is
  *    planned like `add`'s and applied by the first boot.
@@ -13,6 +13,7 @@
  * (testing.instructions.md).
  */
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { restGet } from "../../src/lib/rest.ts";
 import { basicAuth, chrGet } from "./chr-rest.ts";
 import { imageTarget } from "./image-target.ts";
@@ -26,6 +27,21 @@ const FRESH_LINK = "it-set-network-fresh";
 const ADDRESS = "10.58.40.1/24";
 const MiB = 1024 * 1024;
 const ADMIN = basicAuth("admin", "");
+
+const CLI = join(import.meta.dir, "../../src/cli/index.ts");
+
+/** Run the CLI against the same data dir; fails the test with its output on a non-zero exit. */
+async function quickchr(args: string[]): Promise<{ stdout: string; stderr: string }> {
+	const proc = Bun.spawn([process.execPath, CLI, ...args], {
+		env: { ...process.env, NO_COLOR: "1", QUICKCHR_NO_PROMPT: "1", QUICKCHR_NO_TIPS: "1" },
+		stdout: "pipe",
+		stderr: "pipe",
+		timeout: 60_000,
+	});
+	const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+	if (code !== 0) throw new Error(`quickchr ${args.join(" ")} exited ${code}\n${stdout}\n${stderr}`);
+	return { stdout, stderr };
+}
 
 type Instance = Awaited<ReturnType<typeof import("../../src/lib/quickchr.ts").QuickCHR.start>>;
 type Row = Record<string, string>;
@@ -104,10 +120,10 @@ describe.skipIf(SKIP)("set --add-network / --remove-network (#408)", () => {
 			if (!before) throw new Error(`${BOOTED}: machine.json missing`);
 			await instance.shutdown();
 
-			const added = await instance.addNetwork({ type: "socket", name: LINK });
-			expect(added.added).toEqual(["ether2"]);
-			expect(added.firstBoot).toBe(false);
-			const mac = added.networks[1]?.mac;
+			// Through the CLI, as a user would run it.
+			const set = await quickchr(["set", BOOTED, "--add-network", `socket::${LINK}`]);
+			expect(set.stdout).toContain(`Added ether2 (socket::${LINK})`);
+			const mac = loadMachine(BOOTED)?.networks[1]?.mac;
 			expect(mac).toMatch(/^02(:[0-9a-f]{2}){5}$/);
 
 			instance = await QuickCHR.start({ name: BOOTED });
@@ -117,8 +133,8 @@ describe.skipIf(SKIP)("set --add-network / --remove-network (#408)", () => {
 			expect(await pciSlots(instance)).toEqual({ disks: baseSlots.disks, net: [0x0d, 0x0e] });
 			await instance.shutdown();
 
-			const removed = await instance.removeNetwork("ether2");
-			expect(removed.networks).toEqual(before);
+			const removed = await quickchr(["set", BOOTED, "--remove-network", "ether2"]);
+			expect(removed.stdout).toContain(`Removed ether2 (socket::${LINK})`);
 			expect(loadMachine(BOOTED)?.networks).toEqual(before);
 
 			instance = await QuickCHR.start({ name: BOOTED });

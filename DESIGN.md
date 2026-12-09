@@ -716,30 +716,46 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   a creation (#140). This machine's removed NIC does not count as taken, so removing
   and re-adding a NIC gives it the same MAC back.
 - **A new NIC goes last; existing NICs keep their id, MAC, slot and plans.** A new id is
-  `net<position>`, or the next free one when a removal left that id further down.
-- **Removal never renumbers a booted machine.** RouterOS keeps an interface's name by
-  MAC, but quickchr numbers NICs by position (`--link etherN`, the plans, `list`).
-  Removing a middle NIC would leave the two disagreeing, so on a booted machine only
-  trailing NICs can go. Before the first boot there are no RouterOS names yet, so any
-  NIC can go. This is a decision of the #408 PR, not of the issue: a persisted per-NIC
-  slot and port name was the alternative, and is more machinery than the case needs.
-- **The user NIC is never removed:** it is the management path. Also a PR decision.
+  `net<position>`, or the next free one. New MACs are derived for the new NICs only.
+- **Only trailing NICs can be removed, booted or not** (#453 review). A NIC's slot is
+  its position, and quickchr numbers NICs by position (`--link etherN`, the plans,
+  `list`) while RouterOS keeps a booted interface's name by MAC. Removing a middle NIC
+  would move the slots after it, against #408's "removing a NIC doesn't renumber the
+  others". A persisted per-NIC slot and port name was the alternative; it is more
+  machinery than the case needs. A PR decision, not the issue's.
+- **One user NIC, always ether1:** it is never removed (the management path), a second
+  one is refused (QEMU runs one user netdev reliably, and launch refuses two), and a new
+  one is accepted only as ether1. Also PR decisions.
+- **A start that waited is refused if the NIC list changed under it**
+  (`refuseChangedNetworks()`, like #447's reopened window): it validated restated NIC
+  options and planned first-boot provisioning from the old list, so launching would
+  boot the new NICs without their setup and close the window.
+- **Stale records:** a record still saying `running` with a dead pid is settled as
+  `stop()` would before the change, and a live QEMU that was never recorded (`qemu.pid`
+  or a process scan, `liveQemuFor()`) counts as running.
 - **Named sockets:** a removed `socket::` NIC gives up its end of the link (unless
-  another NIC of the machine still uses it); an added one joins at the next start like
-  any NIC.
+  another NIC of the machine still uses it) *before* the record is saved. A failed
+  release saves nothing and the call can be rerun; a saved record never names a NIC
+  whose link it still holds. An added one joins at the next start like any NIC.
 - **First-boot plans follow the window** (maintainer, 2026-12-08). While it is open the
   new NIC is planned by `planDhcpClients()` / `planStaticAddresses()` over the whole
-  list. Existing NICs go in with their stored result spelled as explicit options, so
-  they keep it, and the new NIC takes the position `add` would have given it. The user
-  NIC's *automatic* plan (`{100, yes}`, or none) is recomputed, so it moves to 100 with
-  the first DHCP NIC and back with the last; an explicit `user,route-distance=100` is
-  indistinguishable from the automatic one once stored and is treated as automatic.
+  list. Existing NICs go in with their stored result spelled as explicit options (no
+  plan means `dhcp=off`: since #258 every machine records its plans), so they keep it,
+  and the new NIC takes the position `add` would have given it. The user NIC is
+  re-planned only when the list goes from no DHCP NIC to some or back, which is the
+  only time `add` would give it a different automatic distance; otherwise its stored
+  plan stays. The remaining ambiguity: a stored `{100, yes}` with DHCP NICs present is
+  taken as automatic when the last of them goes, since the stored plan records no
+  provenance.
   Once the window has closed nothing is planned: DHCP/`address=` options are refused
-  (never dropped), naming the RouterOS commands, and an automatic-DHCP NIC gets the
-  `/ip/dhcp-client` commands printed, plus ether1's move to 100 while its stored plan
-  leaves it at RouterOS's default distance.
-- **Not combinable with other `set` flags**, like `--link`: they need a running machine
-  or are separate changes.
+  (never dropped), and an automatic-DHCP NIC gets the `/ip/dhcp-client` commands
+  printed. Both come from one builder (`bootedCommands()`): ether1's client is moved
+  first with a guarded `[find interface=ether1 default-route-distance=1]`, only when
+  ether1 has no stored plan, and a tie with an explicit ether1 distance is warned about.
+- **No other flag rides along.** `set` tolerates stray flags elsewhere, but this call
+  saves a change, so every other flag (`--dry-run` included) is refused, and each
+  `--add-network`/`--remove-network` occurrence is read from argv so a bare one is an
+  error rather than overwritten by a later one.
 
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 

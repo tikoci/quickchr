@@ -7,18 +7,17 @@
  * machine created before that layout has QEMU's own placement, where a NIC change
  * renames its disks, so it is refused (decided on #408, 2026-12-05).
  *
- * - **Existing NICs keep everything:** id, MAC, speed/duplex, capture, and the
+ * - **Existing NICs keep everything:** id, MAC, PCI slot, speed/duplex, capture, and the
  *   first-boot DHCP plan and static address they were created with.
  * - **A new NIC goes last** and takes the next slot. Its MAC is derived like `add`'s
  *   (the caller assigns it under the allocation lock).
- * - **Removal never renumbers a booted machine:** RouterOS keeps an interface's name by
- *   MAC, while quickchr names NICs by position (`etherN` in `--link`, `--capture`, the
- *   plans). Removing a NIC that has others after it would leave the two disagreeing,
- *   so on a booted machine only trailing NICs can go. A machine that has never booted
- *   (or was reset by `clean`) has no RouterOS names yet, so any NIC but the user NIC
- *   can go there.
- * - **The user NIC stays:** it is the machine's management path (REST, the boot wait,
- *   provisioning), so it is never removed.
+ * - **Only the last NICs can be removed.** A NIC's slot is its position, and quickchr
+ *   names NICs by position (`etherN` in `--link`, `--capture`, the plans), while RouterOS
+ *   keeps a booted interface's name by MAC. Removing a NIC with others after it would
+ *   move their slots and leave the two numberings disagreeing, so it is refused, before
+ *   the first boot as well as after (#453 review).
+ * - **One user NIC, always ether1:** it is the management path (REST, the boot wait,
+ *   provisioning), so it is never removed, and a new one is accepted only as ether1.
  *
  * The first-boot setup follows the provisioning window (maintainer decision on #408,
  * 2026-12-08):
@@ -28,13 +27,13 @@
  *   gets its plan from the same planners (`planDhcpClients`, `planStaticAddresses`).
  *   Existing NICs are passed to the planner with their stored result spelled out as
  *   explicit options, so their plans don't move while the new NIC takes the position
- *   `add` would have given it. The user NIC is the exception: its automatic distance
- *   (100 once another NIC has a client) is recomputed for the new list, so it moves to
- *   100 when the first DHCP NIC is added and back when the last one goes.
+ *   `add` would have given it. The user NIC's plan is re-planned only when the list
+ *   goes from no DHCP NIC to some, or back: that is when `add` would have given it a
+ *   different automatic distance. Otherwise its stored plan, explicit or not, is kept.
  * - **Window closed** (booted): nothing is planned. A DHCP or address option is refused
  *   (it would be accepted and then dropped), naming the RouterOS commands to run
  *   instead, and the result lists those commands for a NIC that would get an automatic
- *   client on `add`.
+ *   client on `add`. The commands come from one builder in both cases.
  */
 
 import { assertProvisioningSupportedVersion, isProvisioningSupportedVersion } from "./versions.ts";
@@ -48,7 +47,7 @@ import {
 	type NicDhcpOptions,
 } from "./dhcp-plan.ts";
 import { normalizeNetworkInput, parseNetworkSpecifier, sameTransport } from "./network.ts";
-import { assertFitsPciLayout } from "./pci-layout.ts";
+import { assertMachineFitsPciLayout } from "./pci-layout.ts";
 import { isProvisioningWindowOpen } from "./provisioning-window.ts";
 import { planStaticAddresses } from "./static-address.ts";
 import { QuickCHRError } from "./types.ts";
@@ -73,7 +72,8 @@ export interface NetworkChangePlan {
 	warnings: string[];
 }
 
-type PlannerEntry = { specifier: NetworkSpecifier; address?: string | undefined } & NicDhcpOptions;
+type NicOptions = NicDhcpOptions & { address?: string | undefined };
+type PlannerEntry = { specifier: NetworkSpecifier } & NicOptions;
 
 function describeSpecifier(specifier: NetworkSpecifier): string {
 	if (typeof specifier === "string") return specifier;
@@ -136,17 +136,15 @@ export function resolveNicReference(ref: string | NetworkSpecifier, networks: re
 	return matches[0] as number;
 }
 
-/** The planner input that reproduces a stored NIC's plan. `automaticUnplanned`: a NIC
- *  with no stored plan gets what `add` would give it (booted machine, where the commands
- *  describe the `add` layout), rather than staying without a client (window open, where
- *  the stored plan is the machine's own and is kept). */
-function plannerEntry(n: NetworkConfig, automaticUnplanned: boolean): PlannerEntry {
+/** The planner input that reproduces a stored NIC's plan: a stored client as explicit
+ *  options, a static address as `address`, and no plan as `dhcp=off` (since #258 every
+ *  machine records its plans, so no plan means no client). For the user NIC, the
+ *  automatic plan is left to the planner; the caller decides whether to use its answer. */
+function plannerEntry(n: NetworkConfig): PlannerEntry {
 	const { specifier } = n;
 	if (n.staticAddress !== undefined) return { specifier, address: n.staticAddress };
 	const client = n.dhcpClient;
 	if (specifier === "user") {
-		// The automatic user plan (100 with other clients, RouterOS's own without) is left
-		// to the planner, so it follows the new list. Anything else was an explicit option.
 		if (!client || (client.distance === USER_NIC_ROUTE_DISTANCE && client.defaultRoute)) return { specifier };
 		if (!client.defaultRoute && (client.distance === USER_NIC_ROUTE_DISTANCE || client.distance === ROUTEROS_DEFAULT_DISTANCE)) {
 			return { specifier, defaultRoute: false };
@@ -154,10 +152,10 @@ function plannerEntry(n: NetworkConfig, automaticUnplanned: boolean): PlannerEnt
 		return { specifier, routeDistance: client.distance, defaultRoute: client.defaultRoute };
 	}
 	if (client) return { specifier, routeDistance: client.distance, defaultRoute: client.defaultRoute };
-	return automaticUnplanned ? { specifier } : { specifier, dhcp: false };
+	return { specifier, dhcp: false };
 }
 
-function dhcpOptionNames(entry: NicDhcpOptions & { address?: string | undefined }): string[] {
+function optionNames(entry: NicOptions): string[] {
 	const names: string[] = [];
 	if (entry.dhcp !== undefined) names.push(`dhcp=${entry.dhcp ? "on" : "off"}`);
 	if (entry.routeDistance !== undefined) names.push(`route-distance=${entry.routeDistance}`);
@@ -166,28 +164,79 @@ function dhcpOptionNames(entry: NicDhcpOptions & { address?: string | undefined 
 	return names;
 }
 
-/** What a booted machine's new NIC at `index` needs in RouterOS for an option it asked
- *  for: the command the refusal names. */
-function commandsForOptions(entry: NicDhcpOptions & { address?: string | undefined }, index: number, position: number): string[] {
-	const ether = `ether${index + 1}`;
-	const out: string[] = [];
-	if (entry.address !== undefined) out.push(`/ip/address/add address=${entry.address} interface=${ether}`);
-	if (asksForDhcpClient(entry)) {
-		const route = entry.defaultRoute === false
-			? " add-default-route=no"
-			: ` default-route-distance=${entry.routeDistance ?? position}`;
-		out.push(`/ip/dhcp-client/add interface=${ether}${route}`);
-	}
-	return out;
+/** Whether a new NIC on a booted machine needs a DHCP client: asked for, or automatic
+ *  for its transport with nothing that turns it off. */
+function wantsClient(specifier: NetworkSpecifier, entry: NicOptions): boolean {
+	if (entry.dhcp !== undefined) return entry.dhcp;
+	if (entry.address !== undefined) return false;
+	return asksForDhcpClient(entry) || automaticDhcp(specifier);
 }
 
-/** The netdev id for a new NIC: `net<index>`, or the next free one after it when a
- *  removal left that id on a NIC further down. */
+/**
+ * The RouterOS commands that give a booted machine's new NICs what `add` would have
+ * planned for them (#258, #448), in the order to run them. ether1's factory client is
+ * moved to 100 first, so the LAN's default route never ties with it; the `find` only
+ * matches a client still at RouterOS's default distance, so it changes nothing a
+ * person already moved. A user NIC with a stored plan is left alone. Shared by the
+ * success output and the refusal hint, so the two cannot disagree.
+ */
+function bootedCommands(
+	networks: readonly NetworkConfig[],
+	targets: ReadonlyArray<{ index: number; entry: NicOptions }>,
+	warnings: string[],
+): string[] {
+	const userIndex = networks.findIndex((n) => n.specifier === "user");
+	const entries: PlannerEntry[] = networks.map((n, i) => {
+		const target = targets.find((t) => t.index === i);
+		return target ? { specifier: n.specifier, ...target.entry } : plannerEntry(n);
+	});
+	let plan: (NicDhcpClient | undefined)[];
+	try {
+		plan = planDhcpClients(entries);
+	} catch {
+		plan = entries.map(() => undefined);
+	}
+	const position = (i: number) => 1 + entries.slice(0, i).filter((e, k) => k !== userIndex && wantsClient(e.specifier, e)).length;
+	const user = userIndex >= 0 ? networks[userIndex] : undefined;
+	const userDistance = user ? (user.dhcpClient?.distance ?? ROUTEROS_DEFAULT_DISTANCE) : undefined;
+	const commands: string[] = [];
+	let movesEther1 = false;
+	for (const { index, entry } of targets) {
+		const ether = `ether${index + 1}`;
+		const specifier = (networks[index] as NetworkConfig).specifier;
+		if (entry.address !== undefined) commands.push(`/ip/address/add address=${entry.address} interface=${ether}`);
+		if (!wantsClient(specifier, entry)) continue;
+		if (entry.defaultRoute === false) {
+			commands.push(`/ip/dhcp-client/add interface=${ether} add-default-route=no`);
+			continue;
+		}
+		const distance = entry.routeDistance ?? plan[index]?.distance ?? position(index);
+		commands.push(`/ip/dhcp-client/add interface=${ether} default-route-distance=${distance}`);
+		if (userIndex !== 0 || !user) continue;
+		if (user.dhcpClient === undefined) {
+			movesEther1 = true;
+		} else if (user.dhcpClient.defaultRoute && userDistance === distance) {
+			warnings.push(
+				`${ether}'s default route at distance ${distance} ties with ether1's (stored as route-distance=${distance}), so RouterOS would share the default route between them. Pick another default-route-distance.`,
+			);
+		}
+	}
+	if (movesEther1) {
+		commands.unshift(`/ip/dhcp-client/set [find interface=ether1 default-route-distance=${ROUTEROS_DEFAULT_DISTANCE}] default-route-distance=${USER_NIC_ROUTE_DISTANCE}`);
+	}
+	return commands;
+}
+
+/** The netdev id for a new NIC: `net<index>`, or the next free one after it. */
 function freeNetId(networks: readonly NetworkConfig[], index: number): string {
 	const used = new Set(networks.map((n) => n.id));
 	let k = index;
 	while (used.has(`net${k}`)) k++;
 	return `net${k}`;
+}
+
+function hasLanClient(networks: readonly NetworkConfig[]): boolean {
+	return networks.some((n) => n.specifier !== "user" && n.dhcpClient !== undefined);
 }
 
 /**
@@ -215,6 +264,9 @@ export function planNetworkChange(machine: MachineState, change: NetworkChange):
 			"Recreate this machine (quickchr remove, then add or start with the NICs you want): new machines have fixed slots, and their NICs can be changed with set.",
 		);
 	}
+	// A layout this quickchr doesn't know, or a hand-edited record that is already over
+	// the limits, is refused before it is changed further.
+	assertMachineFitsPciLayout(machine);
 
 	const firstBoot = isProvisioningWindowOpen(machine);
 	const current = machine.networks;
@@ -238,96 +290,96 @@ export function planNetworkChange(machine: MachineState, change: NetworkChange):
 			);
 		}
 	}
-	if (!firstBoot && removedIdx.size > 0) {
-		// A removed NIC with a kept NIC after it would renumber that one.
-		const blocking = [...removedIdx].filter((i) => current.some((_, k) => k > i && !removedIdx.has(k)));
-		if (blocking.length > 0) {
-			const i = Math.min(...blocking);
-			const last = current.length - 1;
-			throw new QuickCHRError(
-				"INVALID_NETWORK",
-				`Machine "${machine.name}" has booted, and removing ${describeNic(current[i] as NetworkConfig, i)} would move the NICs after it down one etherN in quickchr while RouterOS keeps their names by MAC. ` +
-				"On a booted machine only the last NICs can be removed.",
-				`Remove from the end (--remove-network ether${last + 1} first), or reset the machine with quickchr clean so it boots fresh with the new list.`,
-			);
-		}
+	// A removed NIC with a kept NIC after it would move that one's PCI slot and etherN.
+	const blocking = [...removedIdx].filter((i) => current.some((_, k) => k > i && !removedIdx.has(k)));
+	if (blocking.length > 0) {
+		const i = Math.min(...blocking);
+		throw new QuickCHRError(
+			"INVALID_NETWORK",
+			`Removing ${describeNic(current[i] as NetworkConfig, i)} would move the NICs after it to other PCI slots and etherN numbers` +
+			`${firstBoot ? "" : ", while RouterOS keeps their names by MAC"}. Only the last NICs of a machine can be removed.`,
+			`Remove from the end (--remove-network ether${current.length} first, then the next), or recreate the machine with the NICs you want.`,
+		);
 	}
 	const removed = [...removedIdx].sort((a, b) => a - b).map((i) => ({ port: `ether${i + 1}`, network: current[i] as NetworkConfig }));
 	const networks: NetworkConfig[] = current
 		.filter((_, i) => !removedIdx.has(i))
 		.map(({ resolved: _resolved, ...n }) => structuredClone(n));
+	const kept = networks.length;
 
 	// --- Additions ---
 	const added: number[] = [];
-	const addEntries: PlannerEntry[] = [];
+	const addEntries: NicOptions[] = [];
 	for (const { dhcp, routeDistance, defaultRoute, address, specifier, ...props } of adds) {
 		const index = networks.length;
+		if (specifier === "user") {
+			const existing = networks.findIndex((n) => n.specifier === "user");
+			if (existing >= 0) {
+				throw new QuickCHRError(
+					"INVALID_NETWORK",
+					`Machine "${machine.name}" already has a user-mode NIC (ether${existing + 1}). QEMU runs one user-mode netdev per machine reliably.`,
+				);
+			}
+			if (index > 0) {
+				throw new QuickCHRError(
+					"INVALID_NETWORK",
+					`A new user-mode NIC would be ether${index + 1}, not ether1. RouterOS gives a DHCP client to ether1 only, so it would get no address and the port forwards to the guest would never answer.`,
+					"Recreate the machine with user listed first (--add-network user --add-network <spec>).",
+				);
+			}
+		}
 		networks.push({ specifier, id: freeNetId(networks, index), ...props });
 		added.push(index);
 		addEntries.push({
-			specifier,
 			...(dhcp !== undefined ? { dhcp } : {}),
 			...(routeDistance !== undefined ? { routeDistance } : {}),
 			...(defaultRoute !== undefined ? { defaultRoute } : {}),
 			...(address !== undefined ? { address } : {}),
 		});
 	}
-	assertFitsPciLayout({ extraDisks: machine.extraDisks?.length ?? 0, nicCount: networks.length }, machine.name);
+	assertMachineFitsPciLayout({ ...machine, networks });
 
-	const kept = networks.length - added.length;
 	const warnings: string[] = [];
-	const guestCommands: string[] = [];
 	const userIndex = networks.findIndex((n) => n.specifier === "user");
 
 	if (!firstBoot) {
-		const entries = [...networks.slice(0, kept).map((n) => plannerEntry(n, true)), ...addEntries.map(({ specifier }) => ({ specifier }))];
-		let plan: (NicDhcpClient | undefined)[];
-		try {
-			plan = planDhcpClients(entries);
-		} catch {
-			plan = entries.map(() => undefined);
-		}
-		const position = (i: number) => plan[i]?.distance ?? 1 + networks.slice(0, i).filter((n, k) => k !== userIndex && automaticDhcp(n.specifier)).length;
 		// Asked-for options are refused, never dropped: the window is closed.
 		const asked = addEntries.flatMap((entry, k) => (hasDhcpOptions(entry) || entry.address !== undefined ? [{ entry, index: kept + k }] : []));
 		if (asked.length > 0) {
-			const options = asked.map(({ entry, index }) => `ether${index + 1} ${dhcpOptionNames(entry).join(",")}`).join("; ");
-			const commands = asked.flatMap(({ entry, index }) => commandsForOptions(entry, index, position(index)));
+			const options = asked.map(({ entry, index }) => `ether${index + 1} ${optionNames(entry).join(",")}`).join("; ");
+			const commands = bootedCommands(networks, asked, []);
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
 				`Machine "${machine.name}" has booted, so quickchr no longer sets up NICs in the guest, and the NIC options would be dropped (${options}).`,
 				`Add the NIC without them, and after the next start configure it in RouterOS${commands.length > 0 ? `: ${commands.join(" ; ")}` : ""}. Or reset the machine with quickchr clean, which reopens its first boot.`,
 			);
 		}
-		const auto = added.filter((i) => automaticDhcp((networks[i] as NetworkConfig).specifier));
-		if (auto.length > 0) {
-			const user = userIndex >= 0 ? networks[userIndex] : undefined;
-			if (userIndex === 0 && (user?.dhcpClient === undefined || user.dhcpClient.distance === ROUTEROS_DEFAULT_DISTANCE)) {
-				guestCommands.push(`/ip/dhcp-client/set [find interface=ether1] default-route-distance=${plan[0]?.distance ?? USER_NIC_ROUTE_DISTANCE}`);
-			}
-			for (const i of auto) guestCommands.push(`/ip/dhcp-client/add interface=ether${i + 1} default-route-distance=${position(i)}`);
-		}
+		const guestCommands = bootedCommands(networks, added.map((index) => ({ index, entry: {} })), warnings);
 		return { networks, added, removed, firstBoot, guestCommands, warnings };
 	}
 
 	// --- Window open: the planners `add` uses ---
-	const entries = [...networks.slice(0, kept).map((n) => plannerEntry(n, false)), ...addEntries];
+	const entries: PlannerEntry[] = [
+		...networks.slice(0, kept).map(plannerEntry),
+		...addEntries.map((entry, k) => ({ specifier: (networks[kept + k] as NetworkConfig).specifier, ...entry })),
+	];
 	const asksExplicitly = addEntries.some((e) => asksForDhcpClient(e) || e.address !== undefined);
 	if (!isProvisioningSupportedVersion(machine.version)) {
 		if (asksExplicitly) {
 			assertProvisioningSupportedVersion(machine.version, "add DHCP clients or static addresses to a new NIC");
 		}
-		const auto = added.filter((i) => automaticDhcp((networks[i] as NetworkConfig).specifier) && addEntries[i - kept]?.dhcp !== false);
+		const auto = added.filter((i) => automaticDhcp((networks[i] as NetworkConfig).specifier) && wantsClient((networks[i] as NetworkConfig).specifier, addEntries[i - kept] ?? {}));
 		if (auto.length > 0) {
 			warnings.push(
 				`RouterOS ${machine.version} takes no provisioning, so quickchr adds no DHCP client to ${auto.map((i) => `ether${i + 1}`).join(", ")}. ` +
 				"To add one by hand, set ether1's client to default-route-distance=100 first, then add the new client.",
 			);
 		}
-		return { networks, added, removed, firstBoot, guestCommands, warnings };
+		return { networks, added, removed, firstBoot, guestCommands: [], warnings };
 	}
 	const dhcpPlan = planDhcpClients(entries);
 	const addressPlan = planStaticAddresses(entries);
+	const hadLanClient = hasLanClient(current);
 	for (const i of added) {
 		const n = networks[i] as NetworkConfig;
 		const client = dhcpPlan[i];
@@ -335,12 +387,15 @@ export function planNetworkChange(machine: MachineState, change: NetworkChange):
 		if (client) n.dhcpClient = client;
 		if (address !== undefined) n.staticAddress = address;
 	}
-	if (userIndex >= 0) {
+	// The user NIC's automatic distance depends only on whether another NIC has a client,
+	// so it is re-planned only when that changes. Otherwise its stored plan stays, which
+	// keeps an explicit `user,route-distance=100` that looks like the automatic one.
+	if (userIndex >= 0 && hasLanClient(networks) !== hadLanClient) {
 		const user = networks[userIndex] as NetworkConfig;
 		const client = dhcpPlan[userIndex];
 		if (client) user.dhcpClient = client;
 		else delete user.dhcpClient;
 	}
 	assertUserNicFirstForPlan(networks);
-	return { networks, added, removed, firstBoot, guestCommands, warnings };
+	return { networks, added, removed, firstBoot, guestCommands: [], warnings };
 }

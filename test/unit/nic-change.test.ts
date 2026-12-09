@@ -86,10 +86,26 @@ describe("adding", () => {
 		expect(plan.networks[1]).toMatchObject({ speed: 10000, duplex: "full" });
 	});
 
-	test("a new id skips one a removal left further down", () => {
-		const stored = created(["user", "socket::a", "socket::b"]);
-		const plan = planNetworkChange(machine(stored), { remove: ["ether2"], add: specs(["socket::c"]) });
+	test("a new id skips one a kept NIC already has", () => {
+		const stored = created(["user", "socket::a"]).map((n, i) => ({ ...n, id: i === 1 ? "net2" : n.id }));
+		const plan = planNetworkChange(machine(stored), { add: specs(["socket::c"]) });
 		expect(plan.networks.map((n) => n.id)).toEqual(["net0", "net2", "net3"]);
+	});
+
+	test("a second user NIC is refused", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"])), { add: specs(["user"]) }));
+		expect(e.message).toContain("already has a user-mode NIC");
+	});
+
+	test("a user NIC is accepted only as ether1", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["socket::a"])), { add: specs(["user"]) }));
+		expect(e.message).toContain("would be ether2, not ether1");
+		expect(planNetworkChange(machine([]), { add: specs(["user"]) }).networks[0]?.specifier).toBe("user");
+	});
+
+	test("a PCI layout this quickchr doesn't know is refused", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"]), { pciLayout: 2 }), { add: specs(["socket::a"]) }));
+		expect(e.code).toBe("STATE_ERROR");
 	});
 });
 
@@ -135,19 +151,16 @@ describe("removing", () => {
 		expect(e.message).toContain("named twice");
 	});
 
-	test("on a booted machine only trailing NICs can go", () => {
+	test("only trailing NICs can go, booted or not, so no kept NIC changes slot", () => {
 		const stored = created(["user", "socket::a", "socket::b"]);
-		const e = refusal(() => planNetworkChange(machine(stored, BOOTED), { remove: ["ether2"] }));
-		expect(e.message).toContain("only the last NICs");
-		expect(e.installHint).toContain("--remove-network ether3");
+		for (const state of [BOOTED, {}]) {
+			const e = refusal(() => planNetworkChange(machine(stored, state), { remove: ["ether2"] }));
+			expect(e.message).toContain("Only the last NICs");
+			expect(e.installHint).toContain("--remove-network ether3");
+		}
+		expect(refusal(() => planNetworkChange(machine(stored, BOOTED), { remove: ["ether2"] })).message).toContain("RouterOS keeps their names by MAC");
 		// Both trailing NICs at once is fine.
-		expect(planNetworkChange(machine(stored, BOOTED), { remove: ["ether2", "ether3"] }).networks).toHaveLength(1);
-	});
-
-	test("before the first boot any NIC but user can go, and the others keep their ids and MACs", () => {
-		const stored = created(["user", "socket::a", "socket::b"]);
-		const plan = planNetworkChange(machine(stored), { remove: ["ether2"] });
-		expect(plan.networks).toEqual([stored[0] as NetworkConfig, stored[2] as NetworkConfig]);
+		expect(planNetworkChange(machine(stored, BOOTED), { remove: ["ether2", "ether3"] }).networks).toEqual([stored[0] as NetworkConfig]);
 	});
 });
 
@@ -208,9 +221,25 @@ describe("first-boot plans while the window is open (maintainer decision 2026-12
 
 	test("removing one DHCP NIC leaves the others' plans alone", () => {
 		const stored = created(["user", "shared", "shared"]);
+		const plan = planNetworkChange(machine(stored), { remove: ["ether3"] });
+		expect(plan.networks).toEqual(stored.slice(0, 2));
+	});
+
+	test("an explicit user,route-distance=100 survives removing a NIC that had no client", () => {
+		const stored = created(["user,route-distance=100", "socket::a"]);
 		const plan = planNetworkChange(machine(stored), { remove: ["ether2"] });
 		expect(plan.networks[0]?.dhcpClient).toEqual({ distance: 100, defaultRoute: true });
-		expect(plan.networks[1]?.dhcpClient).toEqual({ distance: 2, defaultRoute: true });
+	});
+
+	test("an explicit user distance is kept while DHCP NICs come and go", () => {
+		const stored = created(["user,route-distance=50", "shared"]);
+		const plan = planNetworkChange(machine(stored), { remove: ["ether2"] });
+		expect(plan.networks[0]?.dhcpClient).toEqual({ distance: 50, defaultRoute: true });
+	});
+
+	test("a NIC created with dhcp=off keeps counting as no client", () => {
+		const plan = planNetworkChange(machine(created(["user", "shared,dhcp=off"])), { add: specs(["shared"]) });
+		expect(plan.networks[2]?.dhcpClient).toEqual({ distance: 1, defaultRoute: true });
 	});
 
 	test("a NIC option asking for a client is refused with no user NIC", () => {
@@ -238,9 +267,25 @@ describe("a booted machine (window closed)", () => {
 		expect(plan.networks[0]?.dhcpClient).toBeUndefined();
 		expect(plan.networks[1]?.dhcpClient).toBeUndefined();
 		expect(plan.guestCommands).toEqual([
-			"/ip/dhcp-client/set [find interface=ether1] default-route-distance=100",
+			"/ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100",
 			"/ip/dhcp-client/add interface=ether2 default-route-distance=1",
 		]);
+	});
+
+	test("a NIC created with dhcp=off is not counted for the distance", () => {
+		const plan = planNetworkChange(machine(created(["user", "shared,dhcp=off"]), BOOTED), { add: specs(["shared"]) });
+		expect(plan.guestCommands.at(-1)).toBe("/ip/dhcp-client/add interface=ether3 default-route-distance=1");
+	});
+
+	test("an explicit user distance is not moved, and a tie is warned about", () => {
+		const plan = planNetworkChange(machine(created(["user,route-distance=1"]), BOOTED), { add: specs(["shared"]) });
+		expect(plan.guestCommands).toEqual(["/ip/dhcp-client/add interface=ether2 default-route-distance=1"]);
+		expect(plan.warnings[0]).toContain("ties with ether1's");
+	});
+
+	test("the refusal hint moves ether1 too, from the same builder", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"]), BOOTED), { add: specs(["socket::lan,dhcp=on"]) }));
+		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100 ; /ip/dhcp-client/add interface=ether2 default-route-distance=1");
 	});
 
 	test("ether1 already at 100 needs no set", () => {

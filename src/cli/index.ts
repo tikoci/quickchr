@@ -12,7 +12,7 @@ import { licenseCredentialInputs } from "../lib/credentials.ts";
 import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, hasUserModeNetwork, parseNetworkInput, resolveStartNetworks } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
-import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
+import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, networkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
 import { QuickCHRError } from "../lib/types.ts";
 import { CENTRS_EXEC_TIP, CENTRS_SEE_ALSO, tip, tipsForError } from "./tips.ts";
 import {
@@ -2655,15 +2655,22 @@ async function cmdSet(argv: string[]) {
 	// --add-network / --remove-network (#408): stopped only, so on their own, like --link
 	// is running only: every other set flag either needs a running machine or is a
 	// separate change that a refusal here should not take down with it.
-	const networkAdds = flagList(flags, "add-network");
-	const networkRemoves = flagList(flags, "remove-network");
-	if (networkAdds.length > 0 || networkRemoves.length > 0) {
-		const others = SET_FLAGS.filter((key) => key !== "add-network" && key !== "remove-network" && key !== "name" && key in flags).map((key) => `--${key}`);
+	// Every occurrence is read from argv (a bare one is an error, not overwritten), and
+	// every other flag is refused, not ignored: `set` tolerates stray flags elsewhere, but
+	// this saves a change, and `--dry-run` or a stray `--add-user` must not ride along
+	// unnoticed (#453 review).
+	const networkScan = networkFlagValues(argv);
+	if (networkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", networkScan.error);
+	if (networkScan.add.length > 0 || networkScan.remove.length > 0 || "add-network" in flags || "remove-network" in flags) {
+		const others = Object.keys(flags).filter((key) => key !== "add-network" && key !== "remove-network" && !(key === "name" && positional[0] === undefined)).map((key) => `--${key}`);
 		if (others.length > 0) {
-			throw new QuickCHRError("INVALID_ARGUMENT", `--add-network/--remove-network cannot be combined with ${others.join(", ")}: run them as separate 'quickchr set' calls.`);
+			throw new QuickCHRError("INVALID_ARGUMENT", `--add-network/--remove-network cannot be combined with ${others.join(", ")}: they only change the NIC list, so run anything else as a separate 'quickchr set' call.`);
+		}
+		if (positional.length > 1) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `Unexpected argument "${positional[1]}": give each NIC with its own --add-network or --remove-network.`);
 		}
 		// Parsed before anything applies, so a bad spec refuses the whole call.
-		await applyNetworkChange(name, networkAdds.map(parseNetworkInput), networkRemoves);
+		await applyNetworkChange(name, networkScan.add.map(parseNetworkInput), networkScan.remove);
 		return;
 	}
 
@@ -4911,8 +4918,8 @@ Flags:
 Network notes:
   Existing NICs keep their MAC, PCI slot and first-boot setup; a new NIC goes
   last. Machines created before quickchr pinned PCI slots are refused (recreate
-  them). The user NIC is never removed, and on a machine that has booted only the
-  last NICs can be removed, since RouterOS keeps names by MAC.
+  them). Only the last NICs can be removed (a NIC's slot and etherN are its
+  position), and never the user NIC. --dry-run is not supported here.
   Before the first boot (or after clean), a new NIC takes dhcp=, route-distance=,
   default-route= and address= as on add, and gets an automatic DHCP client on
   shared/bridged/vmnet as add gives it. On a booted machine those options are

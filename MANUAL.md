@@ -1923,20 +1923,28 @@ quickchr stop lab && quickchr set lab --remove-network ether3 && quickchr start 
 ```
 
 - **Stopped only.** A NIC is a QEMU device, so a running machine is refused
-  (`MACHINE_RUNNING`). The change takes effect on the next start.
+  (`MACHINE_RUNNING`). The change takes effect on the next start. A `start` that
+  was already waiting when the NICs changed is refused, and the next one plans from
+  the new list.
 - **Nothing else moves.** Existing NICs keep their MAC, PCI slot, options and
   first-boot setup, and the disks keep their names in RouterOS. A new NIC goes
   last, takes the next PCI slot and gets its own MAC. Removing the NIC you just
-  added puts `machine.json` back exactly as it was.
+  added puts the NIC list back as it was.
+- **Only the NIC flags.** `--add-network` and `--remove-network` can't be combined
+  with any other flag (`--dry-run` included): the call only changes the NIC list.
 - **Same specifiers and options as `add`.** `--add-network` takes everything
   `add --add-network` does, `speed=`, `capture=` and the rest included, with the
   same checks (16 NICs at most, two NICs on one pair link, capture directories).
 - **What can be removed.** Name the NIC by port (`ether3`, or just `3`) or by a
-  transport that matches exactly one NIC (`socket::core`). The `user` NIC is never
-  removed: it's how quickchr reaches the machine. On a machine that has booted, only
-  the last NICs can go, because RouterOS keeps its names by MAC while quickchr
-  numbers NICs by position, and removing one from the middle would make them
-  disagree. A removed `socket::` NIC gives up its end of the link.
+  transport that matches exactly one NIC (`socket::core`). Only the last NICs can
+  go: a NIC's PCI slot and `etherN` are its position, so removing one from the
+  middle would move the ones after it (and on a booted machine RouterOS keeps its
+  names by MAC, so the two numberings would disagree). Remove from the end, or
+  recreate the machine. The `user` NIC is never removed: it's how quickchr reaches
+  the machine. A new `user` NIC is accepted only as the first, on a machine with
+  none. A removed `socket::` NIC gives up its end of the link, so a re-added NIC on
+  the same position gets the same MAC back, and on a booted machine RouterOS treats
+  it as the old interface, with its config.
 - **Machines from before fixed PCI slots** (created before quickchr 0.8.0, #257)
   are refused: there QEMU places the devices, and a NIC change renames the disks.
   Recreate them.
@@ -1948,7 +1956,9 @@ quickchr stop lab && quickchr set lab --remove-network ether3 && quickchr start 
   client on `shared`, `bridged` and `vmnet-*` at the distance its position gives
   it, `ether1` moved to 100 when the first such NIC arrives (and back when the last
   one goes), and the `dhcp=`, `route-distance=`, `default-route=` and `address=`
-  options. The other NICs keep their plans. `set` prints the plan, and the first
+  options. The other NICs keep their plans, and so does a `user` NIC created with an
+  explicit `route-distance=`, except that a stored `route-distance=100` can't be told
+  from the automatic one and goes back with the last DHCP NIC. `set` prints the plan, and the first
   start applies it. The refusals from `add` apply (no `user` NIC, `user` not
   first, RouterOS below 7.20.8).
 - **On a booted machine** quickchr sets up nothing in the guest. Those options are
@@ -1957,12 +1967,14 @@ quickchr stop lab && quickchr set lab --remove-network ether3 && quickchr start 
   commands to run after the next start:
 
   ```text
-  /ip/dhcp-client/set [find interface=ether1] default-route-distance=100
+  /ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100
   /ip/dhcp-client/add interface=ether2 default-route-distance=1
   ```
 
-  The first line is printed only while quickchr knows `ether1` to be at RouterOS's
-  default distance. Without it, user mode and the LAN share the default route (ECMP).
+  The first line moves `ether1`'s client only while it is still at RouterOS's
+  default distance, and is left out when `ether1` was created with its own
+  `route-distance=` (a tie with it is warned about). Without it, user mode and the
+  LAN share the default route (ECMP).
 
 In the library: `instance.changeNetworks({ remove: ["ether3"], add: [{ type: "socket", name: "core" }] })`,
 or `addNetwork()` / `removeNetwork()`. The result lists the NICs afterwards, what

@@ -187,6 +187,45 @@ export function portAssignmentFlagValues(
 	return { values };
 }
 
+/** Every occurrence of `set`'s repeatable NIC flags (#408), read from the raw arguments
+ *  the same way as {@link portAssignmentFlagValues}: a bare occurrence, which
+ *  `parseFlags` would let a later valued one overwrite, is an error, and so is
+ *  `--no-<flag>`. Stops at `--`. */
+export function networkFlagValues(
+	argv: readonly string[],
+): { add: string[]; remove: string[]; error?: string | undefined } {
+	const out = { add: [] as string[], remove: [] as string[] };
+	const names = { "add-network": out.add, "remove-network": out.remove } as const;
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === undefined || arg === "--") break;
+		if (!arg.startsWith("--")) continue;
+		const body = arg.slice(2);
+		const eq = body.indexOf("=");
+		const key = eq < 0 ? body : body.slice(0, eq);
+		if (key === "no-add-network" || key === "no-remove-network") {
+			return { ...out, error: `--${key} is not a flag: name the NIC, e.g. --remove-network ether3.` };
+		}
+		if (key === "add-network" || key === "remove-network") {
+			let value: string | undefined;
+			if (eq >= 0) value = body.slice(eq + 1);
+			else {
+				const next = argv[i + 1];
+				if (next !== undefined && !next.startsWith("--")) { value = next; i++; }
+			}
+			if (value === undefined || value.trim() === "") {
+				return { ...out, error: `--${key} is missing its value: --${key} ${key === "add-network" ? "<spec> (e.g. --add-network socket::lab)" : "<etherN|spec> (e.g. --remove-network ether3)"}.` };
+			}
+			names[key].push(value);
+		} else if (eq < 0 && VALUE_FLAGS.has(key)) {
+			// Another flag: skip its value the way parseFlags would.
+			const next = argv[i + 1];
+			if (next !== undefined && !next.startsWith("--")) i++;
+		}
+	}
+	return out;
+}
+
 /** Every `--link` occurrence (#334); see {@link portAssignmentFlagValues}. */
 export function linkFlagValues(argv: readonly string[]): { values: string[]; error?: string | undefined } {
 	return portAssignmentFlagValues(argv, "link");

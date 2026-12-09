@@ -124,7 +124,7 @@ describe("set --add-network / --remove-network", () => {
 		saveMachine(machine("booted", { lastStartedAt: "2026-12-02T00:00:00.000Z" }));
 		const r = await runQuickchr(["set", "booted", "--add-network", "shared"]);
 		expect(r.exitCode).toBe(0);
-		expect(r.stdout).toContain("/ip/dhcp-client/set [find interface=ether1] default-route-distance=100");
+		expect(r.stdout).toContain("/ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100");
 		expect(r.stdout).toContain("/ip/dhcp-client/add interface=ether2 default-route-distance=1");
 		expect(loadMachine("booted")?.networks[1]?.dhcpClient).toBeUndefined();
 	}, 30_000);
@@ -171,6 +171,36 @@ describe("set --add-network / --remove-network", () => {
 		expect(r.exitCode).not.toBe(0);
 		expect(r.stderr).toContain("--remove-network");
 	}, 30_000);
+
+	test("a bare occurrence before a valued one is refused, not overwritten", async () => {
+		saveMachine(machine("lab", { networks: [USER, { specifier: { type: "socket", name: "a" }, id: "net1", mac: "02:11:22:33:44:02" }] }));
+		const before = loadMachine("lab");
+		const r = await runQuickchr(["set", "lab", "--remove-network", "--remove-network", "ether2"]);
+		expect(r.exitCode).not.toBe(0);
+		expect(r.stderr).toContain("--remove-network is missing its value");
+		expect(loadMachine("lab")).toEqual(before);
+	}, 30_000);
+
+	test("any other flag is refused, --dry-run included, and nothing is saved", async () => {
+		saveMachine(machine("lab"));
+		const before = loadMachine("lab");
+		for (const extra of [["--dry-run"], ["--add-user", "bob"], ["--json"]]) {
+			const r = await runQuickchr(["set", "lab", "--add-network", "socket::a", ...extra]);
+			expect(r.exitCode).not.toBe(0);
+			expect(r.stderr).toContain(`cannot be combined with ${extra[0]}`);
+		}
+		expect(loadMachine("lab")).toEqual(before);
+	}, 60_000);
+
+	test("a record still saying running with a dead pid is settled to stopped", async () => {
+		saveMachine(machine("stale", { status: "running", pid: 2_147_483_000 }));
+		const r = await runQuickchr(["set", "stale", "--add-network", "socket::a"]);
+		expect(r.exitCode).toBe(0);
+		const saved = loadMachine("stale");
+		expect(saved?.status).toBe("stopped");
+		expect(saved?.pid).toBeUndefined();
+		expect(saved?.networks).toHaveLength(2);
+	}, 30_000);
 });
 
 describe("changeNetworks() and named sockets", () => {
@@ -187,6 +217,11 @@ describe("changeNetworks() and named sockets", () => {
 		if (!instance) throw new Error("fixture machine not found");
 		const result = await instance.removeNetwork("socket::core");
 		expect(result.removed.map((r) => r.port)).toEqual(["ether2"]);
-		expect(getNamedSocket("core")?.members).toEqual(["peer"]);
+		const link = getNamedSocket("core");
+		expect(link?.members).toEqual(["peer"]);
+		// The end is free: a third machine can take it.
+		expect(link?.endpoints?.filter((m) => m === "lab")).toEqual([]);
+		joinNamedSocket("core", "third");
+		expect(getNamedSocket("core")?.members.sort()).toEqual(["peer", "third"]);
 	});
 });

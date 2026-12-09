@@ -52,7 +52,7 @@ import { applyIdentity } from "./identity.ts";
 import { asksForDhcpClient, assertUserNicFirstForPlan, describeDhcpPlan, hasDhcpPlan, userNicNotFirst } from "./dhcp-plan.ts";
 import { applyDhcpClients } from "./dhcp-client.ts";
 import { applyStaticAddresses, describeStaticAddressPlan, hasStaticAddressPlan } from "./static-address.ts";
-import { assertNicPropertiesUnchanged, normalizeNetworkInput, assertNoMcastOnWindows, blockBasesOf, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
+import { assertNicPropertiesUnchanged, normalizeNetworkInput, assertNoMcastOnWindows, blockBasesOf, deriveMac, buildPortMappings, findAvailablePortBlocks, resolveStartNetworks, resolveAllNetworks, assignMacs, buildHostfwdString, hasUserModeNetwork, validateExplicitExtraPorts, describeSocketTransport, assertSocketVmnetReachable, assertStreamListenPortsFree, streamListenerStates, streamListenerFailure, streamListenerExitFailure, type StreamListenerState, probeSocketVmnetSockets, describeSocketVmnetProbe } from "./network.ts";
 import {
 	getUsedPortBases,
 	getUsedMacs,
@@ -1377,18 +1377,41 @@ function linkFailureMessage(
  *  as a start would check the new list, and saved once: a refusal saves nothing. New
  *  NICs get their MACs under the allocation lock, like a creation (#140), so a
  *  concurrent `add` cannot be handed the same address. A removed `socket::` NIC gives up
- *  its end of the link once the record is saved, unless another NIC still uses it. */
+ *  its end of the link before the record is saved: a failed release saves nothing and
+ *  can be retried, and a saved record never names a NIC whose link it still holds. A
+ *  start that planned from the old NIC list is refused under its lock
+ *  (`refuseChangedNetworks()`), so it cannot boot the new NICs without their setup. */
 export async function changeNetworks(state: MachineState, change: NetworkChange): Promise<NetworkChangeResult> {
 	// Option errors before the lock wait, as the CLI parses them before anything runs.
 	for (const input of change.add ?? []) normalizeNetworkInput(input);
+	const actionArgs = "--add-network/--remove-network";
+	preflightOwnQemu(state, "set", actionArgs);
 	return withMachineLock(state, "networks", async () => {
-		assertOwnQemu(state, "set", "--add-network/--remove-network");
-		const live: MachineState = { ...state, status: isMachineRunning(state) ? "running" : state.status === "running" ? "stopped" : state.status };
+		assertOwnQemu(state, "set", actionArgs);
+		if (state.status === "running" && !isMachineRunning(state)) {
+			// The recorded QEMU is gone: settle the record the way stop() would, so the save
+			// below doesn't persist `running` with a dead pid.
+			finalizeStoppedState(state);
+		}
+		// A QEMU whose launcher died before recording it still holds the disk and NICs.
+		const unrecorded = state.status !== "running" ? liveQemuFor(state.machineDir) : undefined;
+		const live: MachineState = unrecorded ? { ...state, status: "running", pid: unrecorded.pid } : state;
 		const plan = planNetworkChange(live, change);
 		const next: MachineState = { ...state, networks: plan.networks };
 		assertNoMcastOnWindows(plan.networks);
 		assertCaptureDirsOutside(plan.networks, getDataDir());
 		assertNoLinkTwice(next);
+
+		const releaseRemovedLinks = () => {
+			const stillUsed = getSocketNamedNetworks(next);
+			for (const { network } of plan.removed) {
+				const spec = network.specifier;
+				if (typeof spec !== "object" || spec.type !== "socket") continue;
+				if (stillUsed.some((name) => sameSocketLink(name, spec.name))) continue;
+				// Throws on a registry it can't write: nothing is saved, and set can be rerun.
+				removeSocketMember(spec.name, state.name);
+			}
+		};
 
 		if (plan.added.length > 0) {
 			ensureDir(getDataDir());
@@ -1397,31 +1420,35 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 				subject: "The port allocator",
 			});
 			try {
-				// Every other machine's MACs and in-flight creations'. This machine's own come
-				// from the new list inside assignMacs(), so a removed NIC's address is free.
+				// Reservations before machine.json, as a creation reads them: a creation saves
+				// its record before it releases its reservation, so this order cannot miss it.
 				const taken = new Set<string>();
+				for (const r of listReservations(state.name)) for (const mac of r.macs) taken.add(mac);
 				for (const m of loadAllMachines()) {
 					if (m.name === state.name) continue;
 					for (const n of m.networks ?? []) if (n.mac) taken.add(n.mac);
 				}
-				for (const r of listReservations(state.name)) for (const mac of r.macs) taken.add(mac);
-				assignMacs(state.name, plan.networks, taken);
+				// This machine's kept NICs; a removed NIC's address is free again.
+				const added = new Set(plan.added);
+				plan.networks.forEach((n, i) => { if (!added.has(i) && n.mac) taken.add(n.mac); });
+				for (const i of plan.added) {
+					const n = plan.networks[i] as NetworkConfig;
+					let salt = 0;
+					let mac = deriveMac(state.name, i, salt);
+					while (taken.has(mac)) mac = deriveMac(state.name, i, ++salt);
+					taken.add(mac);
+					n.mac = mac;
+				}
+				releaseRemovedLinks();
 				saveMachine(next);
 			} finally {
 				allocation.release();
 			}
 		} else {
+			releaseRemovedLinks();
 			saveMachine(next);
 		}
 		state.networks = plan.networks;
-
-		const stillUsed = getSocketNamedNetworks(next);
-		for (const { network } of plan.removed) {
-			const spec = network.specifier;
-			if (typeof spec !== "object" || spec.type !== "socket") continue;
-			if (stillUsed.some((name) => sameSocketLink(name, spec.name))) continue;
-			unregisterSocketMembers(state, [spec.name]);
-		}
 
 		return {
 			networks: plan.networks,
@@ -1432,6 +1459,24 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 			warnings: plan.warnings,
 		};
 	});
+}
+
+/** A NIC list as a start compares it: without the fields a launch writes. */
+function nicListKey(networks: readonly NetworkConfig[]): string {
+	return JSON.stringify(networks.map(({ resolved: _resolved, captureFile: _captureFile, ...n }) => n));
+}
+
+/** Refuse a start whose snapshot had a different NIC list than the record read under its
+ *  lock (#408): a `set --add-network`/`--remove-network` landed while it waited. The start
+ *  checked restated NIC options and planned first-boot provisioning from the old list, so
+ *  launching would boot the new NICs without the setup a fresh start gives them. */
+function refuseChangedNetworks(snapshotKey: string, current: MachineState): void {
+	if (nicListKey(current.networks) === snapshotKey) return;
+	throw new QuickCHRError(
+		"MACHINE_LOCKED",
+		`Machine "${current.name}"'s NICs were changed (by set --add-network/--remove-network) while this start was waiting for it. Nothing was started.`,
+		"Run start again: it plans from the new NIC list.",
+	);
 }
 
 /** `fault()` (#369): validate against the locked, refreshed state, then bring each port
@@ -4389,10 +4434,12 @@ export class QuickCHR {
 				// The window as this start saw it, kept before the save can touch `existing`:
 				// a reset in between is refused here, before the slot is saved (#447 review).
 				const sawWindowOpen = isProvisioningWindowOpen(existing);
+				const sawNicList = nicListKey(existing.networks);
 				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
 					if (!isMachineRunning(current)) {
 						assertMachineFitsPciLayout(current);
 						refuseReopenedWindow(sawWindowOpen, current);
+						refuseChangedNetworks(sawNicList, current);
 					}
 					refuseLaunch(current);
 				});
@@ -5011,6 +5058,7 @@ export class QuickCHR {
 		// The caller decided what to provision (or that nothing was pending) from this
 		// snapshot's window. Keep that before the re-read replaces it.
 		const windowWasOpen = isProvisioningWindowOpen(state);
+		const nicListSeen = nicListKey(state.networks);
 		refreshMachineState(state);
 		if (isMachineRunning(state)) return createInstance(state);
 		// The other direction (#447): a `clean` in between reset the disk and reopened
@@ -5022,6 +5070,7 @@ export class QuickCHR {
 		// window", so refuse before anything is spawned or written, whatever the record
 		// holds; the retry plans from the reset record.
 		refuseReopenedWindow(windowWasOpen, state);
+		refuseChangedNetworks(nicListSeen, state);
 		// `provisioningOpts` was worked out from that snapshot too. If another start
 		// booted the machine in between, the window is shut and running them would be
 		// a second first boot: check them against the machine as it is now, and drop

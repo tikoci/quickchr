@@ -50,9 +50,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   their MACs, PCI slots and first-boot setup, and disks keep their names; a new NIC
   goes last. Before the first boot (or after `clean`) the new NIC gets the DHCP client
   and `address=` that `add` would plan. On a booted machine those options are refused,
-  and `set` prints the `/ip/dhcp-client` commands to run instead. The `user` NIC is
-  never removed, a booted machine can only lose its last NICs, and machines from
-  before fixed PCI slots are refused. (#408)
+  and `set` prints the `/ip/dhcp-client` commands to run instead. Only the last NICs
+  can be removed, the `user` NIC never is, and machines from before fixed PCI slots
+  are refused. (#408)
 
 ### Fixed
 
