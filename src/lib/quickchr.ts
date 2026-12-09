@@ -415,6 +415,20 @@ function assertUserNicFirstForWait(networks: NetworkConfig[], willWait: boolean)
  * `{ mode: "skip" }` left by `--no-device-mode` asks for nothing, #265). Shared by
  * `start()` and its dry run, so a preview refuses what the start would.
  */
+/** Refuse a start whose snapshot saw the provisioning window closed when the record
+ *  read under a lock has it open again (#447): a `clean()`, or another start's failed
+ *  first boot, reset the machine while this one waited. The caller planned no
+ *  provisioning and resolved its CLI defaults for a booted machine, so launching would
+ *  boot a factory disk without the first-boot setup a fresh start applies. */
+function refuseReopenedWindow(snapshotWindowOpen: boolean, current: MachineState): void {
+	if (snapshotWindowOpen || !isProvisioningWindowOpen(current)) return;
+	throw new QuickCHRError(
+		"MACHINE_LOCKED",
+		`Machine "${current.name}" was reset to its first boot (by a clean, or another start's failed first boot) while this start was waiting for it. Nothing was started.`,
+		"Run start again: it boots the machine with its saved first-boot setup.",
+	);
+}
+
 function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions): ProvisioningRequest | undefined {
 	const pendingOpts = firstBootProvisioning(existing, {
 		installAllPackages: opts.installAllPackages,
@@ -4237,8 +4251,14 @@ export class QuickCHR {
 				// can't hold is refused before the receive change is saved (#257) — and the
 				// launch refusals again, against the record re-read under the lock (a
 				// concurrent clean may have reopened the provisioning window).
+				// The window as this start saw it, kept before the save can touch `existing`:
+				// a reset in between is refused here, before the slot is saved (#447 review).
+				const sawWindowOpen = isProvisioningWindowOpen(existing);
 				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
-					if (!isMachineRunning(current)) assertMachineFitsPciLayout(current);
+					if (!isMachineRunning(current)) {
+						assertMachineFitsPciLayout(current);
+						refuseReopenedWindow(sawWindowOpen, current);
+					}
 					refuseLaunch(current);
 				});
 			}
@@ -4852,13 +4872,7 @@ export class QuickCHR {
 		// applied. Re-planning here can't tell a caller's opt-out from "saw a closed
 		// window", so refuse before anything is spawned or written, whatever the record
 		// holds; the retry plans from the reset record.
-		if (!windowWasOpen && isProvisioningWindowOpen(state)) {
-			throw new QuickCHRError(
-				"MACHINE_LOCKED",
-				`Machine "${state.name}" was reset (clean) while this start was waiting for it, so it is back at its first boot. Nothing was started.`,
-				`Run start again: it boots the machine with its saved first-boot setup.`,
-			);
-		}
+		refuseReopenedWindow(windowWasOpen, state);
 		// `provisioningOpts` was worked out from that snapshot too. If another start
 		// booted the machine in between, the window is shut and running them would be
 		// a second first boot: check them against the machine as it is now, and drop

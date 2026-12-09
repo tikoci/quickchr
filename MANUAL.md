@@ -1045,7 +1045,7 @@ Precedence per key (highest wins): CLI flag > `QUICKCHR_<KEY>` env var >
 | `cache-max-size` | Auto-prune cap applied after each successful `start` | size string (e.g. `2G`, `512M`) | `2G` |
 | `storage-reserve` | Free space creating a machine or filling the cache must leave, beyond what it writes | size string | `2G` |
 | `timeout-extra` | `start`'s `--timeout-extra`/`-T` when omitted | non-negative integer seconds | `0` |
-| `secure-login` | `add`/`start`'s `--secure-login` when neither `--secure-login` nor `--no-secure-login` is passed | boolean | `unset` (reported as `(unset)` — see note) |
+| `secure-login` | `add`/`start`'s `--secure-login` when neither `--secure-login` nor `--no-secure-login` is passed, and the machine has no `--no-secure-login` recorded from its `add` | boolean | `unset` (reported as `(unset)` — see note) |
 
 Anything other than `auto` for `accel` is handed to QEMU verbatim and **skips detection
 entirely**, including the arm64-on-Apple-Silicon TCG fallback (§Platform notes) and the

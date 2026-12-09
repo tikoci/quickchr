@@ -18,6 +18,7 @@ import { acquireLockNow, currentHolder, listReservations, machineLockPath } from
 import { getMachineDir, loadMachine, removeMachine, saveMachine } from "../../src/lib/state.ts";
 import type { MachineState } from "../../src/lib/types.ts";
 import * as disks from "../../src/lib/disk.ts";
+import * as locks from "../../src/lib/lock.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-machine-lock-concurrency");
 const WORKER = join(import.meta.dir, "helpers/claim-machine-worker.ts");
@@ -553,7 +554,7 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 			try {
 				const failure = await QuickCHR._launchExisting(stale, true).then(() => undefined, (e: unknown) => e);
 				expectErrorCode(failure, "MACHINE_LOCKED");
-				expect((failure as Error).message).toContain("reset (clean)");
+				expect((failure as Error).message).toContain("was reset to its first boot");
 				expect((failure as { installHint?: string }).installHint).toContain("start again");
 				expect(prepare).not.toHaveBeenCalled();
 			} finally {
@@ -565,6 +566,33 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 			expect(currentHolder(machineLockPath(getMachineDir(name)))).toBeUndefined();
 		});
 	}
+
+	test("start --receive refuses a reset in between before it saves the slot", async () => {
+		const reset = machine("reset-receive", { packages: ["container"], lastStartedAt: "2026-10-21T12:00:00.000Z" });
+		seed(reset);
+		// start() reads the record with the window closed; a clean() then lands while it
+		// waits for the allocation lock that the receive save takes.
+		const realAcquire = locks.acquireLock;
+		spyOn(locks, "acquireLock").mockImplementation(async (...args: Parameters<typeof locks.acquireLock>) => {
+			if (args[1] === "allocate") saveMachine({ ...reset, lastStartedAt: undefined, provisioning: undefined });
+			return realAcquire(...args);
+		});
+		const prepare = spyOn(disks, "ensureConfiguredDisks").mockRejectedValue(new Error("guard regressed: reached disk preparation"));
+		try {
+			const failure = await QuickCHR.start({ name: "reset-receive", receivePorts: [{ name: "tzsp", port: 37008, proto: "udp" }] }).then(
+				() => undefined,
+				(e: unknown) => e,
+			);
+			expectErrorCode(failure, "MACHINE_LOCKED");
+			expect(prepare).not.toHaveBeenCalled();
+		} finally {
+			mock.restore();
+		}
+		const after = loadMachine("reset-receive");
+		expect(after?.receivePorts).toBeUndefined();
+		expect(after?.lastStartedAt).toBeUndefined();
+		expect(currentHolder(machineLockPath(getMachineDir("reset-receive")))).toBeUndefined();
+	});
 
 	test("a window that stayed closed is not refused (a plain restart)", async () => {
 		// Closed in the snapshot and in the record: an ordinary restart goes on past the
