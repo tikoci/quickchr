@@ -283,6 +283,28 @@ describe.skipIf(SKIP)("exec — shared CHR instance", () => {
 		expect(result.output).toContain("ether");
 	}, 60_000);
 
+	// #321, grounded on 7.25.2: `monitor` without `once` opens a view with a
+	// `-- [Q quit|…` footer, and the typed-ahead sentinel's `Q` quits it. The exec must
+	// fail clearly, not return the first screen, and leave the console usable.
+	test("Console: an interactive view fails with EXEC_FAILED and leaves the console usable", async () => {
+		expect(instance).toBeDefined();
+		// biome-ignore lint/style/noNonNullAssertion: guarded by expect above
+		const chr = instance!;
+		const failure = await chr.exec("/system/resource/monitor", { via: "console", timeout: 30_000 }).then(
+			() => undefined,
+			(e: unknown) => e,
+		);
+		expect(failure).toMatchObject({ code: "EXEC_FAILED" });
+		expect((failure as Error).message).toContain("interactive RouterOS view");
+		expect((failure as { installHint?: string }).installHint).toContain("once on monitor");
+		// The noninteractive form of the same command, then a plain one: both answer.
+		const once = await chr.exec("/system/resource/monitor once", { via: "console", timeout: 30_000 });
+		expect(once.via).toBe("console");
+		expect(once.output).toContain("cpu-used");
+		const after = await chr.exec(":put ok", { via: "console", timeout: 30_000 });
+		expect(after.output.trim()).toBe("ok");
+	}, 120_000);
+
 	test("exec invalid command returns error", async () => {
 		expect(instance).toBeDefined();
 		try {

@@ -563,12 +563,13 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 		// to rebuild, so the test needs no image download and no QEMU.
 		const booted = machine("restart", { lastStartedAt: "2026-10-21T12:00:00.000Z" });
 		seed(booted);
-		try {
-			await QuickCHR._launchExisting(structuredClone(booted), true);
-			expect.unreachable("should have thrown");
-		} catch (e) {
-			expect((e as { code?: string }).code).not.toBe("MACHINE_LOCKED");
-		}
+		// Reaching disk validation is the proof the #447 check let it through.
+		const failure = await QuickCHR._launchExisting(structuredClone(booted), true).then(
+			() => undefined,
+			(e: unknown) => e,
+		);
+		expectErrorCode(failure, "MACHINE_NOT_FOUND");
+		expect((failure as Error).message).toContain('Disk image not found for "restart"');
 		expect(currentHolder(machineLockPath(getMachineDir("restart")))).toBeUndefined();
 	});
 

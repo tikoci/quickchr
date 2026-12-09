@@ -413,6 +413,7 @@ describe("consoleExec", () => {
 			const failure = await consoleExec(TMP, "/log print", "admin", "", 10_000).then(() => undefined, (e: unknown) => e);
 			expect(failure).toMatchObject({ code: "EXEC_FAILED" });
 			expect((failure as { installHint?: string }).installHint).toContain("without-paging");
+			expect((failure as { installHint?: string }).installHint).toContain("once on monitor");
 		} finally {
 			await closeServer(server);
 		}

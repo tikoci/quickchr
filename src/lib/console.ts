@@ -468,11 +468,14 @@ export function extractOutput(raw: string, command: string, nonce?: string): str
 	return lines.slice(startIdx, endIdx).join("\n").trim();
 }
 
-/** RouterOS draws this footer under the pager (`-- [Q quit|D dump|down]`) and under
- *  interactive views (`-- [Q quit|D dump|C-z pause]`: `monitor`, `print follow`,
- *  `/cmr/device/pair` on 7.26beta7). Both read the next keystrokes as commands, and
- *  `consoleExec` types the end-of-reply sentinel ahead, whose `Q` quits them (#321).
- *  Matched at a line start, after the command's echo is removed. */
+/** RouterOS draws this footer under interactive views (`-- [Q quit|D dump|C-z pause]`:
+ *  `monitor` without `once` and `monitor-traffic` on 7.25.2, `/cmr/device/pair` on
+ *  7.26beta7), and the pager's footer starts the same way (`-- [Q quit|D dump|down]`).
+ *  Such a view reads the next keystrokes as commands, and `consoleExec` types the
+ *  end-of-reply sentinel ahead, whose `Q` quits it (#321). Commands that run until
+ *  interrupted with no footer (`/ping` without `count=`, `print follow`) are not caught
+ *  here; they time out (#450). Matched at a line start, after the command's echo is
+ *  removed. */
 const INTERACTIVE_VIEW_FOOTER = /(?:^|\n)\s*-- \[Q quit\|/;
 
 /** True when a console reply shows the pager or an interactive view's footer (#321).
@@ -571,7 +574,7 @@ export async function consoleExec(
 			throw new QuickCHRError(
 				"EXEC_FAILED",
 				`Console exec: "${command}" opened an interactive RouterOS view or the pager ("-- [Q quit|…"), which a serial-console exec can't drive. The typed-ahead end-of-reply line quit it, so its output was cut short.`,
-				"Use a form that prints once and returns: add without-paging (or as-value) to print and drop follow, count= to /ping, once to monitor commands. Or run it over REST (--via rest, or via: 'rest' in the library).",
+				"Use a form that prints once and returns: once on monitor commands, without-paging (or as-value) on print. Or run it over REST (--via rest, or via: 'rest' in the library).",
 			);
 		}
 		return { output, framed };
