@@ -93,6 +93,11 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   anyway, creating the managed `quickchr` user and making it the stored login. A
   `--no-secure-login` given at `add` now counts as the explicit flag it is; an explicit
   `start --secure-login` still turns it on. (#439)
+- **A `start` that waited out a concurrent `clean` of the same machine no longer boots it
+  without its first-boot setup.** It used to boot the factory disk with none of the
+  saved packages, device-mode, users or DHCP plan, and mark the first boot done. It now
+  fails with `MACHINE_LOCKED` before starting anything; running `start` again applies
+  the setup. (#447)
 
 ## [0.9.0] — 2026-12-07
 

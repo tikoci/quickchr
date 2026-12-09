@@ -4839,8 +4839,24 @@ export class QuickCHR {
 		// start got the machine running in between, hand back that one rather than
 		// booting a second QEMU on the same disk.
 		assertSameMachine(state);
+		// The caller decided what to provision (or that nothing was pending) from this
+		// snapshot's window. Keep that before the re-read replaces it.
+		const windowWasOpen = isProvisioningWindowOpen(state);
 		refreshMachineState(state);
 		if (isMachineRunning(state)) return createInstance(state);
+		// The other direction (#447): a `clean` in between reset the disk and reopened
+		// the window, but the caller saw it closed and so planned no provisioning.
+		// Booting now would start a factory disk without the saved first-boot setup and
+		// stamp `lastStartedAt`, closing the window with that setup never applied.
+		// Re-planning here can't tell a caller's opt-out from "saw nothing pending", so
+		// refuse before anything is spawned or written; a retry plans from the reset record.
+		if (!windowWasOpen && isProvisioningWindowOpen(state)) {
+			throw new QuickCHRError(
+				"MACHINE_LOCKED",
+				`Machine "${state.name}" was reset (clean) while this start was waiting for it, so it is back at its first boot. Nothing was started.`,
+				`Run start again: it boots the machine with its saved first-boot setup.`,
+			);
+		}
 		// `provisioningOpts` was worked out from that snapshot too. If another start
 		// booted the machine in between, the window is shut and running them would be
 		// a second first boot: check them against the machine as it is now, and drop

@@ -799,6 +799,19 @@ re-provisions itself on its next start. This is the desired-config/runtime-state
 of #58, applied to the one field where the conflation was already producing bugs
 rather than to `machine.json` wholesale.
 
+**A window that changes while a start waits for the lock.** `start()` works out what
+to provision from a snapshot read before it takes the machine lock, and
+`_launchExisting()` re-reads the record once it has the lock. The window can move either
+way in between. If another start booted the machine, the window closed: the planned
+provisioning is checked against the record as it is now and dropped. If a concurrent
+`clean()` reset the machine, the window reopened, but the caller saw it closed and
+planned nothing. That start is **refused with `MACHINE_LOCKED`** before anything is
+spawned or written, and a retry plans from the reset record (#447). Re-planning under
+the lock was rejected: `_launchExisting()` can't tell "the caller saw a closed window"
+from "the caller opted out" (`--no-device-mode`, an explicit identity), so it would undo
+those opt-outs. Booting anyway would run a factory disk without its saved setup and
+stamp `lastStartedAt`, which closes the window with that setup never applied.
+
 **Nothing may drop a provisioning option in silence.** `start()` used to pass
 `undefined` in place of the caller's options on every path but a first boot, so all
 seven were discarded with no warning, no error and a normal-length boot — the only way

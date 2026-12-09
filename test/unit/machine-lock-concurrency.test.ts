@@ -529,6 +529,45 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 		expect(currentHolder(machineLockPath(getMachineDir("provisioned")))).toBeUndefined();
 	});
 
+	// #447: the other direction. start() saw the window closed (nothing to provision),
+	// then a concurrent clean() reset the machine before the lock was taken. Booting
+	// would run a factory disk without the saved first-boot setup and close the window.
+	test("a machine a clean() reset in between is refused, not booted unprovisioned", async () => {
+		const reset = machine("reset", { packages: ["container"], lastStartedAt: "2026-10-21T12:00:00.000Z" });
+		seed(reset);
+		const stale = structuredClone(reset);
+		// What clean() leaves: the same intent, window open again.
+		saveMachine({ ...reset, lastStartedAt: undefined, provisioning: undefined });
+		try {
+			// No disk image and no QEMU: the refusal comes before either is needed.
+			await QuickCHR._launchExisting(stale, true);
+			expect.unreachable("should have thrown");
+		} catch (e) {
+			expectErrorCode(e, "MACHINE_LOCKED");
+			expect((e as Error).message).toContain("reset (clean)");
+			expect((e as { installHint?: string }).installHint).toContain("start again");
+		}
+		const after = loadMachine("reset");
+		expect(after?.lastStartedAt).toBeUndefined();
+		expect(after?.status).toBe("stopped");
+		expect(currentHolder(machineLockPath(getMachineDir("reset")))).toBeUndefined();
+	});
+
+	test("a window that stayed closed is not refused (a plain restart)", async () => {
+		// Closed in the snapshot and in the record: an ordinary restart goes on past the
+		// check. It then stops at the missing boot disk, which a booted machine refuses
+		// to rebuild, so the test needs no image download and no QEMU.
+		const booted = machine("restart", { lastStartedAt: "2026-10-21T12:00:00.000Z" });
+		seed(booted);
+		try {
+			await QuickCHR._launchExisting(structuredClone(booted), true);
+			expect.unreachable("should have thrown");
+		} catch (e) {
+			expect((e as { code?: string }).code).not.toBe("MACHINE_LOCKED");
+		}
+		expect(currentHolder(machineLockPath(getMachineDir("restart")))).toBeUndefined();
+	});
+
 	test("a machine another start got running is handed back, not booted twice", async () => {
 		const stale = machine("raced");
 		seed(stale);
