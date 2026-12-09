@@ -553,6 +553,10 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 		expect(currentHolder(machineLockPath(getMachineDir("reset")))).toBeUndefined();
 	});
 
+	// With nothing saved to provision, the reopened window boots as a plain first boot
+	// (the record decides the cleanup, #189): covered by boot-timeout launch routing's
+	// "first" case in start-readiness-gates.test.ts.
+
 	test("a window that stayed closed is not refused (a plain restart)", async () => {
 		// Closed in the snapshot and in the record: an ordinary restart goes on past the
 		// check. It then stops at the missing boot disk, which a booted machine refuses

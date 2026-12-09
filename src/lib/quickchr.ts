@@ -4846,11 +4846,13 @@ export class QuickCHR {
 		if (isMachineRunning(state)) return createInstance(state);
 		// The other direction (#447): a `clean` in between reset the disk and reopened
 		// the window, but the caller saw it closed and so planned no provisioning.
-		// Booting now would start a factory disk without the saved first-boot setup and
-		// stamp `lastStartedAt`, closing the window with that setup never applied.
-		// Re-planning here can't tell a caller's opt-out from "saw nothing pending", so
-		// refuse before anything is spawned or written; a retry plans from the reset record.
-		if (!windowWasOpen && isProvisioningWindowOpen(state)) {
+		// When the record has a saved first-boot setup, booting now would start a
+		// factory disk without it and stamp `lastStartedAt`, closing the window with that
+		// setup never applied. Re-planning here can't tell a caller's opt-out from "saw
+		// nothing pending", so refuse before anything is spawned or written; a retry
+		// plans from the reset record. With nothing saved, the boot is the plain first
+		// boot a retry would run anyway, and the record decides its cleanup (#189).
+		if (!windowWasOpen && isProvisioningWindowOpen(state) && firstBootProvisioning(state, {}) !== undefined) {
 			throw new QuickCHRError(
 				"MACHINE_LOCKED",
 				`Machine "${state.name}" was reset (clean) while this start was waiting for it, so it is back at its first boot. Nothing was started.`,

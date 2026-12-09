@@ -805,8 +805,10 @@ to provision from a snapshot read before it takes the machine lock, and
 way in between. If another start booted the machine, the window closed: the planned
 provisioning is checked against the record as it is now and dropped. If a concurrent
 `clean()` reset the machine, the window reopened, but the caller saw it closed and
-planned nothing. That start is **refused with `MACHINE_LOCKED`** before anything is
-spawned or written, and a retry plans from the reset record (#447). Re-planning under
+planned nothing. If the record has a saved first-boot setup, that start is **refused
+with `MACHINE_LOCKED`** before anything is spawned or written, and a retry plans from
+the reset record (#447). With nothing saved it boots as the plain first boot a retry
+would run, and the re-read record decides its cleanup (#189). Re-planning under
 the lock was rejected: `_launchExisting()` can't tell "the caller saw a closed window"
 from "the caller opted out" (`--no-device-mode`, an explicit identity), so it would undo
 those opt-outs. Booting anyway would run a factory disk without its saved setup and
