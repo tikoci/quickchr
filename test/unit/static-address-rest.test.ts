@@ -27,6 +27,8 @@ function fakeRouterOs(opts: {
 	wrongMenuGets?: number;
 	/** First N GETs of /ip/address answer `[]` (another, empty menu). */
 	emptyGets?: number;
+	/** N GETs of /ip/address answer `[]` right after the first POST. */
+	emptyAfterPost?: number;
 	/** Added rows never read back. */
 	swallow?: boolean;
 } = {}): Fake {
@@ -35,6 +37,7 @@ function fakeRouterOs(opts: {
 	let posts = 0;
 	let wrongMenu = opts.wrongMenuGets ?? 0;
 	let empty = opts.emptyGets ?? 0;
+	let emptyAfterPost = opts.emptyAfterPost ?? 0;
 	const ethernet = opts.ethernet ?? [
 		{ ".id": "*1", name: "ether1", "mac-address": "02:AA:00:00:00:01" },
 		{ ".id": "*2", name: "ether2", "mac-address": "02:AA:00:00:00:02" },
@@ -56,6 +59,7 @@ function fakeRouterOs(opts: {
 						return { status: 200, body: JSON.stringify([{ ".id": "*1", interface: "ether1", address: "10.0.2.15/24", "add-default-route": "yes" }]) };
 					}
 					if (empty-- > 0) return { status: 200, body: "[]" };
+					if (posts > 0 && emptyAfterPost-- > 0) return { status: 200, body: "[]" };
 					return { status: 200, body: JSON.stringify(fake.addresses) };
 				}
 				return { status: 404, body: "no such menu" };
@@ -140,9 +144,16 @@ describe("applyStaticAddresses", () => {
 		expect(fake.addresses).toHaveLength(2);
 	});
 
-	test("an empty /ip/address after a lost response is retried, not added on", async () => {
-		const fake = fakeRouterOs({ postFault: { nth: 1, response: { status: 502, body: "gateway" }, lands: true }, emptyGets: 3 });
-		// The first GET is empty too: nothing is added until the menu reads back.
+	test("an empty /ip/address before any write adds nothing until the menu reads back", async () => {
+		const fake = fakeRouterOs({ emptyGets: 3 });
+		await run(fake);
+		expect(fake.posts).toHaveLength(1);
+		expect(fake.addresses.filter((r) => r.address === "10.58.0.1/24")).toHaveLength(1);
+	});
+
+	test("an empty /ip/address after a lost response that landed is retried, not added on", async () => {
+		// The add lands but its response is lost; the reads that follow it answer `[]`.
+		const fake = fakeRouterOs({ postFault: { nth: 1, response: { status: 502, body: "gateway" }, lands: true }, emptyAfterPost: 3 });
 		await run(fake);
 		expect(fake.posts).toHaveLength(1);
 		expect(fake.addresses.filter((r) => r.address === "10.58.0.1/24")).toHaveLength(1);
