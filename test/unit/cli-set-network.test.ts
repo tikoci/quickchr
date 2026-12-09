@@ -1,8 +1,9 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
-import { _resetSocketCache, getNamedSocket, joinNamedSocket } from "../../src/lib/socket-registry.ts";
+import { _resetSocketCache, getNamedSocket, joinNamedSocket, removeSocketMember } from "../../src/lib/socket-registry.ts";
 import { QuickCHR } from "../../src/lib/quickchr.ts";
 import type { MachineState, NetworkConfig } from "../../src/lib/types.ts";
 
@@ -12,10 +13,15 @@ import type { MachineState, NetworkConfig } from "../../src/lib/types.ts";
  * is the `set-network` integration test.
  */
 
-const TEST_DIR = join(import.meta.dir, ".tmp-cli-set-network");
+// Short, under tmpdir(): the named-socket registry puts Unix sockets in here, and a deep
+// checkout path runs past macOS's 104-byte sun_path limit.
+const TEST_DIR = join(tmpdir(), "quickchr-tmp-cli-set-network");
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
+const SPAWN_TIMEOUT_MS = 20_000;
+const ORIGINAL_DATA_DIR = process.env.QUICKCHR_DATA_DIR;
 
 async function runQuickchr(args: string[]) {
+	const started = Date.now();
 	const proc = Bun.spawn([process.execPath, CLI, ...args], {
 		env: {
 			...process.env,
@@ -27,13 +33,19 @@ async function runQuickchr(args: string[]) {
 		},
 		stdout: "pipe",
 		stderr: "pipe",
-		timeout: 20_000,
+		timeout: SPAWN_TIMEOUT_MS,
 	});
 	const [stdout, stderr, exitCode] = await Promise.all([
 		new Response(proc.stdout).text(),
 		new Response(proc.stderr).text(),
 		proc.exited,
 	]);
+	// A killed CLI exits nonzero too: fail as a timeout, not as the refusal a test expects.
+	if (proc.signalCode !== null) {
+		throw new Error(
+			`quickchr ${args.join(" ")} was killed (${proc.signalCode}) after ${Date.now() - started} ms (spawn timeout ${SPAWN_TIMEOUT_MS} ms).\nstdout: ${stdout}\nstderr: ${stderr}`,
+		);
+	}
 	return { stdout, stderr, exitCode };
 }
 
@@ -69,7 +81,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	rmSync(TEST_DIR, { recursive: true, force: true });
-	delete process.env.QUICKCHR_DATA_DIR;
+	if (ORIGINAL_DATA_DIR === undefined) delete process.env.QUICKCHR_DATA_DIR;
+	else process.env.QUICKCHR_DATA_DIR = ORIGINAL_DATA_DIR;
 	_resetSocketCache();
 });
 
@@ -132,14 +145,16 @@ describe("set --add-network / --remove-network", () => {
 	test("refusals save nothing", async () => {
 		saveMachine(machine("lab", { lastStartedAt: "2026-12-02T00:00:00.000Z" }));
 		const before = loadMachine("lab");
-		for (const args of [
-			["--add-network", "socket::a,address=10.58.0.1/24"],
-			["--remove-network", "user"],
-			["--remove-network", "ether9"],
-			["--add-network", "socket::a,bogus=1"],
-		]) {
+		// Each with the diagnostic of the check it is meant to reach, not just any refusal.
+		for (const [args, reason] of [
+			[["--add-network", "socket::a,address=10.58.0.1/24"], "has booted, so quickchr no longer sets up NICs in the guest"],
+			[["--remove-network", "user"], "user-mode NIC, which quickchr reaches it through"],
+			[["--remove-network", "ether9"], "has no ether9"],
+			[["--add-network", "socket::a,bogus=1"], "bogus"],
+		] as const) {
 			const r = await runQuickchr(["set", "lab", ...args]);
 			expect(r.exitCode).not.toBe(0);
+			expect(r.stderr).toContain(reason);
 		}
 		expect(loadMachine("lab")).toEqual(before);
 	}, 60_000);
@@ -192,6 +207,24 @@ describe("set --add-network / --remove-network", () => {
 		expect(loadMachine("lab")).toEqual(before);
 	}, 60_000);
 
+	test("a refused edit leaves a stale running record as it was", async () => {
+		// The CLI must not refresh status (and save it) before the edit is validated.
+		saveMachine(machine("stale", { status: "running", pid: 2_147_483_000 }));
+		const before = loadMachine("stale");
+		const r = await runQuickchr(["set", "stale", "--remove-network", "ether99"]);
+		expect(r.exitCode).not.toBe(0);
+		expect(r.stderr).toContain("has no ether99");
+		expect(loadMachine("stale")).toEqual(before);
+	}, 30_000);
+
+	test("a malformed network flag refuses a --link call before the link runs", async () => {
+		saveMachine(machine("lab"));
+		const r = await runQuickchr(["set", "lab", "--link", "ether1=down", "--no-add-network=socket::core"]);
+		expect(r.exitCode).not.toBe(0);
+		expect(r.stderr).toContain("--no-add-network");
+		expect(r.stderr).not.toContain("is not running");
+	}, 30_000);
+
 	test("a record still saying running with a dead pid is settled to stopped", async () => {
 		saveMachine(machine("stale", { status: "running", pid: 2_147_483_000 }));
 		const r = await runQuickchr(["set", "stale", "--add-network", "socket::a"]);
@@ -204,7 +237,7 @@ describe("set --add-network / --remove-network", () => {
 });
 
 describe("changeNetworks() and an unrecorded QEMU", () => {
-	test.skipIf(process.platform === "win32")("a live QEMU the record doesn't name refuses the change before anything is settled or released", async () => {
+	test("a live QEMU the record doesn't name refuses the change before anything is settled or released", async () => {
 		const name = "half";
 		const dir = join(TEST_DIR, "machines", name);
 		// A record from an earlier run (dead pid), and a process standing in for the QEMU a
@@ -219,11 +252,22 @@ describe("changeNetworks() and an unrecorded QEMU", () => {
 		if (!instance) throw new Error("fixture machine not found");
 		saveMachine({ ...record, status: "running", pid: 2_147_483_000 });
 		joinNamedSocket("core", name);
-		const stand = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)", join(dir, "disk.qcow2")], { stdout: "ignore", stderr: "ignore" });
+		// Outlives the test's assertions by a margin, and is killed by its own timeout before
+		// the test's, so a stuck cleanup cannot leave it behind.
+		const started = Date.now();
+		const standArgs = [process.execPath, "-e", "setTimeout(() => {}, 15000)", join(dir, "disk.qcow2")];
+		const stand = Bun.spawn(standArgs, { env: { ...process.env }, stdout: "ignore", stderr: "pipe", timeout: 15_000 });
+		const standAlive = async () => {
+			if (stand.exitCode === null && stand.signalCode === null) return;
+			const err = await new Response(stand.stderr).text();
+			throw new Error(`stand-in QEMU (${standArgs.join(" ")}) exited early after ${Date.now() - started} ms (code ${stand.exitCode}, signal ${stand.signalCode}).\nstderr: ${err}`);
+		};
 		try {
 			await Bun.write(join(dir, "qemu.pid"), String(stand.pid));
+			await standAlive();
 			const before = loadMachine(name);
 			await expect(instance.removeNetwork("ether2")).rejects.toMatchObject({ code: "MACHINE_RUNNING" });
+			await standAlive();
 			expect(loadMachine(name)).toEqual(before);
 			expect(getNamedSocket("core")?.members).toContain(name);
 		} finally {
@@ -253,5 +297,14 @@ describe("changeNetworks() and named sockets", () => {
 		expect(link?.endpoints?.filter((m) => m === "lab")).toEqual([]);
 		joinNamedSocket("core", "third");
 		expect(getNamedSocket("core")?.members.sort()).toEqual(["peer", "third"]);
+	});
+
+	test("a link a kept NIC still uses is matched under the registry lock, by case", () => {
+		joinNamedSocket("core", "lab");
+		// `Core` resolves to the one link `core`, so the machine keeps its end.
+		removeSocketMember("core", "lab", ["Core"]);
+		expect(getNamedSocket("core")?.members).toContain("lab");
+		removeSocketMember("core", "lab", ["other"]);
+		expect(getNamedSocket("core")?.members ?? []).not.toContain("lab");
 	});
 });

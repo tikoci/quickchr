@@ -1249,11 +1249,27 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 	if (changed) saveEntry(entry);
 }
 
-export function removeSocketMember(name: string, machineName: string): void {
+/** Drop `machineName` from the link `name`. `keep` lists links the machine still uses
+ *  (`changeNetworks()`, #408): when `name` resolves, under the lock, to one of them, the
+ *  machine stays. Checked here rather than by the caller, because with legacy links that
+ *  differ only in case (`Sw`, `sw`) a spelling can resolve to the other link once one of
+ *  them is deleted (#453 CodeRabbit review). */
+export function removeSocketMember(name: string, machineName: string, keep: readonly string[] = []): void {
 	withEntryLock(resolveSocketName(name), () => {
 		// Again under the lock, which is keyed by the folded name (#417): a link created in
 		// another spelling while this call waited is the one to use.
 		name = resolveSocketName(name);
+		const resolved = name;
+		const kept = keep.some((k) => {
+			if (k.toLowerCase() !== resolved.toLowerCase()) return false;
+			try {
+				return resolveSocketName(k) === resolved;
+			} catch {
+				// Can't tell them apart: keep the endpoint rather than free one in use.
+				return true;
+			}
+		});
+		if (kept) return;
 		const entry = reloadEntry(name);
 		// Nothing to write when the link doesn't list the machine — such as the rollback of
 		// a start whose join was refused.

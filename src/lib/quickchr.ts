@@ -1415,12 +1415,13 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 			for (const { network } of plan.removed) {
 				const spec = network.specifier;
 				if (typeof spec !== "object" || spec.type !== "socket") continue;
-				if (stillUsed.some((name) => sameSocketLink(name, spec.name))) continue;
+				// A link a kept NIC still uses is matched under the registry lock.
 				// Throws on a registry it can't write: the NIC list is not saved, and set can be rerun.
-				removeSocketMember(spec.name, state.name);
+				removeSocketMember(spec.name, state.name, stillUsed);
 			}
 			saveMachine(next);
 		};
+		const warnings = [...plan.warnings];
 
 		if (plan.added.length > 0) {
 			ensureDir(getDataDir());
@@ -1428,6 +1429,7 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 				waitMs: ALLOCATION_LOCK_WAIT_MS,
 				subject: "The port allocator",
 			});
+			let committed = false;
 			try {
 				// Reservations before machine.json, as a creation reads them: a creation saves
 				// its record before it releases its reservation, so this order cannot miss it.
@@ -1449,8 +1451,25 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 					n.mac = mac;
 				}
 				commit();
+				committed = true;
 			} finally {
-				allocation.release();
+				if (!committed) {
+					// The refusal or save error is what the caller needs; a release failure
+					// on top of it would hide it.
+					try {
+						allocation.release();
+					} catch { /* the lock is taken over once this process exits */ }
+				}
+			}
+			// The NIC list is saved, so a release that fails is reported, not thrown: a rerun
+			// would find nothing to change and never retry it (#453 CodeRabbit review). A
+			// failed marker write leaves the lock releasable, so it is tried twice.
+			const releaseError = releaseOrError(allocation) && releaseOrError(allocation);
+			if (releaseError) {
+				warnings.push(
+					`The NIC change is saved, but the port allocator lock (${allocation.path}) could not be released: ${releaseError}. ` +
+					"Other add and start calls wait for it until this process exits, which frees it.",
+				);
 			}
 		} else {
 			commit();
@@ -1463,9 +1482,19 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 			removed: plan.removed,
 			firstBoot: plan.firstBoot,
 			guestCommands: plan.guestCommands,
-			warnings: plan.warnings,
+			warnings,
 		};
 	});
+}
+
+/** Release `lock`; the error's message when that fails, `undefined` when it worked. */
+function releaseOrError(lock: HeldLock): string | undefined {
+	try {
+		lock.release();
+		return undefined;
+	} catch (e) {
+		return e instanceof Error ? e.message : String(e);
+	}
 }
 
 /** A NIC list as a start compares it: without the fields a launch writes, and with
@@ -4451,10 +4480,12 @@ export class QuickCHR {
 				const sawWindowOpen = isProvisioningWindowOpen(existing);
 				const sawNicList = nicListKey(existing.networks);
 				await changeReceivePorts(existing, { add: opts.receivePorts }, (current) => {
+					// Running or not: a machine another start booted from a changed NIC list is
+					// not the one this start checked restated NIC options against (#453 review).
+					refuseChangedNetworks(sawNicList, current);
 					if (!isMachineRunning(current)) {
 						assertMachineFitsPciLayout(current);
 						refuseReopenedWindow(sawWindowOpen, current);
-						refuseChangedNetworks(sawNicList, current);
 					}
 					refuseLaunch(current);
 				});
@@ -5075,6 +5106,10 @@ export class QuickCHR {
 		const windowWasOpen = isProvisioningWindowOpen(state);
 		const nicListSeen = nicListKey(state.networks);
 		refreshMachineState(state);
+		// Before the running return too (#453 CodeRabbit review): another start may have
+		// booted the changed list, and this start checked restated NIC options against the
+		// old one.
+		refuseChangedNetworks(nicListSeen, state);
 		if (isMachineRunning(state)) return createInstance(state);
 		// The other direction (#447): a `clean` in between reset the disk and reopened
 		// the window, but the caller saw it closed, so it planned no provisioning and
@@ -5085,7 +5120,6 @@ export class QuickCHR {
 		// window", so refuse before anything is spawned or written, whatever the record
 		// holds; the retry plans from the reset record.
 		refuseReopenedWindow(windowWasOpen, state);
-		refuseChangedNetworks(nicListSeen, state);
 		// `provisioningOpts` was worked out from that snapshot too. If another start
 		// booted the machine in between, the window is shut and running them would be
 		// a second first boot: check them against the machine as it is now, and drop

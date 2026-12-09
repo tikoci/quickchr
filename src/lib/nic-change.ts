@@ -47,7 +47,7 @@ import {
 	type NicDhcpOptions,
 } from "./dhcp-plan.ts";
 import { normalizeNetworkInput, parseNetworkSpecifier, sameTransport } from "./network.ts";
-import { assertMachineFitsPciLayout } from "./pci-layout.ts";
+import { assertMachineFitsPciLayout, MAX_NIC_COUNT } from "./pci-layout.ts";
 import { isProvisioningWindowOpen } from "./provisioning-window.ts";
 import { planStaticAddresses } from "./static-address.ts";
 import { QuickCHRError } from "./types.ts";
@@ -209,14 +209,18 @@ function bootedCommands(
 	const commands: string[] = [];
 	const clients: Array<{ ether: string; distance: number }> = [];
 	let userSet: string | undefined;
+	let userDistance: number | undefined;
 	for (let i = firstNew; i < networks.length; i++) {
 		const entry = all[i] as PlannerEntry;
 		const ether = `ether${i + 1}`;
 		if (i === userIndex) {
 			// Every option asked for, so a factory client someone changed is set back too.
+			// `default-route=yes` alone takes the distance `add` would plan (100 beside a LAN
+			// client), so it doesn't stay at RouterOS's 1 and tie (#453 CodeRabbit review).
 			const parts: string[] = [];
 			if (entry.defaultRoute !== undefined) parts.push(`add-default-route=${entry.defaultRoute ? "yes" : "no"}`);
-			if (entry.routeDistance !== undefined) parts.push(`default-route-distance=${entry.routeDistance}`);
+			userDistance = entry.routeDistance ?? (entry.defaultRoute === true ? plan[i]?.distance : undefined);
+			if (userDistance !== undefined) parts.push(`default-route-distance=${userDistance}`);
 			if (parts.length > 0) userSet = parts.join(" ");
 			continue;
 		}
@@ -236,7 +240,7 @@ function bootedCommands(
 		const userIsNew = firstNew === 0;
 		const userEntry = all[0] as PlannerEntry;
 		const stored = userIsNew
-			? (userEntry.defaultRoute === false ? undefined : userEntry.routeDistance)
+			? (userEntry.defaultRoute === false ? undefined : userDistance)
 			: user.dhcpClient?.defaultRoute === false ? undefined : (user.dhcpClient?.distance);
 		const userRoutes = userIsNew ? userEntry.defaultRoute !== false : user.dhcpClient?.defaultRoute !== false;
 		// ether1 moves to 100 only from RouterOS's default, and only when a LAN default route arrives.
@@ -253,6 +257,19 @@ function bootedCommands(
 					`${ether}'s default route at distance ${distance} ties with ether1's, so RouterOS would share the default route between them (ECMP). Pick another default-route-distance.`,
 				);
 			}
+		}
+	}
+	// A NIC added after the first boot has no stored plan, so it went in above as having no
+	// client, and the count restarts after it. Whether someone gave it one by hand is not
+	// recorded, so say so rather than number past it in silence (#453 CodeRabbit review).
+	if (clients.length > 0) {
+		const unknown = networks.flatMap((n, i) =>
+			i < firstNew && n.specifier !== "user" && n.dhcpClient === undefined && n.staticAddress === undefined && automaticDhcp(n.specifier) ? [`ether${i + 1}`] : []);
+		if (unknown.length > 0) {
+			warnings.push(
+				`quickchr has no DHCP client recorded for ${unknown.join(", ")} (added after the first boot, or with dhcp=off), so the distances above count none for ${unknown.length === 1 ? "it" : "them"}. ` +
+				"If one has a client with a default route, give each new client a default-route-distance that differs from it.",
+			);
 		}
 	}
 	return commands;
@@ -339,6 +356,14 @@ export function planNetworkChange(machine: MachineState, change: NetworkChange):
 	const kept = networks.length;
 
 	// --- Additions ---
+	// Counted before the loop, so an oversized batch is refused without numbering it
+	// (#453 CodeRabbit review); the full layout check follows the loop.
+	if (networks.length + adds.length > MAX_NIC_COUNT) {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			`Machine "${machine.name}" can have at most ${MAX_NIC_COUNT} NICs (got ${networks.length + adds.length}): each one takes a fixed PCI slot.`,
+		);
+	}
 	const added: number[] = [];
 	const addEntries: NicOptions[] = [];
 	for (const { dhcp, routeDistance, defaultRoute, address, specifier, ...props } of adds) {

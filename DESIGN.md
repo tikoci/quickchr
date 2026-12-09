@@ -735,9 +735,12 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   options and planned first-boot provisioning from the old list, so launching would
   boot the new NICs without their setup and close the window. NICs are compared with
   object keys sorted and launch-only fields (`resolved`, `captureFile`) left out. The
-  same gap as #447 remains: a `start --receive` saves its slot under one lock and
+  check runs before the "already running" return too: another start may have booted
+  the changed list, which this start never checked its restated NIC options against.
+  The same gap as #447 remains: a `start --receive` saves its slot under one lock and
   launches under another, so a NIC change between the two refuses the launch with the
-  slot already saved.
+  slot already saved. The slot is a reservation like `set --receive`'s, and a rerun of
+  the start uses it.
 - **A refusal changes nothing.** An unrecorded live QEMU (`liveQemuFor()`) is checked,
   and every check runs, before a stale `running` record is settled or a link released.
 - **Stale records:** a record still saying `running` with a dead pid is settled as
@@ -747,6 +750,15 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   another NIC of the machine still uses it) *before* the record is saved. A failed
   release saves nothing and the call can be rerun; a saved record never names a NIC
   whose link it still holds. An added one joins at the next start like any NIC.
+  "Still uses it" is decided inside `removeSocketMember()` under the registry lock, so
+  legacy links that differ only in case (`Sw`, `sw`) can't be confused when one is
+  deleted meanwhile. The order was weighed against saving first (#453 CodeRabbit
+  review): if the save fails after a release, the record still lists a NIC whose end is
+  free, and a rerun of `set` finishes the removal, or a start rejoins the link. Saving
+  first would instead leave a membership no record names, with no command that frees it.
+- **The allocation lock is released after the save, not thrown:** a failed release of
+  a committed change is retried once and then reported as a warning, since a rerun would
+  find nothing to change. The lock is taken over once the holding process exits.
 - **First-boot plans follow the window** (maintainer, 2026-12-08). While it is open the
   new NIC is planned by `planDhcpClients()` / `planStaticAddresses()` over the whole
   list. Existing NICs go in with their stored result spelled as explicit options (no
@@ -758,6 +770,11 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   taken as automatic when the last of them goes, since the stored plan records no
   provenance. Accepted by the maintainer (2026-12-09), as are reusing a removed NIC's
   MAC at the same position and refusing `--dry-run` on this call.
+- **On a booted machine the printed commands count only recorded clients.** A NIC added
+  after the first boot has no stored plan, and whether someone gave it a client by hand
+  is not recorded, so a later batch numbers past it as having none and names it in a
+  warning. A new user NIC's bare `default-route=yes` takes the distance `add` would plan
+  (100 beside a LAN client), not RouterOS's 1.
   Once the window has closed nothing is planned: DHCP/`address=` options are refused
   (never dropped), and an automatic-DHCP NIC gets the `/ip/dhcp-client` commands
   printed. Both come from one builder (`bootedCommands()`): ether1's client is moved

@@ -2608,6 +2608,10 @@ async function cmdSet(argv: string[]) {
 	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
 	const faultScan = portAssignmentFlagValues(argv, "fault");
 	if (faultScan.error) throw new QuickCHRError("INVALID_ARGUMENT", faultScan.error);
+	// --add-network / --remove-network too (#408): a malformed `--no-add-network=…` next to
+	// a --link is not in SET_FLAGS, so the --link branch would run and skip it.
+	const networkScan = networkFlagValues(argv);
+	if (networkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", networkScan.error);
 	const linkValues = linkScan.values;
 	const { parseLinkAssignments } = await import("../lib/link.ts");
 	const { parseCaptureAssignments } = await import("../lib/capture.ts");
@@ -2658,9 +2662,7 @@ async function cmdSet(argv: string[]) {
 	// Every occurrence is read from argv (a bare one is an error, not overwritten), and
 	// every other flag is refused, not ignored: `set` tolerates stray flags elsewhere, but
 	// this saves a change, and `--dry-run` or a stray `--add-user` must not ride along
-	// unnoticed (#453 review).
-	const networkScan = networkFlagValues(argv);
-	if (networkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", networkScan.error);
+	// unnoticed (#453 review). Scanned with --link and the others above.
 	if (networkScan.add.length > 0 || networkScan.remove.length > 0 || "add-network" in flags || "remove-network" in flags) {
 		const others = Object.keys(flags).filter((key) => key !== "add-network" && key !== "remove-network" && !(key === "name" && positional[0] === undefined)).map((key) => `--${key}`);
 		if (others.length > 0) {
@@ -2758,19 +2760,23 @@ async function applyFaultChange(name: string, faults: Record<string, NicFault | 
 /** `set <name> --add-network <spec> / --remove-network <etherN|spec>` (#408): change a
  *  stopped machine's NICs through `ChrInstance.changeNetworks()`. Removals first. */
 async function applyNetworkChange(name: string, add: NetworkInput[], remove: string[]) {
-	const { QuickCHR } = await import("../lib/quickchr.ts");
+	const { changeNetworks } = await import("../lib/quickchr.ts");
+	const { loadMachine, resolveMachineName } = await import("../lib/state.ts");
 	const { bold, dim, formatNetworks, machineNotFoundMessage } = await import("./format.ts");
 	const { describeDhcpPlan } = await import("../lib/dhcp-plan.ts");
 	const { describeStaticAddressPlan } = await import("../lib/static-address.ts");
 	const { shellQuote } = await import("../lib/names.ts");
 
-	const instance = QuickCHR.get(name);
-	if (!instance) {
+	// Not QuickCHR.get(): its status refresh saves a dead pid as stopped before the edit is
+	// validated, so a refused edit would still change machine.json (#453 CodeRabbit review).
+	// changeNetworks() settles a stale record itself, once nothing can refuse.
+	const state = loadMachine(resolveMachineName(name));
+	if (!state) {
 		console.error(machineNotFoundMessage(name));
 		process.exit(1);
 	}
-	const result = await instance.changeNetworks({ add, remove });
-	const machine = instance.state.name;
+	const result = await changeNetworks(state, { add, remove });
+	const machine = state.name;
 	for (const { port, network } of result.removed) {
 		console.log(`Removed ${port} (${formatNetworks([network])}) from ${bold(machine)}.`);
 	}

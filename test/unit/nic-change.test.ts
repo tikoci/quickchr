@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { _resetSocketCache } from "../../src/lib/socket-registry.ts";
 import { planNetworkChange, resolveNicReference } from "../../src/lib/nic-change.ts";
 import { parseNetworkInput, resolveStartNetworks } from "../../src/lib/network.ts";
 import { QuickCHRError, type MachineState, type NetworkConfig, type NetworkInput } from "../../src/lib/types.ts";
 
-/** `set --add-network` / `--remove-network` (#408): the plan, no I/O. */
+/** `set --add-network` / `--remove-network` (#408): the plan. No I/O, except an empty
+ *  temp registry where socket names are matched by case. */
 
 function machine(networks: NetworkConfig[], overrides: Partial<MachineState> = {}): MachineState {
 	return {
@@ -24,6 +29,23 @@ function machine(networks: NetworkConfig[], overrides: Partial<MachineState> = {
 		pciLayout: 1,
 		...overrides,
 	};
+}
+
+/** Run `fn` against an empty data directory: matching socket names by case reads the
+ *  named-socket registry, and the developer's own must not decide the result. */
+function withEmptyRegistry(fn: () => void): void {
+	const original = process.env.QUICKCHR_DATA_DIR;
+	const dir = mkdtempSync(join(tmpdir(), "quickchr-tmp-nic-change-"));
+	process.env.QUICKCHR_DATA_DIR = dir;
+	_resetSocketCache();
+	try {
+		fn();
+	} finally {
+		if (original === undefined) delete process.env.QUICKCHR_DATA_DIR;
+		else process.env.QUICKCHR_DATA_DIR = original;
+		_resetSocketCache();
+		rmSync(dir, { recursive: true, force: true });
+	}
 }
 
 /** CLI-style specs, as `--add-network` parses them. */
@@ -63,6 +85,12 @@ describe("preconditions", () => {
 
 	test("an empty change is refused", () => {
 		expect(refusal(() => planNetworkChange(machine(created(["user"])), {})).code).toBe("INVALID_ARGUMENT");
+	});
+
+	test("an oversized batch is refused before it is numbered", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"])), { add: specs(Array.from({ length: 10_000 }, () => "socket::a")) }));
+		expect(e.code).toBe("INVALID_ARGUMENT");
+		expect(e.message).toContain("got 10001");
 	});
 
 	test("the 17th NIC is refused by the PCI layout", () => {
@@ -114,7 +142,7 @@ describe("removing", () => {
 		const stored = created(["user", "socket::a", "socket::b"]);
 		expect(resolveNicReference("ether3", stored, "lab")).toBe(2);
 		expect(resolveNicReference("3", stored, "lab")).toBe(2);
-		expect(resolveNicReference("socket::A", stored, "lab")).toBe(1);
+		withEmptyRegistry(() => expect(resolveNicReference("socket::A", stored, "lab")).toBe(1));
 	});
 
 	test("an unknown port or transport is refused", () => {
@@ -299,6 +327,22 @@ describe("a booted machine (window closed)", () => {
 		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1] default-route-distance=50");
 		expect(e.installHint).not.toContain("add interface=ether1");
 		expect(e.installHint).not.toContain("default-route-distance=1]");
+	});
+
+	test("a new user NIC's bare default-route=yes takes the distance add would plan", () => {
+		const e = refusal(() => planNetworkChange(machine([], BOOTED), { add: specs(["user,default-route=yes", "shared"]) }));
+		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1] add-default-route=yes default-route-distance=100");
+		expect(e.installHint).toContain("/ip/dhcp-client/add interface=ether2 default-route-distance=1");
+		expect(e.installHint).not.toContain("ties with ether1's");
+	});
+
+	test("a NIC with no recorded client is named, since one may have been added by hand", () => {
+		// ether2 as a NIC added after the first boot is stored: no plan.
+		const plan = planNetworkChange(machine(created(["user", "shared,dhcp=off"]), BOOTED), { add: specs(["shared"]) });
+		expect(plan.warnings.join(" ")).toContain("no DHCP client recorded for ether2");
+		// Nothing to number past when the new NIC gets no client.
+		const quiet = planNetworkChange(machine(created(["user", "shared,dhcp=off"]), BOOTED), { add: specs(["socket::a"]) });
+		expect(quiet.warnings).toEqual([]);
 	});
 
 	test("a new user NIC's default-route=yes is set explicitly, with its distance", () => {
