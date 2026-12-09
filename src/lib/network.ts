@@ -49,6 +49,7 @@ import {
 	type NicDhcpOptions,
 	planDhcpClients,
 } from "./dhcp-plan.ts";
+import { assertNicAddressOptions, NIC_ADDRESS_OPTION_HELP, planStaticAddresses } from "./static-address.ts";
 import { managedSocketSpecifier, resolveInterfaceAlias } from "./platform.ts";
 
 /** Every block a machine holds: its own and any it took for extra forwards (#407). */
@@ -505,13 +506,14 @@ function assertNicDuplex(value: unknown, where: string): asserts value is NicDup
 	}
 }
 
-const NIC_OPTIONS_HELP = `speed=<Mbps>, duplex=full|half, capture=on|off, capture-dir=<path>, ${NIC_DHCP_OPTIONS_HELP}`;
+const NIC_OPTIONS_HELP = `speed=<Mbps>, duplex=full|half, capture=on|off, capture-dir=<path>, ${NIC_DHCP_OPTIONS_HELP}, ${NIC_ADDRESS_OPTION_HELP}`;
 
 /** Parse one `--add-network` value: a base specifier, then optional comma options
  *  (`socket::bond-a,speed=10000,duplex=full`, `user,speed=1000`) (#335), including
  *  capture (`capture=on|off`, `capture-dir=<path>`; a dir alone means `capture=on`) (#338)
  *  and the first-boot DHCP client (`dhcp=on|off`, `route-distance=<n>`,
- *  `default-route=yes|no`) (#258).
+ *  `default-route=yes|no`) (#258), and a first-boot static address (`address=<ip>/<prefix>`)
+ *  (#448).
  *
  *  The first comma ends the whole base specifier, colon-qualified parts included, and
  *  the base goes through {@link parseNetworkSpecifier} unchanged. Each later comma
@@ -580,6 +582,9 @@ export function parseNetworkInput(input: string): NetworkInput {
 				throw new QuickCHRError("INVALID_NETWORK", `"${trimmed}": default-route must be yes or no, got ${describeValue(value)}`);
 			}
 			props.defaultRoute = value === "yes";
+		} else if (key === "address") {
+			// Validated with the NIC and its DHCP options below.
+			props.address = value;
 		} else {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
@@ -589,6 +594,7 @@ export function parseNetworkInput(input: string): NetworkInput {
 	}
 	if (seen.has("capture") || seen.has("capture-dir")) props.capture = capture;
 	assertNicDhcpOptions(specifier, props, `"${trimmed}"`);
+	assertNicAddressOptions(specifier, props, `"${trimmed}"`);
 	const object = typeof specifier === "string" ? { type: specifier } : specifier;
 	return { ...object, ...props } as NetworkInput;
 }
@@ -645,7 +651,7 @@ function sameTransport(a: NetworkSpecifier, b: NetworkSpecifier): boolean {
 }
 
 /** The {@link NicProperties} keys: an object carrying none of them is a bare specifier. */
-const NIC_PROPERTY_KEYS = ["speed", "duplex", "capture", "dhcp", "routeDistance", "defaultRoute"] as const;
+const NIC_PROPERTY_KEYS = ["speed", "duplex", "capture", "dhcp", "routeDistance", "defaultRoute", "address"] as const;
 
 /** Split a public {@link NetworkInput} into the transport specifier stored on
  *  `NetworkConfig.specifier` and its NIC properties (#335).
@@ -654,7 +660,7 @@ const NIC_PROPERTY_KEYS = ["speed", "duplex", "capture", "dhcp", "routeDistance"
  *  every `specifier === "user"` check keeps working whichever form the caller used.
  *  Properties never ride inside the specifier: it is the transport, shared by the
  *  named-socket registry and every resolver, while speed and duplex are per NIC. */
-export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex" | "capture"> & NicDhcpOptions {
+export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, "specifier" | "speed" | "duplex" | "capture"> & NicDhcpOptions & { address?: string } {
 	if (typeof input === "string") return { specifier: input };
 	if (typeof input !== "object" || input === null) {
 		throw new QuickCHRError("INVALID_NETWORK", `Network entry must be a specifier string or object, got ${describeValue(input)}`);
@@ -671,6 +677,7 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 	const capture = normalizeCaptureOption(object.capture, where);
 	const specifier: NetworkSpecifier = shorthand ? object.type as "user" | "shared" | "vmnet-shared" : transportFields(object);
 	assertNicDhcpOptions(specifier, { dhcp, routeDistance, defaultRoute }, where);
+	const address = assertNicAddressOptions(specifier, { dhcp, routeDistance, defaultRoute, address: object.address }, where);
 	return {
 		specifier,
 		...(speed !== undefined ? { speed } : {}),
@@ -679,6 +686,7 @@ export function normalizeNetworkInput(input: NetworkInput): Pick<NetworkConfig, 
 		...(dhcp !== undefined ? { dhcp } : {}),
 		...(routeDistance !== undefined ? { routeDistance } : {}),
 		...(defaultRoute !== undefined ? { defaultRoute } : {}),
+		...(address !== undefined ? { address } : {}),
 	};
 }
 
@@ -698,7 +706,7 @@ export function assertNicPropertiesUnchanged(
 ): void {
 	(requested ?? []).forEach((input, i) => {
 		const want = normalizeNetworkInput(input);
-		if (want.speed === undefined && want.duplex === undefined && want.capture === undefined && !hasDhcpOptions(want)) return;
+		if (want.speed === undefined && want.duplex === undefined && want.capture === undefined && !hasDhcpOptions(want) && want.address === undefined) return;
 		const have = stored[i];
 		const ether = `ether${i + 1}`;
 		// Properties belong to the NIC at this position, so the transport there must be
@@ -707,7 +715,7 @@ export function assertNicPropertiesUnchanged(
 		if (have && !sameTransport(want.specifier, have.specifier)) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Machine "${machine}" already exists, and NIC speed, duplex, capture and DHCP options are set when a machine is created. ` +
+				`Machine "${machine}" already exists, and NIC speed, duplex, capture, DHCP and address options are set when a machine is created. ` +
 				`${ether} is ${describeValue(have.specifier)}, not ${describeValue(want.specifier)}. ` +
 				"Give the NICs in their stored order, or remove the machine and start it again.",
 			);
@@ -715,14 +723,15 @@ export function assertNicPropertiesUnchanged(
 		const differs = (want.speed !== undefined && have?.speed !== want.speed) ||
 			(want.duplex !== undefined && have?.duplex !== want.duplex) ||
 			(want.capture !== undefined && !sameCapture(have?.capture, want.capture)) ||
-			!dhcpOptionsMatch(want, have, i === 0);
+			!dhcpOptionsMatch(want, have, i === 0) ||
+			(want.address !== undefined && have?.staticAddress !== want.address);
 		if (!differs) return;
 		const current = have
-			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}, ${describeCapture(have.capture)}, ${describeDhcpClient(have.dhcpClient)}`
+			? `${have.speed !== undefined ? `speed=${have.speed}` : "no speed"}, ${have.duplex !== undefined ? `duplex=${have.duplex}` : "no duplex"}, ${describeCapture(have.capture)}, ${describeDhcpClient(have.dhcpClient)}, ${have.staticAddress !== undefined ? `address=${have.staticAddress}` : "no static address"}`
 			: "no such NIC";
 		throw new QuickCHRError(
 			"INVALID_NETWORK",
-			`Machine "${machine}" already exists, and NIC speed, duplex, capture and DHCP options are set when a machine is created. ` +
+			`Machine "${machine}" already exists, and NIC speed, duplex, capture, DHCP and address options are set when a machine is created. ` +
 			`${ether} has ${current}. Remove the machine and start it again with the new values, or drop them from this start.`,
 		);
 	});
@@ -890,9 +899,18 @@ export function resolveStartNetworks(
 		// The first-boot DHCP plan (#258) is fixed here, where the machine is created,
 		// and persisted like the MAC. The options it came from are not stored.
 		const plan = planDhcpClients(entries);
-		return entries.map(({ specifier, dhcp: _dhcp, routeDistance: _distance, defaultRoute: _route, ...props }, i) => {
+		// Static addresses (#448) likewise: fixed at creation, persisted on the NIC.
+		const addresses = planStaticAddresses(entries);
+		return entries.map(({ specifier, dhcp: _dhcp, routeDistance: _distance, defaultRoute: _route, address: _address, ...props }, i) => {
 			const dhcpClient = plan[i];
-			return { specifier, id: `net${i}`, ...props, ...(dhcpClient ? { dhcpClient } : {}) };
+			const staticAddress = addresses[i];
+			return {
+				specifier,
+				id: `net${i}`,
+				...props,
+				...(dhcpClient ? { dhcpClient } : {}),
+				...(staticAddress !== undefined ? { staticAddress } : {}),
+			};
 		});
 	}
 	if (legacyNetwork) {

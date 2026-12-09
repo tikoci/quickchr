@@ -333,6 +333,8 @@ quickchr networks sockets create lab-segment --mode mcast
 # NIC options after a comma: link speed/duplex (e.g. for LACP members), packet capture
 quickchr start --name sw1 --add-network user --add-network socket::bond-a,speed=10000,duplex=full
 quickchr start --name sw2 --add-network user --add-network socket::bond-a,capture=on   # pcap per start in <machine dir>/captures
+# A static IPv4 address on the link at first boot (no route added)
+quickchr start --name r1 --add-network user --add-network socket::lab,address=10.58.0.1/24
 
 # Bridge to a physical interface (macOS: run `quickchr networks create bridged:en0` once first).
 # At first boot, en0's NIC gets a DHCP client at route distance 1 and user mode moves to 100,

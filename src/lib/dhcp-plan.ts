@@ -98,8 +98,10 @@ export function automaticDhcp(specifier: NetworkSpecifier): boolean {
 	return specifier.type === "bridged" || specifier.type === "vmnet-bridged";
 }
 
-function wantsClient(specifier: NetworkSpecifier, options: NicDhcpOptions): boolean {
+function wantsClient(specifier: NetworkSpecifier, options: NicDhcpOptions & { address?: string | undefined }): boolean {
 	if (options.dhcp !== undefined) return options.dhcp;
+	// A static address is the NIC's one source of addressing (#448): no automatic client.
+	if (options.address !== undefined) return false;
 	return asksForDhcpClient(options) || automaticDhcp(specifier);
 }
 
@@ -115,7 +117,7 @@ function wantsClient(specifier: NetworkSpecifier, options: NicDhcpOptions): bool
  * later, once the version is known ({@link assertUserNicFirstForPlan}): a version that
  * takes no provisioning has no plan, and such a layout boots with `--no-wait` as before.
  */
-export function planDhcpClients(entries: ReadonlyArray<{ specifier: NetworkSpecifier } & NicDhcpOptions>): (NicDhcpClient | undefined)[] {
+export function planDhcpClients(entries: ReadonlyArray<{ specifier: NetworkSpecifier; address?: string | undefined } & NicDhcpOptions>): (NicDhcpClient | undefined)[] {
 	const plan: (NicDhcpClient | undefined)[] = entries.map(() => undefined);
 	const userIndex = entries.findIndex((n) => n.specifier === "user");
 	if (userIndex < 0) {
@@ -161,12 +163,16 @@ export function assertUserNicFirstForPlan(networks: ReadonlyArray<{ specifier: N
 }
 
 /** The refusal for a user NIC that is not ether1 (#258). `why` finishes "…, and". */
-export function userNicNotFirst(userIndex: number, why: string): QuickCHRError {
+export function userNicNotFirst(
+	userIndex: number,
+	why: string,
+	hint = "List user first (--add-network user --add-network <spec>). Or start with --no-wait and dhcp=off on the other NICs.",
+): QuickCHRError {
 	return new QuickCHRError(
 		"INVALID_NETWORK",
 		`The user-mode NIC is ether${userIndex + 1}, not ether1, and ${why}. ` +
 		"RouterOS gives a DHCP client to ether1 only, so the user NIC gets no address and the port forwards to the guest never answer.",
-		"List user first (--add-network user --add-network <spec>). Or start with --no-wait and dhcp=off on the other NICs.",
+		hint,
 	);
 }
 

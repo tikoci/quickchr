@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll } from "bun:test";
+import { getInstanceCredentials } from "../../src/lib/credentials.ts";
 import { loadMachine } from "../../src/lib/state.ts";
 import { basicAuth, chrGet } from "./chr-rest.ts";
 import { imageTarget } from "./image-target.ts";
@@ -16,6 +17,10 @@ import { bootTestTimeout } from "./timeouts.ts";
  *   2. RouterOS reports that same address on the guest interface;
  *   3. two machines sharing a socket link can actually pass traffic.
  *
+ * The link addresses come from the `address=` NIC option (#448), applied at first
+ * boot: this is that option's regression test too (the address is on the right
+ * interface, recorded as a provisioning step, and carries the ping below).
+ *
  * Before the fix, (1) did not exist, (2) reported QEMU's default
  * `52:54:00:12:34:56` sequence identically on both guests, and (3) half-worked in
  * a way that read as a RouterOS fault. A regression in state wiring or runtime
@@ -27,7 +32,8 @@ const SKIP = !process.env.QUICKCHR_INTEGRATION;
 const HUB = "integration-mac-hub";
 const SPOKE = "integration-mac-spoke";
 const LINK_PORT = 5473;
-const ADMIN = basicAuth("admin", "");
+const HUB_ADDRESS = "10.73.0.1/24";
+const SPOKE_ADDRESS = "10.73.0.2/24";
 
 /** Deadline for each ping wait below: convergence first, then retry-to-clean.
  *
@@ -51,11 +57,18 @@ async function cleanupMachine(name: string): Promise<void> {
  *  Read through `chrGet()` rather than `instance.rest()`: per
  *  `testing.instructions.md`, integration REST reads go through the one client so
  *  a transport failure captures post-readiness forensics instead of a bare throw. */
+/** The machine's stored login: a first boot that provisions (here, the static
+ *  addresses) may create the managed one. */
+function auth(instance: { name: string }): string {
+	const creds = getInstanceCredentials(instance.name);
+	return basicAuth(creds?.user ?? "admin", creds?.password ?? "");
+}
+
 async function guestMacs(
 	instance: Parameters<typeof chrGet>[0],
 	after?: string,
 ): Promise<string[]> {
-	const resp = await chrGet(instance, "/rest/interface/ethernet", ADMIN, { after });
+	const resp = await chrGet(instance, "/rest/interface/ethernet", auth(instance), { after });
 	expect(resp.status).toBe(200);
 	const rows = JSON.parse(resp.body) as Array<{ "mac-address"?: string }>;
 	return rows.map((r) => (r["mac-address"] ?? "").toLowerCase()).filter(Boolean);
@@ -80,13 +93,13 @@ describe.skipIf(SKIP)("NIC MAC addressing across a shared L2 segment", () => {
 				...imageTarget(),
 				background: true,
 				name: HUB,
-				networks: ["user", { type: "socket-listen", port: LINK_PORT }],
+				networks: ["user", { type: "socket-listen", port: LINK_PORT, address: HUB_ADDRESS }],
 			});
 			spoke = await QuickCHR.start({
 				...imageTarget(),
 				background: true,
 				name: SPOKE,
-				networks: ["user", { type: "socket-connect", port: LINK_PORT }],
+				networks: ["user", { type: "socket-connect", port: LINK_PORT, address: SPOKE_ADDRESS }],
 			});
 
 			// 1. Persisted at creation, one per NIC, all distinct.
@@ -113,9 +126,17 @@ describe.skipIf(SKIP)("NIC MAC addressing across a shared L2 segment", () => {
 			expect(new Set([...hubGuest, ...spokeGuest]).size).toBe(4);
 
 			// 3. The segment carries traffic. ether1 is the SLIRP management NIC;
-			//    ether2 is the socket link.
-			await hub.exec("/ip/address/add interface=ether2 address=10.73.0.1/24");
-			await spoke.exec("/ip/address/add interface=ether2 address=10.73.0.2/24");
+			//    ether2 is the socket link, addressed at first boot by `address=` (#448):
+			//    persisted on the NIC, recorded as applied, and on ether2 in RouterOS.
+			for (const [name, instance, address] of [[HUB, hub, HUB_ADDRESS], [SPOKE, spoke, SPOKE_ADDRESS]] as const) {
+				const saved = loadMachine(name);
+				expect(saved?.networks.map((n) => n.staticAddress)).toEqual([undefined, address]);
+				expect(saved?.provisioning?.steps).toContain("staticAddresses");
+				const resp = await chrGet(instance, "/rest/ip/address", auth(instance));
+				expect(resp.status).toBe(200);
+				const rows = JSON.parse(resp.body) as Array<{ address?: string; interface?: string; disabled?: string }>;
+				expect(rows.filter((r) => r.address === address).map((r) => [r.interface, r.disabled])).toEqual([["ether2", "false"]]);
+			}
 
 			// Converge first, then assert. The wait proves the segment forwards —
 			// it returns the moment one echo succeeds — and the retry below proves

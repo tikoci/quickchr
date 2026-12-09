@@ -152,6 +152,11 @@ export interface NicProperties {
 	/** `false` gives the client an address but no default route (RouterOS
 	 *  `add-default-route=no`) (#258). Implies `dhcp: true`. CLI: `default-route=yes|no`. */
 	defaultRoute?: boolean | undefined;
+	/** A static IPv4 address in CIDR form (`10.58.0.1/24`), added to this NIC with
+	 *  `/ip/address/add` at first boot (#448). No default route or gateway. Turns off the
+	 *  NIC's automatic DHCP client, so it is refused with `dhcp: true`, `routeDistance`
+	 *  or `defaultRoute`, and on the user NIC. One per NIC. CLI: `address=<ip>/<prefix>`. */
+	address?: string | undefined;
 }
 
 /** The DHCP client quickchr configures on one NIC at first boot (#258), computed
@@ -227,6 +232,10 @@ export interface NetworkConfig {
 	 *  numbering rule cannot renumber an existing machine. Absent means quickchr leaves
 	 *  the NIC alone, which is every machine created before #258. */
 	dhcpClient?: NicDhcpClient;
+	/** The static IPv4 address quickchr adds to this NIC at first boot (#448), as
+	 *  `<ip>/<prefix>` in canonical form. Persisted at creation from the `address`
+	 *  option; absent on every machine created before #448. */
+	staticAddress?: string;
 	/** The capture file of this NIC's latest QEMU start (#338). Written at each launch
 	 *  and kept after the machine stops, so the last capture can be found. */
 	captureFile?: string;
@@ -511,7 +520,10 @@ export type ProvisioningStep =
 	| "identity"
 	/** DHCP clients on real NICs, and the user NIC's client moved to distance 100
 	 *  (#258). Planned at creation on {@link NetworkConfig.dhcpClient}. */
-	| "dhcpClients";
+	| "dhcpClients"
+	/** Static IPv4 addresses on NICs (#448). Planned at creation on
+	 *  {@link NetworkConfig.staticAddress}; no route is added. */
+	| "staticAddresses";
 
 /**
  * What provisioning actually landed on the *current* guest disk (#176).

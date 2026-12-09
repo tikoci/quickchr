@@ -1862,6 +1862,46 @@ In the library, the object forms take `dhcp`, `routeDistance` and `defaultRoute`
 `{ type: "bridged", iface: "en0", routeDistance: 2 }`,
 `{ type: "socket", name: "lab", dhcp: true }`.
 
+### Static addresses (`,address=…`)
+
+`address=<ip>/<prefix>` gives a NIC a static IPv4 address at the machine's
+**first boot**, so a lab link comes up addressed without a manual
+`/ip/address/add`:
+
+```sh
+quickchr start r1 --add-network user --add-network socket::lab,address=10.58.0.1/24
+quickchr start r2 --add-network user --add-network socket::lab,address=10.58.0.2/24
+# r1 and r2 can ping each other over ether2 as soon as start returns
+```
+
+- **An address only.** quickchr adds an `/ip/address` entry and no default route
+  or gateway: routing on `socket::` links, `tap` and lab segments is yours to
+  configure. For a default route from a real network, use the DHCP client above.
+- **One per NIC, IPv4 only.** The value is an IPv4 address with its prefix
+  length, prefix 1 to 32. The subnet's network and broadcast addresses are
+  refused (except on `/31` and `/32`, which have neither), as are `0.x`, `127.x`
+  and `224.0.0.0` and up.
+- **It replaces DHCP on that NIC.** A `shared` or `bridged` NIC with `address=`
+  gets no automatic client, and the other NICs keep their numbering.
+  `address=` with `dhcp=on`, `route-distance=` or `default-route=` is refused.
+- **Not on `user`.** QEMU user mode gives `ether1` `10.0.2.15` already. An
+  address inside `10.0.2.0/24` on another NIC is refused too, since the port
+  forwards would stop answering.
+- **One subnet per NIC.** Two NICs of one machine with overlapping subnets are
+  refused. RouterOS would accept them and then route oddly.
+- **The same rules as the DHCP plan otherwise:** it's applied over REST through
+  the `user` NIC, so a machine with no `user` NIC, or with `user` not listed
+  first, is refused. `--no-wait` and `--frozen` are refused on the first boot (drop
+  `address=` to boot without waiting). RouterOS 6, and 7.x before 7.20.8, refuse
+  it. `--dry-run` refuses the same things the start would.
+- **First boot only.** The address is saved in `machine.json` (`staticAddress` on
+  each of `networks`), shown by `list` and `status` as `,address=…`, and re-added
+  by `clean`. It's never added to a machine that has booted. A later `start` that
+  names a different address is refused, not dropped.
+
+In the library, the object forms take `address`:
+`{ type: "socket", name: "lab", address: "10.58.0.1/24" }`.
+
 ### Packet capture (`,capture=…`, `set --capture`)
 
 A NIC can write a pcap of every frame that crosses it, in both directions, using
