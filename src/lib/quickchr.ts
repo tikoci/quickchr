@@ -1192,7 +1192,7 @@ async function withMachineLock<T>(
 		} else {
 			// The operation is done and saved: a release that fails twice (a failed marker write
 			// leaves it retryable) is reported, not thrown over the result (#453 Codex sweep).
-			const error = releaseOrError(lock) && releaseOrError(lock);
+			const error = releaseWithRetry(lock);
 			if (error) onReleaseError(error);
 		}
 	}
@@ -1494,7 +1494,7 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 			// The NIC list is saved, so a release that fails is reported, not thrown: a rerun
 			// would find nothing to change and never retry it (#453 CodeRabbit review). A
 			// failed marker write leaves the lock releasable, so it is tried twice.
-			const releaseError = releaseOrError(allocation) && releaseOrError(allocation);
+			const releaseError = releaseWithRetry(allocation);
 			if (releaseError) {
 				warnings.push(
 					`The NIC change is saved, but the port allocator lock (${allocation.path}) could not be released: ${releaseError}. ` +
@@ -1524,14 +1524,21 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 	return result;
 }
 
-/** Release `lock`; the error's message when that fails, `undefined` when it worked. */
-function releaseOrError(lock: HeldLock): string | undefined {
-	try {
-		lock.release();
-		return undefined;
-	} catch (e) {
-		return e instanceof Error ? e.message : String(e);
+/** Release `lock`, trying again once when it fails: a failed marker write leaves the
+ *  lock held and releasable. The last error's message when both fail, `undefined` when
+ *  it was released. For a caller whose work is already saved, which reports this rather
+ *  than throwing it over the result. */
+function releaseWithRetry(lock: HeldLock): string | undefined {
+	let message: string | undefined;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			lock.release();
+			return undefined;
+		} catch (e) {
+			message = e instanceof Error ? e.message : String(e);
+		}
 	}
+	return message;
 }
 
 /** A NIC list as a start compares it: without the fields a launch writes, and with
