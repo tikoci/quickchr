@@ -799,6 +799,26 @@ re-provisions itself on its next start. This is the desired-config/runtime-state
 of #58, applied to the one field where the conflation was already producing bugs
 rather than to `machine.json` wholesale.
 
+**A window that changes while a start waits for the lock.** `start()` works out what
+to provision from a snapshot read before it takes the machine lock, and
+`_launchExisting()` re-reads the record once it has the lock. The window can move either
+way in between. If another start booted the machine, the window closed: the planned
+provisioning is checked against the record as it is now and dropped. If a concurrent
+`clean()` reset the machine, the window reopened, but the caller saw it closed and
+planned nothing (and the CLI resolved its defaults, such as the `secure-login` setting,
+for a booted machine). That start is **refused with `MACHINE_LOCKED`** before QEMU is
+spawned or the launch writes anything, whatever the record holds, and a retry plans from
+the reset record (#447). Another start's failed first boot reopens the window the same
+way, and is refused the same way. A `start --receive` makes the same check under the
+lock that saves its slots, so it refuses before saving. Only a reset that lands between
+that save and the launch's lock leaves the slots recorded. They are what the caller
+asked for, and a retry with the same `--receive` keeps them unchanged. Re-planning under the lock was rejected: `_launchExisting()` can't tell
+"the caller saw a closed window" from "the caller opted out" (`--no-device-mode`, an
+explicit identity), so it would undo those opt-outs. Booting anyway would run a factory
+disk without the setup a fresh start would apply and stamp `lastStartedAt`, which closes
+the window with that setup never applied. The cost is one retry, including for a start
+whose own opt-outs would have left nothing to provision.
+
 **Nothing may drop a provisioning option in silence.** `start()` used to pass
 `undefined` in place of the caller's options on every path but a first boot, so all
 seven were discarded with no warning, no error and a normal-length boot — the only way

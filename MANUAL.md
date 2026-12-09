@@ -1045,7 +1045,7 @@ Precedence per key (highest wins): CLI flag > `QUICKCHR_<KEY>` env var >
 | `cache-max-size` | Auto-prune cap applied after each successful `start` | size string (e.g. `2G`, `512M`) | `2G` |
 | `storage-reserve` | Free space creating a machine or filling the cache must leave, beyond what it writes | size string | `2G` |
 | `timeout-extra` | `start`'s `--timeout-extra`/`-T` when omitted | non-negative integer seconds | `0` |
-| `secure-login` | `add`/`start`'s `--secure-login` when neither `--secure-login` nor `--no-secure-login` is passed | boolean | `unset` (reported as `(unset)` — see note) |
+| `secure-login` | `add`/`start`'s `--secure-login` when neither `--secure-login` nor `--no-secure-login` is passed, and the machine has no `--no-secure-login` recorded from its `add` | boolean | `unset` (reported as `(unset)` — see note) |
 
 Anything other than `auto` for `accel` is handed to QEMU verbatim and **skips detection
 entirely**, including the arm64-on-Apple-Silicon TCG fallback (§Platform notes) and the
@@ -2681,7 +2681,7 @@ centrs execute --quickchr my-chr --yes "/user/add name=-2 group=read password=x"
 |---|---|---|
 | `auto` (default) | tries REST, then **console** only for refused/unreachable connections | Retries connection establishment up to 3 times, 2 s apart, before fallback. Resets, timeouts, unknown errors and HTTP errors fail without replay because a command may already have executed. |
 | `rest` | `POST /rest/execute` with `{"script": "…", "as-string": true}` | RouterOS 7.1+. Synchronous (any value for `as-string` enables sync mode; presence is what counts). 60s server-side timeout. |
-| `console` | serial socket with prompt detection + buffer offset tracking | Fallback for restricted environments. Uses `\r` (not `\r\n`) on PTY. |
+| `console` | serial socket with prompt detection + buffer offset tracking | Fallback for restricted environments. Uses `\r` (not `\r\n`) on PTY. Commands that open an interactive view with a `-- [Q quit\|…` footer (`monitor` without `once`, `monitor-traffic`) fail with `EXEC_FAILED` rather than return their first screen; use `once`. REST can't run such commands either, so give them a finite form. Commands that run until interrupted with no footer (`/ping` without `count=`, `print follow`) time out and leave the serial console busy until the machine restarts (#450): give them `count=`, or drop `follow`. |
 | `qga` | QGA `guest-exec` | x86 + KVM only. Throws `QGA_UNSUPPORTED` on ARM64. |
 | `ssh` | reserved | Currently throws `EXEC_FAILED`; planned. |
 

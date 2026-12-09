@@ -48,8 +48,8 @@ describe("flag resolution", () => {
 	});
 
 	test("the secure-login setting stays out of frozen starts, like --no-wait", () => {
-		expect(secureLoginSettingApplies({ frozen: true }, true, "7.24.5")).toBe(false);
-		expect(secureLoginSettingApplies({}, true, "7.24.5")).toBe(true);
+		expect(secureLoginSettingApplies({ frozen: true }, true, "7.24.5", undefined)).toBe(false);
+		expect(secureLoginSettingApplies({}, true, "7.24.5", undefined)).toBe(true);
 	});
 });
 
