@@ -76,6 +76,18 @@ export function subnetOf(address: string): string {
 	return `${formatIp(networkOf(c))}/${c.prefix}`;
 }
 
+/** True when an address would take user mode's management path: a host inside
+ *  10.0.2.0/24, or a connected route as specific as that subnet or more inside it, which
+ *  would tie with or outrank ether1's route for the hostfwd replies to 10.0.2.2. A
+ *  broader prefix (`10.58.0.1/8`) only adds a less specific route, which loses to it. */
+function conflictsWithSlirp(address: string): boolean {
+	const c = parseCidr(address);
+	const slirp = parseCidr(SLIRP_SUBNET) as Cidr;
+	if (!c) return false;
+	if (networkOf(c, slirp.prefix) === networkOf(slirp)) return true;
+	return c.prefix >= slirp.prefix && subnetsOverlap(address, SLIRP_SUBNET);
+}
+
 /** True when two CIDRs share any address: compared at the shorter prefix. */
 export function subnetsOverlap(a: string, b: string): boolean {
 	const ca = parseCidr(a);
@@ -170,12 +182,12 @@ export function planStaticAddresses(entries: ReadonlyArray<{ specifier: NetworkS
 	}
 	plan.forEach((address, i) => {
 		if (address === undefined) return;
-		if (subnetsOverlap(address, SLIRP_SUBNET)) {
+		if (conflictsWithSlirp(address)) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`ether${i + 1}: address=${address} overlaps ${SLIRP_SUBNET}, QEMU user mode's subnet on ether1. ` +
+				`ether${i + 1}: address=${address} conflicts with ${SLIRP_SUBNET}, QEMU user mode's subnet on ether1. ` +
 				"The port forwards to the guest would stop answering.",
-				"Pick an address outside 10.0.2.0/24.",
+				"Pick an address outside 10.0.2.0/24. A broader prefix that contains it, such as 10.58.0.1/8, is fine.",
 			);
 		}
 		for (let j = 0; j < i; j++) {
@@ -260,6 +272,10 @@ export async function applyStaticAddresses(
 		}
 		const rows = parseRows(await io.get(`${base}/ip/address`, auth, requestTimeout()), "/ip/address", ADDRESS_FIELD);
 		if (typeof rows === "string") return rows;
+		// REST answers through the user NIC, so its lease (10.0.2.15) is in this menu. An
+		// empty list is the post-boot REST race (another, empty menu answering), and adding
+		// on it after a lost response would add the same address twice.
+		if (rows.length === 0) return "/ip/address answered an empty list (the user NIC's address is missing)";
 		for (const nic of planned) {
 			const iface = names.get(nic) as string;
 			const row = rows.find((r) => r.interface === iface && r.address === nic.address);

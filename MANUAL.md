@@ -1884,15 +1884,17 @@ quickchr start r2 --add-network user --add-network socket::lab,address=10.58.0.2
 - **It replaces DHCP on that NIC.** A `shared` or `bridged` NIC with `address=`
   gets no automatic client, and the other NICs keep their numbering.
   `address=` with `dhcp=on`, `route-distance=` or `default-route=` is refused.
-- **Not on `user`.** QEMU user mode gives `ether1` `10.0.2.15` already. An
-  address inside `10.0.2.0/24` on another NIC is refused too, since the port
-  forwards would stop answering.
+- **Not on `user`.** QEMU user mode gives `ether1` `10.0.2.15` already. On
+  another NIC, a host inside `10.0.2.0/24`, or a prefix of `/24` or longer inside
+  it, is refused too, since the port forwards would stop answering. A broader
+  prefix around it (`10.58.0.1/8`) is fine: ether1's `/24` route still wins.
 - **One subnet per NIC.** Two NICs of one machine with overlapping subnets are
   refused. RouterOS would accept them and then route oddly.
 - **The same rules as the DHCP plan otherwise:** it's applied over REST through
   the `user` NIC, so a machine with no `user` NIC, or with `user` not listed
   first, is refused. `--no-wait` and `--frozen` are refused on the first boot (drop
-  `address=` to boot without waiting). RouterOS 6, and 7.x before 7.20.8, refuse
+  `address=` to boot without waiting; on a `shared` or `bridged` NIC put `dhcp=off`
+  in its place, or that NIC gets a DHCP client instead). RouterOS 6, and 7.x before 7.20.8, refuse
   it. `--dry-run` refuses the same things the start would.
 - **First boot only.** The address is saved in `machine.json` (`staticAddress` on
   each of `networks`), shown by `list` and `status` as `,address=…`, and re-added

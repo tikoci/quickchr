@@ -667,9 +667,11 @@ Maintainer decisions (2026-12-08, on #448):
    clients. With an explicit `dhcp=on`, `route-distance=` or `default-route=` it is
    refused. That is also why no 7.x grounding was needed: RouterOS never sees a
    static address next to a client quickchr added.
-2. **Refused on `user`:** SLiRP gives it `10.0.2.15`. An address inside
-   `10.0.2.0/24` on any other NIC is refused as well: it would shadow the connected
-   route the hostfwd replies use.
+2. **Refused on `user`:** SLiRP gives it `10.0.2.15`. On any other NIC, a host
+   inside `10.0.2.0/24`, or a connected route of `/24` or longer inside it, is
+   refused as well: it would tie with or outrank ether1's route for the hostfwd
+   replies to `10.0.2.2`. A broader prefix around it (`10.58.0.1/8`) loses the
+   longest-prefix match to ether1's `/24`, so it is accepted (#451 review).
 3. **One per NIC; IPv4 only** (IPv6 needs the `ipv6` package, which varies by
    version). Repeating `address=` later would be additive.
 4. **Overlapping subnets on two NICs of one machine are refused** at creation
@@ -687,14 +689,18 @@ Otherwise it follows #258:
   dropping it as the automatic DHCP plan does.
 - **Refusals:** no user NIC, a user NIC that isn't ether1 (both at planning time,
   like an explicit DHCP option), `--no-wait`/`--frozen` on the first boot, each
-  naming "drop the address= options" as the way out.
+  naming "drop the address= options" as the way out. A `shared`/`bridged` NIC needs
+  `dhcp=off` in its place, or dropping `address=` brings its automatic client back
+  and the first boot still provisions. The version refusal names `address=` too.
 - **Step order:** after license and packages (an address can put an upstream host
   on a link) and before the login step (factory `admin:`). It adds no route, so its
   order against the DHCP step does not matter; it runs after it.
 - **REST step:** each NIC is found by MAC in `/interface/ethernet`; every attempt
   re-reads `/ip/address` (rows must carry `network`, the menu-shape check) and adds
-  only what is missing, so a lost response never adds an address twice. A disabled
-  matching row is enabled rather than duplicated. A 4xx fails the run.
+  only what is missing, so a lost response never adds an address twice. An empty
+  list is retried, never added on: REST answers through the user NIC, so its lease
+  is always a row, and `[]` is another (empty) menu answering. A disabled matching
+  row is enabled rather than duplicated. A 4xx fails the run.
 
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 

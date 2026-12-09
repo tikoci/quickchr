@@ -153,9 +153,15 @@ describe("the machine as a whole", () => {
 			.toEqual([undefined, "10.58.0.1/24", "10.59.0.1/24"]);
 	});
 
-	test("refuses user mode's subnet", () => {
+	test("refuses user mode's subnet: a host in it, or a route as specific or more", () => {
 		expect(message(() => configs("user", "socket::lab,address=10.0.2.20/24"))).toContain("10.0.2.0/24");
-		expect(code(() => configs("user", "socket::lab,address=10.0.0.1/16"))).toBe("INVALID_NETWORK");
+		expect(code(() => configs("user", "socket::lab,address=10.0.2.130/25"))).toBe("INVALID_NETWORK");
+		expect(code(() => configs("user", "socket::lab,address=10.0.2.20/8"))).toBe("INVALID_NETWORK");
+	});
+
+	test("accepts a broader prefix around it, which loses to ether1's /24", () => {
+		expect(configs("user", "socket::lab,address=10.58.0.1/8")[1]?.staticAddress).toBe("10.58.0.1/8");
+		expect(configs("user", "socket::lab,address=10.0.0.1/16")[1]?.staticAddress).toBe("10.0.0.1/16");
 	});
 });
 
@@ -241,7 +247,12 @@ describe("start", () => {
 		expect(err.code).toBe("INVALID_ARGUMENT");
 		expect(err.message).toContain("add static addresses");
 		expect(err.message).toContain("drop the address= options");
-		expect(err.message).not.toContain("dhcp=off");
+		expect(err.message).not.toContain("--add-network shared,dhcp=off");
+	});
+
+	test("the hint says a shared NIC needs dhcp=off in place of address=", async () => {
+		const err = await refusal({ networks: ["user", { type: "shared", address: "10.58.0.1/24" }], wait: false });
+		expect(err.message).toContain("replace address= with dhcp=off");
 	});
 
 	test("--frozen is refused", async () => {
@@ -262,6 +273,7 @@ describe("start", () => {
 				const err = await refusal({ version, networks: ADDRESSED, secureLogin: false });
 				expect(err.code).toBe("PROVISIONING_VERSION_UNSUPPORTED");
 				expect(err.message).toContain("add static addresses");
+				expect((err as { installHint?: string }).installHint).toContain("drop the address= options");
 			} finally {
 				warn.mockRestore();
 			}

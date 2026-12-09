@@ -8,6 +8,9 @@ import type { NetworkConfig } from "../../src/lib/types.ts";
 
 type Row = Record<string, string>;
 
+/** ether1's lease, always present once REST answers through the user NIC. */
+const USER_ROW: Row = { ".id": "*1", address: "10.0.2.15/24", interface: "ether1", network: "10.0.2.0", disabled: "false", dynamic: "true" };
+
 interface Fake {
 	io: NicRestIo;
 	addresses: Row[];
@@ -22,6 +25,8 @@ function fakeRouterOs(opts: {
 	postFault?: { nth: number; response: RestResponse; lands: boolean };
 	/** First N GETs of /ip/address answer with another menu's data (an array of dhcp-client rows). */
 	wrongMenuGets?: number;
+	/** First N GETs of /ip/address answer `[]` (another, empty menu). */
+	emptyGets?: number;
 	/** Added rows never read back. */
 	swallow?: boolean;
 } = {}): Fake {
@@ -29,13 +34,14 @@ function fakeRouterOs(opts: {
 	let nextId = 2;
 	let posts = 0;
 	let wrongMenu = opts.wrongMenuGets ?? 0;
+	let empty = opts.emptyGets ?? 0;
 	const ethernet = opts.ethernet ?? [
 		{ ".id": "*1", name: "ether1", "mac-address": "02:AA:00:00:00:01" },
 		{ ".id": "*2", name: "ether2", "mac-address": "02:AA:00:00:00:02" },
 		{ ".id": "*3", name: "ether3", "mac-address": "02:AA:00:00:00:03" },
 	];
 	const fake: Fake = {
-		addresses: opts.addresses ?? [],
+		addresses: [USER_ROW, ...(opts.addresses ?? [])],
 		posts: [],
 		statuses: [],
 		io: {
@@ -49,6 +55,7 @@ function fakeRouterOs(opts: {
 					if (wrongMenu-- > 0) {
 						return { status: 200, body: JSON.stringify([{ ".id": "*1", interface: "ether1", address: "10.0.2.15/24", "add-default-route": "yes" }]) };
 					}
+					if (empty-- > 0) return { status: 200, body: "[]" };
 					return { status: 200, body: JSON.stringify(fake.addresses) };
 				}
 				return { status: 404, body: "no such menu" };
@@ -123,14 +130,22 @@ describe("applyStaticAddresses", () => {
 		const fake = fakeRouterOs({ postFault: { nth: 1, response: { status: 502, body: "gateway" }, lands: true } });
 		await run(fake);
 		expect(fake.posts).toHaveLength(1);
-		expect(fake.addresses).toHaveLength(1);
+		expect(fake.addresses).toHaveLength(2);
 	});
 
 	test("a lost response that did not land is retried", async () => {
 		const fake = fakeRouterOs({ postFault: { nth: 1, response: { status: 502, body: "gateway" }, lands: false } });
 		await run(fake);
 		expect(fake.posts).toHaveLength(2);
-		expect(fake.addresses).toHaveLength(1);
+		expect(fake.addresses).toHaveLength(2);
+	});
+
+	test("an empty /ip/address after a lost response is retried, not added on", async () => {
+		const fake = fakeRouterOs({ postFault: { nth: 1, response: { status: 502, body: "gateway" }, lands: true }, emptyGets: 3 });
+		// The first GET is empty too: nothing is added until the menu reads back.
+		await run(fake);
+		expect(fake.posts).toHaveLength(1);
+		expect(fake.addresses.filter((r) => r.address === "10.58.0.1/24")).toHaveLength(1);
 	});
 
 	test("another menu's data is never acted on", async () => {

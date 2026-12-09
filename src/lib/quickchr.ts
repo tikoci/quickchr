@@ -270,6 +270,24 @@ function listProvisioningMutations(opts: {
 /** The first-boot DHCP step (#258) as refusals name it. */
 const DHCP_OPERATION = "configure DHCP clients";
 
+/** How to boot without the first-boot static addresses (#448). Dropping `address=` on a
+ *  shared or bridged NIC brings its automatic DHCP client back, so that NIC needs
+ *  `dhcp=off` in its place, or it is still a first-boot step. */
+const ADDRESS_OPT_OUT = "drop the address= options (on a shared, bridged or vmnet NIC, replace address= with dhcp=off, " +
+	"or it gets a DHCP client instead) and add the addresses after boot";
+
+/** A version without provisioning refuses static addresses (#448) by name: the generic
+ *  refusal talks about provisioning flags, and `address=` is a NIC option. */
+function assertStaticAddressesSupported(version: string, planned: boolean, operation: string): void {
+	if (!planned) return;
+	try {
+		assertProvisioningSupportedVersion(version, operation);
+	} catch (e) {
+		if (!(e instanceof QuickCHRError)) throw e;
+		throw new QuickCHRError(e.code, e.message, `${e.installHint ?? ""} To boot ${version} without the static addresses, ${ADDRESS_OPT_OUT}.`.trim());
+	}
+}
+
 /** Which first-boot NIC steps a refusal's opt-out hint should name. */
 interface NicPlanSteps {
 	dhcp?: boolean | undefined;
@@ -363,7 +381,7 @@ function nicPlanOptOutHint(plan: NicPlanSteps, machine: string | undefined): str
 			"or change dhcp=on to dhcp=off, since a key given twice is refused — and drop " +
 			"route-distance=/default-route= options (on user they are the whole plan, and user cannot take dhcp=off)");
 	}
-	if (plan.addresses) steps.push("drop the address= options and add the addresses after boot");
+	if (plan.addresses) steps.push(ADDRESS_OPT_OUT);
 	if (steps.length === 0) return "";
 	const what = plan.dhcp && plan.addresses ? "the DHCP clients and static addresses" : plan.dhcp ? "the DHCP clients" : "the static addresses";
 	const how = steps.join("; ");
@@ -471,6 +489,7 @@ function checkedFirstBootProvisioning(existing: MachineState, opts: StartOptions
 	// Before the boot, not after it: `_provisionInstance()` re-checks the version, but
 	// only once the guest is up — on RouterOS 6 that is a download-free boot spent on a
 	// refusal known in advance.
+	assertStaticAddressesSupported(existing.version, pendingOpts.staticAddresses === true, operation);
 	assertProvisioningSupportedVersion(existing.version, operation);
 	const nicPlan = { dhcp: pendingOpts.dhcpClients === true, addresses: pendingOpts.staticAddresses === true };
 	assertWaitAllowsProvisioning(opts, operation, existing.name, nicPlan);
@@ -3972,6 +3991,7 @@ export class QuickCHR {
 		// Version refusals before host checks: a request that can never succeed should
 		// say why, not first ask for QEMU to be installed.
 		if (hasProvisioningMutations(mutations)) {
+			assertStaticAddressesSupported(version, addressesPlanned, describeProvisioningOperation(mutations));
 			assertProvisioningSupportedVersion(version, describeProvisioningOperation(mutations));
 			// Provisioning runs at first boot over the user NIC's forwards. A machine saved
 			// without one could never apply it, and a later start cannot add the NIC: it
@@ -4205,6 +4225,7 @@ export class QuickCHR {
 		};
 		if (hasProvisioningMutations(mutations)) {
 			const nicPlan = { dhcp: dhcpPlanned, addresses: addressesPlanned };
+			assertStaticAddressesSupported(version, addressesPlanned, describeProvisioningOperation(mutations));
 			assertProvisioningSupportedVersion(version, describeProvisioningOperation(mutations));
 			assertWaitAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, nicPlan);
 			assertFrozenAllowsProvisioning(opts, describeProvisioningOperation(mutations), undefined, nicPlan);
