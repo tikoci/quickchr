@@ -744,21 +744,28 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
 - **A refusal changes nothing.** An unrecorded live QEMU (`liveQemuFor()`) is checked,
   and every check runs, before a stale `running` record is settled or a link released.
 - **Stale records:** a record still saying `running` with a dead pid is settled as
-  `stop()` would before the change, and a live QEMU that was never recorded (`qemu.pid`
-  or a process scan, `liveQemuFor()`) counts as running.
+  `stop()` would, and a live QEMU that was never recorded (`qemu.pid` or a process scan,
+  `liveQemuFor()`) counts as running. The stopped fields go in the same save as the NIC
+  list, and the rest of `stop()`'s cleanup (the kept links' memberships, the pidfile)
+  runs only after that save, so a removal whose link release throws leaves the record
+  and every link as they were (#453 Codex sweep).
 - **Named sockets:** a removed `socket::` NIC gives up its end of the link (unless
   another NIC of the machine still uses it) *before* the record is saved. A failed
   release saves nothing and the call can be rerun; a saved record never names a NIC
   whose link it still holds. An added one joins at the next start like any NIC.
   "Still uses it" is decided inside `removeSocketMember()` under the registry lock, so
   legacy links that differ only in case (`Sw`, `sw`) can't be confused when one is
-  deleted meanwhile. The order was weighed against saving first (#453 CodeRabbit
+  deleted meanwhile. That check lists the registry itself: a registry it can't list
+  keeps the membership, since `resolveSocketName()` would return each spelling as given
+  and make one link look like two. The order was weighed against saving first (#453 CodeRabbit
   review): if the save fails after a release, the record still lists a NIC whose end is
   free, and a rerun of `set` finishes the removal, or a start rejoins the link. Saving
   first would instead leave a membership no record names, with no command that frees it.
-- **The allocation lock is released after the save, not thrown:** a failed release of
-  a committed change is retried once and then reported as a warning, since a rerun would
-  find nothing to change. The lock is taken over once the holding process exits.
+- **Locks are released after the save, not thrown:** a failed release of the allocation
+  lock or the machine lock after a committed change is retried once and then reported
+  as a warning, since a rerun would find nothing to change. A lock is taken over once
+  the holding process exits. Before the commit, a release failure is swallowed so the
+  refusal or save error reaches the caller.
 - **First-boot plans follow the window** (maintainer, 2026-12-08). While it is open the
   new NIC is planned by `planDhcpClients()` / `planStaticAddresses()` over the whole
   list. Existing NICs go in with their stored result spelled as explicit options (no

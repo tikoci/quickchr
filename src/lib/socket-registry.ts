@@ -1250,8 +1250,8 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 }
 
 /** Drop `machineName` from the link `name`. `keep` lists links the machine still uses
- *  (`changeNetworks()`, #408): when `name` resolves, under the lock, to one of them, the
- *  machine stays. Checked here rather than by the caller, because with legacy links that
+ *  (`changeNetworks()`, #408): when `name` is, under the lock, the same link as one of
+ *  them, or the registry can't be listed to tell, the machine stays. Checked here rather than by the caller, because with legacy links that
  *  differ only in case (`Sw`, `sw`) a spelling can resolve to the other link once one of
  *  them is deleted (#453 CodeRabbit review). */
 export function removeSocketMember(name: string, machineName: string, keep: readonly string[] = []): void {
@@ -1259,15 +1259,23 @@ export function removeSocketMember(name: string, machineName: string, keep: read
 		// Again under the lock, which is keyed by the folded name (#417): a link created in
 		// another spelling while this call waited is the one to use.
 		name = resolveSocketName(name);
-		const resolved = name;
+		const folded = name.toLowerCase();
 		const kept = keep.some((k) => {
-			if (k.toLowerCase() !== resolved.toLowerCase()) return false;
+			if (k === name) return true;
+			if (k.toLowerCase() !== folded) return false;
+			// Two spellings are one link unless the registry holds a file for each. Listed
+			// strictly here: resolveSocketName() returns the spelling it was given when the
+			// directory can't be listed, which would make them look distinct (#453 Codex
+			// sweep). A registry that can't be listed can't tell, so the endpoint is kept
+			// rather than freed under a NIC that still uses it. A missed own write (Windows)
+			// only lowers the count, which keeps it too.
+			let files: string[];
 			try {
-				return resolveSocketName(k) === resolved;
+				files = readdirSync(registryDirPath());
 			} catch {
-				// Can't tell them apart: keep the endpoint rather than free one in use.
 				return true;
 			}
+			return files.filter((f) => f.endsWith(".json") && f.slice(0, -".json".length).toLowerCase() === folded).length <= 1;
 		});
 		if (kept) return;
 		const entry = reloadEntry(name);

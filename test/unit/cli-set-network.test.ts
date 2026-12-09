@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadMachine, saveMachine } from "../../src/lib/state.ts";
-import { _resetSocketCache, getNamedSocket, joinNamedSocket, removeSocketMember } from "../../src/lib/socket-registry.ts";
-import { QuickCHR } from "../../src/lib/quickchr.ts";
+import { _resetSocketCache, getNamedSocket, getSocketRegistryDir, joinNamedSocket, removeSocketMember } from "../../src/lib/socket-registry.ts";
+import { changeNetworks, QuickCHR } from "../../src/lib/quickchr.ts";
 import type { MachineState, NetworkConfig } from "../../src/lib/types.ts";
 
 /**
@@ -14,8 +14,9 @@ import type { MachineState, NetworkConfig } from "../../src/lib/types.ts";
  */
 
 // Short, under tmpdir(): the named-socket registry puts Unix sockets in here, and a deep
-// checkout path runs past macOS's 104-byte sun_path limit.
-const TEST_DIR = join(tmpdir(), "quickchr-tmp-cli-set-network");
+// checkout path runs past macOS's 104-byte sun_path limit. Unique per run, so two
+// checkouts testing at once don't delete each other's fixtures.
+const TEST_DIR = mkdtempSync(join(tmpdir(), "quickchr-tmp-nic-"));
 const CLI = join(import.meta.dir, "../../src/cli/index.ts");
 const SPAWN_TIMEOUT_MS = 20_000;
 const ORIGINAL_DATA_DIR = process.env.QUICKCHR_DATA_DIR;
@@ -297,6 +298,46 @@ describe("changeNetworks() and named sockets", () => {
 		expect(link?.endpoints?.filter((m) => m === "lab")).toEqual([]);
 		joinNamedSocket("core", "third");
 		expect(getNamedSocket("core")?.members.sort()).toEqual(["peer", "third"]);
+	});
+
+	test("a stale record whose removal fails keeps its status and every link", async () => {
+		const record = machine("stale", {
+			status: "running",
+			pid: 2_147_483_000,
+			lastStartedAt: "2026-12-02T00:00:00.000Z",
+			networks: [
+				USER,
+				{ specifier: { type: "socket", name: "keep" }, id: "net1", mac: "02:11:22:33:44:02" },
+				{ specifier: { type: "socket", name: "gone" }, id: "net2", mac: "02:11:22:33:44:03" },
+			],
+		});
+		saveMachine(record);
+		joinNamedSocket("keep", "stale");
+		joinNamedSocket("gone", "stale");
+		// The removed NIC's registry entry can't be read, so its release refuses.
+		writeFileSync(join(getSocketRegistryDir(), "gone.json"), "not json");
+		_resetSocketCache();
+		const before = loadMachine("stale");
+		const state = loadMachine("stale");
+		if (!state) throw new Error("fixture machine not found");
+		await expect(changeNetworks(state, { remove: ["ether3"] })).rejects.toThrow();
+		expect(loadMachine("stale")).toEqual(before);
+		expect(getNamedSocket("keep")?.members).toContain("stale");
+	});
+
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a registry that can't be listed keeps a kept NIC's membership", () => {
+		// Windows has no write-only directory mode; root reads it anyway.
+		joinNamedSocket("core", "lab");
+		const dir = getSocketRegistryDir();
+		chmodSync(dir, 0o300);
+		try {
+			_resetSocketCache();
+			removeSocketMember("core", "lab", ["CORE"]);
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+		_resetSocketCache();
+		expect(getNamedSocket("core")?.members).toContain("lab");
 	});
 
 	test("a link a kept NIC still uses is matched under the registry lock, by case", () => {

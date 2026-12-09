@@ -1160,7 +1160,12 @@ function lifecycleLockWaitMs(state: MachineState): number {
  *  State is re-read once the lock is held: a handle's snapshot predates whatever the
  *  holder just did, and `state.pid` read from it may name a process that has exited or
  *  one the OS has since reused (#180, #181). */
-async function withMachineLock<T>(state: MachineState, op: LockOperation, fn: () => Promise<T>): Promise<T> {
+async function withMachineLock<T>(
+	state: MachineState,
+	op: LockOperation,
+	fn: () => Promise<T>,
+	onReleaseError?: (message: string) => void,
+): Promise<T> {
 	if (op === "stop" || op === "shutdown" || op === "remove" || op === "clean") preflightOwnQemu(state, op);
 	const lock = await acquireLock(machineLockPath(state.machineDir), op, {
 		...machineLockOptions(state.name, state.machineDir),
@@ -1169,12 +1174,27 @@ async function withMachineLock<T>(state: MachineState, op: LockOperation, fn: ()
 			`Machine "${state.name}" is busy with \`${holder.op}\` (pid ${holder.pid}) — waiting for it to finish before \`${op}\`.`,
 		),
 	});
+	let done = false;
 	try {
 		assertSameMachine(state);
 		refreshMachineState(state);
-		return await fn();
+		const result = await fn();
+		done = true;
+		return result;
 	} finally {
-		lock.release();
+		if (!onReleaseError) {
+			lock.release();
+		} else if (!done) {
+			// The operation's own error is what the caller needs; a release failure would hide it.
+			try {
+				lock.release();
+			} catch { /* the lock is taken over once this process exits */ }
+		} else {
+			// The operation is done and saved: a release that fails twice (a failed marker write
+			// leaves it retryable) is reported, not thrown over the result (#453 Codex sweep).
+			const error = releaseOrError(lock) && releaseOrError(lock);
+			if (error) onReleaseError(error);
+		}
 	}
 }
 
@@ -1386,7 +1406,8 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 	for (const input of change.add ?? []) normalizeNetworkInput(input);
 	const actionArgs = "--add-network/--remove-network";
 	preflightOwnQemu(state, "set", actionArgs);
-	return withMachineLock(state, "networks", async () => {
+	const lockWarnings: string[] = [];
+	const result = await withMachineLock(state, "networks", async () => {
 		assertOwnQemu(state, "set", actionArgs);
 		// A QEMU whose launcher died before recording it still holds the disk and NICs.
 		// Checked before anything is settled or released: a refusal changes nothing
@@ -1402,15 +1423,17 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 		assertCaptureDirsOutside(plan.networks, getDataDir());
 		assertNoLinkTwice({ ...state, networks: plan.networks });
 		// Everything that can refuse runs first: the planning above, then (for an add) the
-		// allocation lock and the MACs. Only then is a stale record settled, links released
-		// and the record saved (#453 final check).
+		// allocation lock and the MACs, then the removed links' release. A stale record's
+		// stopped fields go in the same save as the NIC list, and the rest of what stop()
+		// does (the kept links, the pidfile) follows only once that save has worked, so a
+		// release that throws leaves the record and every link as they were (#453 final
+		// check, Codex sweep).
 		const commit = () => {
-			if (staleRecord) {
-				// The recorded QEMU is gone: settle the record the way stop() would, so the
-				// save below doesn't persist `running` with a dead pid.
-				finalizeStoppedState(state);
-			}
-			const next: MachineState = { ...state, networks: plan.networks };
+			const next: MachineState = {
+				...state,
+				networks: plan.networks,
+				...(staleRecord ? { status: "stopped", pid: undefined, frozen: undefined, paused: undefined } : {}),
+			};
 			const stillUsed = getSocketNamedNetworks(next);
 			for (const { network } of plan.removed) {
 				const spec = network.specifier;
@@ -1420,6 +1443,13 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 				removeSocketMember(spec.name, state.name, stillUsed);
 			}
 			saveMachine(next);
+			if (staleRecord) {
+				// The recorded QEMU is gone: the rest of what finalizeStoppedState() does, after
+				// the save and without throwing (a failed unregister is a warning there too).
+				unregisterSocketMembers(next);
+				clearStalePidfile(state.machineDir);
+				Object.assign(state, { status: "stopped", pid: undefined, frozen: undefined, paused: undefined });
+			}
 		};
 		const warnings = [...plan.warnings];
 
@@ -1484,7 +1514,14 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 			guestCommands: plan.guestCommands,
 			warnings,
 		};
+	}, (error) => {
+		lockWarnings.push(
+			`The NIC change is saved, but machine "${state.name}"'s lock could not be released: ${error}. ` +
+			"Other commands on this machine wait for it until this process exits, which frees it.",
+		);
 	});
+	result.warnings.push(...lockWarnings);
+	return result;
 }
 
 /** Release `lock`; the error's message when that fails, `undefined` when it worked. */
