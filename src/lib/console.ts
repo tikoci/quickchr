@@ -480,7 +480,8 @@ const INTERACTIVE_VIEW_FOOTER = /(?:^|\n)\s*-- \[Q quit\|/;
 
 /** True when a console reply shows the pager or an interactive view's footer (#321).
  *  Typing ahead is kept because provisioning's console steps rely on its timing;
- *  such replies fail clearly instead of returning a first screen as the result. */
+ *  `consoleExec` fails such a reply clearly when it is also unframed (the view ate the
+ *  sentinel), instead of returning a first screen as the result. */
 export function opensInteractiveView(output: string): boolean {
 	return INTERACTIVE_VIEW_FOOTER.test(output);
 }
@@ -570,11 +571,15 @@ export async function consoleExec(
 		const rawOutput = session.buffer.slice(preCommandOffset, sliceEnd);
 
 		const output = extractOutput(rawOutput, command, sentinel.nonce);
-		if (opensInteractiveView(output)) {
+		// Both, not the footer alone: a view that ate the typed-ahead sentinel never
+		// prints the marker, while a framed reply that merely contains the footer text
+		// (a `:put` of it, a log line) is a complete reply and is returned as is.
+		if (!framed && opensInteractiveView(output)) {
 			throw new QuickCHRError(
 				"EXEC_FAILED",
-				`Console exec: "${command}" opened an interactive RouterOS view or the pager ("-- [Q quit|…"), which a serial-console exec can't drive. The typed-ahead end-of-reply line quit it, so its output was cut short.`,
-				"Use a form that prints once and returns: once on monitor commands, without-paging (or as-value) on print. Or run it over REST (--via rest, or via: 'rest' in the library).",
+				// No command text: it can carry credentials (`/user add password=…`).
+				`Console exec: the command opened an interactive RouterOS view or the pager ("-- [Q quit|…"), which a serial-console exec can't drive. The typed-ahead end-of-reply line quit it, so its output was cut short.`,
+				"Use a form that prints once and returns: once on monitor commands, without-paging (or as-value) on print. A command that runs until interrupted has no REST form either; give it a finite form first.",
 			);
 		}
 		return { output, framed };

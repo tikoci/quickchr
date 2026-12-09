@@ -405,14 +405,27 @@ describe("consoleExec", () => {
 		}
 	});
 
-	test("the pager's footer fails the same way, even when the reply is framed", async () => {
+	test("a framed reply that only contains the footer text is returned, not failed", async () => {
 		if (process.platform === "win32") return;
-		const pager = ["0  ether1  ether", "1  ether2  ether", "-- [Q quit|D dump|down]"].join("\r\n");
-		const server = await createRouterOsMock(TMP, () => pager);
+		// The sentinel arrived, so nothing ate it: the footer is the command's own output.
+		const literal = "-- [Q quit| documented output";
+		const server = await createRouterOsMock(TMP, () => literal);
 		try {
-			const failure = await consoleExec(TMP, "/log print", "admin", "", 10_000).then(() => undefined, (e: unknown) => e);
+			const result = await consoleExec(TMP, `:put "${literal}"`, "admin", "", 10_000);
+			expect(result.framed).toBe(true);
+			expect(result.output).toBe(literal);
+		} finally {
+			await closeServer(server);
+		}
+	});
+
+	test("the error names no command text, which can carry credentials", async () => {
+		if (process.platform === "win32") return;
+		const server = await createRouterOsMock(TMP, () => CMR_PAIR_FIRST_SCREEN, { dropSentinel: true });
+		try {
+			const failure = await consoleExec(TMP, "/cmr/device/pair secret-token", "admin", "", 4_000).then(() => undefined, (e: unknown) => e);
 			expect(failure).toMatchObject({ code: "EXEC_FAILED" });
-			expect((failure as { installHint?: string }).installHint).toContain("without-paging");
+			expect((failure as Error).message).not.toContain("secret-token");
 			expect((failure as { installHint?: string }).installHint).toContain("once on monitor");
 		} finally {
 			await closeServer(server);

@@ -20,17 +20,20 @@ const saved = {
 	secureLogin: process.env.QUICKCHR_SECURE_LOGIN,
 };
 
-function machine(name: string, booted: boolean): MachineState {
+function machine(name: string, booted: boolean, secureLogin?: boolean): MachineState {
 	return {
 		name,
 		version: "7.24.5",
 		arch: "x86",
 		status: "stopped",
 		...(booted ? { lastStartedAt: "2026-10-21T00:00:00.000Z" } : {}),
+		...(secureLogin !== undefined ? { secureLogin } : {}),
 	} as MachineState;
 }
 
 const MACHINES = [machine("a-fresh", false), machine("b-booted", true), machine("c-fresh", false)];
+// Never booted, with `add --no-secure-login` on record (#439).
+const OPTED_OUT = machine("d-opted-out", false, false);
 
 let calls: StartOptions[];
 
@@ -117,9 +120,57 @@ describe("start --all forwards secure-login per machine (#193)", () => {
 		expect(calls.map((c) => c.identity)).toEqual([undefined, undefined, undefined]);
 	});
 
+	test("a --no-secure-login recorded at add keeps the setting off that machine (#439)", async () => {
+		process.env.QUICKCHR_SECURE_LOGIN = "true";
+		spyOn(QuickCHR, "list").mockReturnValue([...MACHINES, OPTED_OUT].map((m) => ({ ...m })));
+		replaceStart();
+		await cmdStart(["--all"]);
+		expect(secureLoginByMachine()).toEqual({ "a-fresh": true, "b-booted": undefined, "c-fresh": true, "d-opted-out": undefined });
+
+		calls = [];
+		await cmdStart(["--all", "--secure-login"]);
+		expect(secureLoginByMachine()["d-opted-out"]).toBe(true);
+	});
+
 	test("a refusal stops the batch after the machines before it have started", async () => {
 		replaceStart("b-booted");
 		await expect(cmdStart(["--all", "--secure-login"])).rejects.toThrow("refused b-booted");
 		expect(calls.map((c) => c.name)).toEqual(["a-fresh", "b-booted"]);
+	});
+});
+
+describe("single-target start forwards the recorded secure-login intent (#439)", () => {
+	function target(state: MachineState) {
+		spyOn(QuickCHR, "get").mockReturnValue({ name: state.name, state } as unknown as ChrInstance);
+	}
+	// What start() receives is under test, not the status output after it: record the
+	// call, then stop the command there.
+	const STOP = "stopped after start() was called";
+	function recordStart() {
+		spyOn(QuickCHR, "start").mockImplementation(async (opts: StartOptions = {}) => {
+			calls.push(opts);
+			throw new Error(STOP);
+		});
+	}
+
+	test("the setting stays off a never-booted machine with --no-secure-login on record", async () => {
+		process.env.QUICKCHR_SECURE_LOGIN = "true";
+		target(OPTED_OUT);
+		recordStart();
+		await expect(cmdStart(["d-opted-out"])).rejects.toThrow(STOP);
+		expect(calls.map((c) => [c.name, c.secureLogin])).toEqual([["d-opted-out", undefined]]);
+	});
+
+	test("with nothing on record the setting still applies, and an explicit flag wins over a recorded false", async () => {
+		process.env.QUICKCHR_SECURE_LOGIN = "true";
+		target(machine("a-fresh", false));
+		recordStart();
+		await expect(cmdStart(["a-fresh"])).rejects.toThrow(STOP);
+		expect(calls[0]?.secureLogin).toBe(true);
+
+		calls = [];
+		target(OPTED_OUT);
+		await expect(cmdStart(["d-opted-out", "--secure-login"])).rejects.toThrow(STOP);
+		expect(calls[0]?.secureLogin).toBe(true);
 	});
 });

@@ -48,9 +48,11 @@ if (kind !== "new") {
 		state.user = { name: "ops", password: "sentinel-password" };
 	}
 	saveMachine(state);
-	// Give the relaunch a snapshot whose lifecycle classification is wrong. The
-	// authoritative record under the lock must decide, in both directions.
-	if (kind === "first") stale.lastStartedAt = "2026-10-21T00:01:00.000Z";
+	// Booted kinds get a snapshot whose lifecycle classification is wrong (still open),
+	// and the authoritative record under the lock must decide. The other direction, a
+	// closed snapshot over a reopened record, is a concurrent clean() and is refused
+	// before launch (#447, machine-lock-concurrency.test.ts), so "first" keeps its
+	// accurate snapshot and tests the first-boot reset routing.
 	writeFileSync(join(machineDir, "disk.img"), "configured-boot-sentinel");
 	writeFileSync(join(machineDir, "boot.qcow2"), "configured-overlay-sentinel");
 	writeFileSync(join(machineDir, "disk1.qcow2"), "configured-extra-sentinel");

@@ -94,17 +94,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `--no-secure-login` given at `add` now counts as the explicit flag it is; an explicit
   `start --secure-login` still turns it on. (#439)
 - **A `start` that waited out a concurrent `clean` of the same machine no longer boots it
-  without its first-boot setup.** It used to boot the factory disk with none of the
-  saved packages, device-mode, users or DHCP plan, and mark the first boot done. It now
-  fails with `MACHINE_LOCKED` before starting anything; running `start` again applies
-  the setup. (#447)
+  without its first-boot setup.** It used to boot the factory disk without the saved
+  packages, device-mode, license or DHCP plan (or the `secure-login` setting), and mark
+  the first boot done. It now fails with `MACHINE_LOCKED` before starting anything;
+  running `start` again applies the setup. (#447)
 - **`exec --via=console` fails clearly on commands that open an interactive view**
   (`exec(…, { via: "console" })` in the library). The line quickchr types after the
   command to mark the end of the reply was read as keystrokes, and its `Q` quit the
   view, so `monitor` without `once`, `monitor-traffic` or `/cmr/device/pair` returned
   its first screen plus `expected command name` as if that were the result. A reply
-  with the view's `-- [Q quit|…` footer is now `EXEC_FAILED`, naming `once` or
-  `--via=rest`. Commands with no footer that run until interrupted (`/ping` without
+  with the view's `-- [Q quit|…` footer, and no end-of-reply marker, is now
+  `EXEC_FAILED`, naming `once`. Commands with no footer that run until interrupted (`/ping` without
   `count=`, `print follow`) still time out (#450). (#321)
 
 ## [0.9.0] — 2026-12-07

@@ -10,13 +10,14 @@
  * #181: `stop()`/`remove()`/`clean()` took no lock, so they raced every relaunch. They
  * now wait, bounded, for a holder — and act on state re-read under the lock (#180).
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { QuickCHR, claimNewMachine } from "../../src/lib/quickchr.ts";
 import { acquireLockNow, currentHolder, listReservations, machineLockPath } from "../../src/lib/lock.ts";
 import { getMachineDir, loadMachine, removeMachine, saveMachine } from "../../src/lib/state.ts";
 import type { MachineState } from "../../src/lib/types.ts";
+import * as disks from "../../src/lib/disk.ts";
 
 const TEST_DIR = join(import.meta.dir, ".tmp-machine-lock-concurrency");
 const WORKER = join(import.meta.dir, "helpers/claim-machine-worker.ts");
@@ -529,33 +530,41 @@ describe("_launchExisting() re-reads state under the lock (#180)", () => {
 		expect(currentHolder(machineLockPath(getMachineDir("provisioned")))).toBeUndefined();
 	});
 
-	// #447: the other direction. start() saw the window closed (nothing to provision),
-	// then a concurrent clean() reset the machine before the lock was taken. Booting
-	// would run a factory disk without the saved first-boot setup and close the window.
-	test("a machine a clean() reset in between is refused, not booted unprovisioned", async () => {
-		const reset = machine("reset", { packages: ["container"], lastStartedAt: "2026-10-21T12:00:00.000Z" });
-		seed(reset);
-		const stale = structuredClone(reset);
-		// What clean() leaves: the same intent, window open again.
-		saveMachine({ ...reset, lastStartedAt: undefined, provisioning: undefined });
-		try {
-			// No disk image and no QEMU: the refusal comes before either is needed.
-			await QuickCHR._launchExisting(stale, true);
-			expect.unreachable("should have thrown");
-		} catch (e) {
-			expectErrorCode(e, "MACHINE_LOCKED");
-			expect((e as Error).message).toContain("reset (clean)");
-			expect((e as { installHint?: string }).installHint).toContain("start again");
-		}
-		const after = loadMachine("reset");
-		expect(after?.lastStartedAt).toBeUndefined();
-		expect(after?.status).toBe("stopped");
-		expect(currentHolder(machineLockPath(getMachineDir("reset")))).toBeUndefined();
-	});
-
-	// With nothing saved to provision, the reopened window boots as a plain first boot
-	// (the record decides the cleanup, #189): covered by boot-timeout launch routing's
-	// "first" case in start-readiness-gates.test.ts.
+	// #447: the other direction. start() saw the window closed (nothing to provision,
+	// CLI defaults resolved for a booted machine), then a concurrent clean() reset the
+	// machine before the lock was taken. Booting would run a factory disk without the
+	// first-boot setup a fresh start applies, and close the window. Refused whatever the
+	// record holds: with nothing saved, a fresh start may still apply the secure-login
+	// setting.
+	const cases: Array<{ label: string; name: string; saved: Partial<MachineState> }> = [
+		{ label: "with a saved setup", name: "reset-setup", saved: { packages: ["container"] } },
+		{ label: "with nothing saved", name: "reset-plain", saved: {} },
+	];
+	for (const { label, name, saved } of cases) {
+		test(`a machine a clean() reset in between is refused, not booted (${label})`, async () => {
+			const reset = machine(name, { ...saved, lastStartedAt: "2026-10-21T12:00:00.000Z" });
+			seed(reset);
+			const stale = structuredClone(reset);
+			// What clean() leaves: the same intent, window open again.
+			saveMachine({ ...reset, lastStartedAt: undefined, provisioning: undefined });
+			// A regressed guard must fail here, offline, not fall through to the image
+			// download and QEMU.
+			const prepare = spyOn(disks, "ensureConfiguredDisks").mockRejectedValue(new Error("guard regressed: reached disk preparation"));
+			try {
+				const failure = await QuickCHR._launchExisting(stale, true).then(() => undefined, (e: unknown) => e);
+				expectErrorCode(failure, "MACHINE_LOCKED");
+				expect((failure as Error).message).toContain("reset (clean)");
+				expect((failure as { installHint?: string }).installHint).toContain("start again");
+				expect(prepare).not.toHaveBeenCalled();
+			} finally {
+				mock.restore();
+			}
+			const after = loadMachine(name);
+			expect(after?.lastStartedAt).toBeUndefined();
+			expect(after?.status).toBe("stopped");
+			expect(currentHolder(machineLockPath(getMachineDir(name)))).toBeUndefined();
+		});
+	}
 
 	test("a window that stayed closed is not refused (a plain restart)", async () => {
 		// Closed in the snapshot and in the record: an ordinary restart goes on past the
