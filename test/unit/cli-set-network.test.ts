@@ -203,6 +203,36 @@ describe("set --add-network / --remove-network", () => {
 	}, 30_000);
 });
 
+describe("changeNetworks() and an unrecorded QEMU", () => {
+	test.skipIf(process.platform === "win32")("a live QEMU the record doesn't name refuses the change before anything is settled or released", async () => {
+		const name = "half";
+		const dir = join(TEST_DIR, "machines", name);
+		// A record from an earlier run (dead pid), and a process standing in for the QEMU a
+		// relaunch spawned before it died: qemu.pid names it, and its argv names a file here.
+		const record = machine(name, {
+			lastStartedAt: "2026-12-02T00:00:00.000Z",
+			networks: [USER, { specifier: { type: "socket", name: "core" }, id: "net1", mac: "02:11:22:33:44:02" }],
+		});
+		saveMachine(record);
+		// A handle taken earlier; get() would settle a dead pid itself, the lock's re-read doesn't.
+		const instance = QuickCHR.get(name);
+		if (!instance) throw new Error("fixture machine not found");
+		saveMachine({ ...record, status: "running", pid: 2_147_483_000 });
+		joinNamedSocket("core", name);
+		const stand = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)", join(dir, "disk.qcow2")], { stdout: "ignore", stderr: "ignore" });
+		try {
+			await Bun.write(join(dir, "qemu.pid"), String(stand.pid));
+			const before = loadMachine(name);
+			await expect(instance.removeNetwork("ether2")).rejects.toMatchObject({ code: "MACHINE_RUNNING" });
+			expect(loadMachine(name)).toEqual(before);
+			expect(getNamedSocket("core")?.members).toContain(name);
+		} finally {
+			stand.kill();
+			await stand.exited;
+		}
+	}, 20_000);
+});
+
 describe("changeNetworks() and named sockets", () => {
 	test("removing a socket:: NIC gives up the machine's end of the link", async () => {
 		saveMachine(machine("lab", {

@@ -1942,9 +1942,10 @@ quickchr stop lab && quickchr set lab --remove-network ether3 && quickchr start 
   names by MAC, so the two numberings would disagree). Remove from the end, or
   recreate the machine. The `user` NIC is never removed: it's how quickchr reaches
   the machine. A new `user` NIC is accepted only as the first, on a machine with
-  none. A removed `socket::` NIC gives up its end of the link, so a re-added NIC on
-  the same position gets the same MAC back, and on a booted machine RouterOS treats
-  it as the old interface, with its config.
+  none. A removed `socket::` NIC gives up its end of the link. A NIC re-added on
+  the same position usually gets the same MAC back (it is derived from the machine
+  name and position), and on a booted machine RouterOS then treats it as the old
+  interface, with its config.
 - **Machines from before fixed PCI slots** (created before quickchr 0.8.0, #257)
   are refused: there QEMU places the devices, and a NIC change renames the disks.
   Recreate them.

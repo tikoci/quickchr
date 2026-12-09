@@ -174,55 +174,83 @@ function wantsClient(specifier: NetworkSpecifier, entry: NicOptions): boolean {
 
 /**
  * The RouterOS commands that give a booted machine's new NICs what `add` would have
- * planned for them (#258, #448), in the order to run them. ether1's factory client is
- * moved to 100 first, so the LAN's default route never ties with it; the `find` only
- * matches a client still at RouterOS's default distance, so it changes nothing a
- * person already moved. A user NIC with a stored plan is left alone. Shared by the
- * success output and the refusal hint, so the two cannot disagree.
+ * planned for them (#258, #448), in the order to run them. `entries` holds every new
+ * NIC's options (empty for a plain one), so a batch is numbered as a whole, the way the
+ * retry without options would number it.
+ *
+ * - ether1's factory client is moved to 100 first, so the LAN's default route never
+ *   ties with it; the `find` only matches a client still at RouterOS's default distance,
+ *   so it changes nothing a person already moved. A user NIC with a stored plan is left
+ *   alone.
+ * - A new user NIC (ether1 of a machine that had none) already has RouterOS's own
+ *   client, so its options become a `set` on that client, never a second `add`.
+ * - A new default route at the same distance as ether1's (as it will be after these
+ *   commands) is a tie, and is reported in `warnings`.
+ *
+ * Shared by the success output and the refusal hint, so the two cannot disagree.
  */
 function bootedCommands(
 	networks: readonly NetworkConfig[],
-	targets: ReadonlyArray<{ index: number; entry: NicOptions }>,
+	firstNew: number,
+	entries: readonly NicOptions[],
 	warnings: string[],
 ): string[] {
 	const userIndex = networks.findIndex((n) => n.specifier === "user");
-	const entries: PlannerEntry[] = networks.map((n, i) => {
-		const target = targets.find((t) => t.index === i);
-		return target ? { specifier: n.specifier, ...target.entry } : plannerEntry(n);
-	});
+	const all: PlannerEntry[] = networks.map((n, i) =>
+		i >= firstNew ? { specifier: n.specifier, ...(entries[i - firstNew] ?? {}) } : plannerEntry(n));
 	let plan: (NicDhcpClient | undefined)[];
 	try {
-		plan = planDhcpClients(entries);
+		plan = planDhcpClients(all);
 	} catch {
-		plan = entries.map(() => undefined);
+		plan = all.map(() => undefined);
 	}
-	const position = (i: number) => 1 + entries.slice(0, i).filter((e, k) => k !== userIndex && wantsClient(e.specifier, e)).length;
-	const user = userIndex >= 0 ? networks[userIndex] : undefined;
-	const userDistance = user ? (user.dhcpClient?.distance ?? ROUTEROS_DEFAULT_DISTANCE) : undefined;
+	const position = (i: number) => 1 + all.slice(0, i).filter((e, k) => k !== userIndex && wantsClient(e.specifier, e)).length;
+
 	const commands: string[] = [];
-	let movesEther1 = false;
-	for (const { index, entry } of targets) {
-		const ether = `ether${index + 1}`;
-		const specifier = (networks[index] as NetworkConfig).specifier;
+	const clients: Array<{ ether: string; distance: number }> = [];
+	let userSet: string | undefined;
+	for (let i = firstNew; i < networks.length; i++) {
+		const entry = all[i] as PlannerEntry;
+		const ether = `ether${i + 1}`;
+		if (i === userIndex) {
+			if (entry.defaultRoute === false) userSet = "add-default-route=no";
+			else if (entry.routeDistance !== undefined) userSet = `default-route-distance=${entry.routeDistance}`;
+			continue;
+		}
 		if (entry.address !== undefined) commands.push(`/ip/address/add address=${entry.address} interface=${ether}`);
-		if (!wantsClient(specifier, entry)) continue;
+		if (!wantsClient(entry.specifier, entry)) continue;
 		if (entry.defaultRoute === false) {
 			commands.push(`/ip/dhcp-client/add interface=${ether} add-default-route=no`);
 			continue;
 		}
-		const distance = entry.routeDistance ?? plan[index]?.distance ?? position(index);
+		const distance = entry.routeDistance ?? plan[i]?.distance ?? position(i);
 		commands.push(`/ip/dhcp-client/add interface=${ether} default-route-distance=${distance}`);
-		if (userIndex !== 0 || !user) continue;
-		if (user.dhcpClient === undefined) {
-			movesEther1 = true;
-		} else if (user.dhcpClient.defaultRoute && userDistance === distance) {
-			warnings.push(
-				`${ether}'s default route at distance ${distance} ties with ether1's (stored as route-distance=${distance}), so RouterOS would share the default route between them. Pick another default-route-distance.`,
-			);
-		}
+		clients.push({ ether, distance });
 	}
-	if (movesEther1) {
-		commands.unshift(`/ip/dhcp-client/set [find interface=ether1 default-route-distance=${ROUTEROS_DEFAULT_DISTANCE}] default-route-distance=${USER_NIC_ROUTE_DISTANCE}`);
+
+	if (userIndex === 0) {
+		const user = networks[0] as NetworkConfig;
+		const userIsNew = firstNew === 0;
+		const userEntry = all[0] as PlannerEntry;
+		const stored = userIsNew
+			? (userEntry.defaultRoute === false ? undefined : userEntry.routeDistance)
+			: user.dhcpClient?.defaultRoute === false ? undefined : (user.dhcpClient?.distance);
+		const userRoutes = userIsNew ? userEntry.defaultRoute !== false : user.dhcpClient?.defaultRoute !== false;
+		// ether1 moves to 100 only from RouterOS's default, and only when a LAN default route arrives.
+		const moves = clients.length > 0 && stored === undefined && userRoutes && !(userIsNew && userSet !== undefined);
+		if (userSet !== undefined) commands.unshift(`/ip/dhcp-client/set [find interface=ether1] ${userSet}`);
+		if (moves) {
+			commands.unshift(`/ip/dhcp-client/set [find interface=ether1 default-route-distance=${ROUTEROS_DEFAULT_DISTANCE}] default-route-distance=${USER_NIC_ROUTE_DISTANCE}`);
+		}
+		const ether1 = moves ? USER_NIC_ROUTE_DISTANCE : (stored ?? ROUTEROS_DEFAULT_DISTANCE);
+		if (userRoutes) {
+			for (const { ether, distance } of clients) {
+				if (distance !== ether1) continue;
+				warnings.push(
+					`${ether}'s default route at distance ${distance} ties with ether1's, so RouterOS would share the default route between them (ECMP). Pick another default-route-distance.`,
+				);
+			}
+		}
 	}
 	return commands;
 }
@@ -347,14 +375,17 @@ export function planNetworkChange(machine: MachineState, change: NetworkChange):
 		const asked = addEntries.flatMap((entry, k) => (hasDhcpOptions(entry) || entry.address !== undefined ? [{ entry, index: kept + k }] : []));
 		if (asked.length > 0) {
 			const options = asked.map(({ entry, index }) => `ether${index + 1} ${optionNames(entry).join(",")}`).join("; ");
-			const commands = bootedCommands(networks, asked, []);
+			// The whole batch, as asked: every new NIC's commands, numbered together.
+			const hintWarnings: string[] = [];
+			const commands = bootedCommands(networks, kept, addEntries, hintWarnings);
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
 				`Machine "${machine.name}" has booted, so quickchr no longer sets up NICs in the guest, and the NIC options would be dropped (${options}).`,
-				`Add the NIC without them, and after the next start configure it in RouterOS${commands.length > 0 ? `: ${commands.join(" ; ")}` : ""}. Or reset the machine with quickchr clean, which reopens its first boot.`,
+				`Add the NICs without them, and after the next start configure them in RouterOS${commands.length > 0 ? `: ${commands.join(" ; ")}` : ""}.` +
+				`${hintWarnings.length > 0 ? ` Note: ${hintWarnings.join(" ")}` : ""} Or reset the machine with quickchr clean, which reopens its first boot.`,
 			);
 		}
-		const guestCommands = bootedCommands(networks, added.map((index) => ({ index, entry: {} })), warnings);
+		const guestCommands = bootedCommands(networks, kept, addEntries, warnings);
 		return { networks, added, removed, firstBoot, guestCommands, warnings };
 	}
 

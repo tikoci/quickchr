@@ -714,7 +714,11 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   machine lock; a refusal saves nothing. New MACs are derived under the allocation lock,
   with every other machine's MACs and in-flight creations' as `taken`, the same rule as
   a creation (#140). This machine's removed NIC does not count as taken, so removing
-  and re-adding a NIC gives it the same MAC back.
+  and re-adding a NIC usually gives it the same MAC back. Not always: a removed NIC's
+  MAC is not kept anywhere, so a NIC that took a salted MAC (its derived one was taken
+  at the time) or one on a renamed machine gets a fresh derivation. Keeping a
+  per-position record of retired MACs was set aside (#453 re-review): the reuse is a
+  side effect the maintainer accepted, not a promise.
 - **A new NIC goes last; existing NICs keep their id, MAC, slot and plans.** A new id is
   `net<position>`, or the next free one. New MACs are derived for the new NICs only.
 - **Only trailing NICs can be removed, booted or not** (#453 review). A NIC's slot is
@@ -729,7 +733,13 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
 - **A start that waited is refused if the NIC list changed under it**
   (`refuseChangedNetworks()`, like #447's reopened window): it validated restated NIC
   options and planned first-boot provisioning from the old list, so launching would
-  boot the new NICs without their setup and close the window.
+  boot the new NICs without their setup and close the window. NICs are compared with
+  object keys sorted and launch-only fields (`resolved`, `captureFile`) left out. The
+  same gap as #447 remains: a `start --receive` saves its slot under one lock and
+  launches under another, so a NIC change between the two refuses the launch with the
+  slot already saved.
+- **A refusal changes nothing.** An unrecorded live QEMU (`liveQemuFor()`) is checked,
+  and every check runs, before a stale `running` record is settled or a link released.
 - **Stale records:** a record still saying `running` with a dead pid is settled as
   `stop()` would before the change, and a live QEMU that was never recorded (`qemu.pid`
   or a process scan, `liveQemuFor()`) counts as running.

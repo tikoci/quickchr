@@ -249,8 +249,8 @@ export interface NetworkChange {
 	 *  (NIC options included). Applied after `remove`. */
 	add?: NetworkInput[] | undefined;
 	/** NICs to remove: `"etherN"` (or `"N"`), or a transport specifier that matches
-	 *  exactly one NIC. The user-mode NIC cannot be removed, and on a machine that has
-	 *  booted only the last NICs can. */
+	 *  exactly one NIC. Only the last NICs can be removed, on any stopped machine (a NIC's
+	 *  PCI slot and `etherN` are its position), and never the user-mode NIC. */
 	remove?: Array<string | NetworkSpecifier> | undefined;
 }
 
@@ -1106,8 +1106,9 @@ export interface ChrInstance {
 	 *  NIC takes the same DHCP and `address` options as on `add` and they apply at the
 	 *  next start. On a booted machine those options are refused, and the result's
 	 *  `guestCommands` say what to run in RouterOS instead. Refuses a running machine
-	 *  (`MACHINE_RUNNING`), one created before fixed PCI slots, removing the user-mode NIC,
-	 *  and, on a booted machine, removing a NIC that has others after it. */
+	 *  (`MACHINE_RUNNING`), one created before fixed PCI slots, removing the user-mode NIC
+	 *  or a NIC that has others after it (booted or not), and a second or non-ether1
+	 *  user-mode NIC. */
 	changeNetworks(change: NetworkChange): Promise<NetworkChangeResult>;
 	/** Add one NIC: `changeNetworks({ add: [network] })`. */
 	addNetwork(network: NetworkInput): Promise<NetworkChangeResult>;

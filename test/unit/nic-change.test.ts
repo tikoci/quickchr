@@ -283,6 +283,24 @@ describe("a booted machine (window closed)", () => {
 		expect(plan.warnings[0]).toContain("ties with ether1's");
 	});
 
+	test("the refusal hint numbers the whole batch, as the retry would", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"]), BOOTED), { add: specs(["shared", "socket::lan,dhcp=on"]) }));
+		expect(e.installHint).toContain("/ip/dhcp-client/add interface=ether2 default-route-distance=1 ; /ip/dhcp-client/add interface=ether3 default-route-distance=2");
+	});
+
+	test("the refusal hint warns about a tie with ether1 after its move", () => {
+		const e = refusal(() => planNetworkChange(machine(created(["user"]), BOOTED), { add: specs(["shared,route-distance=100"]) }));
+		expect(e.installHint).toContain("default-route-distance=100 ; /ip/dhcp-client/add interface=ether2 default-route-distance=100");
+		expect(e.installHint).toContain("ties with ether1's");
+	});
+
+	test("a new user NIC's options become a set on RouterOS's own client, never an add", () => {
+		const e = refusal(() => planNetworkChange(machine([], BOOTED), { add: specs(["user,route-distance=50", "shared"]) }));
+		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1] default-route-distance=50");
+		expect(e.installHint).not.toContain("add interface=ether1");
+		expect(e.installHint).not.toContain("default-route-distance=1]");
+	});
+
 	test("the refusal hint moves ether1 too, from the same builder", () => {
 		const e = refusal(() => planNetworkChange(machine(created(["user"]), BOOTED), { add: specs(["socket::lan,dhcp=on"]) }));
 		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100 ; /ip/dhcp-client/add interface=ether2 default-route-distance=1");

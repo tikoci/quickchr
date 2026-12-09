@@ -1388,19 +1388,26 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 	preflightOwnQemu(state, "set", actionArgs);
 	return withMachineLock(state, "networks", async () => {
 		assertOwnQemu(state, "set", actionArgs);
-		if (state.status === "running" && !isMachineRunning(state)) {
-			// The recorded QEMU is gone: settle the record the way stop() would, so the save
-			// below doesn't persist `running` with a dead pid.
-			finalizeStoppedState(state);
-		}
 		// A QEMU whose launcher died before recording it still holds the disk and NICs.
-		const unrecorded = state.status !== "running" ? liveQemuFor(state.machineDir) : undefined;
-		const live: MachineState = unrecorded ? { ...state, status: "running", pid: unrecorded.pid } : state;
-		const plan = planNetworkChange(live, change);
-		const next: MachineState = { ...state, networks: plan.networks };
+		// Checked before anything is settled or released: a refusal changes nothing
+		// (#453 re-review), not even a stale record's socket memberships.
+		const recorded = isMachineRunning(state);
+		const unrecorded = recorded ? undefined : liveQemuFor(state.machineDir);
+		const staleRecord = state.status === "running" && !recorded;
+		const seen: MachineState = unrecorded
+			? { ...state, status: "running", pid: unrecorded.pid }
+			: staleRecord ? { ...state, status: "stopped", pid: undefined } : state;
+		const plan = planNetworkChange(seen, change);
 		assertNoMcastOnWindows(plan.networks);
 		assertCaptureDirsOutside(plan.networks, getDataDir());
-		assertNoLinkTwice(next);
+		assertNoLinkTwice({ ...state, networks: plan.networks });
+		if (staleRecord) {
+			// The recorded QEMU is gone: settle the record the way stop() would, once the
+			// change is known to be accepted, so the save below doesn't persist `running`
+			// with a dead pid.
+			finalizeStoppedState(state);
+		}
+		const next: MachineState = { ...state, networks: plan.networks };
 
 		const releaseRemovedLinks = () => {
 			const stillUsed = getSocketNamedNetworks(next);
@@ -1461,9 +1468,17 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 	});
 }
 
-/** A NIC list as a start compares it: without the fields a launch writes. */
+/** A NIC list as a start compares it: without the fields a launch writes, and with
+ *  object keys sorted, so a record rewritten with the same values in another key order
+ *  is the same list (#453 re-review). Array order is kept: it is the NIC order. */
 function nicListKey(networks: readonly NetworkConfig[]): string {
-	return JSON.stringify(networks.map(({ resolved: _resolved, captureFile: _captureFile, ...n }) => n));
+	const canonical = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(canonical);
+		if (value === null || typeof value !== "object") return value;
+		const obj = value as Record<string, unknown>;
+		return Object.fromEntries(Object.keys(obj).sort().filter((k) => obj[k] !== undefined).map((k) => [k, canonical(obj[k])]));
+	};
+	return JSON.stringify(networks.map(({ resolved: _resolved, captureFile: _captureFile, ...n }) => canonical(n)));
 }
 
 /** Refuse a start whose snapshot had a different NIC list than the record read under its
