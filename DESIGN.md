@@ -722,10 +722,10 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   `list`) while RouterOS keeps a booted interface's name by MAC. Removing a middle NIC
   would move the slots after it, against #408's "removing a NIC doesn't renumber the
   others". A persisted per-NIC slot and port name was the alternative; it is more
-  machinery than the case needs. A PR decision, not the issue's.
+  machinery than the case needs. Confirmed by the maintainer (2026-12-09).
 - **One user NIC, always ether1:** it is never removed (the management path), a second
   one is refused (QEMU runs one user netdev reliably, and launch refuses two), and a new
-  one is accepted only as ether1. Also PR decisions.
+  one is accepted only as ether1. Confirmed by the maintainer (2026-12-09).
 - **A start that waited is refused if the NIC list changed under it**
   (`refuseChangedNetworks()`, like #447's reopened window): it validated restated NIC
   options and planned first-boot provisioning from the old list, so launching would
@@ -746,7 +746,8 @@ have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
   only time `add` would give it a different automatic distance; otherwise its stored
   plan stays. The remaining ambiguity: a stored `{100, yes}` with DHCP NICs present is
   taken as automatic when the last of them goes, since the stored plan records no
-  provenance.
+  provenance. Accepted by the maintainer (2026-12-09), as are reusing a removed NIC's
+  MAC at the same position and refusing `--dry-run` on this call.
   Once the window has closed nothing is planned: DHCP/`address=` options are refused
   (never dropped), and an automatic-DHCP NIC gets the `/ip/dhcp-client` commands
   printed. Both come from one builder (`bootedCommands()`): ether1's client is moved
