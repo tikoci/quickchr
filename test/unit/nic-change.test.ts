@@ -301,6 +301,11 @@ describe("a booted machine (window closed)", () => {
 		expect(e.installHint).not.toContain("default-route-distance=1]");
 	});
 
+	test("a new user NIC's default-route=yes is set explicitly, with its distance", () => {
+		const e = refusal(() => planNetworkChange(machine([], BOOTED), { add: specs(["user,default-route=yes,route-distance=7"]) }));
+		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1] add-default-route=yes default-route-distance=7");
+	});
+
 	test("the refusal hint moves ether1 too, from the same builder", () => {
 		const e = refusal(() => planNetworkChange(machine(created(["user"]), BOOTED), { add: specs(["socket::lan,dhcp=on"]) }));
 		expect(e.installHint).toContain("/ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100 ; /ip/dhcp-client/add interface=ether2 default-route-distance=1");

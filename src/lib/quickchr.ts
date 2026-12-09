@@ -1401,23 +1401,25 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 		assertNoMcastOnWindows(plan.networks);
 		assertCaptureDirsOutside(plan.networks, getDataDir());
 		assertNoLinkTwice({ ...state, networks: plan.networks });
-		if (staleRecord) {
-			// The recorded QEMU is gone: settle the record the way stop() would, once the
-			// change is known to be accepted, so the save below doesn't persist `running`
-			// with a dead pid.
-			finalizeStoppedState(state);
-		}
-		const next: MachineState = { ...state, networks: plan.networks };
-
-		const releaseRemovedLinks = () => {
+		// Everything that can refuse runs first: the planning above, then (for an add) the
+		// allocation lock and the MACs. Only then is a stale record settled, links released
+		// and the record saved (#453 final check).
+		const commit = () => {
+			if (staleRecord) {
+				// The recorded QEMU is gone: settle the record the way stop() would, so the
+				// save below doesn't persist `running` with a dead pid.
+				finalizeStoppedState(state);
+			}
+			const next: MachineState = { ...state, networks: plan.networks };
 			const stillUsed = getSocketNamedNetworks(next);
 			for (const { network } of plan.removed) {
 				const spec = network.specifier;
 				if (typeof spec !== "object" || spec.type !== "socket") continue;
 				if (stillUsed.some((name) => sameSocketLink(name, spec.name))) continue;
-				// Throws on a registry it can't write: nothing is saved, and set can be rerun.
+				// Throws on a registry it can't write: the NIC list is not saved, and set can be rerun.
 				removeSocketMember(spec.name, state.name);
 			}
+			saveMachine(next);
 		};
 
 		if (plan.added.length > 0) {
@@ -1446,14 +1448,12 @@ export async function changeNetworks(state: MachineState, change: NetworkChange)
 					taken.add(mac);
 					n.mac = mac;
 				}
-				releaseRemovedLinks();
-				saveMachine(next);
+				commit();
 			} finally {
 				allocation.release();
 			}
 		} else {
-			releaseRemovedLinks();
-			saveMachine(next);
+			commit();
 		}
 		state.networks = plan.networks;
 

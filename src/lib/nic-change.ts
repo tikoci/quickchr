@@ -213,8 +213,11 @@ function bootedCommands(
 		const entry = all[i] as PlannerEntry;
 		const ether = `ether${i + 1}`;
 		if (i === userIndex) {
-			if (entry.defaultRoute === false) userSet = "add-default-route=no";
-			else if (entry.routeDistance !== undefined) userSet = `default-route-distance=${entry.routeDistance}`;
+			// Every option asked for, so a factory client someone changed is set back too.
+			const parts: string[] = [];
+			if (entry.defaultRoute !== undefined) parts.push(`add-default-route=${entry.defaultRoute ? "yes" : "no"}`);
+			if (entry.routeDistance !== undefined) parts.push(`default-route-distance=${entry.routeDistance}`);
+			if (parts.length > 0) userSet = parts.join(" ");
 			continue;
 		}
 		if (entry.address !== undefined) commands.push(`/ip/address/add address=${entry.address} interface=${ether}`);
