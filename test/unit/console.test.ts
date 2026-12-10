@@ -643,6 +643,24 @@ describe("consoleExec", () => {
 		}
 	}, 15_000);
 
+	test("a non-finite deadline is ignored, not a recovery wait that never ends", async () => {
+		if (process.platform === "win32") return;
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			ignoreInterrupt: true,
+		});
+		try {
+			const started = Date.now();
+			await expect(
+				consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 1_000, undefined, { deadline: Number.NaN }),
+			).rejects.toMatchObject({ message: expect.stringContaining("did not return to a prompt") });
+			// The 1 s reply budget plus the default 5 s grace, not an open-ended wait.
+			expect(Date.now() - started).toBeLessThan(8_000);
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
 	// A guest that stops reading holds the Ctrl-C queued behind the command. Recovery
 	// must stay bounded by its grace, not wait on the write (#457 review).
 	test("a guest that stops reading cannot hold recovery past its deadline", async () => {

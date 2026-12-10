@@ -558,7 +558,7 @@ export interface ConsoleExecOptions {
 	recoverStuckConsole?: boolean;
 	/** Absolute deadline (epoch ms). Caps the wait for the prompt after a reply
 	 *  timeout's Ctrl-C, so recovery does not run past a caller's own budget. It does
-	 *  not shorten the login or reply budgets. */
+	 *  not shorten the login or reply budgets. A non-finite value is ignored. */
 	deadline?: number;
 }
 
@@ -625,7 +625,9 @@ export async function consoleExec(
 
 		const end = await waitForReplyEnd(session, sentinel.marker, PROMPT_PATTERN, preCommandOffset, timeoutMs);
 		if (end === null) {
-			const graceMs = opts.deadline === undefined
+			// A non-finite deadline (`Date.parse("bad")`) would make the wait NaN, which
+			// never expires; treat it as none.
+			const graceMs = opts.deadline === undefined || !Number.isFinite(opts.deadline)
 				? INTERRUPT_GRACE_MS
 				: Math.min(INTERRUPT_GRACE_MS, opts.deadline - Date.now());
 			const interrupt = await interruptToPrompt(session, sentinel.marker, graceMs);
