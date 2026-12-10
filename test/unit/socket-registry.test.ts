@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	createNamedSocket,
 	getNamedSocket,
@@ -47,8 +47,9 @@ function inOtherProcess(call: string): void {
  *  {@link TMPDIR_ROOM} bytes, as a sandboxed or per-session `TMPDIR` (~90 bytes) can be:
  *  then `/tmp`, which only that case needs to be writable. */
 const TMPDIR_ROOM = 60; // the longest TMPDIR this file passed under on macOS; 65 failed 7 tests
+const TMP_BASE = resolve(tmpdir()); // a relative TMPDIR would make a relative QUICKCHR_DATA_DIR, which quickchr refuses
 const TEST_DIR = mkdtempSync(join(
-	process.platform !== "win32" && Buffer.byteLength(tmpdir()) > TMPDIR_ROOM ? "/tmp" : tmpdir(),
+	process.platform !== "win32" && Buffer.byteLength(TMP_BASE) > TMPDIR_ROOM ? "/tmp" : TMP_BASE,
 	"qchr-test-",
 ));
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
