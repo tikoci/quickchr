@@ -386,11 +386,23 @@ describe("endpoint slots (#158)", () => {
 	test("the dgram limit is QEMU's: a 103-byte endpoint path is accepted, 104 is refused", () => {
 		// QEMU 11.1.1 on macOS binds a 103-byte dgram `local.path` and rejects 104 with
 		// `UNIX socket path '...' is too long` (#454). The check used to let 104 through.
-		const overhead = Buffer.byteLength(socketEndpointPath("x", 0)) - 1;
-		const fits = "a".repeat(103 - overhead);
-		expect(Buffer.byteLength(socketEndpointPath(fits, 0))).toBe(103);
-		expect(createNamedSocket(fits, { mode: "dgram" }).name).toBe(fits);
-		expect(() => createNamedSocket("b".repeat(104 - overhead), { mode: "dgram" })).toThrow(/is 104 bytes; QEMU accepts at most 103/);
+		// Pad the data dir so the names come out near 40 characters on any host. Under a
+		// short TMPDIR (Linux `/tmp`) the names alone would have to reach 103 bytes, past
+		// the 64-character name limit, and the create would fail on the name instead.
+		const overheadIn = () => Buffer.byteLength(socketEndpointPath("x", 0)) - 1;
+		const pad = 103 - 40 - overheadIn() - 1;
+		const dataDir = pad > 0 ? join(TEST_DIR, "p".repeat(pad)) : TEST_DIR;
+		mkdirSync(dataDir, { recursive: true });
+		process.env.QUICKCHR_DATA_DIR = dataDir;
+		try {
+			const overhead = overheadIn();
+			const fits = "a".repeat(103 - overhead);
+			expect(Buffer.byteLength(socketEndpointPath(fits, 0))).toBe(103);
+			expect(createNamedSocket(fits, { mode: "dgram" }).name).toBe(fits);
+			expect(() => createNamedSocket("b".repeat(104 - overhead), { mode: "dgram" })).toThrow(/is 104 bytes; QEMU accepts at most 103/);
+		} finally {
+			process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+		}
 	});
 });
 
