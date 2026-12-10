@@ -43,8 +43,9 @@ function inOtherProcess(call: string): void {
  *  `<dir>/networks/<name>.<slot>.sock`, and the whole thing has to fit `sun_path`'s
  *  104 bytes. Under the repo it depends on how deep the checkout is, so these tests
  *  would pass here and fail on a longer path — which is exactly how the limit was
- *  found in the first place. */
-const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
+ *  found in the first place. `/tmp` on POSIX rather than `tmpdir()`: a sandboxed or
+ *  per-session `TMPDIR` can be ~90 bytes on its own, leaving no room for any name. */
+const TEST_DIR = mkdtempSync(join(process.platform === "win32" ? tmpdir() : "/tmp", "qchr-test-"));
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 
 beforeEach(() => {
