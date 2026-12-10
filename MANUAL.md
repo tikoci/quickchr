@@ -769,6 +769,8 @@ flags that were asked for so it can be run as given.
 | `--link <etherN>=up\|down` | Drop or restore carrier on this machine's own NIC (repeatable). Running only; not combinable with the other flags. §7 "Link state". |
 | `--capture <etherN>=on\|off` | Switch packet capture on a NIC created with `capture` (repeatable). Running only; not combinable with the other flags. §7 "Packet capture". |
 | `--fault <etherN>=egress\|ingress\|both\|none` | Drop every frame one way (or both) on this machine's NIC, with carrier kept up; `none` clears it (repeatable). Running only; not combinable with the other flags. §7 "Faults that keep carrier". |
+| `--add-network <spec>` | Add a NIC after the existing ones, with `add`'s specifiers and options (repeatable). Stopped only; takes effect on the next start. Not combinable with the other flags. §7 "Changing a machine's NICs". |
+| `--remove-network <etherN\|spec>` | Remove a NIC by port (`ether3`, or `3`) or by a transport that names one NIC (repeatable; runs before `--add-network`). Stopped only. §7 "Changing a machine's NICs". |
 
 **Device-mode restarts the machine.** RouterOS only applies a device-mode change
 across a power cycle, and quickchr owns the power button — which is why this lives
@@ -1222,6 +1224,7 @@ suggesting a kill (#294).
 | Lifecycle | `waitForBoot()`, `waitFor(fn, ms?)`, `stop()`, `shutdown(opts?)`, `continue(opts?)`, `pause()`, `reset(opts?)`, `remove()`, `clean()`, `destroy()` | Boot readiness, custom polling, power-cut or guest-shutdown teardown, pause/resume, in-place power cycle |
 | Comms | `rest()`, `exec()`, `monitor()`, `serial()`, `qga()` | REST, RouterOS CLI, QEMU monitor, serial console, QGA (x86 only) |
 | Provisioning | `license()`, `setDeviceMode()`, `setSecureLogin()`, `availablePackages()`, `installPackage()` | Post-boot configuration |
+| Networks | `changeNetworks()`, `addNetwork()`, `removeNetwork()` | Add or remove NICs on a stopped machine (§7 "Changing a machine's NICs") |
 | Files | `upload()`, `download()` | SCP transfer to/from the CHR |
 | Snapshots | `snapshot.{list,save,load,delete}()` | qcow2 savevm/loadvm |
 | Diagnostics | `queryLoad()`, `subprocessEnv()`, `descriptor()` | Live CPU/mem sample, env vars/descriptor for child processes |
@@ -1258,6 +1261,9 @@ interface ChrInstance {
   license(opts: LicenseOptions): Promise<void>;
   setDeviceMode(opts: DeviceModeOptions, log?: ProgressLogger): Promise<void>;
   setSecureLogin(log?: ProgressLogger): Promise<SecureLoginResult>; // quickchr user + verified key on a running machine (#280)
+  changeNetworks(change: NetworkChange): Promise<NetworkChangeResult>; // add/remove NICs on a stopped machine (#408)
+  addNetwork(network: NetworkInput): Promise<NetworkChangeResult>;
+  removeNetwork(nic: string | NetworkSpecifier): Promise<NetworkChangeResult>; // "etherN" or a specifier
   availablePackages(): Promise<string[]>;
   installPackage(pkgs: string | string[]): Promise<string[]>;
 
@@ -1903,6 +1909,78 @@ quickchr start r2 --add-network user --add-network socket::lab,address=10.58.0.2
 
 In the library, the object forms take `address`:
 `{ type: "socket", name: "lab", address: "10.58.0.1/24" }`.
+
+### Changing a machine's NICs (`set --add-network`, `--remove-network`)
+
+A stopped machine can gain or lose a NIC without being recreated:
+
+```sh
+quickchr stop lab
+quickchr set lab --add-network socket::core         # becomes ether3
+quickchr start lab
+# later
+quickchr stop lab && quickchr set lab --remove-network ether3 && quickchr start lab
+```
+
+- **Stopped only.** A NIC is a QEMU device, so a running machine is refused
+  (`MACHINE_RUNNING`). The change takes effect on the next start. A `start` that
+  was already waiting when the NICs changed is refused, and the next one plans from
+  the new list.
+- **Nothing else moves.** Existing NICs keep their MAC, PCI slot, options and
+  first-boot setup, and the disks keep their names in RouterOS. A new NIC goes
+  last, takes the next PCI slot and gets its own MAC. Removing the NIC you just
+  added puts the NIC list back as it was.
+- **Only the NIC flags.** `--add-network` and `--remove-network` can't be combined
+  with any other flag (`--dry-run` included): the call only changes the NIC list.
+- **Same specifiers and options as `add`.** `--add-network` takes everything
+  `add --add-network` does, `speed=`, `capture=` and the rest included, with the
+  same checks (16 NICs at most, two NICs on one pair link, capture directories).
+- **What can be removed.** Name the NIC by port (`ether3`, or just `3`) or by a
+  transport that matches exactly one NIC (`socket::core`). Only the last NICs can
+  go: a NIC's PCI slot and `etherN` are its position, so removing one from the
+  middle would move the ones after it (and on a booted machine RouterOS keeps its
+  names by MAC, so the two numberings would disagree). Remove from the end, or
+  recreate the machine. The `user` NIC is never removed: it's how quickchr reaches
+  the machine. A new `user` NIC is accepted only as the first, on a machine with
+  none. A removed `socket::` NIC gives up its end of the link. A NIC re-added on
+  the same position usually gets the same MAC back (it is derived from the machine
+  name and position), and on a booted machine RouterOS then treats it as the old
+  interface, with its config.
+- **Machines from before fixed PCI slots** (created before quickchr 0.8.0, #257)
+  are refused: there QEMU places the devices, and a NIC change renames the disks.
+  Recreate them.
+
+**DHCP clients and addresses for the new NIC** follow the provisioning window:
+
+- **Before the first boot** (a machine from `add` that never started, or one reset
+  by `clean`), the new NIC is planned exactly as `add` would: an automatic DHCP
+  client on `shared`, `bridged` and `vmnet-*` at the distance its position gives
+  it, `ether1` moved to 100 when the first such NIC arrives (and back when the last
+  one goes), and the `dhcp=`, `route-distance=`, `default-route=` and `address=`
+  options. The other NICs keep their plans, and so does a `user` NIC created with an
+  explicit `route-distance=`, except that a stored `route-distance=100` can't be told
+  from the automatic one and goes back with the last DHCP NIC. `set` prints the plan, and the first
+  start applies it. The refusals from `add` apply (no `user` NIC, `user` not
+  first, RouterOS below 7.20.8).
+- **On a booted machine** quickchr sets up nothing in the guest. Those options are
+  refused rather than dropped, and the refusal names the RouterOS commands to use
+  instead. For a NIC that would have had an automatic client, `set` prints the
+  commands to run after the next start:
+
+  ```text
+  /ip/dhcp-client/set [find interface=ether1 default-route-distance=1] default-route-distance=100
+  /ip/dhcp-client/add interface=ether2 default-route-distance=1
+  ```
+
+  The first line moves `ether1`'s client only while it is still at RouterOS's
+  default distance, and is left out when `ether1` was created with its own
+  `route-distance=` (a tie with it is warned about). Without it, user mode and the
+  LAN share the default route (ECMP).
+
+In the library: `instance.changeNetworks({ remove: ["ether3"], add: [{ type: "socket", name: "core" }] })`,
+or `addNetwork()` / `removeNetwork()`. The result lists the NICs afterwards, what
+was added and removed, whether the plans apply at the next start (`firstBoot`), and
+the RouterOS commands for a booted machine (`guestCommands`).
 
 ### Packet capture (`,capture=…`, `set --capture`)
 

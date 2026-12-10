@@ -12,7 +12,7 @@ import { licenseCredentialInputs } from "../lib/credentials.ts";
 import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, hasUserModeNetwork, parseNetworkInput, resolveStartNetworks } from "../lib/network.ts";
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
-import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
+import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, networkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
 import { QuickCHRError } from "../lib/types.ts";
 import { CENTRS_EXEC_TIP, CENTRS_SEE_ALSO, tip, tipsForError } from "./tips.ts";
 import {
@@ -2549,7 +2549,7 @@ async function cmdSet(argv: string[]) {
 	// --license` printed a usage error while `quickchr license --name lab` worked.
 	const name = positional[0] ?? flag(flags, "name");
 
-	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] [--secure-login] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...] | quickchr set <name> --fault <etherN>=egress|ingress|both|none [--fault ...]";
+	const usage = "Usage: quickchr set <name> [--license [--level=p1|p10|p-unlimited]] [--package <pkg>[,<pkg>...]] [--device-mode <mode>] [--device-mode-enable <features>] [--device-mode-disable <features>] [--qemu-arg <arg>] [--clear-qemu-args] [--receive <spec>] [--no-receive <name>] [--secure-login] | quickchr set <name> [--remove-network <etherN|spec>] [--add-network <spec>] | quickchr set <name> --link <etherN>=up|down [--link ...] | quickchr set <name> --capture <etherN>=on|off [--capture ...] | quickchr set <name> --fault <etherN>=egress|ingress|both|none [--fault ...]";
 	if (!name) {
 		console.error(usage);
 		process.exit(1);
@@ -2608,6 +2608,10 @@ async function cmdSet(argv: string[]) {
 	if (captureScan.error) throw new QuickCHRError("INVALID_ARGUMENT", captureScan.error);
 	const faultScan = portAssignmentFlagValues(argv, "fault");
 	if (faultScan.error) throw new QuickCHRError("INVALID_ARGUMENT", faultScan.error);
+	// --add-network / --remove-network too (#408): a malformed `--no-add-network=…` next to
+	// a --link is not in SET_FLAGS, so the --link branch would run and skip it.
+	const networkScan = networkFlagValues(argv);
+	if (networkScan.error) throw new QuickCHRError("INVALID_ARGUMENT", networkScan.error);
 	const linkValues = linkScan.values;
 	const { parseLinkAssignments } = await import("../lib/link.ts");
 	const { parseCaptureAssignments } = await import("../lib/capture.ts");
@@ -2652,8 +2656,28 @@ async function cmdSet(argv: string[]) {
 		return;
 	}
 
+	// --add-network / --remove-network (#408): stopped only, so on their own, like --link
+	// is running only: every other set flag either needs a running machine or is a
+	// separate change that a refusal here should not take down with it.
+	// Every occurrence is read from argv (a bare one is an error, not overwritten), and
+	// every other flag is refused, not ignored: `set` tolerates stray flags elsewhere, but
+	// this saves a change, and `--dry-run` or a stray `--add-user` must not ride along
+	// unnoticed (#453 review). Scanned with --link and the others above.
+	if (networkScan.add.length > 0 || networkScan.remove.length > 0 || "add-network" in flags || "remove-network" in flags) {
+		const others = Object.keys(flags).filter((key) => key !== "add-network" && key !== "remove-network" && !(key === "name" && positional[0] === undefined)).map((key) => `--${key}`);
+		if (others.length > 0) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `--add-network/--remove-network cannot be combined with ${others.join(", ")}: they only change the NIC list, so run anything else as a separate 'quickchr set' call.`);
+		}
+		if (positional.length > 1) {
+			throw new QuickCHRError("INVALID_ARGUMENT", `Unexpected argument "${positional[1]}": give each NIC with its own --add-network or --remove-network.`);
+		}
+		// Parsed before anything applies, so a bad spec refuses the whole call.
+		await applyNetworkChange(name, networkScan.add.map(parseNetworkInput), networkScan.remove);
+		return;
+	}
+
 	if (!wantsLicense && !deviceMode && packages.length === 0 && !wantsQemuArgs && !wantsReceive && !wantsSecureLogin) {
-		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --secure-login, --link, --capture, --fault");
+		console.error("Nothing to set. Available flags: --license, --package, --device-mode, --device-mode-enable, --device-mode-disable, --qemu-arg, --clear-qemu-args, --receive, --no-receive, --secure-login, --link, --capture, --fault, --add-network, --remove-network");
 		process.exit(1);
 	}
 
@@ -2731,6 +2755,48 @@ async function applyFaultChange(name: string, faults: Record<string, NicFault | 
 	}
 	await instance.fault(faults);
 	console.log(`Fault on ${bold(name)}: ${formatFaultChanges(normalizeFaultChanges(faults))}`);
+}
+
+/** `set <name> --add-network <spec> / --remove-network <etherN|spec>` (#408): change a
+ *  stopped machine's NICs through `ChrInstance.changeNetworks()`. Removals first. */
+async function applyNetworkChange(name: string, add: NetworkInput[], remove: string[]) {
+	const { changeNetworks } = await import("../lib/quickchr.ts");
+	const { loadMachine, resolveMachineName } = await import("../lib/state.ts");
+	const { bold, dim, formatNetworks, machineNotFoundMessage } = await import("./format.ts");
+	const { describeDhcpPlan } = await import("../lib/dhcp-plan.ts");
+	const { describeStaticAddressPlan } = await import("../lib/static-address.ts");
+	const { shellQuote } = await import("../lib/names.ts");
+
+	// Not QuickCHR.get(): its status refresh saves a dead pid as stopped before the edit is
+	// validated, so a refused edit would still change machine.json (#453 CodeRabbit review).
+	// changeNetworks() settles a stale record itself, once nothing can refuse.
+	const state = loadMachine(resolveMachineName(name));
+	if (!state) {
+		console.error(machineNotFoundMessage(name));
+		process.exit(1);
+	}
+	const result = await changeNetworks(state, { add, remove });
+	const machine = state.name;
+	for (const { port, network } of result.removed) {
+		console.log(`Removed ${port} (${formatNetworks([network])}) from ${bold(machine)}.`);
+	}
+	for (const port of result.added) {
+		const i = Number(port.slice("ether".length)) - 1;
+		const nic = result.networks[i];
+		if (nic) console.log(`Added ${port} (${formatNetworks([nic])}) to ${bold(machine)}.`);
+	}
+	console.log(`NICs: ${result.networks.map((n, i) => `ether${i + 1} ${formatNetworks([n])}`).join(", ") || "none"}`);
+	for (const warning of result.warnings) console.error(`Warning: ${warning}`);
+	if (result.firstBoot) {
+		const dhcp = describeDhcpPlan(result.networks);
+		const addresses = describeStaticAddressPlan(result.networks);
+		if (dhcp) console.log(dim(`  First boot adds DHCP clients: ${dhcp}`));
+		if (addresses) console.log(dim(`  First boot adds static addresses: ${addresses}`));
+	} else if (result.guestCommands.length > 0) {
+		console.log("The machine has booted, so quickchr adds no DHCP client to the new NIC. After the next start, run in RouterOS:");
+		for (const command of result.guestCommands) console.log(`  ${command}`);
+	}
+	console.log(dim(`  Takes effect on the next start: quickchr start ${shellQuote(machine)}`));
 }
 
 /** `set <name> --qemu-arg…` — the recovery route for recorded passthrough.
@@ -4845,6 +4911,26 @@ Flags:
                       while carrier stays up on both ends; none clears it
                       (repeatable). Running only; cannot be combined with the
                       other flags.
+  --add-network <spec>
+                      Add a NIC after the existing ones, with the same specifiers
+                      and ,options as on add (repeatable). Stopped only; takes
+                      effect on the next start. See Network notes.
+  --remove-network <etherN|spec>
+                      Remove a NIC by port (ether3, or 3) or by a transport that
+                      names one NIC (socket::lab). Repeatable; runs before
+                      --add-network. Stopped only. Neither network flag can be
+                      combined with the other flags.
+
+Network notes:
+  Existing NICs keep their MAC, PCI slot and first-boot setup; a new NIC goes
+  last. Machines created before quickchr pinned PCI slots are refused (recreate
+  them). Only the last NICs can be removed (a NIC's slot and etherN are its
+  position), and never the user NIC. --dry-run is not supported here.
+  Before the first boot (or after clean), a new NIC takes dhcp=, route-distance=,
+  default-route= and address= as on add, and gets an automatic DHCP client on
+  shared/bridged/vmnet as add gives it. On a booted machine those options are
+  refused, and set prints the /ip/dhcp-client commands to run instead.
+  Example: quickchr stop lab && quickchr set lab --add-network socket::core && quickchr start lab
 
 Capture notes:
   Only a NIC created with ,capture=on|off (or capture-dir=) has a capture filter;

@@ -12,8 +12,10 @@
  * snapshot: a snapshot taken under the layout must load into the next process, which
  * needs every device at the same address.
  *
- * There is no API for changing an existing machine's NICs or disks, so the test
- * edits machine.json between boots, the way a user hand-editing state would.
+ * There is no API for adding a disk to an existing machine, so the test edits
+ * machine.json between boots, the way a user hand-editing state would. NICs have one
+ * now (`changeNetworks()`, #408), covered by `set-network.test.ts`; this test keeps the
+ * hand edit so it pins the layout on its own.
  *
  * `/disk` and `/interface` reads are polls that ride out a guest still settling after
  * boot, so they use plain `restGet`; the one-shot identity reads use `chrGet`

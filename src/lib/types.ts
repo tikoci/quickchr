@@ -243,6 +243,35 @@ export interface NetworkConfig {
 	resolved?: ResolvedNetwork;
 }
 
+/** A NIC change on an existing, stopped machine (#408): `ChrInstance.changeNetworks()`. */
+export interface NetworkChange {
+	/** NICs to add after the existing ones, in the form `StartOptions.networks` takes
+	 *  (NIC options included). Applied after `remove`. */
+	add?: NetworkInput[] | undefined;
+	/** NICs to remove: `"etherN"` (or `"N"`), or a transport specifier that matches
+	 *  exactly one NIC. Only the last NICs can be removed, on any stopped machine (a NIC's
+	 *  PCI slot and `etherN` are its position), and never the user-mode NIC. */
+	remove?: Array<string | NetworkSpecifier> | undefined;
+}
+
+/** What `ChrInstance.changeNetworks()` did (#408). */
+export interface NetworkChangeResult {
+	/** The machine's NICs after the change, in `etherN` order. */
+	networks: NetworkConfig[];
+	/** The ports added, e.g. `["ether3"]`. */
+	added: string[];
+	/** The removed NICs as they were, each with its `etherN` before the change. */
+	removed: Array<{ port: string; network: NetworkConfig }>;
+	/** True when the machine has not booted since it was created or cleaned, so the new
+	 *  NICs' first-boot DHCP clients and static addresses apply at the next start. */
+	firstBoot: boolean;
+	/** On a booted machine: RouterOS commands that give the new NICs the DHCP clients
+	 *  `add` would have planned, to run after the next start. Empty otherwise. */
+	guestCommands: string[];
+	/** What the change did not do, e.g. no DHCP client on a version without provisioning. */
+	warnings: string[];
+}
+
 /** Physical network interface detected on the host. */
 export interface HostInterface {
 	/** OS device name (e.g. en0, eth0). */
@@ -1070,6 +1099,21 @@ export interface ChrInstance {
 	 *  (`{ remove: ["syslog"], add: ["syslog:5515"] }`) cannot lose it. Returns the
 	 *  machine's slots afterwards. */
 	changeReceivePorts(change: { add?: Array<ReceivePort | string> | undefined; remove?: string[] | undefined }): Promise<ReceivePort[]>;
+
+	/** Add and remove NICs on this machine while it is stopped (#408), validated together
+	 *  and saved once. Existing NICs keep their ids, MACs, PCI slots and first-boot plans;
+	 *  a new NIC goes last. While the machine has not booted (or after `clean()`), a new
+	 *  NIC takes the same DHCP and `address` options as on `add` and they apply at the
+	 *  next start. On a booted machine those options are refused, and the result's
+	 *  `guestCommands` say what to run in RouterOS instead. Refuses a running machine
+	 *  (`MACHINE_RUNNING`), one created before fixed PCI slots, removing the user-mode NIC
+	 *  or a NIC that has others after it (booted or not), and a second or non-ether1
+	 *  user-mode NIC. */
+	changeNetworks(change: NetworkChange): Promise<NetworkChangeResult>;
+	/** Add one NIC: `changeNetworks({ add: [network] })`. */
+	addNetwork(network: NetworkInput): Promise<NetworkChangeResult>;
+	/** Remove one NIC: `changeNetworks({ remove: [nic] })`. */
+	removeNetwork(nic: string | NetworkSpecifier): Promise<NetworkChangeResult>;
 
 	/** Check or wait for readiness — REST, or a native-API login on RouterOS 6 (#182).
 	 *  After `QuickCHR.start()` the returned instance is already ready, so this returns

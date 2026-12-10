@@ -63,6 +63,8 @@ export type {
 	SecureLoginResult,
 	NicDuplex,
 	NicProperties,
+	NetworkChange,
+	NetworkChangeResult,
 	NetworkConfig,
 	NetworkMode,
 	NetworkInput,

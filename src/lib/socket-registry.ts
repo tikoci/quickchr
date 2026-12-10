@@ -1249,11 +1249,35 @@ function claimEndpoint(entry: SocketEntry, machineName: string): void {
 	if (changed) saveEntry(entry);
 }
 
-export function removeSocketMember(name: string, machineName: string): void {
+/** Drop `machineName` from the link `name`. `keep` lists links the machine still uses
+ *  (`changeNetworks()`, #408): when `name` is, under the lock, the same link as one of
+ *  them, or the registry can't be listed to tell, the machine stays. Checked here rather than by the caller, because with legacy links that
+ *  differ only in case (`Sw`, `sw`) a spelling can resolve to the other link once one of
+ *  them is deleted (#453 CodeRabbit review). */
+export function removeSocketMember(name: string, machineName: string, keep: readonly string[] = []): void {
 	withEntryLock(resolveSocketName(name), () => {
 		// Again under the lock, which is keyed by the folded name (#417): a link created in
 		// another spelling while this call waited is the one to use.
 		name = resolveSocketName(name);
+		const folded = name.toLowerCase();
+		const kept = keep.some((k) => {
+			if (k === name) return true;
+			if (k.toLowerCase() !== folded) return false;
+			// Two spellings are one link unless the registry holds a file for each. Listed
+			// strictly here: resolveSocketName() returns the spelling it was given when the
+			// directory can't be listed, which would make them look distinct (#453 Codex
+			// sweep). A registry that can't be listed can't tell, so the endpoint is kept
+			// rather than freed under a NIC that still uses it. A missed own write (Windows)
+			// only lowers the count, which keeps it too.
+			let files: string[];
+			try {
+				files = readdirSync(registryDirPath());
+			} catch {
+				return true;
+			}
+			return files.filter((f) => f.endsWith(".json") && f.slice(0, -".json".length).toLowerCase() === folded).length <= 1;
+		});
+		if (kept) return;
 		const entry = reloadEntry(name);
 		// Nothing to write when the link doesn't list the machine — such as the rollback of
 		// a start whose join was refused.

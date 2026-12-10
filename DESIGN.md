@@ -702,6 +702,96 @@ Otherwise it follows #258:
   is always a row, and `[]` is another (empty) menu answering. A disabled matching
   row is enabled rather than duplicated. A 4xx fails the run.
 
+#### Changing a stopped machine's NICs (#408)
+
+`set --add-network` / `--remove-network` (`changeNetworks()`; `nic-change.ts` plans,
+`quickchr.ts` locks and saves). What makes it safe is the fixed PCI layout (#257): disks
+have slots no NIC can move, and NIC *n* always takes `0x0d + n`.
+
+- **Pre-layout machines are refused** (maintainer, 2026-12-05): with QEMU's placement a
+  NIC change renames the disks, the #257 bug. The refusal says to recreate.
+- **Stopped only, one change, saved once.** Planned on the record re-read under the
+  machine lock; a refusal saves nothing. New MACs are derived under the allocation lock,
+  with every other machine's MACs and in-flight creations' as `taken`, the same rule as
+  a creation (#140). This machine's removed NIC does not count as taken, so removing
+  and re-adding a NIC usually gives it the same MAC back. Not always: a removed NIC's
+  MAC is not kept anywhere, so a NIC that took a salted MAC (its derived one was taken
+  at the time) or one on a renamed machine gets a fresh derivation. Keeping a
+  per-position record of retired MACs was set aside (#453 re-review): the reuse is a
+  side effect the maintainer accepted, not a promise.
+- **A new NIC goes last; existing NICs keep their id, MAC, slot and plans.** A new id is
+  `net<position>`, or the next free one. New MACs are derived for the new NICs only.
+- **Only trailing NICs can be removed, booted or not** (#453 review). A NIC's slot is
+  its position, and quickchr numbers NICs by position (`--link etherN`, the plans,
+  `list`) while RouterOS keeps a booted interface's name by MAC. Removing a middle NIC
+  would move the slots after it, against #408's "removing a NIC doesn't renumber the
+  others". A persisted per-NIC slot and port name was the alternative; it is more
+  machinery than the case needs. Confirmed by the maintainer (2026-12-09).
+- **One user NIC, always ether1:** it is never removed (the management path), a second
+  one is refused (QEMU runs one user netdev reliably, and launch refuses two), and a new
+  one is accepted only as ether1. Confirmed by the maintainer (2026-12-09).
+- **A start that waited is refused if the NIC list changed under it**
+  (`refuseChangedNetworks()`, like #447's reopened window): it validated restated NIC
+  options and planned first-boot provisioning from the old list, so launching would
+  boot the new NICs without their setup and close the window. NICs are compared with
+  object keys sorted and launch-only fields (`resolved`, `captureFile`) left out. The
+  check runs before the "already running" return too: another start may have booted
+  the changed list, which this start never checked its restated NIC options against.
+  The same gap as #447 remains: a `start --receive` saves its slot under one lock and
+  launches under another, so a NIC change between the two refuses the launch with the
+  slot already saved. The slot is a reservation like `set --receive`'s, and a rerun of
+  the start uses it.
+- **A refusal changes nothing.** An unrecorded live QEMU (`liveQemuFor()`) is checked,
+  and every check runs, before a stale `running` record is settled or a link released.
+- **Stale records:** a record still saying `running` with a dead pid is settled as
+  `stop()` would, and a live QEMU that was never recorded (`qemu.pid` or a process scan,
+  `liveQemuFor()`) counts as running. The stopped fields go in the same save as the NIC
+  list, and the rest of `stop()`'s cleanup (the kept links' memberships, the pidfile)
+  runs only after that save, so a removal whose link release throws leaves the record
+  and every link as they were (#453 Codex sweep).
+- **Named sockets:** a removed `socket::` NIC gives up its end of the link (unless
+  another NIC of the machine still uses it) *before* the record is saved. A failed
+  release saves nothing and the call can be rerun; a saved record never names a NIC
+  whose link it still holds. An added one joins at the next start like any NIC.
+  "Still uses it" is decided inside `removeSocketMember()` under the registry lock, so
+  legacy links that differ only in case (`Sw`, `sw`) can't be confused when one is
+  deleted meanwhile. That check lists the registry itself: a registry it can't list
+  keeps the membership, since `resolveSocketName()` would return each spelling as given
+  and make one link look like two. The order was weighed against saving first (#453 CodeRabbit
+  review): if the save fails after a release, the record still lists a NIC whose end is
+  free, and a rerun of `set` finishes the removal, or a start rejoins the link. Saving
+  first would instead leave a membership no record names, with no command that frees it.
+- **Locks are released after the save, not thrown:** a failed release of the allocation
+  lock or the machine lock after a committed change is retried once and then reported
+  as a warning, since a rerun would find nothing to change. A lock is taken over once
+  the holding process exits. Before the commit, a release failure is swallowed so the
+  refusal or save error reaches the caller.
+- **First-boot plans follow the window** (maintainer, 2026-12-08). While it is open the
+  new NIC is planned by `planDhcpClients()` / `planStaticAddresses()` over the whole
+  list. Existing NICs go in with their stored result spelled as explicit options (no
+  plan means `dhcp=off`: since #258 every machine records its plans), so they keep it,
+  and the new NIC takes the position `add` would have given it. The user NIC is
+  re-planned only when the list goes from no DHCP NIC to some or back, which is the
+  only time `add` would give it a different automatic distance; otherwise its stored
+  plan stays. The remaining ambiguity: a stored `{100, yes}` with DHCP NICs present is
+  taken as automatic when the last of them goes, since the stored plan records no
+  provenance. Accepted by the maintainer (2026-12-09), as are reusing a removed NIC's
+  MAC at the same position and refusing `--dry-run` on this call.
+- **On a booted machine the printed commands count only recorded clients.** A NIC added
+  after the first boot has no stored plan, and whether someone gave it a client by hand
+  is not recorded, so a later batch numbers past it as having none and names it in a
+  warning. A new user NIC's bare `default-route=yes` takes the distance `add` would plan
+  (100 beside a LAN client), not RouterOS's 1.
+  Once the window has closed nothing is planned: DHCP/`address=` options are refused
+  (never dropped), and an automatic-DHCP NIC gets the `/ip/dhcp-client` commands
+  printed. Both come from one builder (`bootedCommands()`): ether1's client is moved
+  first with a guarded `[find interface=ether1 default-route-distance=1]`, only when
+  ether1 has no stored plan, and a tie with an explicit ether1 distance is warned about.
+- **No other flag rides along.** `set` tolerates stray flags elsewhere, but this call
+  saves a change, so every other flag (`--dry-run` included) is refused, and each
+  `--add-network`/`--remove-network` occurrence is read from argv so a bare one is an
+  error rather than overwritten by a later one.
+
 #### NIC MAC Addresses — Stable Per Machine, Assigned Once
 
 QEMU's default NIC address is `52:54:00:12:34:56`, incremented per NIC **within** a
