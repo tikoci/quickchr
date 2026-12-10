@@ -62,6 +62,16 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   with `UNIX socket path '...' is too long`. quickchr applies the macOS limit on every
   host, so on Linux it also refuses a few lengths QEMU would accept there. (#454)
 
+- **A console exec that times out no longer leaves the serial console stuck**
+  (`exec --via=console`, `exec(…, { via: "console" })`). A command that runs until
+  interrupted and shows no `-- [Q quit|…` footer (`/ping` without `count=`,
+  `print follow`) kept running on the guest after the timeout, and every later
+  console exec on the machine failed with `login timed out` until it restarted. On
+  timeout quickchr now sends Ctrl-C and waits for the prompt; the error says whether
+  the console came back, and names the finite form (`count=`, no `follow`). A
+  console login that gets no answer also sends Ctrl-C once, so a console left in
+  such a command by something else (a killed `exec`) recovers on the next one. (#450)
+
 - **`start <name> --fg` on a machine whose first boot provisions now opens the
   console.** For an `add`-created or `clean`ed machine with recorded provisioning, the
   guest booted in the background to provision and `start` returned "session ended"
@@ -129,7 +139,7 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   its first screen plus `expected command name` as if that were the result. A reply
   with the view's `-- [Q quit|…` footer, and no end-of-reply marker, is now
   `EXEC_FAILED`, naming `once`. Commands with no footer that run until interrupted (`/ping` without
-  `count=`, `print follow`) still time out (#450). (#321)
+  `count=`, `print follow`) time out, and are interrupted (#450). (#321)
 
 ## [0.9.0] — 2026-12-07
 

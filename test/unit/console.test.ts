@@ -2,7 +2,7 @@ import { describe, test, expect, afterEach, beforeEach } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createServer, type Server, type Socket as NetSocket } from "node:net";
+import { connect, createServer, type Server, type Socket as NetSocket } from "node:net";
 // Nonces below are verbatim from live 7.21.5 captures — random strings, not vocabulary.
 // cspell:ignore juey tljt gnr tupmemlevdf tzzzzzzzzzz
 import { stripAnsi, consoleExec, extractOutput, isConsoleReady, opensInteractiveView } from "../../src/lib/console.ts";
@@ -168,6 +168,11 @@ function routerOsReply(echo: string, payload: string, prompt = PROMPT): string {
  * `payloadDelayMs` reproduces #109: the prompt redraw lands first, the guest then
  * goes quiet for longer than the old flat 150 ms stability window, and only then
  * does the payload arrive.
+ *
+ * `runsUntilInterrupted` reproduces #450, measured on 7.25.2: `/ping` without
+ * `count=` or `print follow` keeps printing, drops lines typed ahead, and only Ctrl-C
+ * ends it. The guest console outlives a connection, so such a command keeps running
+ * for whoever connects next. `ignoreInterrupt` makes Ctrl-C do nothing.
  */
 function createRouterOsMock(
 	machineDir: string,
@@ -178,10 +183,21 @@ function createRouterOsMock(
 		identity?: string;
 		requireLogin?: boolean;
 		onWrite?: (chunk: string) => void;
+		runsUntilInterrupted?: (cmd: string) => boolean;
+		ignoreInterrupt?: boolean;
 	} = {},
 ): Promise<Server> {
 	const prompt = `[admin@${opts.identity ?? "MikroTik"}] > `;
-	return createMockSerial(machineDir, (client) => {
+	const promptRedraw = `\r\n\r\r\r\r${prompt}${" ".repeat(40)}\r${prompt}`;
+	// Guest state, not connection state: serial has no hangup.
+	let current: NetSocket | undefined;
+	let running: ReturnType<typeof setInterval> | undefined;
+	const stopRunning = () => {
+		clearInterval(running);
+		running = undefined;
+	};
+	const serverReady = createMockSerial(machineDir, (client) => {
+		current = client;
 		// consoleExec destroys its socket the moment the reply is framed, which can
 		// land mid-`drain()`. Without this, the resulting EPIPE surfaces as an
 		// unhandled 'error' event and takes down the whole test process.
@@ -202,6 +218,12 @@ function createRouterOsMock(
 					client.write(routerOsReply(line, opts.dropSentinel ? "" : marker, prompt));
 					continue;
 				}
+				if (opts.runsUntilInterrupted?.(line)) {
+					client.write(`${line}\r${prompt}${line}\r\n`);
+					running = setInterval(() => current?.write("  seq=1 host=127.0.0.1 time=42us\r\n"), 100);
+					queue.length = 0; // RouterOS drops what was typed ahead, the sentinel included
+					break;
+				}
 				const payload = respond(line);
 				if (opts.payloadDelayMs) {
 					client.write(`${line}\r${prompt}${line}\r\n`);
@@ -217,7 +239,22 @@ function createRouterOsMock(
 
 		client.on("data", (data) => {
 			opts.onWrite?.(data.toString());
-			pending += data.toString();
+			let text = data.toString();
+			if (running !== undefined) {
+				// Only Ctrl-C reaches a running command; everything else is dropped.
+				if (text.includes("\x03") && !opts.ignoreInterrupt) {
+					stopRunning();
+					pending = "";
+					client.write(promptRedraw);
+				}
+				return;
+			}
+			if (text.includes("\x03")) {
+				// At an idle prompt, Ctrl-C only redraws it.
+				text = text.replaceAll("\x03", "");
+				client.write(promptRedraw);
+			}
+			pending += text;
 			const parts = pending.split("\r");
 			pending = parts.pop() ?? "";
 			for (const line of parts) {
@@ -248,6 +285,7 @@ function createRouterOsMock(
 			void drain();
 		});
 	});
+	return serverReady.then((server) => server.on("close", stopRunning));
 }
 
 describe("consoleExec", () => {
@@ -431,6 +469,67 @@ describe("consoleExec", () => {
 			await closeServer(server);
 		}
 	});
+
+	// #450: a command that runs until interrupted with no footer the sentinel could quit.
+	// Before the fix the socket closed on it, and the next exec's login pokes all went to
+	// the still-running command until the machine restarted.
+	test("a command that never ends is interrupted with Ctrl-C on timeout, and the next exec works", async () => {
+		if (process.platform === "win32") return;
+		const writes: string[] = [];
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			onWrite: (w) => writes.push(w),
+		});
+		try {
+			const failure = await consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 1_500).then(() => undefined, (e: unknown) => e);
+			expect(failure).toMatchObject({ code: "BOOT_TIMEOUT" });
+			expect((failure as Error).message).toContain("back at a prompt");
+			expect((failure as { installHint?: string }).installHint).toContain("count=");
+			expect(writes.some((w) => w.includes("\x03"))).toBe(true);
+
+			const next = await consoleExec(TMP, ':put "ok"', "admin", "", 5_000);
+			expect(next).toEqual({ output: "ok", framed: true });
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	// #450, the other way in: the process that started the command died (or another
+	// tool left it running), so no timeout path ran. The next login must recover it.
+	test("a console left in a running command is recovered by the next exec's login", async () => {
+		if (process.platform === "win32") return;
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+		});
+		try {
+			const abandoned = connect({ path: join(TMP, "serial.sock") });
+			await new Promise((resolve) => abandoned.once("connect", resolve));
+			abandoned.write("/ping 127.0.0.1\r");
+			await Bun.sleep(300);
+			abandoned.destroy();
+
+			const next = await consoleExec(TMP, ':put "ok"', "admin", "", 8_000);
+			expect(next).toEqual({ output: "ok", framed: true });
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	test("when Ctrl-C does not bring the prompt back, the error says so", async () => {
+		if (process.platform === "win32") return;
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			ignoreInterrupt: true,
+		});
+		try {
+			await expect(consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 1_000)).rejects.toMatchObject({
+				code: "BOOT_TIMEOUT",
+				message: expect.stringContaining("did not return to a prompt"),
+			});
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
 
 	test("uses \\r not \\r\\n for writes", async () => {
 		if (process.platform === "win32") return;
