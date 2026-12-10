@@ -56,6 +56,11 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- **A `dgram` link whose socket path is exactly 104 bytes is now refused when it is
+  created.** QEMU accepts at most 103 bytes for a dgram socket path, but the check
+  let 104 through, so that one length failed later, when the machine started, with
+  `UNIX socket path '...' is too long`. (#454)
+
 - **`start <name> --fg` on a machine whose first boot provisions now opens the
   console.** For an `add`-created or `clean`ed machine with recorded provisioning, the
   guest booted in the background to provision and `start` returned "session ended"

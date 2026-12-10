@@ -85,10 +85,22 @@ const DEFAULT_START_PORT = 4000;
 const MAX_PORT = 65535;
 const DEFAULT_MCAST_GROUP = "230.0.0.1";
 
-/** `sun_path` is 104 bytes on macOS and 108 on Linux; QEMU rejects a longer path at
- *  spawn with `UNIX socket path '...' is too long`. Checked here so the error names
- *  the data dir instead of arriving as a QEMU spawn failure. */
-const SUN_PATH_MAX = 104;
+/** The range automatic allocation hands ports from. Explicit ports may sit outside it. */
+let allocRange = { first: DEFAULT_START_PORT, last: MAX_PORT };
+
+/** Test seam: narrow the automatic-allocation range, so filling it takes a handful of
+ *  entries instead of sixty thousand file writes (#454). No arguments restores 4000–65535. */
+export function _setAllocatorPortRange(first?: number, last?: number): void {
+	allocRange = { first: first ?? DEFAULT_START_PORT, last: last ?? MAX_PORT };
+}
+
+/** Longest `dgram` endpoint path QEMU accepts. `sun_path` is 104 bytes on macOS (108 on
+ *  Linux) and QEMU's dgram netdev keeps one for the terminating NUL: a 104-byte
+ *  `local.path` or `remote.path` fails at spawn with `UNIX socket path '...' is too long`,
+ *  and 103 binds (QEMU 11.1.1, macOS; #454). The macOS figure is used everywhere, which
+ *  refuses a few lengths Linux would take. Checked at create so the error names the data
+ *  dir instead of arriving as a QEMU spawn failure. */
+const DGRAM_PATH_MAX = 103;
 
 /** The transport a named socket gets when the caller does not name one.
  *
@@ -630,12 +642,13 @@ function portsInUse(opts: { wholeCache: boolean } = { wholeCache: true }): numbe
  *  the next one. Past 65535 — an explicit `port: 65535` puts it there — it takes the
  *  lowest free port from 4000 instead, rather than persisting a port no socket can bind. */
 function allocatePort(): number {
+	const { first, last } = allocRange;
 	const used = new Set(portsInUse());
-	if (used.size === 0) return DEFAULT_START_PORT;
+	if (used.size === 0) return first;
 	const next = Math.max(...used) + 1;
-	if (next <= MAX_PORT) return next;
+	if (next <= last) return next;
 	const lowestFree = (taken: Set<number>): number | undefined => {
-		for (let port = DEFAULT_START_PORT; port <= MAX_PORT; port++) {
+		for (let port = first; port <= last; port++) {
 			if (!taken.has(port)) return port;
 		}
 		return undefined;
@@ -647,7 +660,7 @@ function allocatePort(): number {
 	if (port !== undefined) return port;
 	throw new QuickCHRError(
 		"NETWORK_UNAVAILABLE",
-		`No free port left for a named socket: every port from ${DEFAULT_START_PORT} to ${MAX_PORT} is taken by one. Remove unused links, or pass a port.`,
+		`No free port left for a named socket: every port from ${first} to ${last} is taken by one. Remove unused links, or pass a port.`,
 	);
 }
 
@@ -1048,10 +1061,10 @@ export function socketEndpointPath(name: string, slot: number): string {
 function assertEndpointPathsFit(name: string): void {
 	for (const slot of [0, 1]) {
 		const path = socketEndpointPath(name, slot);
-		if (Buffer.byteLength(path) > SUN_PATH_MAX) {
+		if (Buffer.byteLength(path) > DGRAM_PATH_MAX) {
 			throw new QuickCHRError(
 				"INVALID_NETWORK",
-				`Unix socket path for "${name}" is ${Buffer.byteLength(path)} bytes, over the ${SUN_PATH_MAX}-byte limit: ${path}. ` +
+				`Unix socket path for "${name}" is ${Buffer.byteLength(path)} bytes; QEMU accepts at most ${DGRAM_PATH_MAX}: ${path}. ` +
 				`Use a shorter QUICKCHR_DATA_DIR or socket name, or create the socket with --mode listen-connect.`,
 			);
 		}
