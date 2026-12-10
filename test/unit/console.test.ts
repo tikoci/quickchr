@@ -172,7 +172,8 @@ function routerOsReply(echo: string, payload: string, prompt = PROMPT): string {
  * `runsUntilInterrupted` reproduces #450, measured on 7.25.2: `/ping` without
  * `count=` or `print follow` keeps printing, drops lines typed ahead, and only Ctrl-C
  * ends it. The guest console outlives a connection, so such a command keeps running
- * for whoever connects next. `ignoreInterrupt` makes Ctrl-C do nothing.
+ * for whoever connects next. `ignoreInterrupt` makes Ctrl-C do nothing;
+ * `closeOnRun` drops the connection once such a command starts.
  */
 function createRouterOsMock(
 	machineDir: string,
@@ -185,6 +186,7 @@ function createRouterOsMock(
 		onWrite?: (chunk: string) => void;
 		runsUntilInterrupted?: (cmd: string) => boolean;
 		ignoreInterrupt?: boolean;
+		closeOnRun?: boolean;
 	} = {},
 ): Promise<Server> {
 	const prompt = `[admin@${opts.identity ?? "MikroTik"}] > `;
@@ -222,6 +224,7 @@ function createRouterOsMock(
 					client.write(`${line}\r${prompt}${line}\r\n`);
 					running = setInterval(() => current?.write("  seq=1 host=127.0.0.1 time=42us\r\n"), 100);
 					queue.length = 0; // RouterOS drops what was typed ahead, the sentinel included
+					if (opts.closeOnRun) setTimeout(() => client.end(), 200);
 					break;
 				}
 				const payload = respond(line);
@@ -526,6 +529,25 @@ describe("consoleExec", () => {
 				code: "BOOT_TIMEOUT",
 				message: expect.stringContaining("did not return to a prompt"),
 			});
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	test("a connection that closes mid-command is reported as closed, with no Ctrl-C claimed", async () => {
+		if (process.platform === "win32") return;
+		const writes: string[] = [];
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			closeOnRun: true,
+			onWrite: (w) => writes.push(w),
+		});
+		try {
+			const failure = await consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 5_000).then(() => undefined, (e: unknown) => e);
+			expect(failure).toMatchObject({ code: "BOOT_TIMEOUT" });
+			expect((failure as Error).message).toContain("serial connection closed");
+			expect((failure as Error).message).not.toContain("Sent Ctrl-C");
+			expect(writes.some((w) => w.includes("\x03"))).toBe(false);
 		} finally {
 			await closeServer(server);
 		}

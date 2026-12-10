@@ -287,14 +287,18 @@ const INTERRUPT_GRACE_MS = 5_000;
  * line typed ahead while such a command runs, so the end-of-reply sentinel never runs
  * and only a trailing, stable prompt can show the console is back.
  *
- * Returns true when the console reached a prompt.
+ * `disconnected` means the serial stream had already closed, so no Ctrl-C was sent.
  */
-async function interruptToPrompt(session: ConsoleSessionState, marker: string): Promise<boolean> {
-	if (session.streamDone) return false;
+async function interruptToPrompt(
+	session: ConsoleSessionState,
+	marker: string,
+): Promise<"prompt" | "no-prompt" | "disconnected"> {
+	if (session.streamDone) return "disconnected";
 	const from = session.buffer.length;
 	write(session, "\x03");
 	// The marker as well: a guest that did run the typed-ahead line is at a prompt too.
-	return (await waitForReplyEnd(session, marker, PROMPT_PATTERN, from, INTERRUPT_GRACE_MS)) !== null;
+	const end = await waitForReplyEnd(session, marker, PROMPT_PATTERN, from, INTERRUPT_GRACE_MS);
+	return end === null ? "no-prompt" : "prompt";
 }
 
 /**
@@ -590,13 +594,15 @@ export async function consoleExec(
 
 		const end = await waitForReplyEnd(session, sentinel.marker, PROMPT_PATTERN, preCommandOffset, timeoutMs);
 		if (end === null) {
-			const recovered = await interruptToPrompt(session, sentinel.marker);
+			const interrupt = await interruptToPrompt(session, sentinel.marker);
+			const message = {
+				prompt: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C; the console is back at a prompt.`,
+				"no-prompt": `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C, but the console did not return to a prompt; later console commands on this machine may fail until it restarts.`,
+				disconnected: "Console exec: the serial connection closed before the reply ended, so the command may still be running on the guest. The next console exec sends Ctrl-C if its login gets no answer.",
+			}[interrupt];
 			throw new QuickCHRError(
 				"BOOT_TIMEOUT",
-				`Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). ` +
-					(recovered
-						? "Sent Ctrl-C; the console is back at a prompt."
-						: "Sent Ctrl-C, but the console did not return to a prompt; later console commands on this machine may fail until it restarts."),
+				message,
 				"A command that runs until interrupted (/ping without count=, print follow) never ends a console exec; give it a finite form (count= on ping, no follow).",
 			);
 		}

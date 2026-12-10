@@ -312,6 +312,10 @@ describe.skipIf(SKIP)("exec — shared CHR instance", () => {
 		expect(instance).toBeDefined();
 		// biome-ignore lint/style/noNonNullAssertion: guarded by expect above
 		const chr = instance!;
+		// Log in first with the normal budget: the short timeout below also caps the
+		// login, and a fresh serial login takes ~11 s (CONSOLE_LOGIN_COST_MS).
+		const ready = await chr.exec(":put ready", { via: "console", timeout: 30_000 });
+		expect(ready.output.trim()).toBe("ready");
 		const failure = await chr.exec("/ping 127.0.0.1", { via: "console", timeout: 5_000 }).then(
 			() => undefined,
 			(e: unknown) => e,
