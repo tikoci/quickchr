@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	createNamedSocket,
 	getNamedSocket,
@@ -15,6 +15,7 @@ import {
 	socketEndpointPath,
 	defaultSocketMode,
 	_resetSocketCache,
+	_setAllocatorPortRange,
 } from "../../src/lib/socket-registry.ts";
 import { QuickCHRError } from "../../src/lib/types.ts";
 import { getMachineDir } from "../../src/lib/state.ts";
@@ -42,8 +43,15 @@ function inOtherProcess(call: string): void {
  *  `<dir>/networks/<name>.<slot>.sock`, and the whole thing has to fit `sun_path`'s
  *  104 bytes. Under the repo it depends on how deep the checkout is, so these tests
  *  would pass here and fail on a longer path — which is exactly how the limit was
- *  found in the first place. */
-const TEST_DIR = mkdtempSync(join(tmpdir(), "qchr-test-"));
+ *  found in the first place. `tmpdir()` by convention, unless it is longer than
+ *  {@link TMPDIR_ROOM} bytes, as a sandboxed or per-session `TMPDIR` (~90 bytes) can be:
+ *  then `/tmp`, which only that case needs to be writable. */
+const TMPDIR_ROOM = 60; // the longest TMPDIR this file passed under on macOS; 65 failed 7 tests
+const TMP_BASE = resolve(tmpdir()); // a relative TMPDIR would make a relative QUICKCHR_DATA_DIR, which quickchr refuses
+const TEST_DIR = mkdtempSync(join(
+	process.platform !== "win32" && Buffer.byteLength(TMP_BASE) > TMPDIR_ROOM ? "/tmp" : TMP_BASE,
+	"qchr-test-",
+));
 const origDataDir = process.env.QUICKCHR_DATA_DIR;
 
 beforeEach(() => {
@@ -376,7 +384,29 @@ describe("endpoint slots (#158)", () => {
 		mkdirSync(deep, { recursive: true });
 		process.env.QUICKCHR_DATA_DIR = deep;
 		try {
-			expect(() => createNamedSocket("lab", { mode: "dgram" })).toThrow(/104-byte limit/);
+			expect(() => createNamedSocket("lab", { mode: "dgram" })).toThrow(/QEMU accepts at most 103/);
+		} finally {
+			process.env.QUICKCHR_DATA_DIR = TEST_DIR;
+		}
+	});
+
+	test("the dgram limit is QEMU's: a 103-byte endpoint path is accepted, 104 is refused", () => {
+		// QEMU 11.1.1 on macOS binds a 103-byte dgram `local.path` and rejects 104 with
+		// `UNIX socket path '...' is too long` (#454). The check used to let 104 through.
+		// Pad the data dir so the names come out near 40 characters on any host. Under a
+		// short TMPDIR (Linux `/tmp`) the names alone would have to reach 103 bytes, past
+		// the 64-character name limit, and the create would fail on the name instead.
+		const overheadIn = () => Buffer.byteLength(socketEndpointPath("x", 0)) - 1;
+		const pad = 103 - 40 - overheadIn() - 1;
+		const dataDir = pad > 0 ? join(TEST_DIR, "p".repeat(pad)) : TEST_DIR;
+		mkdirSync(dataDir, { recursive: true });
+		process.env.QUICKCHR_DATA_DIR = dataDir;
+		try {
+			const overhead = overheadIn();
+			const fits = "a".repeat(103 - overhead);
+			expect(Buffer.byteLength(socketEndpointPath(fits, 0))).toBe(103);
+			expect(createNamedSocket(fits, { mode: "dgram" }).name).toBe(fits);
+			expect(() => createNamedSocket("b".repeat(104 - overhead), { mode: "dgram" })).toThrow(/is 104 bytes; QEMU accepts at most 103/);
 		} finally {
 			process.env.QUICKCHR_DATA_DIR = TEST_DIR;
 		}
@@ -610,18 +640,40 @@ describe("review findings (#336) — cross-process reads, port range, validation
 	});
 
 	// POSIX only: on Windows this process's last second of writes still counts as its own,
-	// and sixty thousand file writes there are a slow way to prove the same branch.
+	// so the cached ports below stay claimed.
 	test.skipIf(process.platform === "win32")("a range full only of links another process removed is not reported as exhausted", () => {
-		// Fill 4000–65535 as cached, explicit-port entries, then delete their files the way
-		// another process's removal would; only 65535 stays on disk.
-		const dir = getSocketRegistryDir();
-		createNamedSocket("keep", { mode: "listen-connect", port: 65535 });
-		for (let port = 4000; port < 65535; port += 1) {
-			createNamedSocket(`gone-${port}`, { mode: "listen-connect", port });
-			rmSync(join(dir, `gone-${port}.json`));
+		// Fill the allocation range as cached, explicit-port entries, then delete their files
+		// the way another process's removal would; only the top port stays on disk. Narrowed
+		// to 4000–4010: filling the real 4000–65535 took ~60 s of file I/O on an Intel Mac (#454).
+		_setAllocatorPortRange(4000, 4010);
+		try {
+			const dir = getSocketRegistryDir();
+			createNamedSocket("keep", { mode: "listen-connect", port: 4010 });
+			for (let port = 4000; port < 4010; port += 1) {
+				createNamedSocket(`gone-${port}`, { mode: "listen-connect", port });
+				rmSync(join(dir, `gone-${port}.json`));
+			}
+			expect(createNamedSocket("fresh", { mode: "listen-connect" }).port).toBe(4000);
+		} finally {
+			_setAllocatorPortRange();
 		}
-		expect(createNamedSocket("fresh", { mode: "listen-connect" }).port).toBe(4000);
-	}, 60_000);
+	});
+
+	test("a range that really is full is refused, naming the range", () => {
+		// The counterpart to the test above: entries still on disk are not stale cache.
+		_setAllocatorPortRange(4000, 4002);
+		try {
+			for (let port = 4000; port <= 4002; port += 1) {
+				createNamedSocket(`held-${port}`, { mode: "listen-connect", port });
+			}
+			let error: unknown;
+			try { createNamedSocket("one-too-many", { mode: "listen-connect" }); } catch (e) { error = e; }
+			expect((error as QuickCHRError).code).toBe("NETWORK_UNAVAILABLE");
+			expect((error as Error).message).toContain("every port from 4000 to 4002");
+		} finally {
+			_setAllocatorPortRange();
+		}
+	});
 
 	test("automatic allocation never persists a port past 65535", () => {
 		createNamedSocket("top", { mode: "listen-connect", port: 65535 });

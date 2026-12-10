@@ -1256,7 +1256,8 @@ reading:
   first's socket and binds its own: the inode changes, both processes stay alive, and
   neither logs anything. This is why a third machine is a refusal rather than a
   warning, and why endpoints are claimed before QEMU is spawned.
-- **`sun_path` is 104 bytes.** Checked at create time so the error names the data dir,
+- **`sun_path` is 104 bytes, and QEMU's dgram netdev takes at most 103** (it keeps
+  room for the NUL; #454). Checked at create time so the error names the data dir,
   instead of arriving later as `UNIX socket path '...' is too long` against a path the
   caller never chose.
 
