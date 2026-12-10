@@ -288,12 +288,16 @@ const INTERRUPT_GRACE_MS = 5_000;
  * and only a trailing, stable prompt can show the console is back.
  *
  * - `prompt`: a trailing, stable prompt arrived on a connection that is still open.
- * - `no-prompt`: the connection stayed open and `graceMs` passed with no prompt.
- * - `unconfirmed`: Ctrl-C was sent, but the connection closed first, or `graceMs` left
- *   no time to look. A close ends {@link waitForReplyEnd} without its quiet window, so
- *   a partial redraw ending in `] > ` could pass for a prompt. Only an open connection
- *   counts as proof.
- * - `disconnected`: the stream had already closed, so no Ctrl-C was sent.
+ * - `no-prompt`: Ctrl-C left the host, the connection stayed open, and `graceMs`
+ *   passed with no prompt.
+ * - `unconfirmed`: Ctrl-C was written, but the connection closed, the write is still
+ *   queued (the guest stopped reading), or `graceMs` left no time to look. A close
+ *   ends {@link waitForReplyEnd} without its quiet window, so a partial redraw ending
+ *   in `] > ` could pass for a prompt. Only an open connection counts as proof.
+ * - `disconnected`: the stream had already closed, so no Ctrl-C was written.
+ *
+ * Bounded by `graceMs` alone. The write is not awaited: a guest that stopped reading
+ * would hold it queued indefinitely.
  */
 async function interruptToPrompt(
 	session: ConsoleSessionState,
@@ -302,14 +306,11 @@ async function interruptToPrompt(
 ): Promise<"prompt" | "no-prompt" | "unconfirmed" | "disconnected"> {
 	if (session.streamDone) return "disconnected";
 	const from = session.buffer.length;
-	// Wait for the write to be handed off: the caller destroys the socket next, and
-	// destroy() drops writes still queued behind backpressure. (An idle socket writes
-	// at once, so this only matters when the guest is not reading.)
-	await new Promise<void>((resolve) => session.socket.write("\x03", () => resolve()));
+	write(session, "\x03");
 	if (graceMs <= 0) return "unconfirmed";
 	// The marker as well: a guest that did run the typed-ahead line is at a prompt too.
 	const end = await waitForReplyEnd(session, marker, PROMPT_PATTERN, from, graceMs);
-	if (session.streamDone) return "unconfirmed";
+	if (session.streamDone || session.socket.writableLength > 0) return "unconfirmed";
 	return end === null ? "no-prompt" : "prompt";
 }
 
@@ -631,7 +632,7 @@ export async function consoleExec(
 			const message = {
 				prompt: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C; the console is back at a prompt.`,
 				"no-prompt": `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C, but the console did not return to a prompt; later console commands on this machine may fail until it restarts.`,
-				unconfirmed: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C, but could not confirm the console is back at a prompt (the connection closed, or the caller's deadline left no time to wait).`,
+				unconfirmed: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Tried Ctrl-C, but could not confirm the console is back at a prompt (the connection closed, the guest stopped reading, or the caller's deadline left no time to wait).`,
 				disconnected: "Console exec: the serial connection closed before the reply ended, so the command may still be running on the guest. A later exec(…, { via: \"console\" }) sends Ctrl-C if its login gets no answer.",
 			}[interrupt];
 			throw new QuickCHRError(

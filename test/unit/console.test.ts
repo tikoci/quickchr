@@ -299,6 +299,16 @@ function createRouterOsMock(
 	return serverReady.then((server) => server.on("close", stopRunning));
 }
 
+/** Reject if `promise` hasn't settled in `ms`, so a missing mock signal fails inside
+ *  the test's own `finally` instead of leaving it pending past Bun's timeout. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`${what}: not within ${ms}ms`)), ms);
+	});
+	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 describe("consoleExec", () => {
 	test("executes command on already-logged-in console", async () => {
 		if (process.platform === "win32") return;
@@ -513,7 +523,7 @@ describe("consoleExec", () => {
 		try {
 			await new Promise((resolve) => abandoned.once("connect", resolve));
 			abandoned.write("/ping 127.0.0.1\r");
-			await running;
+			await within(running, 3_000, "mock never started /ping");
 		} finally {
 			abandoned.destroy();
 		}
@@ -591,8 +601,8 @@ describe("consoleExec", () => {
 			// No 5 s grace and no 625 ms stable window after the 1 s reply budget.
 			expect(Date.now() - started).toBeLessThan(1_500);
 			expect((failure as Error).message).toContain("could not confirm");
-			// The Ctrl-C still reaches the guest; the test's timeout fails this if it never does.
-			await sawCtrlC;
+			// The Ctrl-C still reaches the guest.
+			await within(sawCtrlC, 3_000, "mock never saw Ctrl-C");
 		} finally {
 			await closeServer(server);
 		}
@@ -629,6 +639,31 @@ describe("consoleExec", () => {
 			expect((failure as Error).message).not.toContain("Sent Ctrl-C");
 			expect(writes.some((w) => w.includes("\x03"))).toBe(false);
 		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	// A guest that stops reading holds the Ctrl-C queued behind the command. Recovery
+	// must stay bounded by its grace, not wait on the write (#457 review).
+	test("a guest that stops reading cannot hold recovery past its deadline", async () => {
+		if (process.platform === "win32") return;
+		const peers: NetSocket[] = [];
+		const server = await createMockSerial(TMP, (client) => {
+			peers.push(client);
+			client.on("error", () => { /* torn down by the test */ });
+			client.write(PROMPT);
+			client.once("data", () => client.pause()); // reads the login poke, then nothing
+		});
+		try {
+			const started = Date.now();
+			const huge = `:put "${"x".repeat(8 * 1024 * 1024)}"`; // far past any socket buffer
+			const failure = await consoleExec(TMP, huge, "admin", "", 400, undefined, { deadline: started + 1_200 })
+				.then(() => undefined, (e: unknown) => e);
+			expect(Date.now() - started).toBeLessThan(3_000);
+			expect(failure).toMatchObject({ code: "BOOT_TIMEOUT" });
+			expect((failure as Error).message).toContain("could not confirm");
+		} finally {
+			for (const p of peers) p.destroy();
 			await closeServer(server);
 		}
 	}, 15_000);

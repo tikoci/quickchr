@@ -69,7 +69,7 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   console exec on the machine failed with `login timed out` until it restarted. On
   timeout quickchr now sends Ctrl-C and waits up to 5 s for the prompt. The error
   says whether the console came back, didn't, or couldn't be confirmed (the
-  connection closed), and names the finite form (`count=`, no `follow`). A console
+  connection closed or the guest stopped reading), and names the finite form (`count=`, no `follow`). A console
   `exec` whose login gets no answer also sends Ctrl-C once, so a console left in such
   a command by something else (a killed `exec`) usually recovers on the next one.
   Diagnostic reads (the guest snapshot) don't interrupt at login, so they can't cancel
