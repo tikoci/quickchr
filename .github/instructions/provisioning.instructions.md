@@ -440,9 +440,13 @@ Measured on 7.21.5 (x86/HVF, QEMU 11.0.3):
   `:delay`, and the prompt is back in ~10 ms; at an idle prompt it only redraws the
   prompt; at `Login:` it is echoed and ignored, and the next `\r` redraws `Login:`.
   A line typed ahead while such a command runs is **dropped**, so the sentinel never
-  arrives and only a trailing, stable prompt shows recovery. `consoleExec` sends
-  Ctrl-C when the reply times out, and leads its first unanswered login re-poke with
-  it, so a console left stuck by something else (a killed process) recovers too.
+  arrives and only a trailing, stable prompt **on a still-open connection** shows
+  recovery (a close skips the quiet window, so a partial redraw could pass).
+  `consoleExec` sends Ctrl-C when the reply times out (bounded by `opts.deadline`).
+  With `recoverStuckConsole` (set by `exec(…, { via: "console" })`) it also leads its
+  first unanswered login re-poke with Ctrl-C, so a console left stuck by something
+  else (a killed process) recovers. It's off by default: the guest snapshot must not
+  cancel a command an operator started.
   Interactive views with a `-- [Q quit|…` footer are different: the sentinel's `Q`
   quits them (#321).
 

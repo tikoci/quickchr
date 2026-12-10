@@ -173,7 +173,9 @@ function routerOsReply(echo: string, payload: string, prompt = PROMPT): string {
  * `count=` or `print follow` keeps printing, drops lines typed ahead, and only Ctrl-C
  * ends it. The guest console outlives a connection, so such a command keeps running
  * for whoever connects next. `ignoreInterrupt` makes Ctrl-C do nothing;
- * `closeOnRun` drops the connection once such a command starts.
+ * `closeOnRun` drops the connection once such a command starts; `partialRedrawOnInterrupt`
+ * answers Ctrl-C with a redraw cut off after `] > ` and closes; `onRun` fires when
+ * such a command starts.
  */
 function createRouterOsMock(
 	machineDir: string,
@@ -187,6 +189,8 @@ function createRouterOsMock(
 		runsUntilInterrupted?: (cmd: string) => boolean;
 		ignoreInterrupt?: boolean;
 		closeOnRun?: boolean;
+		partialRedrawOnInterrupt?: boolean;
+		onRun?: () => void;
 	} = {},
 ): Promise<Server> {
 	const prompt = `[admin@${opts.identity ?? "MikroTik"}] > `;
@@ -225,6 +229,7 @@ function createRouterOsMock(
 					running = setInterval(() => current?.write("  seq=1 host=127.0.0.1 time=42us\r\n"), 100);
 					queue.length = 0; // RouterOS drops what was typed ahead, the sentinel included
 					if (opts.closeOnRun) setTimeout(() => client.end(), 200);
+					opts.onRun?.();
 					break;
 				}
 				const payload = respond(line);
@@ -245,7 +250,10 @@ function createRouterOsMock(
 			let text = data.toString();
 			if (running !== undefined) {
 				// Only Ctrl-C reaches a running command; everything else is dropped.
-				if (text.includes("\x03") && !opts.ignoreInterrupt) {
+				if (text.includes("\x03") && opts.partialRedrawOnInterrupt) {
+					stopRunning();
+					client.end(`\r\n\r\r\r\r${prompt}`);
+				} else if (text.includes("\x03") && !opts.ignoreInterrupt) {
 					stopRunning();
 					pending = "";
 					client.write(promptRedraw);
@@ -499,20 +507,92 @@ describe("consoleExec", () => {
 
 	// #450, the other way in: the process that started the command died (or another
 	// tool left it running), so no timeout path ran. The next login must recover it.
-	test("a console left in a running command is recovered by the next exec's login", async () => {
+	/** Start `/ping` on the mock console from a connection that then goes away. */
+	async function abandonPing(running: Promise<void>): Promise<void> {
+		const abandoned = connect({ path: join(TMP, "serial.sock") });
+		try {
+			await new Promise((resolve) => abandoned.once("connect", resolve));
+			abandoned.write("/ping 127.0.0.1\r");
+			await running;
+		} finally {
+			abandoned.destroy();
+		}
+	}
+
+	test("with recoverStuckConsole, a console left in a running command is recovered by the login", async () => {
+		if (process.platform === "win32") return;
+		const { promise: running, resolve: onRun } = Promise.withResolvers<void>();
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			onRun,
+		});
+		try {
+			await abandonPing(running);
+			const next = await consoleExec(TMP, ':put "ok"', "admin", "", 8_000, undefined, { recoverStuckConsole: true });
+			expect(next).toEqual({ output: "ok", framed: true });
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	// Opt-in: the guest snapshot logs in through this path too, and must not cancel a
+	// command an operator left running on the console.
+	test("without recoverStuckConsole, the login does not interrupt a running command", async () => {
+		if (process.platform === "win32") return;
+		const writes: string[] = [];
+		const { promise: running, resolve: onRun } = Promise.withResolvers<void>();
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			onRun,
+			onWrite: (w) => writes.push(w),
+		});
+		try {
+			await abandonPing(running);
+			writes.length = 0;
+			await expect(consoleExec(TMP, ':put "ok"', "admin", "", 3_000)).rejects.toMatchObject({
+				code: "BOOT_TIMEOUT",
+				message: expect.stringContaining("login timed out"),
+			});
+			expect(writes.some((w) => w.includes("\x03"))).toBe(false);
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
+
+	// A close ends the prompt wait without its quiet window, so a redraw cut off after
+	// `] > ` would otherwise read as a recovered console.
+	test("a connection that closes after a partial redraw is not reported as back at a prompt", async () => {
 		if (process.platform === "win32") return;
 		const server = await createRouterOsMock(TMP, () => "ok", {
 			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			partialRedrawOnInterrupt: true,
 		});
 		try {
-			const abandoned = connect({ path: join(TMP, "serial.sock") });
-			await new Promise((resolve) => abandoned.once("connect", resolve));
-			abandoned.write("/ping 127.0.0.1\r");
-			await Bun.sleep(300);
-			abandoned.destroy();
+			const failure = await consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 1_000).then(() => undefined, (e: unknown) => e);
+			expect(failure).toMatchObject({ code: "BOOT_TIMEOUT" });
+			expect((failure as Error).message).toContain("could not confirm");
+			expect((failure as Error).message).not.toContain("Sent Ctrl-C; the console is back at a prompt");
+		} finally {
+			await closeServer(server);
+		}
+	}, 15_000);
 
-			const next = await consoleExec(TMP, ':put "ok"', "admin", "", 8_000);
-			expect(next).toEqual({ output: "ok", framed: true });
+	test("a deadline with no time left sends Ctrl-C without waiting for the prompt", async () => {
+		if (process.platform === "win32") return;
+		const { promise: sawCtrlC, resolve } = Promise.withResolvers<void>();
+		const server = await createRouterOsMock(TMP, () => "ok", {
+			runsUntilInterrupted: (cmd) => cmd.startsWith("/ping"),
+			onWrite: (w) => { if (w.includes("\x03")) resolve(); },
+		});
+		try {
+			const started = Date.now();
+			const failure = await consoleExec(TMP, "/ping 127.0.0.1", "admin", "", 1_000, undefined, { deadline: started + 1_000 })
+				.then(() => undefined, (e: unknown) => e);
+			// No 5 s grace and no 625 ms stable window after the 1 s reply budget.
+			expect(Date.now() - started).toBeLessThan(1_500);
+			expect((failure as Error).message).toContain("could not confirm");
+			// The Ctrl-C still reaches the guest; the test's timeout fails this if it never does.
+			await sawCtrlC;
 		} finally {
 			await closeServer(server);
 		}

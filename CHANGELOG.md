@@ -67,10 +67,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   interrupted and shows no `-- [Q quit|…` footer (`/ping` without `count=`,
   `print follow`) kept running on the guest after the timeout, and every later
   console exec on the machine failed with `login timed out` until it restarted. On
-  timeout quickchr now sends Ctrl-C and waits for the prompt; the error says whether
-  the console came back, and names the finite form (`count=`, no `follow`). A
-  console login that gets no answer also sends Ctrl-C once, so a console left in
-  such a command by something else (a killed `exec`) recovers on the next one. (#450)
+  timeout quickchr now sends Ctrl-C and waits up to 5 s for the prompt. The error
+  says whether the console came back, didn't, or couldn't be confirmed (the
+  connection closed), and names the finite form (`count=`, no `follow`). A console
+  `exec` whose login gets no answer also sends Ctrl-C once, so a console left in such
+  a command by something else (a killed `exec`) usually recovers on the next one.
+  Diagnostic reads (the guest snapshot) don't interrupt at login, so they can't cancel
+  a command an operator started. Library: `consoleExec()` takes an optional
+  `ConsoleExecOptions` (`recoverStuckConsole`, `deadline`). (#450)
 
 - **`start <name> --fg` on a machine whose first boot provisions now opens the
   console.** For an `add`-created or `clean`ed machine with recorded provisioning, the

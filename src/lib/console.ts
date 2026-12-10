@@ -287,17 +287,29 @@ const INTERRUPT_GRACE_MS = 5_000;
  * line typed ahead while such a command runs, so the end-of-reply sentinel never runs
  * and only a trailing, stable prompt can show the console is back.
  *
- * `disconnected` means the serial stream had already closed, so no Ctrl-C was sent.
+ * - `prompt`: a trailing, stable prompt arrived on a connection that is still open.
+ * - `no-prompt`: the connection stayed open and `graceMs` passed with no prompt.
+ * - `unconfirmed`: Ctrl-C was sent, but the connection closed first, or `graceMs` left
+ *   no time to look. A close ends {@link waitForReplyEnd} without its quiet window, so
+ *   a partial redraw ending in `] > ` could pass for a prompt. Only an open connection
+ *   counts as proof.
+ * - `disconnected`: the stream had already closed, so no Ctrl-C was sent.
  */
 async function interruptToPrompt(
 	session: ConsoleSessionState,
 	marker: string,
-): Promise<"prompt" | "no-prompt" | "disconnected"> {
+	graceMs: number,
+): Promise<"prompt" | "no-prompt" | "unconfirmed" | "disconnected"> {
 	if (session.streamDone) return "disconnected";
 	const from = session.buffer.length;
-	write(session, "\x03");
+	// Wait for the write to be handed off: the caller destroys the socket next, and
+	// destroy() drops writes still queued behind backpressure. (An idle socket writes
+	// at once, so this only matters when the guest is not reading.)
+	await new Promise<void>((resolve) => session.socket.write("\x03", () => resolve()));
+	if (graceMs <= 0) return "unconfirmed";
 	// The marker as well: a guest that did run the typed-ahead line is at a prompt too.
-	const end = await waitForReplyEnd(session, marker, PROMPT_PATTERN, from, INTERRUPT_GRACE_MS);
+	const end = await waitForReplyEnd(session, marker, PROMPT_PATTERN, from, graceMs);
+	if (session.streamDone) return "unconfirmed";
 	return end === null ? "no-prompt" : "prompt";
 }
 
@@ -324,6 +336,7 @@ async function ensureLoggedIn(
 	user: string,
 	password: string,
 	timeoutMs: number,
+	interruptStuck: boolean,
 ): Promise<boolean> {
 	// Send \r to solicit a response (prompt or login).
 	// Re-poke every 2s — a fresh socket connection may not receive the login
@@ -392,13 +405,15 @@ async function ensureLoggedIn(
 			return await handlePostLogin(session, deadline - Date.now());
 		}
 
-		// Re-poke the terminal periodically — no response yet. The first re-poke leads
-		// with Ctrl-C: a console that answers neither a prompt nor `Login:` may be held
-		// by a command someone left running (#450: a killed exec, another tool), and
-		// serial has no hangup to end it. Measured on 7.25.2: Ctrl-C ends a stuck `/ping`
-		// and the prompt returns; at `Login:` it is ignored and `\r` redraws `Login:`.
+		// Re-poke the terminal periodically — no response yet. With `interruptStuck`, the
+		// first re-poke leads with Ctrl-C: a console that answers neither a prompt nor
+		// `Login:` may be held by a command left running (#450: a killed exec, another
+		// tool), and serial has no hangup to end it. Measured on 7.25.2: Ctrl-C ends a
+		// stuck `/ping` and the prompt returns; at `Login:` it is ignored and `\r`
+		// redraws `Login:`. Opt-in, because the command may be one an operator started:
+		// a diagnostic read must not cancel it.
 		if (Date.now() - lastPokeAt >= POKE_INTERVAL_MS) {
-			write(session, interrupted ? "\r" : "\x03\r");
+			write(session, interruptStuck && !interrupted ? "\x03\r" : "\r");
 			interrupted = true;
 			lastPokeAt = Date.now();
 		}
@@ -533,6 +548,19 @@ export interface ConsoleExecResult {
 	framed: boolean;
 }
 
+/** Options for {@link consoleExec}. */
+export interface ConsoleExecOptions {
+	/** Send Ctrl-C once when the login gets no answer, to end a command left running
+	 *  on the console (#450). Off by default: the command may be one an operator
+	 *  started, and a diagnostic read must not cancel it. `exec(…, { via: "console" })`
+	 *  turns it on. */
+	recoverStuckConsole?: boolean;
+	/** Absolute deadline (epoch ms). Caps the wait for the prompt after a reply
+	 *  timeout's Ctrl-C, so recovery does not run past a caller's own budget. It does
+	 *  not shorten the login or reply budgets. */
+	deadline?: number;
+}
+
 /**
  * Execute a RouterOS CLI command over the serial console.
  *
@@ -544,8 +572,9 @@ export interface ConsoleExecResult {
  * @param user        Username for login (default: "admin")
  * @param password    Password for login (default: "")
  * @param timeoutMs   Budget for the reply (the login has its own, capped at 15 s). When it
- *                    runs out, the command is interrupted with Ctrl-C so the console is
- *                    left at a prompt, which can add up to {@link INTERRUPT_GRACE_MS} (#450).
+ *                    runs out, the command is interrupted with Ctrl-C to leave the console
+ *                    at a prompt, which can add up to {@link INTERRUPT_GRACE_MS} (#450),
+ *                    or less with `opts.deadline`.
  */
 export async function consoleExec(
 	machineDir: string,
@@ -554,6 +583,7 @@ export async function consoleExec(
 	password: string = "",
 	timeoutMs: number = DEFAULT_TIMEOUT_MS,
 	portBase?: number,
+	opts: ConsoleExecOptions = {},
 ): Promise<ConsoleExecResult> {
 	const session = openSession(machineDir, portBase);
 
@@ -571,7 +601,7 @@ export async function consoleExec(
 		});
 
 		// Ensure logged in and at CLI prompt
-		const loggedIn = await ensureLoggedIn(session, user, password, Math.min(timeoutMs, 15_000));
+		const loggedIn = await ensureLoggedIn(session, user, password, Math.min(timeoutMs, 15_000), opts.recoverStuckConsole === true);
 		if (!loggedIn) {
 			throw new QuickCHRError(
 				"BOOT_TIMEOUT",
@@ -594,11 +624,15 @@ export async function consoleExec(
 
 		const end = await waitForReplyEnd(session, sentinel.marker, PROMPT_PATTERN, preCommandOffset, timeoutMs);
 		if (end === null) {
-			const interrupt = await interruptToPrompt(session, sentinel.marker);
+			const graceMs = opts.deadline === undefined
+				? INTERRUPT_GRACE_MS
+				: Math.min(INTERRUPT_GRACE_MS, opts.deadline - Date.now());
+			const interrupt = await interruptToPrompt(session, sentinel.marker, graceMs);
 			const message = {
 				prompt: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C; the console is back at a prompt.`,
 				"no-prompt": `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C, but the console did not return to a prompt; later console commands on this machine may fail until it restarts.`,
-				disconnected: "Console exec: the serial connection closed before the reply ended, so the command may still be running on the guest. The next console exec sends Ctrl-C if its login gets no answer.",
+				unconfirmed: `Console exec: no end-of-reply sentinel and no prompt after command (timed out after ${timeoutMs}ms). Sent Ctrl-C, but could not confirm the console is back at a prompt (the connection closed, or the caller's deadline left no time to wait).`,
+				disconnected: "Console exec: the serial connection closed before the reply ended, so the command may still be running on the guest. A later exec(…, { via: \"console\" }) sends Ctrl-C if its login gets no answer.",
 			}[interrupt];
 			throw new QuickCHRError(
 				"BOOT_TIMEOUT",
