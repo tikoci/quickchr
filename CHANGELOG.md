@@ -11,7 +11,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
-### Changed
+## [0.10.0] — 2026-12-11
+
+### Breaking (0.10.0)
+
+0.10.0 goes to npm `next` first. This section is what to check when upgrading from 0.9.x.
+The item here is a full entry; the last list points at caller-visible changes whose
+full entries are under Added, Changed and Fixed.
 
 - **New machines with `user` plus a real network get a DHCP client on the real NIC,
   and it becomes the default route.** At first boot, quickchr adds a RouterOS DHCP
@@ -25,7 +31,20 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   before. This makes the first boot of such a machine a provisioning run, so it also
   sets the identity, and `--no-wait` or `--frozen` on that first boot is refused:
   add `,dhcp=off` to the NIC to boot as before. A `user` NIC that is not listed first
-  is now refused when the start waits for the boot (it used to time out). (#258)
+  is now refused when the start waits for the boot (it used to time out). `/app`
+  ports forwarded through the `user` NIC have not been checked on such a machine: if
+  one stops answering, `,dhcp=off` on each real NIC restores 0.9's routing (#436). (#258)
+- **Also caller-visible** (full entries below):
+  - `--add-user <u> --secure-login` at first boot now also creates `quickchr`, and
+    `quickchr` becomes the stored login instead of `<u>`. (#280, Changed)
+  - After `set --secure-login` on an `--add-user` machine, quickchr keeps only a hash of
+    that user's password; the stored login is `quickchr`. (#280, Added)
+  - `add --no-secure-login` now wins over the `secure-login` setting on the first
+    start. (#439, Fixed)
+  - `exec --via=console` on a command that opens an interactive view is now
+    `EXEC_FAILED`, where it returned the view's first screen. (#321, Fixed)
+  - A `start` that waited out a concurrent `clean` of the same machine now fails with
+    `MACHINE_LOCKED`, where it booted without the first-boot setup. (#447, Fixed)
 
 ### Added
 
@@ -53,35 +72,6 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   and `set` prints the `/ip/dhcp-client` commands to run instead. Only the last NICs
   can be removed, the `user` NIC never is, and machines from before fixed PCI slots
   are refused. (#408)
-
-### Fixed
-
-- **A `dgram` link whose socket path is exactly 104 bytes is now refused when it is
-  created.** On macOS, QEMU accepts at most 103 bytes for a dgram socket path, but the
-  check let 104 through, so that one length failed later, when the machine started,
-  with `UNIX socket path '...' is too long`. quickchr applies the macOS limit on every
-  host, so on Linux it also refuses a few lengths QEMU would accept there. (#454)
-
-- **A console exec that times out no longer leaves the serial console stuck**
-  (`exec --via=console`, `exec(…, { via: "console" })`). A command that runs until
-  interrupted and shows no `-- [Q quit|…` footer (`/ping` without `count=`,
-  `print follow`) kept running on the guest after the timeout, and every later
-  console exec on the machine failed with `login timed out` until it restarted. On
-  timeout quickchr now sends Ctrl-C and waits up to 5 s for the prompt. The error
-  says whether the console came back, didn't, or couldn't be confirmed (the
-  connection closed or the guest stopped reading), and names the finite form (`count=`, no `follow`). A console
-  `exec` whose login gets no answer also sends Ctrl-C once, so a console left in such
-  a command by something else (a killed `exec`) usually recovers on the next one.
-  Diagnostic reads (the guest snapshot) don't interrupt at login, so they can't cancel
-  a command an operator started. Library: `consoleExec()` takes an optional
-  `ConsoleExecOptions` (`recoverStuckConsole`, `deadline`). (#450)
-
-- **`start <name> --fg` on a machine whose first boot provisions now opens the
-  console.** For an `add`-created or `clean`ed machine with recorded provisioning, the
-  guest booted in the background to provision and `start` returned "session ended"
-  with no console; it now stops and relaunches in the foreground, as a new machine
-  does. (#258 review)
-
 - **`quickchr set <name> --secure-login` adds the managed login to a running machine**
   (`instance.setSecureLogin()`). A machine created without `--secure-login` gets the
   `quickchr` user and its batch-verified SSH key without being recreated, so
@@ -116,6 +106,29 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- **A `dgram` link whose socket path is exactly 104 bytes is now refused when it is
+  created.** On macOS, QEMU accepts at most 103 bytes for a dgram socket path, but the
+  check let 104 through, so that one length failed later, when the machine started,
+  with `UNIX socket path '...' is too long`. quickchr applies the macOS limit on every
+  host, so on Linux it also refuses a few lengths QEMU would accept there. (#454)
+- **A console exec that times out no longer leaves the serial console stuck**
+  (`exec --via=console`, `exec(…, { via: "console" })`). A command that runs until
+  interrupted and shows no `-- [Q quit|…` footer (`/ping` without `count=`,
+  `print follow`) kept running on the guest after the timeout, and every later
+  console exec on the machine failed with `login timed out` until it restarted. On
+  timeout quickchr now sends Ctrl-C and waits up to 5 s for the prompt. The error
+  says whether the console came back, didn't, or couldn't be confirmed (the
+  connection closed or the guest stopped reading), and names the finite form (`count=`, no `follow`). A console
+  `exec` whose login gets no answer also sends Ctrl-C once, so a console left in such
+  a command by something else (a killed `exec`) usually recovers on the next one.
+  Diagnostic reads (the guest snapshot) don't interrupt at login, so they can't cancel
+  a command an operator started. Library: `consoleExec()` takes an optional
+  `ConsoleExecOptions` (`recoverStuckConsole`, `deadline`). (#450)
+- **`start <name> --fg` on a machine whose first boot provisions now opens the
+  console.** For an `add`-created or `clean`ed machine with recorded provisioning, the
+  guest booted in the background to provision and `start` returned "session ended"
+  with no console; it now stops and relaunches in the foreground, as a new machine
+  does. (#258 review)
 - **The first-boot serial-console fallback could report success without a user.** It
   ignored the reply to `/user add`, did not escape the values it typed, and installed
   the managed key as `admin` after `--disable-admin` had already disabled it. (#280)
@@ -144,6 +157,13 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   with the view's `-- [Q quit|…` footer, and no end-of-reply marker, is now
   `EXEC_FAILED`, naming `once`. Commands with no footer that run until interrupted (`/ping` without
   `count=`, `print follow`) time out, and are interrupted (#450). (#321)
+
+### Documentation
+
+- MANUAL.md's DHCP section says that `/app` ports forwarded through `user` are not yet
+  verified on a machine whose LAN is the default route, and that `,dhcp=off` restores
+  0.9's routing (#436). Its "first boot only" note now mentions `set --add-network`
+  before the first boot.
 
 ## [0.9.0] — 2026-12-07
 
