@@ -80,13 +80,13 @@ bun add @tikoci/quickchr
 ```
 
 For prerelease QA, use `@next` for the current candidate, or pin an exact version
-(`@0.9.0`). A release is published to `next` first and promoted to `latest` once QA
+(`@0.10.0`). A release is published to `next` first and promoted to `latest` once QA
 passes; `next` is never older than `latest`. The quickchr package channel is
 independent of `--channel`, which selects a RouterOS firmware channel.
 
 ```bash
 bun install -g @tikoci/quickchr@next
-bun add @tikoci/quickchr@0.9.0
+bun add @tikoci/quickchr@0.10.0
 quickchr --version
 ```
 
@@ -1824,6 +1824,12 @@ quickchr start lab --add-network user --add-network shared
   address, or a warning if the client is still searching. The client stays
   configured and binds when a server answers. Until then the `user` NIC's route
   at 100 carries traffic.
+- **`/app` ports forwarded through `user` are unverified here.** RouterOS builds
+  `/app` redirects against its `assumed-router-ip`, and how it picks that address
+  once a LAN is the default route isn't known yet
+  ([#436](https://github.com/tikoci/quickchr/issues/436)). If a forwarded `/app`
+  port stops answering, `,dhcp=off` on each real NIC boots the machine with 0.9's
+  routing.
 
 Options per NIC, after a comma like `speed=`:
 
@@ -1839,9 +1845,10 @@ user mode as the default route. A NIC with `default-route=no` still takes its
 position, so adding one never renumbers the others.
 
 - **First boot only.** The clients are guest configuration, so they're added in
-  the provisioning window and never by `set`. The plan is computed when the
-  machine is created and saved in `machine.json` (`dhcpClient` on each of
-  `networks`). `list` and `status` show it in the `,route-distance=…` form.
+  the provisioning window, never on a machine that has booted (`set
+  --add-network` before the first boot plans one, as `add` would; see "Changing a
+  machine's NICs"). The plan is computed when the machine is created and saved in
+  `machine.json` (`dhcpClient` on each of `networks`). `list` and `status` show it in the `,route-distance=…` form.
   `clean` re-applies it on the next start. A later `start` that names different
   options is refused.
 - **`--no-wait` and `--frozen` are refused** when a NIC has a planned client, as
