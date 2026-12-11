@@ -433,6 +433,22 @@ Measured on 7.21.5 (x86/HVF, QEMU 11.0.3):
 - **Report framing.** `consoleExec` returns `framed`; an empty reply that was
   framed means RouterOS printed nothing, an unframed one means the reader could not
   delimit it. Do not collapse those into one message.
+- **Leave the console at a prompt; serial has no hangup** (#450, measured on 7.25.2
+  x86/HVF). Closing the socket does not end the guest's command: `/ping` without
+  `count=` or `print follow` keeps running, and every later login poke goes to it.
+  One Ctrl-C (`\x03`) ends `/ping` (it prints its summary), `print follow` and
+  `:delay`, and the prompt is back in ~10 ms; at an idle prompt it only redraws the
+  prompt; at `Login:` it is echoed and ignored, and the next `\r` redraws `Login:`.
+  A line typed ahead while such a command runs is **dropped**, so the sentinel never
+  arrives and only a trailing, stable prompt **on a still-open connection** shows
+  recovery (a close skips the quiet window, so a partial redraw could pass).
+  `consoleExec` sends Ctrl-C when the reply times out (bounded by `opts.deadline`).
+  With `recoverStuckConsole` (set by `exec(…, { via: "console" })`) it also leads its
+  first unanswered login re-poke with Ctrl-C, so a console left stuck by something
+  else (a killed process) recovers. It's off by default: the guest snapshot must not
+  cancel a command an operator started.
+  Interactive views with a `-- [Q quit|…` footer are different: the sentinel's `Q`
+  quits them (#321).
 
 ### Counting packet arrivals inside the guest
 

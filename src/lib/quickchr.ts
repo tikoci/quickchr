@@ -2409,6 +2409,7 @@ function createInstance(state: MachineState): ChrInstance {
 					creds.password,
 					opts?.timeout ?? 30_000,
 					state.portBase,
+					{ recoverStuckConsole: true },
 				);
 				return { output: result.output, via: "console" };
 			}
@@ -2443,6 +2444,7 @@ function createInstance(state: MachineState): ChrInstance {
 					creds.password,
 					opts?.timeout ?? 30_000,
 					state.portBase,
+					{ recoverStuckConsole: true },
 				);
 				return { output: consoleResult.output, via: "console" };
 			}
@@ -3034,6 +3036,10 @@ export function bootFailureGuestExec(state: MachineState): { exec: GuestExec; us
 			try {
 				const { output, framed } = await consoleExec(
 					state.machineDir, command, cred.user, cred.password, Math.min(share, remaining), state.portBase,
+					// No login Ctrl-C (the default): this read must not cancel a command an
+					// operator left running. The deadline keeps reply-timeout recovery inside
+					// this query's budget.
+					{ deadline },
 				);
 				working = cred;
 				return { output, framed };

@@ -305,6 +305,27 @@ describe.skipIf(SKIP)("exec — shared CHR instance", () => {
 		expect(after.output.trim()).toBe("ok");
 	}, 120_000);
 
+	// #450, grounded on 7.25.2: `/ping` without `count=` has no footer for the sentinel
+	// to quit, so it runs past the timeout. The exec Ctrl-Cs it; before that, every later
+	// console exec failed with "login timed out" until the machine restarted.
+	test("Console: a command that runs until interrupted times out and leaves the console usable", async () => {
+		expect(instance).toBeDefined();
+		// biome-ignore lint/style/noNonNullAssertion: guarded by expect above
+		const chr = instance!;
+		// Log in first with the normal budget: the short timeout below also caps the
+		// login, and a fresh serial login takes ~11 s (CONSOLE_LOGIN_COST_MS).
+		const ready = await chr.exec(":put ready", { via: "console", timeout: 30_000 });
+		expect(ready.output.trim()).toBe("ready");
+		const failure = await chr.exec("/ping 127.0.0.1", { via: "console", timeout: 5_000 }).then(
+			() => undefined,
+			(e: unknown) => e,
+		);
+		expect(failure).toMatchObject({ code: "BOOT_TIMEOUT" });
+		expect((failure as Error).message).toContain("back at a prompt");
+		const after = await chr.exec(":put ok", { via: "console", timeout: 30_000 });
+		expect(after.output.trim()).toBe("ok");
+	}, 120_000);
+
 	test("exec invalid command returns error", async () => {
 		expect(instance).toBeDefined();
 		try {
