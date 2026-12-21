@@ -46,6 +46,46 @@ The extended probe stops and restarts the remote VM to check disconnect/reconnec
 alerts and automatic reconnect without re-pairing. Resource rules
 are enabled for exploration; the script does not force CPU/RAM/disk exhaustion.
 
+## Checking that a client is paired
+
+Neither the `pair` command's output nor the client's own status proves a pairing.
+On 7.26beta3 to beta7 a client could read `paired,connected` while the controller
+never approved it (the half-pair). On 7.26rc2 one credentialed `pair` printed
+`device:password required, cmr:ok` as its last row and was paired 3.4 s later.
+Check the controller side and poll it, with a bound (the lab allows 10 s):
+
+1. **The controller's row is settled.** Flag `C` (connected), no `P` or `p`
+   (pending) flag, and no `state` field. A pending client is connected too, so `C`
+   alone is not enough. In REST (`/rest/cmr/device`) the same checks are
+   `connected=true`, no `pending`/`remote-pending`, no `state`.
+
+   ```sh
+   quickchr exec <controller> '/cmr/device/print detail where identity="<client>"'
+   # pending:  0  PC  … state="pair: device:password required, cmr:waiting confirmation"
+   # paired:   0 C    … upgrade-rule=default channel=stable  (no state=)
+   ```
+
+2. **`run-script` selects it.** This is the check that matters to a tool that
+   sends scripts (centrs `execute --cmr`).
+
+   ```sh
+   quickchr exec <controller> '/cmr/device/run-script [find identity="<client>"] script=":put ok"'
+   # paired:   cmr-client@192.0.2.2  success  ok
+   # not yet:  failure: no devices selected (/cmr/device/run-script; line 1)
+   ```
+
+   `quickchr exec` exits 0 in both cases: exit 0 means the command was delivered,
+   not accepted ([#142](https://github.com/tikoci/quickchr/issues/142)). Match the
+   output, or use `centrs execute --quickchr <controller> …` for a pass/fail exit code.
+
+3. **Optional: it is committed.** Restart the controller's CMR service
+   (`/cmr/set enabled=no`, then `enabled=yes`) and repeat 1 and 2. A half-paired
+   client comes back pending.
+
+The sample output is from 7.26rc2, 2026-12-21. In code these checks are
+`observe()`/`verdict()`, `selectable()` and `restartController()` in
+[`tool/pairing.ts`](./tool/pairing.ts). `pairClient()` waits for 1 and requires 2.
+
 ## Run it
 
 From this directory:

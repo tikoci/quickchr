@@ -26,6 +26,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   `pairClient()` keeps its half-pair repair for older builds.
 - `examples/cmr/` `--study repair` records each try's verdict, so a build that never
   half-pairs shows what it reached instead.
+- `examples/cmr/README.md` has a "Checking that a client is paired" section: read the
+  controller's row and require `run-script` selection, rather than trusting the `pair`
+  output or the client's status. The commands and their output were run on 7.26rc2.
 
 ## [0.10.0] — 2026-12-11
 

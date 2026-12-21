@@ -78,7 +78,11 @@ export async function selectable(controller: ChrInstance, identity: string): Pro
 	return { selected: new RegExp(`success\\s+${nonce}`).test(output), output: output.replaceAll("\r", "").trim() };
 }
 
-/** The final STATUS cell the `pair` command printed (its last progress table). */
+/**
+ * The final STATUS cell the `pair` command printed (its last progress table). A record, not a
+ * verdict: on 7.26rc2 one pair ended `device:password required, cmr:ok` and settled `paired`
+ * 3.4 s later. Decide with `observe()` and `selectable()`.
+ */
 export function lastPairStatus(output: string): string {
 	const lines = output.replaceAll("\r", "").split("\n").map(l => l.trim()).filter(Boolean);
 	const last = lines.at(-1) ?? "";
@@ -111,7 +115,7 @@ export interface PairResult {
 	strategy: Strategy;
 	/** RouterOS output of each command, in order. */
 	outputs: { on: "controller" | "client"; command: string; output: string }[];
-	/** Final STATUS of the last controller `pair` command. */
+	/** Final STATUS of the last controller `pair` command. Recorded only; `settled` is the verdict. */
 	pairStatus: string;
 	/** State after up to `settleMs`. */
 	settled: Observation;
