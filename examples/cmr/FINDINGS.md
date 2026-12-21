@@ -66,7 +66,7 @@ definitions (`observe()`, `verdict()`, `selectable()`, `restartController()`).
 | Without any `pair` command, a fresh client pairs | — | — | — | no (centrs, 3/3) | — | — |
 | After pairing, the row's `pairing-requirement` reads `none` | — | — | — | yes, for paired and half-paired rows (lab) | yes (lab) | yes (lab, exports) |
 | One credentialed `/cmr/device/pair … username= password=` (the manual's path for server `confirm` + client `password`) can end **half-paired** | no: `state` cleared on first pair (centrs) | yes (centrs, #527) | yes (centrs) | yes: 7/9 trials on three boots (lab, KVM); 24/26 on two boots (lab, HVF, [repair study](#repair-study-726beta5)); 0–100% per boot (centrs). See [the pairing study](#pairing-study-726beta5) | **yes**: 7/9 trials on three boots, the same count as beta5 (lab, KVM, [pairing study](#pairing-study-726beta7)) | **not seen**: 0 half-pairs in 90 tries, all `paired` (9/9 pairing study, 48/48 [repair study](#pairing-study-726rc2-and-beta8), 9/9 over five transports, 24/24 [wire](#discovery-method-delay-and-the-half-pair)). Commitment (a controller CMR restart) was checked for the 18 pairing and transport tries: 18/18. beta8: 6/6 committed on two boots. log (beta8): "fix password pairing getting stuck without completing" (lab, KVM) |
-| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair` ends `paired` (lab) |
+| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 41 of 42 recorded runs (pairing 9/9, transport 9/9, wire 23/24, beta8 6/6). One wire trial ended `device:password required, cmr:ok` and settled `paired` 3.4 s later, so a caller must poll the settled state, not trust the last `pair` row (lab, [wire.json](./evidence/7.26rc2/wire.json)) |
 | A half-paired session is idle | — | — | — | yes: a client tcp-reset rule saw 0 packets in 60 s, so it never disconnects (lab) | the controller sent no CMR payload after any of the wire study's half-pairs ([Wire](#the-half-pair-on-the-wire)) | — (no half-pair) |
 | A half-paired pairing is not committed | — | — | — | yes: after a controller CMR restart the row is `pending`, `state="pair: device:ok, cmr:waiting confirmation"` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair) |
 | A reboot fixes a half-paired client | — | — | — | no: after a client reboot (6/6) or a controller reboot (6/6) the row is `pending` with `cmr:waiting confirmation`, as after a CMR restart (6/6), and the client reads `waiting-for-pairing,connected` (lab, [repair study](#repair-study-726beta5)) | — (repair study not re-run) | — (no half-pair to repair, so the repair study's actions never ran) |
@@ -111,9 +111,12 @@ study committed the credentialed `pair` 2 of 9 times on beta7. On beta8 it commi
 were committed). The trials share boots, so they are not independent samples, but
 together with the beta8 changelog line the fix belongs to beta8. rc1 was not booted.
 
-- The credentialed `pair` prints the same two rows as a committed pair on beta7:
-  `device:password required, cmr:waiting confirmation`, then `paired`. Over REST it
-  returned in about 1 s; typed on the console it took 16.7 s and 5.7 s, both committed. On beta7,
+- The credentialed `pair` usually prints the same two rows as a committed pair on
+  beta7: `device:password required, cmr:waiting confirmation`, then `paired`. In one
+  wire trial (of 24) the last row was `device:password required, cmr:ok`, and the row
+  settled `paired` 3.4 s later, so on rc2 the last row is not a reliable signal;
+  poll the settled state. Over REST `pair` returned in about 1 s; typed on the
+  console it took 16.7 s and 5.7 s, both committed. On beta7,
   5.7 s was the time of a half-paired console `pair`, so the time no longer tells
   the outcome.
 - In the pairing and transport studies every pairing survived the controller's CMR
