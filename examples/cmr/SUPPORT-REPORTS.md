@@ -6,7 +6,7 @@ action. Current status of every item, per build, is in
 
 | # | Report | Status |
 |---|---|---|
-| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: 0 half-pairs in 6 beta8 and 90 rc2 credentialed pairs, 2026-12-21). Do not send |
+| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: no half-pair in 6 beta8 and 90 rc2 credentialed pairs, 2026-12-21). Do not send |
 | 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | Draft, candidate to send. **Still on 7.26rc2**, all 26 cases unchanged (2026-12-21) |
 | 1 | [Export omits the controller settings](#1-export-omits-the-controller-settings) | **Fixed** (beta3 changelog; beta5 lab: settings and labels exported). Do not send |
 | 2 | [Client `confirm` not accepted](#2-client-pairing-requirementconfirm-is-documented-but-not-accepted) | **Works on beta5**: client `confirm` is accepted. Do not send |
@@ -111,9 +111,10 @@ Evidence: [FINDINGS.md → Pairing study (7.26beta7)](./FINDINGS.md#pairing-stud
 [evidence/7.26beta7/pairing.json](./evidence/7.26beta7/pairing.json).
 
 **Fixed in 7.26beta8.** Its changelog has "fix password pairing getting stuck
-without completing", and the half-pair is gone: the same pairing study committed the
-single credentialed `pair` 6 of 6 times on beta8 and 9 of 9 on 7.26rc2, and the
-repair, transport and wire studies added 81 more on rc2, all committed (2026-12-21).
+without completing", and the half-pair has not recurred: the same pairing study
+committed the single credentialed `pair` 6 of 6 times on beta8 and 9 of 9 on 7.26rc2.
+The repair, transport and wire studies added 81 more on rc2, all `paired` (the 9
+transport ones restart-tested and committed) (2026-12-21).
 Evidence: [FINDINGS.md → Pairing study (7.26rc2 and beta8)](./FINDINGS.md#pairing-study-726rc2-and-beta8).
 This report is kept as the record; do not send it.
 

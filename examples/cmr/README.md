@@ -35,9 +35,10 @@ finding in the evidence report.
 
 The script pairs clients with `pairClient()` from
 [`tool/pairing.ts`](./tool/pairing.ts) (controller approval first, then the
-client's generated quickchr login; it records whether a build still needed the
-half-pair repair, which 7.26beta3 to beta7 did and beta8 and rc2 do not, see
-[FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
+client's generated quickchr login; if a client still ends half-paired, a fallback
+bare `pair` finishes it and the report records that it was needed. The half-pair
+came from the single credentialed `pair` on 7.26beta3 to beta7 and has not recurred
+since beta8; see [FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
 labels, pins the lab's upgrade rule, creates resource/reboot/interface/log/version
 alerts, runs a nonce-bearing script on all four routers, and builds a topology.
 The default demo verifies a connected HTTP webhook at an ephemeral host listener.

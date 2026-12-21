@@ -15,12 +15,14 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 - `examples/cmr/` now defaults to RouterOS 7.26rc2 (7.26beta8 and 7.26rc1 came out in
   between). Every study except the `isolated` control was re-run on it, and `FINDINGS.md` has an
-  rc2 column. **The half-pair is fixed**: the single credentialed `/cmr/device/pair`
-  committed in all 90 rc2 trials across the pairing, repair, transport and wire studies,
-  and 6 of 6 on 7.26beta8, whose changelog has "fix password pairing getting stuck without
-  completing". Everything else matches beta7: import after export still fails with
+  rc2 column. **The half-pair has not recurred since 7.26beta8**, whose changelog has "fix
+  password pairing getting stuck without completing": the single credentialed
+  `/cmr/device/pair` settled `paired` in all 90 rc2 tries across the pairing, repair,
+  transport and wire studies (the 18 restart-tested ones were committed), and committed 6
+  of 6 on beta8. Unchanged from beta7: import after export still fails with
   `duplicate ids`, a `run-script` line still exceeds the documented policies, and a fresh
-  client's first connect still takes 85 s. The `/cmr` command tree is identical to beta7.
+  client's first connect still takes 85 s. The `/cmr` command tree matches beta7's line
+  for line; the walks are saved as `evidence/<build>/cmr-tree.txt`.
   `pairClient()` keeps its half-pair repair for older builds.
 - `examples/cmr/` `--study repair` records each try's verdict, so a build that never
   half-pairs shows what it reached instead.
