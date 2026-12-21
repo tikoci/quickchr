@@ -53,7 +53,7 @@ pairing. On 7.26beta3 to beta7 a client could read `paired,connected` while the
 controller had not committed its approval (the half-pair). On 7.26rc2 one
 credentialed `pair` printed `device:password required, cmr:ok` as its last row, and
 the client was observed paired 3.4 s after the command returned. So poll, with a
-bound. The lab first polls for 10 s after the `pair` commands return
+bound. The lab first polls for up to 10 s after the `pair` commands return
 (`pairWith()`), then `pairClient()` waits up to 90 s for the `paired` verdict.
 
 The examples set `controller` to the controller's machine name and use the
@@ -67,7 +67,7 @@ controller: `[find identity=…]` selects every matching row.
    empty.
 
    ```sh
-   controller=examples-cmr-…-controller   # from quickchr list
+   controller=examples-cmr-abc123-controller   # replace with your controller's name from quickchr list
    quickchr exec "$controller" '/cmr/device/print detail where identity="cmr-client"'
    # pending:  0  PC  … state="pair: device:password required, cmr:waiting confirmation"
    # paired:   0 C    … upgrade-rule=default channel=stable  (no state=)
@@ -85,10 +85,12 @@ controller: `[find identity=…]` selects every matching row.
    ```
 
    `quickchr exec` exits 0 in both cases: exit 0 means the command was delivered,
-   not accepted ([#142](https://github.com/tikoci/quickchr/issues/142)). Match the
-   output as above, or use `centrs execute --quickchr "$controller" --yes …` for a
-   pass/fail exit code (`run-script` is a write, which centrs will not send
-   without `--yes` in a non-interactive shell).
+   not accepted ([#142](https://github.com/tikoci/quickchr/issues/142)). Whatever
+   sends the command, match the output as above. `centrs execute --quickchr
+   "$controller" --yes …` exits non-zero on `no devices selected`, but a per-client
+   `failed` row still exits 0, so its exit code alone is not the pass rule either.
+   (`run-script` is a write, which centrs will not send without `--yes` in a
+   non-interactive shell.)
 
 3. **Optional: it is committed.** Restart the controller's CMR service
    (`/cmr/set enabled=no`, then `enabled=yes`). This drops **every** client's CMR
