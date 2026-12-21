@@ -1,0 +1,767 @@
+{
+  "version": "7.26rc2",
+  "timestamp": "2026-12-21T14:46:03.541Z",
+  "pairing": [
+    {
+      "role": "transit",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "repaired": "false"
+    },
+    {
+      "role": "remote",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "repaired": "false"
+    },
+    {
+      "role": "local",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "repaired": "false"
+    }
+  ],
+  "service": {
+    ".id": "*C",
+    "disabled": "false",
+    "dynamic": "true",
+    "invalid": "false",
+    "name": "cmr",
+    "port": "54321",
+    "proto": "tcp"
+  },
+  "remoteRoute": [
+    {
+      ".id": "*2018B020",
+      "active": "true",
+      "afi": "ip",
+      "belongs-to": "lab",
+      "contribution": "active",
+      "debug.fwp-ptr": "0x20282300",
+      "distance": "110",
+      "dst-address": "10.255.0.1/32",
+      "gateway": "198.51.100.1%ether2",
+      "immediate-gw": "198.51.100.1%ether2",
+      "nexthop-id": "*20282300",
+      "ospf": "true",
+      "ospf.metric": "3",
+      "ospf.type": "intra",
+      "routing-table": "main",
+      "scope": "20",
+      "target-scope": "10"
+    }
+  ],
+  "discovery": [
+    {
+      "controller-address": "203.0.113.1",
+      "controller-identity": "cmr-controller",
+      "enabled": "yes",
+      "local-id": "1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63FC0A65A7DAE11C53CF02F9A1BFB7DE2BC18569158DE8F3ABD2081F6A2B3C98118B2008D32129067",
+      "saved-addresses": "203.0.113.1,fe80::3b:feff:fe28:53c6",
+      "status": "paired,connected"
+    }
+  ],
+  "upgradeRules": [
+    {
+      ".id": "*2",
+      "channel": "7.26rc2",
+      "fail-policy": "stop",
+      "labels": "lab",
+      "name": "lab-pinned",
+      "strategy": "sequential"
+    },
+    {
+      ".id": "*1",
+      "channel": "stable",
+      "dynamic": "true",
+      "fail-policy": "stop",
+      "labels": "all",
+      "name": "default",
+      "strategy": "parallel"
+    }
+  ],
+  "fanOut": "Columns: DEVICE, STATUS\r\nDEVICE                   STATUS \r\ncmr-controller           running\r\ncmr-transit@192.0.2.2    running\r\ncmr-remote@198.51.100.2  running\r\ncmr-local@203.0.113.2    running\r\n\r\nColumns: DEVICE, STATUS, OUTPUT\r\nDEVICE                   STATUS   OUTPUT      \r\ncmr-controller           success  cmr-8192f163\r\ncmr-transit@192.0.2.2    success  cmr-8192f163\r\ncmr-remote@198.51.100.2  success  cmr-8192f163\r\ncmr-local@203.0.113.2    success  cmr-8192f163",
+  "layout": {
+    "nodes": [
+      {
+        ".id": "*1",
+        "device": "cmr-controller",
+        "layout": "lab",
+        "name": "cmr-controller"
+      },
+      {
+        ".id": "*2",
+        "device": "cmr-transit@192.0.2.2",
+        "layout": "lab",
+        "name": "cmr-transit"
+      },
+      {
+        ".id": "*3",
+        "device": "cmr-remote@198.51.100.2",
+        "layout": "lab",
+        "name": "cmr-remote"
+      },
+      {
+        ".id": "*4",
+        "device": "cmr-local@203.0.113.2",
+        "layout": "lab",
+        "name": "cmr-local"
+      }
+    ],
+    "links": [
+      {
+        ".id": "*1",
+        "layout": "lab",
+        "node1": "cmr-controller",
+        "node2": "cmr-transit"
+      },
+      {
+        ".id": "*2",
+        "layout": "lab",
+        "node1": "cmr-controller",
+        "node2": "cmr-local"
+      },
+      {
+        ".id": "*3",
+        "layout": "lab",
+        "node1": "cmr-transit",
+        "node2": "cmr-remote"
+      }
+    ]
+  },
+  "deviceExport": "present",
+  "webhooks": [
+    {
+      "body": "UP cmr-remote 198.51.100.2",
+      "contentType": "text/plain"
+    },
+    {
+      "body": "UP cmr-remote 198.51.100.2",
+      "contentType": "text/plain"
+    },
+    {
+      "body": "UP cmr-remote 198.51.100.2",
+      "contentType": "text/plain"
+    },
+    {
+      "body": "DOWN cmr-remote unknown",
+      "contentType": "text/plain"
+    },
+    {
+      "body": "UP cmr-remote 198.51.100.2",
+      "contentType": "text/plain"
+    }
+  ],
+  "probes": {
+    "pairingMatrix": [
+      {
+        "clientRequirement": "none",
+        "serverRequirement": "none",
+        "how": "automatic",
+        "before": "",
+        "settled": "paired",
+        "repaired": "false"
+      },
+      {
+        "clientRequirement": "none",
+        "serverRequirement": "password",
+        "how": "client pair with controller login",
+        "before": "pair: device:ok, cmr:password required",
+        "settled": "paired",
+        "repaired": "false"
+      },
+      {
+        "clientRequirement": "none",
+        "serverRequirement": "confirm",
+        "how": "controller bare pair",
+        "before": "pair: device:ok, cmr:waiting confirmation",
+        "settled": "paired",
+        "repaired": "false"
+      },
+      {
+        "clientRequirement": "password",
+        "serverRequirement": "none",
+        "how": "controller credentialed pair",
+        "before": "pair: device:password required, cmr:ok",
+        "settled": "paired",
+        "repaired": "false"
+      },
+      {
+        "clientRequirement": "password",
+        "serverRequirement": "password",
+        "how": "client pair with controller login",
+        "before": "pair: device:password required, cmr:password required",
+        "settled": "paired",
+        "repaired": "false"
+      },
+      {
+        "clientRequirement": "password",
+        "serverRequirement": "confirm",
+        "how": "controller credentialed pair",
+        "before": "pair: device:password required, cmr:waiting confirmation",
+        "settled": "paired",
+        "repaired": "false"
+      }
+    ],
+    "clientConfirmCompletion": [
+      {
+        "completion": " ",
+        "offset": "36",
+        "preference": "-1",
+        "show": "false",
+        "style": "none",
+        "text": "whitespace",
+        "type": "completion"
+      },
+      {
+        "completion": " ",
+        "offset": "36",
+        "preference": "64",
+        "show": "false",
+        "style": "none",
+        "text": "",
+        "type": "completion"
+      },
+      {
+        "completion": "[",
+        "offset": "36",
+        "preference": "75",
+        "show": "false",
+        "style": "syntax-meta",
+        "text": "start of command substitution",
+        "type": "completion"
+      },
+      {
+        "completion": "(",
+        "offset": "36",
+        "preference": "75",
+        "show": "false",
+        "style": "syntax-meta",
+        "text": "start of expression",
+        "type": "completion"
+      },
+      {
+        "completion": "$",
+        "offset": "36",
+        "preference": "75",
+        "show": "false",
+        "style": "syntax-meta",
+        "text": "substitution",
+        "type": "completion"
+      },
+      {
+        "completion": "\"",
+        "offset": "36",
+        "preference": "75",
+        "show": "false",
+        "style": "syntax-meta",
+        "text": "start of quoted string",
+        "type": "completion"
+      },
+      {
+        "completion": "confirm",
+        "offset": "36",
+        "preference": "96",
+        "show": "true",
+        "style": "none",
+        "text": "",
+        "type": "completion"
+      },
+      {
+        "completion": "none",
+        "offset": "36",
+        "preference": "96",
+        "show": "true",
+        "style": "none",
+        "text": "",
+        "type": "completion"
+      },
+      {
+        "completion": "password",
+        "offset": "36",
+        "preference": "96",
+        "show": "true",
+        "style": "none",
+        "text": "",
+        "type": "completion"
+      },
+      {
+        "completion": "*",
+        "offset": "36",
+        "preference": "-1",
+        "show": "false",
+        "style": "none",
+        "text": "id prefix",
+        "type": "completion"
+      }
+    ],
+    "clientConfirm": "",
+    "afterClientConfirm": {
+      "clientStatus": "waiting-for-pairing,connected",
+      "pairingStatus": "203.0.113.1: cmr:ok, device:waiting confirmation",
+      "row": {
+        ".id": "*A",
+        "identity": "cmr-local",
+        "connected": "true",
+        "remote-pending": "true",
+        "state": "pair: device:waiting confirmation, cmr:ok",
+        "pairing-requirement": "none"
+      },
+      "verdict": "pending"
+    },
+    "defaultRuleEdit": "failure: can't edit default rule (/cmr/upgrade/set *0) (/cmr/upgrade/set; line 1)",
+    "directoryWithoutSlash": "input does not match any value of packages-directory (/cmr/set (packages-directory); line 1)",
+    "serverSettings": [
+      {
+        "auto-labels": "all",
+        "enabled": "yes",
+        "fetch-comments": "true",
+        "local-id": "C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F35F26501F73738E61FB5FE5D384C37CB69A8125D6D8ADA7D9E91B41E8A84A1F6",
+        "packages-directory": "cmr-lab-packages/",
+        "self-client-id": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE77D3C0084C183F2139F7672A0D765A5126851CA6DFBAAD3F2A08A4815077843A",
+        "track-topology": "true"
+      }
+    ],
+    "export": "# 2026-12-21 14:46:57 by RouterOS 7.26rc2\r\n# system id = Svd0h4HrToG\r\n#\r\n/cmr alert\r\nadd action.log=\"CPU [identity] [cpu-usage]\" cpu-above=85 labels=lab name=\\\r\n    lab-cpu severity=high\r\nadd action.log=\"MEM [identity] [mem-usage]\" labels=lab mem-above=80 name=\\\r\n    lab-memory severity=high\r\nadd action.log=\"DISK [identity] [hdd-usage]\" hdd-above=80 labels=lab name=\\\r\n    lab-disk severity=high\r\nadd action.log=\"REBOOT [identity]\" labels=lab name=lab-reboot rebooted=yes\r\nadd action.log=\"IFACE [identity] [iface-name]\" interface-change=added \\\r\n    interface-type=bridge labels=remote name=lab-interface\r\nadd action.log=\"LOG [identity] [message]\" labels=remote log-regex=\\\r\n    CMR-LAB-PROBE log-topics=warning name=lab-log\r\nadd action.log=\"VERSION [identity] [available-version]\" labels=lab name=\\\r\n    lab-available upgrade-available=yes\r\nadd action.log=\"UPGRADE [identity] [upgrade-state]\" labels=lab name=\\\r\n    lab-upgrade-done upgrade-done=success\r\nadd action.http-body=\"DOWN [identity] [address]\" .http-headers=\\\r\n    \"Content-Type: text/plain\" .http-method=post .http-url=\\\r\n    http://10.0.2.2:35045/cmr .log=\"DOWN [identity] [address]\" \\\r\n    disconnected-more-than=10s labels=remote name=lab-down severity=high\r\nadd action.http-body=\"UP [identity] [address]\" .http-headers=\\\r\n    \"Content-Type: text/plain\" .http-method=post .http-url=\\\r\n    http://10.0.2.2:35045/cmr .log=\"UP [identity] [address]\" connected=yes \\\r\n    labels=remote name=lab-connected reset-on-disconnect=yes\r\n/cmr device\r\nadd identity=cmr-controller ids=\"9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722\\\r\n    B68F9A862DEC7661DCE/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759\\\r\n    B67C95B02F\" labels=lab,controller pairing-requirement=none\r\nadd identity=cmr-transit ids=\"6F77B1FB7A6308B43DEFD2E08A8310D7EDB7037D706E730C\\\r\n    83BECAF58C63000F/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67\\\r\n    C95B02F\" labels=lab,transit pairing-requirement=none\r\nadd identity=cmr-remote ids=\"FD9C17249F935D19ECB0AC99D0F5E8EA63DBAB1C99B3F6F06\\\r\n    C04C8A0CD3FEA92/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C\\\r\n    95B02F\" labels=lab,remote pairing-requirement=none\r\nadd identity=cmr-local ids=\"1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63F\\\r\n    C0A65A7DAE11C5/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C9\\\r\n    5B02F\" labels=lab,local pairing-requirement=none\r\n/cmr layout\r\nadd name=lab\r\n/cmr layout node\r\nadd device=cmr-controller layout=lab name=cmr-controller\r\nadd device=cmr-transit@192.0.2.2 layout=lab name=cmr-transit\r\nadd device=cmr-remote@198.51.100.2 layout=lab name=cmr-remote\r\n/cmr layout link\r\nadd layout=lab node1=cmr-controller node2=cmr-transit\r\nadd layout=lab node1=cmr-transit node2=cmr-remote\r\n/cmr upgrade\r\nadd channel=7.26rc2 fail-policy=stop labels=lab name=lab-pinned strategy=\\\r\n    sequential\r\n/cmr\r\nset auto-labels=all enabled=yes fetch-comments=yes packages-directory=\\\r\n    cmr-lab-packages/ track-topology=yes\r\n/cmr layout node\r\nadd device=*4 layout=lab name=cmr-local\r\n/cmr layout link\r\nadd layout=lab node1=cmr-controller node2=cmr-local",
+    "verboseExport": "# 2026-12-21 14:46:57 by RouterOS 7.26rc2\r\n# system id = Svd0h4HrToG\r\n#\r\n/cmr alert\r\nadd action.log=\"CPU [identity] [cpu-usage]\" cpu-above=85 labels=lab name=\\\r\n    lab-cpu severity=high\r\nadd action.log=\"MEM [identity] [mem-usage]\" labels=lab mem-above=80 name=\\\r\n    lab-memory severity=high\r\nadd action.log=\"DISK [identity] [hdd-usage]\" hdd-above=80 labels=lab name=\\\r\n    lab-disk severity=high\r\nadd action.log=\"REBOOT [identity]\" labels=lab name=lab-reboot rebooted=yes\r\nadd action.log=\"IFACE [identity] [iface-name]\" interface-change=added \\\r\n    interface-type=bridge labels=remote name=lab-interface\r\nadd action.log=\"LOG [identity] [message]\" labels=remote log-regex=\\\r\n    CMR-LAB-PROBE log-topics=warning name=lab-log\r\nadd action.log=\"VERSION [identity] [available-version]\" labels=lab name=\\\r\n    lab-available upgrade-available=yes\r\nadd action.log=\"UPGRADE [identity] [upgrade-state]\" labels=lab name=\\\r\n    lab-upgrade-done upgrade-done=success\r\nadd action.http-body=\"DOWN [identity] [address]\" .http-headers=\\\r\n    \"Content-Type: text/plain\" .http-method=post .http-url=\\\r\n    http://10.0.2.2:35045/cmr .log=\"DOWN [identity] [address]\" \\\r\n    disconnected-more-than=10s labels=remote name=lab-down severity=high\r\nadd action.http-body=\"UP [identity] [address]\" .http-headers=\\\r\n    \"Content-Type: text/plain\" .http-method=post .http-url=\\\r\n    http://10.0.2.2:35045/cmr .log=\"UP [identity] [address]\" connected=yes \\\r\n    labels=remote name=lab-connected reset-on-disconnect=yes\r\n/cmr client\r\n# settings ignored because used by local controller, peer c743e07.\r\nset enabled=no\r\n/cmr device\r\nadd identity=cmr-controller ids=\"9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722\\\r\n    B68F9A862DEC7661DCE/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759\\\r\n    B67C95B02F\" labels=lab,controller pairing-requirement=none\r\nadd identity=cmr-transit ids=\"6F77B1FB7A6308B43DEFD2E08A8310D7EDB7037D706E730C\\\r\n    83BECAF58C63000F/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67\\\r\n    C95B02F\" labels=lab,transit pairing-requirement=none\r\nadd identity=cmr-remote ids=\"FD9C17249F935D19ECB0AC99D0F5E8EA63DBAB1C99B3F6F06\\\r\n    C04C8A0CD3FEA92/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C\\\r\n    95B02F\" labels=lab,remote pairing-requirement=none\r\nadd identity=cmr-local ids=\"1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63F\\\r\n    C0A65A7DAE11C5/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C9\\\r\n    5B02F\" labels=lab,local pairing-requirement=none\r\n/cmr layout\r\nadd name=lab\r\n/cmr layout node\r\nadd device=cmr-controller layout=lab name=cmr-controller\r\nadd device=cmr-transit@192.0.2.2 layout=lab name=cmr-transit\r\nadd device=cmr-remote@198.51.100.2 layout=lab name=cmr-remote\r\n/cmr layout link\r\nadd layout=lab node1=cmr-controller node2=cmr-transit\r\nadd layout=lab node1=cmr-transit node2=cmr-remote\r\n/cmr upgrade\r\nadd channel=7.26rc2 fail-policy=stop labels=lab name=lab-pinned strategy=\\\r\n    sequential\r\n/cmr\r\nset auto-labels=all enabled=yes fetch-comments=yes packages-directory=\\\r\n    cmr-lab-packages/ track-topology=yes\r\n/cmr layout node\r\nadd device=*4 layout=lab name=cmr-local\r\n/cmr layout link\r\nadd layout=lab node1=cmr-controller node2=cmr-local",
+    "fullVerboseExportHasServerSettings": true,
+    "binaryBackup": {
+      "before": {
+        "settings": [
+          {
+            "auto-labels": "all",
+            "enabled": "yes",
+            "fetch-comments": "true",
+            "local-id": "C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F35F26501F73738E61FB5FE5D384C37CB69A8125D6D8ADA7D9E91B41E8A84A1F6",
+            "packages-directory": "cmr-lab-packages/",
+            "self-client-id": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE77D3C0084C183F2139F7672A0D765A5126851CA6DFBAAD3F2A08A4815077843A",
+            "track-topology": "true"
+          }
+        ],
+        "devices": [
+          {
+            "identity": "cmr-controller",
+            "ids": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,controller"
+          },
+          {
+            "identity": "cmr-transit",
+            "ids": "6F77B1FB7A6308B43DEFD2E08A8310D7EDB7037D706E730C83BECAF58C63000F/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,transit"
+          },
+          {
+            "identity": "cmr-remote",
+            "ids": "FD9C17249F935D19ECB0AC99D0F5E8EA63DBAB1C99B3F6F06C04C8A0CD3FEA92/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,remote"
+          },
+          {
+            "identity": "cmr-local",
+            "ids": "1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63FC0A65A7DAE11C5/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,local"
+          }
+        ]
+      },
+      "after": {
+        "settings": [
+          {
+            "auto-labels": "all",
+            "enabled": "yes",
+            "fetch-comments": "true",
+            "local-id": "C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F35F26501F73738E61FB5FE5D384C37CB69A8125D6D8ADA7D9E91B41E8A84A1F6",
+            "packages-directory": "cmr-lab-packages/",
+            "self-client-id": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE77D3C0084C183F2139F7672A0D765A5126851CA6DFBAAD3F2A08A4815077843A",
+            "track-topology": "true"
+          }
+        ],
+        "devices": [
+          {
+            "identity": "cmr-controller",
+            "ids": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,controller"
+          },
+          {
+            "identity": "cmr-transit",
+            "ids": "6F77B1FB7A6308B43DEFD2E08A8310D7EDB7037D706E730C83BECAF58C63000F/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,transit"
+          },
+          {
+            "identity": "cmr-remote",
+            "ids": "FD9C17249F935D19ECB0AC99D0F5E8EA63DBAB1C99B3F6F06C04C8A0CD3FEA92/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,remote"
+          },
+          {
+            "identity": "cmr-local",
+            "ids": "1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63FC0A65A7DAE11C5/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+            "labels": "lab,local"
+          }
+        ]
+      },
+      "restored": true
+    }
+  },
+  "automaticReconnect": true,
+  "devices": [
+    {
+      ".id": "*1",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "7.26rc2,x86,CHR,cmr-controller",
+      "board": "CHR",
+      "channel": "7.26rc2",
+      "connected": "false",
+      "connected-time": "1m12s",
+      "controller": "true",
+      "identity": "cmr-controller",
+      "ids": "9F5A33C751835D5C13A2C427BB6A1B37C661DA7F56722B68F9A862DEC7661DCE/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+      "labels": "lab,controller",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros,cmr",
+      "pairing-requirement": "none",
+      "peer": "peer-9f5a",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "lab-pinned",
+      "uptime": "1m14s",
+      "version": "7.26rc2"
+    },
+    {
+      ".id": "*2",
+      "address": "192.0.2.2",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "7.26rc2,x86,CHR,cmr-transit,192.0.2.2",
+      "board": "CHR",
+      "channel": "7.26rc2",
+      "connected": "true",
+      "connected-time": "1m8s",
+      "identity": "cmr-transit",
+      "ids": "6F77B1FB7A6308B43DEFD2E08A8310D7EDB7037D706E730C83BECAF58C63000F/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+      "labels": "lab,transit",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros",
+      "pairing-requirement": "none",
+      "peer": "peer-6f77",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "lab-pinned",
+      "uptime": "4m35s",
+      "version": "7.26rc2"
+    },
+    {
+      ".id": "*3",
+      "address": "198.51.100.2",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "7.26rc2,x86,CHR,cmr-remote,198.51.100.2",
+      "board": "CHR",
+      "channel": "7.26rc2",
+      "connected": "true",
+      "connected-time": "1s",
+      "identity": "cmr-remote",
+      "ids": "FD9C17249F935D19ECB0AC99D0F5E8EA63DBAB1C99B3F6F06C04C8A0CD3FEA92/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+      "labels": "lab,remote",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros",
+      "pairing-requirement": "none",
+      "peer": "peer-fd9c",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "lab-pinned",
+      "uptime": "14s",
+      "version": "7.26rc2"
+    },
+    {
+      ".id": "*A",
+      "address": "203.0.113.2",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "7.26rc2,x86,CHR,cmr-local,203.0.113.2",
+      "board": "CHR",
+      "channel": "7.26rc2",
+      "connected": "true",
+      "connected-time": "1m8s",
+      "identity": "cmr-local",
+      "ids": "1BE5365ECA43A2585F555DA58A87B53B44D63A3E4E97FBB63FC0A65A7DAE11C5/C743E07760E04450853DF3817CCA396A01BC0D009663B7EF38E759B67C95B02F",
+      "labels": "lab,local",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros",
+      "pairing-requirement": "none",
+      "peer": "peer-1be5",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "lab-pinned",
+      "uptime": "3m9s",
+      "version": "7.26rc2"
+    }
+  ],
+  "alerts": [
+    {
+      ".id": "*1",
+      "action-failures": "0",
+      "action.log": "[device] CPU usage is above 95% ([cpu-usage]%)",
+      "action.log-topics": "cmr,warning",
+      "category": "performance",
+      "comment": "example",
+      "cpu-above": "95",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "cpu>95%",
+      "severity": "high"
+    },
+    {
+      ".id": "*2",
+      "action-failures": "0",
+      "action.log": "[device] memory usage is above 80% ([mem-usage]%)",
+      "action.log-topics": "cmr,warning",
+      "category": "performance",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "mem-above": "80",
+      "name": "memory>80%",
+      "severity": "high"
+    },
+    {
+      ".id": "*3",
+      "action-failures": "0",
+      "action.log": "[device] failed to upgrade from [version] to [upgrade-version], error: [upgrade-error]",
+      "action.log-topics": "cmr,warning",
+      "category": "version",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "upgrade failed",
+      "severity": "high",
+      "upgrade-done": "fail"
+    },
+    {
+      ".id": "*4",
+      "action-failures": "0",
+      "action.log": "[device] disconnected for more than 1h",
+      "action.log-topics": "cmr,warning",
+      "category": "availability",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "disconnected-more-than": "1h",
+      "fired": "0",
+      "labels": "all",
+      "name": "disconnected for more than 1h",
+      "severity": "high"
+    },
+    {
+      ".id": "*5",
+      "action-failures": "0",
+      "action.log": "[device] has new version available [available-version]",
+      "category": "version",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "upgrade available",
+      "severity": "medium",
+      "upgrade-available": "true"
+    },
+    {
+      ".id": "*6",
+      "action-failures": "0",
+      "action.log": "[device] has successfully upgraded to version [version]",
+      "category": "version",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "upgrade successful",
+      "severity": "medium",
+      "upgrade-done": "success"
+    },
+    {
+      ".id": "*7",
+      "action-failures": "0",
+      "action.log": "[device] is ready to be paired",
+      "category": "availability",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "unpaired device connected",
+      "severity": "medium",
+      "unpaired-device-connected": "true"
+    },
+    {
+      ".id": "*8",
+      "action-failures": "0",
+      "action.log": "[device] rebooted",
+      "category": "availability",
+      "comment": "example",
+      "devices": "0",
+      "devices-on": "0",
+      "disabled": "true",
+      "fired": "0",
+      "labels": "all",
+      "name": "rebooted",
+      "rebooted": "true",
+      "severity": "medium"
+    },
+    {
+      ".id": "*9",
+      "action-failures": "0",
+      "action.log": "CPU [identity] [cpu-usage]",
+      "category": "performance",
+      "cpu-above": "85",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "0",
+      "labels": "lab",
+      "name": "lab-cpu",
+      "severity": "high"
+    },
+    {
+      ".id": "*A",
+      "action-failures": "0",
+      "action.log": "MEM [identity] [mem-usage]",
+      "category": "performance",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "0",
+      "labels": "lab",
+      "mem-above": "80",
+      "name": "lab-memory",
+      "severity": "high"
+    },
+    {
+      ".id": "*B",
+      "action-failures": "0",
+      "action.log": "DISK [identity] [hdd-usage]",
+      "category": "performance",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "0",
+      "hdd-above": "80",
+      "labels": "lab",
+      "name": "lab-disk",
+      "severity": "high"
+    },
+    {
+      ".id": "*C",
+      "action-failures": "0",
+      "action.log": "REBOOT [identity]",
+      "category": "availability",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "1",
+      "labels": "lab",
+      "name": "lab-reboot",
+      "rebooted": "true",
+      "severity": "medium"
+    },
+    {
+      ".id": "*D",
+      "action-failures": "0",
+      "action.log": "IFACE [identity] [iface-name]",
+      "category": "network",
+      "devices": "1",
+      "devices-on": "0",
+      "fired": "0",
+      "interface-change": "added",
+      "interface-type": "bridge",
+      "labels": "remote",
+      "name": "lab-interface",
+      "severity": "medium"
+    },
+    {
+      ".id": "*E",
+      "action-failures": "0",
+      "action.log": "LOG [identity] [message]",
+      "category": "logging",
+      "devices": "1",
+      "devices-on": "0",
+      "fired": "0",
+      "labels": "remote",
+      "log-regex": "CMR-LAB-PROBE",
+      "log-topics": "warning",
+      "name": "lab-log",
+      "severity": "medium"
+    },
+    {
+      ".id": "*F",
+      "action-failures": "0",
+      "action.log": "VERSION [identity] [available-version]",
+      "category": "version",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "0",
+      "labels": "lab",
+      "name": "lab-available",
+      "severity": "medium",
+      "upgrade-available": "true"
+    },
+    {
+      ".id": "*10",
+      "action-failures": "0",
+      "action.log": "UPGRADE [identity] [upgrade-state]",
+      "category": "version",
+      "devices": "4",
+      "devices-on": "0",
+      "fired": "0",
+      "labels": "lab",
+      "name": "lab-upgrade-done",
+      "severity": "medium",
+      "upgrade-done": "success"
+    },
+    {
+      ".id": "*11",
+      "action-failures": "0",
+      "action.http-body": "DOWN [identity] [address]",
+      "action.http-headers": "Content-Type: text/plain",
+      "action.http-method": "post",
+      "action.http-url": "http://10.0.2.2:35045/cmr",
+      "action.log": "DOWN [identity] [address]",
+      "category": "availability",
+      "devices": "1",
+      "devices-on": "0",
+      "disconnected-more-than": "10s",
+      "fired": "1",
+      "labels": "remote",
+      "name": "lab-down",
+      "severity": "high"
+    },
+    {
+      ".id": "*12",
+      "action-failures": "0",
+      "action.http-body": "UP [identity] [address]",
+      "action.http-headers": "Content-Type: text/plain",
+      "action.http-method": "post",
+      "action.http-url": "http://10.0.2.2:35045/cmr",
+      "action.log": "UP [identity] [address]",
+      "category": "availability",
+      "connected": "true",
+      "devices": "1",
+      "devices-on": "1",
+      "fired": "2",
+      "labels": "remote",
+      "name": "lab-connected",
+      "reset-on-disconnect": "yes",
+      "severity": "medium"
+    }
+  ]
+}

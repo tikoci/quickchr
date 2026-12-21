@@ -5,10 +5,10 @@ import { wire } from "./wire.ts";
 
 /**
  * The RouterOS build the lab boots. CMR exists only in 7.26 development builds and changes
- * between betas, so the lab pins one. `--version <v>` or `QUICKCHR_CMR_VERSION` reruns an
+ * between betas and release candidates, so the lab pins one. `--version <v>` or `QUICKCHR_CMR_VERSION` reruns an
  * older or newer build; FINDINGS.md records which build each claim was measured on.
  */
-export const DEFAULT_VERSION = "7.26beta7";
+export const DEFAULT_VERSION = "7.26rc2";
 export function labVersion(argv = process.argv): string {
 	return operand(argv, "version") ?? (process.env.QUICKCHR_CMR_VERSION?.trim() || DEFAULT_VERSION);
 }

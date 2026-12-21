@@ -85,7 +85,7 @@ Legend: ✅ example · 📘 docs/MANUAL only · 🧪 covered by `test/` only.
 | `StartOptions.user` / `disableAdmin` | 📘 | provisioning detail in MANUAL |
 | `StartOptions.excludePorts` | 📘 | `--no-winbox`/`--no-api-ssl`; niche |
 | `StartOptions.bootSize` / `extraDisks` | 📘 | disk sizing; covered by MANUAL + `test/` |
-| `StartOptions.version` (pin) | ✅ cmr | beta feature pinned to 7.26beta7; `--version` reruns other builds |
+| `StartOptions.version` (pin) | ✅ cmr | unreleased feature pinned to 7.26rc2; `--version` reruns other builds |
 
 ## Deferred (planned)
 

@@ -1,0 +1,88 @@
+{
+  "study": "repair",
+  "version": "7.26rc2",
+  "timestamp": "2026-12-21T15:01:03.233Z",
+  "arch": "x86",
+  "host": "linux/x64",
+  "question": "Does a reboot or a CMR restart fix a half-paired client, and does a bare-pair repair survive a controller CMR restart?",
+  "parameters": {
+    "boots": 2,
+    "trials": 4,
+    "actions": [
+      "bare-pair",
+      "cmr-restart",
+      "client-reboot",
+      "controller-reboot"
+    ],
+    "halfPairBy": "credentialed",
+    "maxTries": 6
+  },
+  "trials": [
+    {
+      "boot": "1",
+      "trial": "1",
+      "action": "bare-pair",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "1",
+      "trial": "2",
+      "action": "cmr-restart",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "1",
+      "trial": "3",
+      "action": "client-reboot",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "1",
+      "trial": "4",
+      "action": "controller-reboot",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "2",
+      "trial": "1",
+      "action": "bare-pair",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "2",
+      "trial": "2",
+      "action": "cmr-restart",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "2",
+      "trial": "3",
+      "action": "client-reboot",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    },
+    {
+      "boot": "2",
+      "trial": "4",
+      "action": "controller-reboot",
+      "tries": "6",
+      "verdicts": "paired,paired,paired,paired,paired,paired",
+      "reached": "no"
+    }
+  ],
+  "detail": [],
+  "summary": {}
+}

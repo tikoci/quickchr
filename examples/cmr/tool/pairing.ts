@@ -5,13 +5,17 @@
  *
  * Vocabulary (FINDINGS.md → Pairing):
  * - The client and the controller each have a `pairing-requirement` (none | password | confirm).
- *   7.26beta5 and beta7 defaults: client `password`, controller per-device `confirm`.
+ *   7.26beta5 to 7.26rc2 defaults: client `password`, controller per-device `confirm`.
  * - A row in `/cmr/device` is **paired** when `state` is empty and it is not pending. Only then
  *   does `run-script` select it.
  * - **half-paired**: the client says `paired,connected` but the row keeps
  *   `state="pair: device:ok, cmr:ok"`. `run-script` answers `no devices selected`.
  * - **committed**: the pairing survives a controller `/cmr` restart. A half-paired row comes back
  *   pending (`pair: device:ok, cmr:waiting confirmation`) after one.
+ *
+ * The half-pair was measured on 7.26beta3 to beta7 and not seen from 7.26beta8 on (its changelog:
+ * "fix password pairing getting stuck without completing"). `pairClient()` keeps the repair so
+ * `--version` can still boot the older builds.
  */
 import type { ChrInstance } from "../../../src/index.ts";
 import { check } from "../../lib.ts";
@@ -74,7 +78,11 @@ export async function selectable(controller: ChrInstance, identity: string): Pro
 	return { selected: new RegExp(`success\\s+${nonce}`).test(output), output: output.replaceAll("\r", "").trim() };
 }
 
-/** The final STATUS cell the `pair` command printed (its last progress table). */
+/**
+ * The final STATUS cell the `pair` command printed (its last progress table). A record, not a
+ * verdict: on 7.26rc2 one pair ended `device:password required, cmr:ok` and the client was
+ * observed `paired` 3.4 s after the command returned. Decide with `observe()` and `selectable()`.
+ */
 export function lastPairStatus(output: string): string {
 	const lines = output.replaceAll("\r", "").split("\n").map(l => l.trim()).filter(Boolean);
 	const last = lines.at(-1) ?? "";
@@ -107,7 +115,10 @@ export interface PairResult {
 	strategy: Strategy;
 	/** RouterOS output of each command, in order. */
 	outputs: { on: "controller" | "client"; command: string; output: string }[];
-	/** Final STATUS of the last controller `pair` command. */
+	/**
+	 * Final STATUS of the last controller `pair` command. Recorded only: decide on `settled`, the
+	 * observation after this sequence (before any repair `pairClient()` may apply).
+	 */
 	pairStatus: string;
 	/** State after up to `settleMs`. */
 	settled: Observation;

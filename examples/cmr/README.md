@@ -2,10 +2,10 @@
 
 **Status:** ⚠ Beta lab · manual only · not part of the routine CI smoke subset
 
-**Validated against:** RouterOS 7.26beta7 (default) and 7.26beta5, x86 CHR. Earlier builds with
-`--version`; what changed per build is in [FINDINGS.md](./FINDINGS.md).
+**Validated against:** RouterOS 7.26rc2 (default), 7.26beta7 and 7.26beta5, x86 CHR. Other builds
+with `--version`; what changed per build is in [FINDINGS.md](./FINDINGS.md).
 
-This example is also quickchr's **CMR grounding lab**. CMR is still in beta, so
+This example is also quickchr's **CMR grounding lab**. CMR is still unreleased, so
 the lab pins a build, keeps [studies](#grounding-studies) that answer one question
 each on a fresh lab, and records the answers per build in
 [FINDINGS.md](./FINDINGS.md). Other projects (centrs, the `routeros-cmr` skill)
@@ -35,14 +35,77 @@ finding in the evidence report.
 
 The script pairs clients with `pairClient()` from
 [`tool/pairing.ts`](./tool/pairing.ts) (controller approval first, then the
-client's generated quickchr login; it records whether a build still needed the
-half-pair repair, see [FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
+client's generated quickchr login; if a client still ends half-paired, a fallback
+bare `pair` finishes it and the report records that it was needed. The half-pair
+came from the single credentialed `pair` on 7.26beta3 to beta7 and has not recurred
+since beta8; see [FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
 labels, pins the lab's upgrade rule, creates resource/reboot/interface/log/version
 alerts, runs a nonce-bearing script on all four routers, and builds a topology.
 The default demo verifies a connected HTTP webhook at an ephemeral host listener.
 The extended probe stops and restarts the remote VM to check disconnect/reconnect
 alerts and automatic reconnect without re-pairing. Resource rules
 are enabled for exploration; the script does not force CPU/RAM/disk exhaustion.
+
+## Checking that a client is paired
+
+Neither the `pair` command's output nor the client's own status alone proves a
+pairing. On 7.26beta3 to beta7 a client could read `paired,connected` while the
+controller had not committed its approval (the half-pair). On 7.26rc2 one
+credentialed `pair` printed `device:password required, cmr:ok` as its last row, and
+the client was observed paired 3.4 s after the command returned. So poll, with a
+bound. The lab first polls for up to 10 s after the `pair` commands return
+(`pairWith()`), then `pairClient()` waits up to 90 s for the `paired` verdict.
+
+The examples set `controller` to the controller's machine name and use the
+lab's client identity, `cmr-client`. They assume that identity is unique on the
+controller: `[find identity=…]` selects every matching row.
+
+1. **The controller's row is settled.** Flag `C` (connected), no `P` or `p`
+   (pending) flag, and no `state` field. A pending client is connected too, so `C`
+   alone is not enough. In REST (`/rest/cmr/device`): `connected` is `"true"`,
+   neither `pending` nor `remote-pending` is `"true"`, and `state` is absent or
+   empty.
+
+   ```sh
+   controller=examples-cmr-abc123-controller   # replace with your controller's name from quickchr list
+   quickchr exec "$controller" '/cmr/device/print detail where identity="cmr-client"'
+   # pending:  0  PC  … state="pair: device:password required, cmr:waiting confirmation"
+   # paired:   0 C    … upgrade-rule=default channel=stable  (no state=)
+   ```
+
+2. **`run-script` selects it.** This is the check that matters to a tool that
+   sends scripts (centrs `execute --cmr`). Pass only when the final table has a
+   `success` row for this client with the marker the script printed; the first
+   table only says `running`.
+
+   ```sh
+   quickchr exec "$controller" '/cmr/device/run-script [find identity="cmr-client"] script=":put ok"'
+   # paired:   cmr-client@192.0.2.2  success  ok
+   # not yet:  failure: no devices selected (/cmr/device/run-script; line 1)
+   ```
+
+   `quickchr exec` exits 0 in both cases: exit 0 means the command was delivered,
+   not accepted ([#142](https://github.com/tikoci/quickchr/issues/142)). Whatever
+   sends the command, match the output as above. `centrs execute --quickchr
+   "$controller" --yes …` exits non-zero on `no devices selected`, but a per-client
+   `failed` row still exits 0, so its exit code alone is not the pass rule either.
+   (`run-script` is a write, which centrs will not send without `--yes` in a
+   non-interactive shell.)
+
+3. **Optional: it is committed.** Restart the controller's CMR service
+   (`/cmr/set enabled=no`, then `enabled=yes`). This drops **every** client's CMR
+   session, so do it only on a lab or in a maintenance window. Wait until the
+   client is connected again and two reads a few seconds apart agree (the lab's
+   `waitStable()` uses 3 s), then repeat 1 and 2. A half-paired client came back
+   pending (beta5 and beta7).
+
+The lab's own `paired` verdict (`verdict()`) also requires the client side: its
+`/cmr/client` `status` must be exactly `paired,connected`. Checks 1 and 2 are what a
+tool needs before it sends scripts; add the client check when you need the lab's
+definition. The sample output is from 7.26rc2, 2026-12-21. In code these checks are
+`observe()`/`verdict()`, `selectable()`, `restartController()` and `waitStable()`
+in [`tool/pairing.ts`](./tool/pairing.ts). `pairClient()` waits for the `paired`
+verdict and then requires 2.
 
 ## Run it
 
@@ -63,7 +126,7 @@ select an installed binary, following the other examples' invocation convention.
 Expect several minutes on x86 KVM/HVF, longer under TCG. All four guests are
 explicitly x86, so an Intel Mac uses HVF and Apple Silicon uses TCG. The free CHR
 license is sufficient. The version is pinned (`DEFAULT_VERSION` in
-[`tool/lab.ts`](./tool/lab.ts)); `--version 7.26beta1` or
+[`tool/lab.ts`](./tool/lab.ts)); `--version 7.26beta7` or
 `QUICKCHR_CMR_VERSION` reruns another build.
 
 Add `--hold` to inspect the finished lab in WinBox 4 or WebFig. The script prints
@@ -125,7 +188,7 @@ bun run cmr.ts --study transport --boots 2 --trials 9 --report /tmp/transport.js
 | `beta7` | Do the three 7.26beta7 changelog lines hold, and what did the same steps do before? Moves the client's link into a VRF with and without `/cmr/client vrf=`, runs `/cmr/device/upgrade` to the running version, and imports an export back onto the controller (as-is, without the client row, without every row). Runs on any build; on beta5 it is the baseline. |
 | `isolated` | Control: does the half-pair need the lab's harness? `ether1` (user-mode networking) is disabled during the trial (`--down` rotates `both`, `controller`, `client`, `none`), the credentialed `pair` is typed on the serial console, and every read uses the console. |
 | `transport` | Control: does the way `pair` is sent matter? Rotates `/rest/execute`, a direct `POST /rest/cmr/device/pair`, the typed serial console, and both REST paths with `duration=30s` (`--transports` picks). |
-| `repair` | What fixes a half-paired client, and does the fix hold? Each trial half-pairs a fresh client with the credentialed `pair`, applies one action (`bare-pair`, `cmr-restart`, `client-reboot` or `controller-reboot`, rotating), records the state it left, finishes with one bare `pair` if needed, then runs the commit test (a controller CMR restart). |
+| `repair` | What fixes a half-paired client, and does the fix hold? Each trial half-pairs a fresh client with the credentialed `pair` (up to 6 tries, each try's verdict recorded), applies one action (`bare-pair`, `cmr-restart`, `client-reboot` or `controller-reboot`, rotating), records the state it left, finishes with one bare `pair` if needed, then runs the commit test (a controller CMR restart). |
 
 In recheck reports, `firstBridgeFired` is `null` (inconclusive) when the rule
 did not cover the client immediately before the first bridge was added
@@ -204,8 +267,8 @@ Notes for a shared TZSP package (quickchr, centrs or a new tikoci repo):
 - **Always close the socket.** An open dgram socket keeps Bun running. The first
   ad hoc capture hung after teardown until a 20-minute limit killed it.
 - **Grounded so far:** x86 CHR on Linux/KVM: 7.26beta5 for the pair lab and the
-  four-router lab (two interfaces in one `filter-interface`), and 7.26beta7 for the
-  pair lab (`wire` study). The gateway path is
+  four-router lab (two interfaces in one `filter-interface`), and 7.26beta7 and
+  7.26rc2 for the pair lab (`wire` study). The gateway path is
   quickchr's documented guest→host UDP primitive (`hostGatewayIp`,
   `captureInterface`), also documented for macOS and Windows hosts but not run
   there with this code.
