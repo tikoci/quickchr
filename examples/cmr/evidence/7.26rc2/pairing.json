@@ -1,0 +1,2112 @@
+{
+  "study": "pairing",
+  "version": "7.26rc2",
+  "timestamp": "2026-12-21T14:37:05.499Z",
+  "arch": "x86",
+  "host": "linux/x64",
+  "question": "Which pairing sequences leave a fresh client half-paired, and is it per boot?",
+  "parameters": {
+    "boots": 3,
+    "trials": 12,
+    "strategies": [
+      "credentialed",
+      "confirm-first",
+      "client-local",
+      "client-none"
+    ]
+  },
+  "trials": [
+    {
+      "boot": "1",
+      "trial": "1",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "2",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "3",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "4",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "5",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "6",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "7",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "8",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "9",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "10",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "11",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "1",
+      "trial": "12",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "1",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "2",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "3",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "4",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "5",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "6",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "7",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "8",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "9",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "10",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "11",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "2",
+      "trial": "12",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "1",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "2",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "3",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "4",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "5",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "6",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "7",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "8",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "9",
+      "strategy": "credentialed",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "10",
+      "strategy": "confirm-first",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "11",
+      "strategy": "client-local",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    },
+    {
+      "boot": "3",
+      "trial": "12",
+      "strategy": "client-none",
+      "pairStatus": "paired",
+      "settled": "paired",
+      "selectable": "true",
+      "afterRestart": "paired",
+      "afterRestartState": ""
+    }
+  ],
+  "detail": [
+    {
+      "boot": 1,
+      "trial": 1,
+      "firstConnectSeconds": 85,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 5
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-8c1c4e"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*2",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 2,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 6
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-39b769"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*3",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 3,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*4",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-30aaec"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*4",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 4,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*6",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 7
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-726498"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*6",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 5,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*7",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-6ef4bf"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*7",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 6,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*8",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-e44a67"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*8",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 7,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*9",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-0f57be"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*9",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 8,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*B",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 7
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-11efee"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*B",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 9,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*C",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-6b3414"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*C",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 10,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*D",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-194e7c"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*D",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 11,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*E",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-2262d3"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*E",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 1,
+      "trial": 12,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*10",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 7
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-466d62"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*10",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 1,
+      "firstConnectSeconds": 85,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-c48d25"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*2",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 2,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-678286"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*3",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 3,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*4",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-d5d2b3"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*4",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 4,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*6",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 9
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-50438c"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*6",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 5,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*7",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-8fdab1"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*7",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 6,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*8",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-9cb1bf"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*8",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 7,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*9",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-fb9cb7"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*9",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 8,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*B",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 6
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-844126"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*B",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 9,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*C",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-0819b8"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*C",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 10,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*D",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-29e94b"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*D",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 11,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*E",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-affa11"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*E",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 2,
+      "trial": 12,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*10",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 6
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-406729"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*10",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 1,
+      "firstConnectSeconds": 85,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-da3f3f"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*2",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 2,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-d994a2"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*3",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 3,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*4",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-ca0e47"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*4",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 4,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*6",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 7
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-859ae9"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*6",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 5,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*7",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-b7911a"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*7",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 6,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*8",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 3
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-f204c5"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*8",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 7,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*9",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-68c534"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*9",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 8,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*B",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 6
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-bca7ea"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*B",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 9,
+      "result": {
+        "strategy": "credentialed",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                                            \ncmr-client@192.0.2.2  device:password required, cmr:waiting confirmation\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*C",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-9b95e4"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*C",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 10,
+      "result": {
+        "strategy": "confirm-first",
+        "outputs": [
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                       \ncmr-client@192.0.2.2  confirmed, waiting for device"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"] username=\"quickchr\" password=\"…\"",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS                          \ncmr-client@192.0.2.2  device:password required, cmr:ok\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*D",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-04728d"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*D",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 11,
+      "result": {
+        "strategy": "client-local",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/pair",
+            "output": "Columns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS                             \n192.0.2.1  cmr:waiting confirmation, device:ok\n\nColumns: ADDRESS, STATUS\nADDRESS    STATUS\n192.0.2.1  paired"
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*E",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 4
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-b84147"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*E",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    },
+    {
+      "boot": 3,
+      "trial": 12,
+      "result": {
+        "strategy": "client-none",
+        "outputs": [
+          {
+            "on": "client",
+            "command": "/cmr/client/set pairing-requirement=none",
+            "output": ""
+          },
+          {
+            "on": "controller",
+            "command": "/cmr/device/pair [find identity=\"cmr-client\"]",
+            "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS\ncmr-client@192.0.2.2  paired"
+          }
+        ],
+        "pairStatus": "paired",
+        "settled": {
+          "clientStatus": "paired,connected",
+          "row": {
+            ".id": "*10",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "channel": "stable"
+          },
+          "verdict": "paired"
+        },
+        "settleMs": 6
+      },
+      "selection": {
+        "selected": true,
+        "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT       \ncmr-client@192.0.2.2  success  select-bb097c"
+      },
+      "afterRestart": {
+        "clientStatus": "paired,connected",
+        "row": {
+          ".id": "*10",
+          "identity": "cmr-client",
+          "connected": "true",
+          "pairing-requirement": "none",
+          "upgrade-rule": "default",
+          "channel": "stable"
+        },
+        "verdict": "paired"
+      }
+    }
+  ],
+  "summary": {
+    "boot 1 credentialed": {
+      "committed": 3
+    },
+    "boot 1 confirm-first": {
+      "committed": 3
+    },
+    "boot 1 client-local": {
+      "committed": 3
+    },
+    "boot 1 client-none": {
+      "committed": 3
+    },
+    "boot 2 credentialed": {
+      "committed": 3
+    },
+    "boot 2 confirm-first": {
+      "committed": 3
+    },
+    "boot 2 client-local": {
+      "committed": 3
+    },
+    "boot 2 client-none": {
+      "committed": 3
+    },
+    "boot 3 credentialed": {
+      "committed": 3
+    },
+    "boot 3 confirm-first": {
+      "committed": 3
+    },
+    "boot 3 client-local": {
+      "committed": 3
+    },
+    "boot 3 client-none": {
+      "committed": 3
+    }
+  }
+}

@@ -420,19 +420,22 @@ async function repair(context: StudyContext): Promise<void> {
 				const action = REPAIR_ACTIONS[(trial - 1) % REPAIR_ACTIONS.length] as (typeof REPAIR_ACTIONS)[number];
 				let tries = 0;
 				let result: Awaited<ReturnType<typeof pairWith>> | undefined;
+				// Each try's settled verdict, so a build that never half-pairs still records what it reached.
+				const verdicts: string[] = [];
 				while (tries < 6 && result?.settled.verdict !== "half-paired") {
 					if (trial > 1 || tries > 0) {
 						await resetPairing(controller, client, identity);
 						await waitPending(controller, client, identity);
 					}
 					result = await pairWith(controller, client, identity, "credentialed");
+					verdicts.push(result.settled.verdict);
 					tries++;
 				}
-				const row: Row = { boot: String(boot), trial: String(trial), action, tries: String(tries) };
+				const row: Row = { boot: String(boot), trial: String(trial), action, tries: String(tries), verdicts: verdicts.join(",") };
 				if (result?.settled.verdict !== "half-paired") {
 					row.reached = "no";
 					results.push(row);
-					console.log(`  boot ${boot} trial ${trial} ${action}: no half-pair in ${tries} tries`);
+					console.log(`  boot ${boot} trial ${trial} ${action}: no half-pair in ${tries} tries (${verdicts.join(",")})`);
 					continue;
 				}
 				const settle = async (description: string, wait: () => Promise<Observation>): Promise<Observation & { timedOut?: boolean }> => {

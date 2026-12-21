@@ -6,8 +6,8 @@ action. Current status of every item, per build, is in
 
 | # | Report | Status |
 |---|---|---|
-| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | Draft, candidate to send. Wire capture added 2026-11-14. **Still on 7.26beta7** (7/9, 2026-11-24) |
-| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | Draft, candidate to send. **Still on 7.26beta7**, all 26 cases unchanged |
+| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: 0 half-pairs in 6 beta8 and 90 rc2 credentialed pairs, 2026-12-21). Do not send |
+| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | Draft, candidate to send. **Still on 7.26rc2**, all 26 cases unchanged (2026-12-21) |
 | 1 | [Export omits the controller settings](#1-export-omits-the-controller-settings) | **Fixed** (beta3 changelog; beta5 lab: settings and labels exported). Do not send |
 | 2 | [Client `confirm` not accepted](#2-client-pairing-requirementconfirm-is-documented-but-not-accepted) | **Works on beta5**: client `confirm` is accepted. Do not send |
 | 3 | [First bridge does not fire `interface-change=added`](#3-the-first-bridge-added-to-a-device-does-not-fire-interface-changeadded) | beta3 changelog says fixed. beta5 lab: fired once the rule covered the client (2/2). An earlier miss came from a 5 s-old rule whose coverage was not confirmed. Do not send |
@@ -110,6 +110,13 @@ message, or 71 then 66 bytes).
 Evidence: [FINDINGS.md → Pairing study (7.26beta7)](./FINDINGS.md#pairing-study-726beta7),
 [evidence/7.26beta7/pairing.json](./evidence/7.26beta7/pairing.json).
 
+**Fixed in 7.26beta8.** Its changelog has "fix password pairing getting stuck
+without completing", and the half-pair is gone: the same pairing study committed the
+single credentialed `pair` 6 of 6 times on beta8 and 9 of 9 on 7.26rc2, and the
+repair, transport and wire studies added 81 more on rc2, all committed (2026-12-21).
+Evidence: [FINDINGS.md → Pairing study (7.26rc2 and beta8)](./FINDINGS.md#pairing-study-726rc2-and-beta8).
+This report is kept as the record; do not send it.
+
 **Not our harness** (7.26beta7 controls). The half-pair also happened with the
 controller's `pair` typed on the serial console and both routers' other NIC disabled,
 so with no REST call and no second path. The command ends by itself: two status rows,
@@ -131,6 +138,8 @@ second of its `192.0.2.2` address being added. We have not found out whether
 that timing is the cause, so this is not a report. It resembles the withdrawn
 OSPF item below: a connect that picks the default route's address.
 Evidence: [FINDINGS.md → Wire](./FINDINGS.md#first-connect-the-85-s).
+Unchanged on 7.26rc2 (2026-12-21): 85 s on every fresh boot, the first SYN from
+10.0.2.15 in all three wire boots.
 
 ## 6. 7.26beta5 and beta7: a `run-script` line has more than the documented policies
 
@@ -169,6 +178,8 @@ what a CMR script may do. Evidence:
 **Still present on 7.26beta7** (2026-11-24): the same study gave the same result
 for all 26 client cases and all four controller logins
 ([evidence/7.26beta7/policy.json](./evidence/7.26beta7/policy.json)).
+**Still present on 7.26rc2** (2026-12-21), again all 26 cases and all four logins
+([evidence/7.26rc2/policy.json](./evidence/7.26rc2/policy.json)).
 
 ## 7.26beta1 findings (reports 1–4)
 

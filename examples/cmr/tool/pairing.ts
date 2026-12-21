@@ -5,13 +5,17 @@
  *
  * Vocabulary (FINDINGS.md → Pairing):
  * - The client and the controller each have a `pairing-requirement` (none | password | confirm).
- *   7.26beta5 and beta7 defaults: client `password`, controller per-device `confirm`.
+ *   7.26beta5 to 7.26rc2 defaults: client `password`, controller per-device `confirm`.
  * - A row in `/cmr/device` is **paired** when `state` is empty and it is not pending. Only then
  *   does `run-script` select it.
  * - **half-paired**: the client says `paired,connected` but the row keeps
  *   `state="pair: device:ok, cmr:ok"`. `run-script` answers `no devices selected`.
  * - **committed**: the pairing survives a controller `/cmr` restart. A half-paired row comes back
  *   pending (`pair: device:ok, cmr:waiting confirmation`) after one.
+ *
+ * The half-pair was measured on 7.26beta3 to beta7 and not seen from 7.26beta8 on (its changelog:
+ * "fix password pairing getting stuck without completing"). `pairClient()` keeps the repair so
+ * `--version` can still boot the older builds.
  */
 import type { ChrInstance } from "../../../src/index.ts";
 import { check } from "../../lib.ts";

@@ -2,10 +2,10 @@
 
 **Status:** ⚠ Beta lab · manual only · not part of the routine CI smoke subset
 
-**Validated against:** RouterOS 7.26beta7 (default) and 7.26beta5, x86 CHR. Earlier builds with
-`--version`; what changed per build is in [FINDINGS.md](./FINDINGS.md).
+**Validated against:** RouterOS 7.26rc2 (default), 7.26beta7 and 7.26beta5, x86 CHR. Other builds
+with `--version`; what changed per build is in [FINDINGS.md](./FINDINGS.md).
 
-This example is also quickchr's **CMR grounding lab**. CMR is still in beta, so
+This example is also quickchr's **CMR grounding lab**. CMR is still unreleased, so
 the lab pins a build, keeps [studies](#grounding-studies) that answer one question
 each on a fresh lab, and records the answers per build in
 [FINDINGS.md](./FINDINGS.md). Other projects (centrs, the `routeros-cmr` skill)
@@ -36,7 +36,8 @@ finding in the evidence report.
 The script pairs clients with `pairClient()` from
 [`tool/pairing.ts`](./tool/pairing.ts) (controller approval first, then the
 client's generated quickchr login; it records whether a build still needed the
-half-pair repair, see [FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
+half-pair repair, which 7.26beta3 to beta7 did and beta8 and rc2 do not, see
+[FINDINGS.md → Pairing](./FINDINGS.md#pairing)), applies
 labels, pins the lab's upgrade rule, creates resource/reboot/interface/log/version
 alerts, runs a nonce-bearing script on all four routers, and builds a topology.
 The default demo verifies a connected HTTP webhook at an ephemeral host listener.
@@ -63,7 +64,7 @@ select an installed binary, following the other examples' invocation convention.
 Expect several minutes on x86 KVM/HVF, longer under TCG. All four guests are
 explicitly x86, so an Intel Mac uses HVF and Apple Silicon uses TCG. The free CHR
 license is sufficient. The version is pinned (`DEFAULT_VERSION` in
-[`tool/lab.ts`](./tool/lab.ts)); `--version 7.26beta1` or
+[`tool/lab.ts`](./tool/lab.ts)); `--version 7.26beta7` or
 `QUICKCHR_CMR_VERSION` reruns another build.
 
 Add `--hold` to inspect the finished lab in WinBox 4 or WebFig. The script prints
@@ -125,7 +126,7 @@ bun run cmr.ts --study transport --boots 2 --trials 9 --report /tmp/transport.js
 | `beta7` | Do the three 7.26beta7 changelog lines hold, and what did the same steps do before? Moves the client's link into a VRF with and without `/cmr/client vrf=`, runs `/cmr/device/upgrade` to the running version, and imports an export back onto the controller (as-is, without the client row, without every row). Runs on any build; on beta5 it is the baseline. |
 | `isolated` | Control: does the half-pair need the lab's harness? `ether1` (user-mode networking) is disabled during the trial (`--down` rotates `both`, `controller`, `client`, `none`), the credentialed `pair` is typed on the serial console, and every read uses the console. |
 | `transport` | Control: does the way `pair` is sent matter? Rotates `/rest/execute`, a direct `POST /rest/cmr/device/pair`, the typed serial console, and both REST paths with `duration=30s` (`--transports` picks). |
-| `repair` | What fixes a half-paired client, and does the fix hold? Each trial half-pairs a fresh client with the credentialed `pair`, applies one action (`bare-pair`, `cmr-restart`, `client-reboot` or `controller-reboot`, rotating), records the state it left, finishes with one bare `pair` if needed, then runs the commit test (a controller CMR restart). |
+| `repair` | What fixes a half-paired client, and does the fix hold? Each trial half-pairs a fresh client with the credentialed `pair` (up to 6 tries, each try's verdict recorded), applies one action (`bare-pair`, `cmr-restart`, `client-reboot` or `controller-reboot`, rotating), records the state it left, finishes with one bare `pair` if needed, then runs the commit test (a controller CMR restart). |
 
 In recheck reports, `firstBridgeFired` is `null` (inconclusive) when the rule
 did not cover the client immediately before the first bridge was added
@@ -204,8 +205,8 @@ Notes for a shared TZSP package (quickchr, centrs or a new tikoci repo):
 - **Always close the socket.** An open dgram socket keeps Bun running. The first
   ad hoc capture hung after teardown until a 20-minute limit killed it.
 - **Grounded so far:** x86 CHR on Linux/KVM: 7.26beta5 for the pair lab and the
-  four-router lab (two interfaces in one `filter-interface`), and 7.26beta7 for the
-  pair lab (`wire` study). The gateway path is
+  four-router lab (two interfaces in one `filter-interface`), and 7.26beta7 and
+  7.26rc2 for the pair lab (`wire` study). The gateway path is
   quickchr's documented guest→host UDP primitive (`hostGatewayIp`,
   `captureInterface`), also documented for macOS and Windows hosts but not run
   there with this code.
