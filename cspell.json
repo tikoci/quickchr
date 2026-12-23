@@ -15,6 +15,8 @@
 		"test/lab/download-origin/results/*.json",
 		"test/lab/mlag-sweep/runs/**",
 		"test/lab/mlag-sweep/two-pair/runs/**",
+		"test/lab/mlag-sweep/rc4/runs/**",
+		"test/lab/mlag-stp/runs/**",
 		"test/lab/mlag-sweep/reboot-race/*.json",
 		"examples/*/evidence/**"
 	],

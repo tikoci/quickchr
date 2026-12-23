@@ -208,6 +208,7 @@ def main():
             "--two-pair" if opts.get("twoPair") else "",
             "--flood" if opts.get("flood") else "",
             "--lacp-strict" if opts["lacpStrict"] else "",
+            "--lacp-fallback" if opts.get("lacpFallback") else "",
             "--no-lacp-fallback" if opts["noLacpFallback"] else "",
             f"--mlag-init-delay {opts['mlagInitDelaySeconds']}s" if opts["mlagInitDelaySeconds"] else "",
         ])) or "defaults"

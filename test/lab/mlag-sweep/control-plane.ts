@@ -64,7 +64,7 @@ interface Run {
 	example: string;
 	outcome: string;
 	routeros: string | null;
-	options: { twoPair?: boolean; lacpStrict: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
+	options: { twoPair?: boolean; lacpStrict: boolean; lacpFallback?: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
 	bridges?: Record<string, Record<string, string>>;
 	steps: Step[];
 }
@@ -121,6 +121,7 @@ const FRESH_MS = 20_000;
 const build = (r: Run) => r.routeros?.split(" ")[0] ?? "?";
 const variant = (r: Run) => [
 	r.options.lacpStrict ? "--lacp-strict" : "",
+	r.options.lacpFallback ? "--lacp-fallback" : "",
 	r.options.noLacpFallback ? "--no-lacp-fallback" : "",
 	r.options.mlagInitDelaySeconds !== null ? `--mlag-init-delay ${r.options.mlagInitDelaySeconds / 60}m` : "",
 ].filter(Boolean).join(" ") || "defaults";

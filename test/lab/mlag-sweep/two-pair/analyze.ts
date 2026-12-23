@@ -38,7 +38,7 @@ interface Step {
 interface Run {
 	outcome: string;
 	routeros: string | null;
-	options: { twoPair?: boolean; lacpStrict: boolean; mlagInitDelaySeconds: number | null };
+	options: { twoPair?: boolean; lacpStrict: boolean; lacpFallback?: boolean; noLacpFallback?: boolean; mlagInitDelaySeconds: number | null };
 	steps: Step[];
 }
 
@@ -58,6 +58,8 @@ const runs = [...walk(root)].map(file => ({ id: relative(root, file).split(sep)[
 const build = (r: Run) => r.routeros?.split(" ")[0] ?? "?";
 const variant = (r: Run) => [
 	r.options.lacpStrict ? "--lacp-strict" : "",
+	r.options.lacpFallback ? "--lacp-fallback" : "",
+	r.options.noLacpFallback ? "--no-lacp-fallback" : "",
 	r.options.mlagInitDelaySeconds !== null ? `--mlag-init-delay ${r.options.mlagInitDelaySeconds / 60}m` : "",
 ].filter(Boolean).join(" ") || "defaults";
 const sec = (ms: number) => (ms / 1000).toFixed(1);

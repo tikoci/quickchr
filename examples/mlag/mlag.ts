@@ -20,8 +20,8 @@
  * pair A and host2 on pair B (narrowin's two-pair lab, #345). The faults there are a hang, a
  * reboot of pair A's primary and of its secondary, and an in-place power cycle of the primary.
  *
- * Run:  bun run mlag.ts [--version 7.25.2] [--two-pair] [--cli] [--lacp-strict] [--no-lacp-fallback]
- *                      [--mlag-init-delay 2m] [--flood] [--capture <dir>] [--json <file>]
+ * Run:  bun run mlag.ts [--version 7.25.2] [--two-pair] [--cli] [--lacp-strict]
+ *                      [--lacp-fallback | --no-lacp-fallback] [--mlag-init-delay 2m] [--flood] [--capture <dir>] [--json <file>]
  *                      [--socket-mode dgram|listen-connect|mcast] [--keep]
  *   --two-pair          two MLAG pairs joined by one bond, six CHRs (see README "Two pairs")
  *   --version           pin a RouterOS build (default: the stable channel)
@@ -29,7 +29,11 @@
  *   --cli               boot, configure and power-cycle through the quickchr CLI
  *   --lacp-strict       set lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+);
  *                       with --two-pair, on the inter-pair bond instead
- *   --no-lacp-fallback  set mlag-lacp-fallback=no on both switches (RouterOS 7.25+)
+ *   --lacp-fallback     set mlag-lacp-fallback=yes on both switches (RouterOS 7.25+), the default
+ *                       through 7.26rc2
+ *   --no-lacp-fallback  set mlag-lacp-fallback=no (7.25+), the default for new bridges since
+ *                       7.26rc4. With neither option the build's own default applies, so compare
+ *                       builds across that change with one of the two, not with the defaults
  *   --mlag-init-delay   set mlag-init-delay on both switches' bridge (7.25.2 takes 1m to 1h; default 1m)
  *   --flood             host1 also sends a broadcast and an unknown-unicast ping stream, 10 per
  *                       second each, so --capture can show frames looped back to a bond
@@ -59,7 +63,7 @@ import { check, exampleMachineName, runExample } from "../lib.ts";
 const argv = process.argv.slice(2);
 // Every argument is checked before anything boots: a misspelled or `--name=value` option would
 // otherwise be ignored, and the run would measure the defaults under the variant it was asked for.
-const FLAGS = ["--cli", "--keep", "--no-lacp-fallback", "--lacp-strict", "--two-pair", "--flood"];
+const FLAGS = ["--cli", "--keep", "--lacp-fallback", "--no-lacp-fallback", "--lacp-strict", "--two-pair", "--flood"];
 const OPERANDS = ["--version", "--channel", "--mlag-init-delay", "--capture", "--json", "--socket-mode"];
 for (let i = 0; i < argv.length; i++) {
 	const arg = argv[i] as string;
@@ -71,7 +75,11 @@ for (let i = 0; i < argv.length; i++) {
 }
 const cliMode = argv.includes("--cli");
 const keep = argv.includes("--keep");
+const lacpFallback = argv.includes("--lacp-fallback");
 const noLacpFallback = argv.includes("--no-lacp-fallback");
+check(!(lacpFallback && noLacpFallback), "--lacp-fallback and --no-lacp-fallback are exclusive");
+/** The bridge's mlag-lacp-fallback setting, or "" to leave the build's default (no since 7.26rc4). */
+const FALLBACK = lacpFallback ? " mlag-lacp-fallback=yes" : noLacpFallback ? " mlag-lacp-fallback=no" : "";
 const lacpStrict = argv.includes("--lacp-strict");
 const twoPair = argv.includes("--two-pair");
 const flood = argv.includes("--flood");
@@ -214,7 +222,7 @@ function switchConfig(n: number): string[] {
 
 /** The MLAG bridge both layouts share: STP off, the primary by mlag-priority, and the options. */
 function mlagBridge(primary: boolean): string {
-	return `/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=none mlag-peer-port=ether2${primary ? " mlag-priority=64" : ""}${noLacpFallback ? " mlag-lacp-fallback=no" : ""}${mlagInitDelay ? ` mlag-init-delay=${mlagInitDelay}s` : ""}`;
+	return `/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=none mlag-peer-port=ether2${primary ? " mlag-priority=64" : ""}${FALLBACK}${mlagInitDelay ? ` mlag-init-delay=${mlagInitDelay}s` : ""}`;
 }
 
 /**
@@ -1117,6 +1125,8 @@ interface RunRecord {
 		channel: string | null;
 		cli: boolean;
 		lacpStrict: boolean;
+		/** Absent in records from before 7.26rc4, when yes was the default. Both false: the build's default. */
+		lacpFallback?: boolean;
 		noLacpFallback: boolean;
 		/** Six CHRs, two MLAG pairs (#345). Absent in records written before it existed. */
 		twoPair: boolean;
@@ -1147,6 +1157,7 @@ const record: RunRecord = {
 		channel: version ? null : (channel ?? "stable"),
 		cli: cliMode,
 		lacpStrict,
+		lacpFallback,
 		noLacpFallback,
 		twoPair,
 		flood,
@@ -1718,7 +1729,7 @@ async function bootLab(prefix: string): Promise<Lab> {
 
 async function exercise(prefix: string, createdLinks: string[]): Promise<void> {
 	const flags = [version ?? `${channel ?? "stable"} channel`, `${socketMode} links`, cliMode ? "CLI" : "",
-		lacpStrict ? "lacp-strict=yes" : "", noLacpFallback ? "mlag-lacp-fallback=no" : "", flood ? "flood streams" : ""].filter(Boolean);
+		lacpStrict ? "lacp-strict=yes" : "", FALLBACK.trim(), flood ? "flood streams" : ""].filter(Boolean);
 	if (requestedSocketMode) {
 		// quickchr creates a named link on first use in the platform's mode; an explicit mode
 		// means creating the links first. Links created this way belong to the lab, not to

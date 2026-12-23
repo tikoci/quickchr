@@ -1,0 +1,1187 @@
+{
+	"version": "7.26rc2",
+	"root": "access",
+	"fallback": "yes",
+	"startedAt": "2026-12-23T14:07:32.141Z",
+	"routeros": "7.26rc2",
+	"ids": {
+		"switch1": "0x8000.02:38:55:FB:7A:74",
+		"switch1 root": "0x1000.02:9D:26:37:C9:7F",
+		"switch2": "0x8000.02:38:55:FB:7A:74",
+		"switch2 root": "0x1000.02:9D:26:37:C9:7F",
+		"access": "0x1000.02:9D:26:37:C9:7F",
+		"access root": "0x1000.02:9D:26:37:C9:7F"
+	},
+	"settings": {
+		"switch1": {
+			".id": "*8",
+			"actual-mtu": "1500",
+			"ageing-time": "5m",
+			"arp": "enabled",
+			"arp-timeout": "auto",
+			"auto-mac": "true",
+			"dhcp-snooping": "false",
+			"dhcpv6-snooping": "false",
+			"disabled": "false",
+			"dynamic": "false",
+			"ether-type": "0x8100",
+			"fast-forward": "true",
+			"forward-delay": "15s",
+			"frame-types": "admit-all",
+			"igmp-snooping": "false",
+			"ingress-filtering": "true",
+			"l2mtu": "65535",
+			"mac-address": "02:38:55:FB:7A:74",
+			"managed": "false",
+			"max-learned-entries": "auto",
+			"max-message-age": "20s",
+			"mlag-heartbeat": "5s",
+			"mlag-init-delay": "1m",
+			"mlag-lacp-fallback": "true",
+			"mlag-peer-port": "ether2",
+			"mlag-priority": "64",
+			"mtu": "auto",
+			"mvrp": "false",
+			"name": "bridge",
+			"port-cost-mode": "long",
+			"priority": "0x8000",
+			"protocol-mode": "rstp",
+			"pvid": "1",
+			"ra-guard": "false",
+			"running": "true",
+			"transmit-hold-count": "6",
+			"vlan-filtering": "true"
+		},
+		"switch2": {
+			".id": "*8",
+			"actual-mtu": "1500",
+			"ageing-time": "5m",
+			"arp": "enabled",
+			"arp-timeout": "auto",
+			"auto-mac": "true",
+			"dhcp-snooping": "false",
+			"dhcpv6-snooping": "false",
+			"disabled": "false",
+			"dynamic": "false",
+			"ether-type": "0x8100",
+			"fast-forward": "true",
+			"forward-delay": "15s",
+			"frame-types": "admit-all",
+			"igmp-snooping": "false",
+			"ingress-filtering": "true",
+			"l2mtu": "65535",
+			"mac-address": "02:49:C5:92:26:F5",
+			"managed": "false",
+			"max-learned-entries": "auto",
+			"max-message-age": "20s",
+			"mlag-heartbeat": "5s",
+			"mlag-init-delay": "1m",
+			"mlag-lacp-fallback": "true",
+			"mlag-peer-port": "ether2",
+			"mlag-priority": "128",
+			"mtu": "auto",
+			"mvrp": "false",
+			"name": "bridge",
+			"port-cost-mode": "long",
+			"priority": "0x8000",
+			"protocol-mode": "rstp",
+			"pvid": "1",
+			"ra-guard": "false",
+			"running": "true",
+			"transmit-hold-count": "6",
+			"vlan-filtering": "true"
+		},
+		"access": {
+			".id": "*7",
+			"actual-mtu": "1500",
+			"ageing-time": "5m",
+			"arp": "enabled",
+			"arp-timeout": "auto",
+			"auto-mac": "true",
+			"dhcp-snooping": "false",
+			"dhcpv6-snooping": "false",
+			"disabled": "false",
+			"dynamic": "false",
+			"fast-forward": "true",
+			"forward-delay": "15s",
+			"igmp-snooping": "false",
+			"l2mtu": "1500",
+			"mac-address": "02:9D:26:37:C9:7F",
+			"managed": "false",
+			"max-learned-entries": "auto",
+			"max-message-age": "20s",
+			"mlag-heartbeat": "5s",
+			"mlag-init-delay": "1m",
+			"mlag-lacp-fallback": "true",
+			"mlag-peer-port": "none",
+			"mlag-priority": "128",
+			"mtu": "auto",
+			"name": "bridge",
+			"port-cost-mode": "long",
+			"priority": "0x1000",
+			"protocol-mode": "rstp",
+			"ra-guard": "false",
+			"running": "true",
+			"transmit-hold-count": "6",
+			"vlan-filtering": "false"
+		}
+	},
+	"initial": {
+		"uplinkForwards": false,
+		"secondsAfterConfig": 56,
+		"uplink": {
+			".about": "blocked by stp",
+			"actual-path-cost": "20000",
+			"designated-bridge-id": "0x1000.02:9D:26:37:C9:7F",
+			"designated-cost": "0",
+			"designated-max-age": "20",
+			"designated-message-age": "0",
+			"designated-port-id": "0x80.1",
+			"discard-transitions": "0",
+			"edge-port": "false",
+			"edge-port-discovery": "false",
+			"external-fdb": "false",
+			"forward-transitions": "0",
+			"forwarding": "false",
+			"host-moves": "0",
+			"interface": "uplink",
+			"learning": "false",
+			"point-to-point-port": "true",
+			"port-id": "0x80.1",
+			"role": "designated-port",
+			"sending-rstp": "true",
+			"status": "in-bridge",
+			"topology-changes": "0",
+			"tx-rx-bpdu": "28/4",
+			"tx-rx-tc": "0/2"
+		},
+		"pairPort": {
+			"actual-path-cost": "20000",
+			"designated-bridge-id": "0x1000.02:9D:26:37:C9:7F",
+			"designated-cost": "0",
+			"designated-max-age": "20",
+			"designated-message-age": "0",
+			"designated-port-id": "0x80.1",
+			"discard-transitions": "0",
+			"edge-port": "false",
+			"edge-port-discovery": "false",
+			"external-fdb": "false",
+			"forward-transitions": "1",
+			"forwarding": "true",
+			"host-moves": "0",
+			"interface": "access",
+			"last-topology-change": "54s",
+			"learning": "true",
+			"point-to-point-port": "true",
+			"port-id": "0x80.3",
+			"role": "root-port",
+			"root-path-cost": "20000",
+			"sending-rstp": "true",
+			"status": "in-bridge",
+			"topology-changes": "1",
+			"tx-rx-bpdu": "4/27",
+			"tx-rx-tc": "2/0"
+		},
+		"wire": {
+			"streams": [],
+			"bpdus": {
+				"acs1": [
+					{
+						"from": 150,
+						"to": 2100,
+						"count": 2,
+						"silence": 1950,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8001",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 248,
+						"to": 248,
+						"count": 1,
+						"silence": 0,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 2101,
+						"to": 2122,
+						"count": 2,
+						"silence": 1853,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 20000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding"
+					},
+					{
+						"from": 4125,
+						"to": 4125,
+						"count": 1,
+						"silence": 2003,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 20000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding"
+					}
+				],
+				"acs2": [
+					{
+						"from": 225,
+						"to": 225,
+						"count": 1,
+						"silence": 0,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 4103,
+						"to": 54126,
+						"count": 26,
+						"silence": 2013,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8001",
+						"role": "designated",
+						"flags": "proposal"
+					}
+				]
+			}
+		}
+	},
+	"clock": {
+		"offsetMs": 550,
+		"spreadMs": 1
+	},
+	"steps": [
+		{
+			"name": "access-reboot",
+			"startedAt": "2026-12-23T14:09:13.922Z",
+			"reboot": {
+				"resetMs": 1400,
+				"downMs": 1430,
+				"portsMs": {
+					"ether2": 7606,
+					"ether3": 7606,
+					"ether4": 7606
+				},
+				"restMs": 9532
+			},
+			"seconds": 85,
+			"streams": [],
+			"bpdus": {
+				"acs1": [
+					{
+						"from": 7631,
+						"to": 7631,
+						"count": 1,
+						"silence": 0,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 7706,
+						"to": 7706,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 7707,
+						"to": 9583,
+						"count": 2,
+						"silence": 1876,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 20000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding"
+					},
+					{
+						"from": 13576,
+						"to": 13576,
+						"count": 1,
+						"silence": 3993,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 15583,
+						"to": 15583,
+						"count": 1,
+						"silence": 2006,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal,learning"
+					}
+				],
+				"acs2": [
+					{
+						"from": -4452,
+						"to": -447,
+						"count": 3,
+						"silence": 2003,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8001",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 7628,
+						"to": 7628,
+						"count": 1,
+						"silence": 0,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 17452,
+						"to": 83470,
+						"count": 34,
+						"silence": 17899,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					}
+				]
+			},
+			"changes": {
+				"access root": [
+					{
+						"ms": -998,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 2754,
+						"value": "unreadable"
+					},
+					{
+						"ms": 10265,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 root": [
+					{
+						"ms": -997,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 1506,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 7766,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 13774,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 17527,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 mlag": [
+					{
+						"ms": -997,
+						"value": "connected primary"
+					}
+				],
+				"switch2 root": [
+					{
+						"ms": -997,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 1506,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 7766,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 13774,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 17528,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch2 mlag": [
+					{
+						"ms": -997,
+						"value": "connected secondary"
+					}
+				],
+				"access uplink": [
+					{
+						"ms": -996,
+						"value": "designated-port forwarding=false"
+					}
+				]
+			},
+			"settled": false
+		},
+		{
+			"name": "cable-replug",
+			"startedAt": "2026-12-23T14:10:40.015Z",
+			"seconds": 23,
+			"streams": [
+				{
+					"stream": "10.0.11.2",
+					"sent": 216,
+					"lost": 27,
+					"gaps": [
+						{
+							"from": 8008,
+							"to": 10833,
+							"ms": 2825
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.12.2",
+					"sent": 216,
+					"lost": 27,
+					"gaps": [
+						{
+							"from": 8008,
+							"to": 10833,
+							"ms": 2825
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.13.2",
+					"sent": 216,
+					"lost": 27,
+					"gaps": [
+						{
+							"from": 8008,
+							"to": 10833,
+							"ms": 2825
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.14.2",
+					"sent": 216,
+					"lost": 27,
+					"gaps": [
+						{
+							"from": 8008,
+							"to": 10833,
+							"ms": 2825
+						}
+					],
+					"upAtEnd": true
+				}
+			],
+			"bpdus": {
+				"acs1": [
+					{
+						"from": 9381,
+						"to": 11380,
+						"count": 3,
+						"silence": 1886,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding,agreement"
+					},
+					{
+						"from": 11501,
+						"to": 11501,
+						"count": 1,
+						"silence": 120,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding,agreement"
+					},
+					{
+						"from": 12500,
+						"to": 13493,
+						"count": 2,
+						"silence": 999,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding,agreement"
+					},
+					{
+						"from": 15494,
+						"to": 15494,
+						"count": 1,
+						"silence": 2001,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding,agreement"
+					}
+				],
+				"acs2": [
+					{
+						"from": -4620,
+						"to": -625,
+						"count": 3,
+						"silence": 1997,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 489,
+						"to": 489,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding"
+					},
+					{
+						"from": 1376,
+						"to": 1376,
+						"count": 1,
+						"silence": 2001,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal,learning"
+					},
+					{
+						"from": 2373,
+						"to": 3375,
+						"count": 2,
+						"silence": 1002,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "tc,proposal,learning,forwarding"
+					},
+					{
+						"from": 5370,
+						"to": 11380,
+						"count": 4,
+						"silence": 2009,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal,learning,forwarding"
+					},
+					{
+						"from": 13372,
+						"to": 21379,
+						"count": 5,
+						"silence": 2003,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "learning,forwarding"
+					}
+				]
+			},
+			"changes": {
+				"switch1 root": [
+					{
+						"ms": -993,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 255,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 1503,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 mlag": [
+					{
+						"ms": -992,
+						"value": "connected primary"
+					}
+				],
+				"access root": [
+					{
+						"ms": -992,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch2 root": [
+					{
+						"ms": -988,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch2 mlag": [
+					{
+						"ms": -988,
+						"value": "connected secondary"
+					}
+				],
+				"access uplink": [
+					{
+						"ms": -986,
+						"value": "designated-port forwarding=false"
+					},
+					{
+						"ms": 2522,
+						"value": "designated-port forwarding=true"
+					}
+				]
+			},
+			"settled": true
+		},
+		{
+			"name": "uplink-replug",
+			"startedAt": "2026-12-23T14:11:04.448Z",
+			"seconds": 83,
+			"streams": [
+				{
+					"stream": "10.0.11.2",
+					"sent": 295,
+					"lost": 285,
+					"gaps": [
+						{
+							"from": -73,
+							"to": null,
+							"ms": 83313
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.12.2",
+					"sent": 74,
+					"lost": 64,
+					"gaps": [
+						{
+							"from": -73,
+							"to": null,
+							"ms": 83313
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.13.2",
+					"sent": 189,
+					"lost": 179,
+					"gaps": [
+						{
+							"from": -73,
+							"to": null,
+							"ms": 83313
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.14.2",
+					"sent": 144,
+					"lost": 134,
+					"gaps": [
+						{
+							"from": -73,
+							"to": null,
+							"ms": 83313
+						}
+					],
+					"upAtEnd": false
+				}
+			],
+			"bpdus": {
+				"acs1": [
+					{
+						"from": 9938,
+						"to": 9938,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 9938,
+						"to": 10065,
+						"count": 2,
+						"silence": 127,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding"
+					},
+					{
+						"from": 12061,
+						"to": 12061,
+						"count": 1,
+						"silence": 1996,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding"
+					}
+				],
+				"acs2": [
+					{
+						"from": -3054,
+						"to": -1060,
+						"count": 2,
+						"silence": 1994,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "learning,forwarding"
+					},
+					{
+						"from": 11943,
+						"to": 81995,
+						"count": 36,
+						"silence": 13003,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					}
+				]
+			},
+			"changes": {
+				"switch2 root": [
+					{
+						"ms": -998,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 261,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 10014,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch2 mlag": [
+					{
+						"ms": -998,
+						"value": "connected secondary"
+					}
+				],
+				"access root": [
+					{
+						"ms": -998,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 root": [
+					{
+						"ms": -997,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 257,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 10017,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 mlag": [
+					{
+						"ms": -997,
+						"value": "connected primary"
+					}
+				],
+				"access uplink": [
+					{
+						"ms": -996,
+						"value": "designated-port forwarding=true"
+					},
+					{
+						"ms": 261,
+						"value": "? forwarding=?"
+					},
+					{
+						"ms": 8274,
+						"value": "designated-port forwarding=false"
+					}
+				]
+			},
+			"settled": false
+		},
+		{
+			"name": "primary-ports",
+			"startedAt": "2026-12-23T14:12:29.036Z",
+			"reboot": {
+				"resetMs": 1478,
+				"downMs": 1547,
+				"portsMs": {
+					"ether2": 8361,
+					"ether3": 8361,
+					"ether4": 8361
+				},
+				"restMs": 10272
+			},
+			"seconds": 36,
+			"streams": [
+				{
+					"stream": "10.0.11.2",
+					"sent": 339,
+					"lost": 10,
+					"gaps": [
+						{
+							"from": 1043,
+							"to": 1767,
+							"ms": 723
+						},
+						{
+							"from": 16217,
+							"to": 16621,
+							"ms": 404
+						},
+						{
+							"from": 18434,
+							"to": 18627,
+							"ms": 193
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.12.2",
+					"sent": 337,
+					"lost": 4,
+					"gaps": [
+						{
+							"from": 16217,
+							"to": 16621,
+							"ms": 404
+						},
+						{
+							"from": 18434,
+							"to": 18626,
+							"ms": 193
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.13.2",
+					"sent": 351,
+					"lost": 4,
+					"gaps": [
+						{
+							"from": 16217,
+							"to": 16621,
+							"ms": 404
+						},
+						{
+							"from": 18434,
+							"to": 18626,
+							"ms": 193
+						}
+					],
+					"upAtEnd": true
+				},
+				{
+					"stream": "10.0.14.2",
+					"sent": 333,
+					"lost": 4,
+					"gaps": [
+						{
+							"from": 16217,
+							"to": 16621,
+							"ms": 404
+						},
+						{
+							"from": 18434,
+							"to": 18626,
+							"ms": 193
+						}
+					],
+					"upAtEnd": true
+				}
+			],
+			"bpdus": {
+				"acs1": [
+					{
+						"from": 997,
+						"to": 997,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding,agreement"
+					},
+					{
+						"from": 1406,
+						"to": 1406,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "tc,learning,forwarding"
+					},
+					{
+						"from": 16035,
+						"to": 17277,
+						"count": 2,
+						"silence": 15039,
+						"root": "0x8000.02:38:55:FB:7A:74",
+						"cost": 0,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 17408,
+						"to": 19278,
+						"count": 2,
+						"silence": 1870,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 20000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "tc,learning,forwarding"
+					}
+				],
+				"acs2": [
+					{
+						"from": -4596,
+						"to": -596,
+						"count": 3,
+						"silence": 2003,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "proposal"
+					},
+					{
+						"from": 994,
+						"to": 994,
+						"count": 1,
+						"silence": 0,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding"
+					},
+					{
+						"from": 995,
+						"to": 995,
+						"count": 1,
+						"silence": 1,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:49:C5:92:26:F5",
+						"port": "0x8003",
+						"role": "root",
+						"flags": "learning,forwarding,agreement"
+					},
+					{
+						"from": 995,
+						"to": 995,
+						"count": 1,
+						"silence": 1591,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "tc,learning,forwarding"
+					},
+					{
+						"from": 3408,
+						"to": 35406,
+						"count": 17,
+						"silence": 2413,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 0,
+						"bridge": "0x1000.02:9D:26:37:C9:7F",
+						"port": "0x8002",
+						"role": "designated",
+						"flags": "learning,forwarding"
+					},
+					{
+						"from": 16003,
+						"to": 16003,
+						"count": 1,
+						"silence": 15008,
+						"root": "0x1000.02:9D:26:37:C9:7F",
+						"cost": 2000,
+						"bridge": "0x8000.02:38:55:FB:7A:74",
+						"port": "0x87d3",
+						"role": "root",
+						"flags": "tc,learning,forwarding,agreement"
+					}
+				]
+			},
+			"changes": {
+				"access root": [
+					{
+						"ms": -999,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 root": [
+					{
+						"ms": -998,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					},
+					{
+						"ms": 2750,
+						"value": "unreadable"
+					},
+					{
+						"ms": 10274,
+						"value": "0x8000.02:38:55:FB:7A:74"
+					},
+					{
+						"ms": 17518,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch1 mlag": [
+					{
+						"ms": -998,
+						"value": "connected primary"
+					},
+					{
+						"ms": 1004,
+						"value": "connecting"
+					},
+					{
+						"ms": 16044,
+						"value": "connected primary"
+					}
+				],
+				"switch2 root": [
+					{
+						"ms": -998,
+						"value": "0x1000.02:9D:26:37:C9:7F"
+					}
+				],
+				"switch2 mlag": [
+					{
+						"ms": -998,
+						"value": "connected secondary"
+					},
+					{
+						"ms": 1004,
+						"value": "connecting"
+					},
+					{
+						"ms": 16013,
+						"value": "connected secondary"
+					}
+				],
+				"access uplink": [
+					{
+						"ms": -996,
+						"value": "designated-port forwarding=false"
+					},
+					{
+						"ms": 1007,
+						"value": "designated-port forwarding=true"
+					}
+				]
+			},
+			"settled": true
+		}
+	],
+	"outcome": "complete",
+	"error": ""
+}

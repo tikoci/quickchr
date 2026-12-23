@@ -1006,6 +1006,52 @@ before traffic came back.
 - **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
   as in the 7.26rc1 section.
 
+## 7.26rc4 with spanning tree off (#432)
+
+7.26rc4's MLAG lines are three STP fixes, which this lab can't show
+(see [`../mlag-stp/REPORT.md`](../mlag-stp/REPORT.md)), and `mlag-lacp-fallback` now defaulting
+to `no`. These runs ask what the build changes with STP off, once that setting is held equal.
+
+**Name the setting when comparing across 7.26rc4.** The "defaults" runs in the sections above
+all had fallback on. A "defaults" run on 7.26rc4 has it off. `examples/mlag` now has
+`--lacp-fallback` as well as `--no-lacp-fallback`, and every run here used one of them.
+
+| | |
+| --- | --- |
+| Lab | `examples/mlag` with `--lacp-fallback` added, `--capture`; two pairs with `--flood` |
+| Host | One Linux x86_64 workstation, local KVM, QEMU 11.1.2, several labs at once. Not a CI runner, so compare within this section |
+| Runs | 32 on 2026-12-23, all passed: 12 single pair (three per cell), 20 two pairs (five per cell) |
+| Records | `rc4/runs/single/<round>-<setting>/<build>.json`, `rc4/runs/two-pair/…`. Captures were not kept |
+
+**With the setting equal, nothing here separates 7.26rc4 from 7.26rc2.** Longest gap, s,
+median (range):
+
+| Single pair, three runs | 7.26rc2 on | 7.26rc4 on | 7.26rc2 off | 7.26rc4 off |
+| --- | --- | --- | --- | --- |
+| reboot of the primary, through it | 6.4 (6.1–6.5) | 6.2 (6.1–6.6) | 6.2 (5.7–9.9) | 5.4 (4.8–5.6) |
+| reboot of the primary, around it | 6.2 (6.2–7.1) | 6.1 (6.0–6.6) | 0.0 (0.0–9.9) | 0.0 |
+| ports-down reboot, through / around | 1.9 / 1.9 | 2.1 / 2.1 | 1.7 / 0.0 | 1.7 / 0.0 |
+| hung primary (20 s), through / around | 3.0 / 0.0 | 2.6 / 0.4 | 3.2 / 0.0 | 2.9 / 0.0 |
+
+| Two pairs, five runs | 7.26rc2 on | 7.26rc4 on | 7.26rc2 off | 7.26rc4 off |
+| --- | --- | --- | --- | --- |
+| hung primary (20 s) | 26.2 (20.1–39.2) | 20.6 (20.1–40.4) | 20.2 (20.1–31.8) | 29.1 (20.5–31.4) |
+| reboot of the primary | 7.0 (6.9–14.5) | 7.1 (6.9–14.5) | 11.3 (6.8–24.1) | 7.1 (6.5–14.3) |
+| reboot of the secondary | 8.2 (6.7–14.4) | 9.4 (6.8–14.4) | 6.7 (6.5–14.4) | 7.4 (6.6–19.1) |
+
+- **What the new default changes** is what fallback off already did on 7.26rc1: the stream
+  around the rebooting primary lost nothing on 7.26rc4 (3 of 3, both kinds of reboot), and the
+  hosts' partner IDs survived a power loss (6 of 6 with it off, 0 of 6 with it on).
+- **It doesn't help two pairs.** mischa01101 found the same on 7.26rc1 (274744 #83).
+- **The slow rejoin remains.** The rebooted primary took 7.2–8.5 s from its first LACPDU to
+  Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8).
+- **Looped frames remain.** Two pairs with `--flood`: 44–117 of a host's own frames came back to
+  it per run on 7.26rc4, 62–119 on 7.26rc2. MikroTik says this is still open (274744 #114).
+- One 7.26rc2 run with fallback off lost 9.9 s on both streams in the primary's reboot. It was
+  not looked into.
+- In the first three two-pair rounds the builds didn't always share the host's load, and the
+  reboot gap depends on how fast the switch boots. Rounds 4 and 5 ran all four cells at once.
+
 ## The lab changes the sweep needed
 
 The first verification dispatch (run 47030619351) failed on 7.24.7 with "the lab did not

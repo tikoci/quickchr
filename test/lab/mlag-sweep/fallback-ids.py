@@ -199,7 +199,7 @@ def run(path):
 
 
 def variant(o):
-    v = [f for f, on in (("--lacp-strict", o.get("lacpStrict")), ("--no-lacp-fallback", o.get("noLacpFallback"))) if on]
+    v = [f for f, on in (("--lacp-strict", o.get("lacpStrict")), ("--lacp-fallback", o.get("lacpFallback")), ("--no-lacp-fallback", o.get("noLacpFallback"))) if on]
     return " ".join(v) or "defaults"
 
 
