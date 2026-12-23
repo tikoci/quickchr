@@ -259,7 +259,60 @@
 				"restMs": 10215
 			},
 			"seconds": 85,
-			"streams": [],
+			"streams": [
+				{
+					"stream": "10.0.11.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.12.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.13.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.14.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				}
+			],
 			"bpdus": {
 				"acs1": [
 					{
@@ -415,7 +468,8 @@
 					}
 				]
 			},
-			"settled": false
+			"settled": false,
+			"bpduSilence": 67466
 		},
 		{
 			"name": "cable-replug",
@@ -424,30 +478,54 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 130,
+					"sent": 142,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12744,
+							"ms": 12744
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 130,
+					"sent": 142,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12744,
+							"ms": 12744
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 130,
+					"sent": 142,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12745,
+							"ms": 12745
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 130,
+					"sent": 142,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12745,
+							"ms": 12745
+						}
+					],
 					"upAtEnd": true
 				}
 			],
@@ -639,7 +717,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 70011
 		},
 		{
 			"name": "uplink-replug",
@@ -648,7 +727,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 240,
+					"sent": 230,
 					"lost": 230,
 					"gaps": [
 						{
@@ -661,7 +740,7 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 145,
+					"sent": 135,
 					"lost": 135,
 					"gaps": [
 						{
@@ -674,7 +753,7 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 221,
+					"sent": 211,
 					"lost": 211,
 					"gaps": [
 						{
@@ -687,7 +766,7 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 182,
+					"sent": 172,
 					"lost": 172,
 					"gaps": [
 						{
@@ -827,7 +906,8 @@
 					}
 				]
 			},
-			"settled": false
+			"settled": false,
+			"bpduSilence": 70006
 		},
 		{
 			"name": "primary-ports",
@@ -846,30 +926,54 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 335,
+					"sent": 342,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 1709,
+							"ms": 1709
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 335,
+					"sent": 343,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 1708,
+							"ms": 1708
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 355,
+					"sent": 362,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 1777,
+							"ms": 1777
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 331,
+					"sent": 338,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 2108,
+							"ms": 2108
+						}
+					],
 					"upAtEnd": true
 				}
 			],
@@ -1081,7 +1185,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 72425
 		}
 	],
 	"outcome": "complete",

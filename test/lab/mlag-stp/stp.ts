@@ -40,7 +40,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { QuickCHR, type ChrInstance } from "../../../src/index.ts";
 import { check, exampleMachineName } from "../../../examples/lib.ts";
-import { bpduTimeline, firstArpFor, gapsOf, icmpStreams, readPcap, type Bpdu, type Gap } from "./wire.ts";
+import { bpduSilence, bpduTimeline, firstArpFor, gapsOf, icmpStreams, readPcap, type Bpdu, type Gap } from "./wire.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
@@ -139,7 +139,7 @@ async function until(what: string, test: () => Promise<boolean>, timeoutMs: numb
 /** Not `x-query-virtio-status`, the obvious source: it aborts QEMU 11.1.2 (assert in visit_type_VirtioDeviceFeatures). */
 class Qmp {
 	#socket: Socket;
-	#waiters: ((reply: { return?: unknown; error?: { desc: string } }) => void)[] = [];
+	#waiters: { done: (reply: { return?: unknown; error?: { desc: string } }) => void; fail: (error: Error) => void }[] = [];
 	#onReset: (() => void)[] = [];
 	private constructor(socket: Socket) {
 		this.#socket = socket;
@@ -152,10 +152,11 @@ class Qmp {
 				if (message.QMP) continue;
 				if (message.event) {
 					if (message.event === "RESET") for (const resolve of this.#onReset.splice(0)) resolve();
-				} else this.#waiters.shift()?.(message);
+				} else this.#waiters.shift()?.done(message);
 			}
 		});
 		socket.on("error", () => {});
+		socket.on("close", () => { for (const { fail } of this.#waiters.splice(0)) fail(new Error("QMP connection closed")); });
 	}
 	static async open(path: string): Promise<Qmp> {
 		const socket = connect(path);
@@ -165,8 +166,11 @@ class Qmp {
 		return qmp;
 	}
 	async command(execute: string): Promise<unknown> {
-		const reply = await new Promise<{ return?: unknown; error?: { desc: string } }>(done => {
-			this.#waiters.push(done);
+		const reply = await new Promise<{ return?: unknown; error?: { desc: string } }>((done, fail) => {
+			if (this.#socket.destroyed) return fail(new Error("QMP connection closed"));
+			// Replies carry no ID here, so after a timeout the connection can't be used again.
+			const timer = setTimeout(() => this.#socket.destroy(), 5000);
+			this.#waiters.push({ done: r => { clearTimeout(timer); done(r); }, fail: e => { clearTimeout(timer); fail(e); } });
 			this.#socket.write(`${JSON.stringify({ execute })}\n`);
 		});
 		check(!reply.error, `QMP ${execute}: ${reply.error?.desc}`);
@@ -268,7 +272,10 @@ function watch(lab: Lab, started: number): () => Promise<Record<string, Change[]
 					const port = await monitor(lab.access, "/interface/bridge/port/monitor", { numbers: portId.uplink });
 					note("access uplink", `${port.role ?? "?"} forwarding=${port.forwarding ?? "?"}`);
 				} else note(`${role} mlag`, `${bridge["mlag-state"] ?? "?"} ${bridge["mlag-active-role"] ?? ""}`.trim());
-			} catch { note(`${role} root`, "unreadable"); }
+			} catch {
+				note(`${role} root`, "unreadable");
+				if (role === "access") note("access uplink", "unreadable");
+			}
 			await Bun.sleep(Math.max(0, at + 250 - Date.now()));
 		}
 	};
@@ -299,6 +306,8 @@ interface Step {
 	changes: Record<string, Change[]>;
 	/** Each change in what a switch's BPDUs say on each access uplink cable, and the longest silence. */
 	bpdus: Record<string, Bpdu[]>;
+	/** The longest time neither cable carried a BPDU from the pair, ms. */
+	bpduSilence: number;
 	settled: boolean;
 }
 const record = {
@@ -330,8 +339,10 @@ async function calibrate(lab: Lab): Promise<void> {
 	record.clock = { offsetMs: Math.round(clockOffset), spreadMs: Math.round(Math.max(...offsets) - Math.min(...offsets)) };
 }
 function measureWire(started: number, ended: number): Pick<Step, "streams" | "bpdus"> {
-	const streams = icmpStreams(readPcap(readFileSync(captures.h2ac), clockOffset)).map(({ stream, probes }) => {
-		const { gaps, sent, lost, upAtEnd } = gapsOf(probes, started, ended);
+	const pinged = new Map(icmpStreams(readPcap(readFileSync(captures.h2ac), clockOffset)).map(s => [s.stream, s.probes]));
+	// All four, also one that never got as far as sending a request.
+	const streams = Array.from({ length: STREAMS }, (_, i) => `10.0.1${i + 1}.2`).map(stream => {
+		const { gaps, sent, lost, upAtEnd } = gapsOf(pinged.get(stream) ?? [], started, ended);
 		return { stream, sent, lost, gaps, upAtEnd };
 	});
 	const bpdus: Record<string, Bpdu[]> = {};
@@ -374,6 +385,7 @@ async function step(lab: Lab, name: string, tailSeconds: number, act: (started: 
 	const result: Step = {
 		name, startedAt: new Date(fault).toISOString(), ...partial, seconds: Math.round((ended - fault) / 1000),
 		...measureWire(fault, ended), changes, settled: ok,
+		bpduSilence: bpduSilence((["acs1", "acs2"] as const).map(c => readPcap(readFileSync(captures[c]), clockOffset)), record.ids.access ?? "", fault, ended),
 	};
 	record.steps.push(result);
 	save();
@@ -390,7 +402,9 @@ async function step(lab: Lab, name: string, tailSeconds: number, act: (started: 
 
 const wanted = opt("steps")?.split(",");
 async function exercise(): Promise<void> {
-	const chrs = await Promise.all(ROLES.map(boot));
+	// All of them settle first, so that a failed boot leaves no other one starting behind the cleanup.
+	const boots = await Promise.allSettled(ROLES.map(boot));
+	const chrs = boots.map(b => { if (b.status === "rejected") throw b.reason; return b.value; });
 	const lab = Object.fromEntries(ROLES.map((role, i) => [role, chrs[i]])) as Lab;
 	for (const role of ROLES) qmps[role] = await Qmp.open(qmpPath(role));
 	record.routeros = rows(await lab.switch1.rest("/system/resource"))[0]?.version ?? "";
@@ -459,7 +473,7 @@ try {
 	console.error(`✗ ${record.error}`);
 	process.exitCode = 1;
 } finally {
-	save();
+	try { save(); } catch (error) { console.error(`✗ run.json: ${error}`); process.exitCode = 1; }
 	for (const qmp of Object.values(qmps)) qmp.close();
 	if (!keep) {
 		for (const chr of booted) await chr.remove().catch(error => { console.error(`✗ ${chr.name}: ${error}`); process.exitCode = 1; });

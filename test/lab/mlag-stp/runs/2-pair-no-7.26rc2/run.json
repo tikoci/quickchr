@@ -315,17 +315,17 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 421,
+					"sent": 417,
 					"lost": 64,
 					"gaps": [
 						{
 							"from": 1043,
-							"to": 1546,
+							"to": 1545,
 							"ms": 502
 						},
 						{
-							"from": 15914,
-							"to": 22219,
+							"from": 15913,
+							"to": 22218,
 							"ms": 6305
 						}
 					],
@@ -333,12 +333,12 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 421,
+					"sent": 417,
 					"lost": 60,
 					"gaps": [
 						{
-							"from": 15915,
-							"to": 22219,
+							"from": 15914,
+							"to": 22218,
 							"ms": 6304
 						}
 					],
@@ -346,17 +346,17 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 421,
+					"sent": 417,
 					"lost": 64,
 					"gaps": [
 						{
-							"from": 1055,
+							"from": 1054,
 							"to": 1557,
 							"ms": 503
 						},
 						{
 							"from": 15915,
-							"to": 22219,
+							"to": 22218,
 							"ms": 6303
 						}
 					],
@@ -364,17 +364,17 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 421,
+					"sent": 417,
 					"lost": 64,
 					"gaps": [
 						{
-							"from": 1055,
+							"from": 1054,
 							"to": 1557,
 							"ms": 503
 						},
 						{
-							"from": 15916,
-							"to": 22219,
+							"from": 15915,
+							"to": 22218,
 							"ms": 6303
 						}
 					],
@@ -420,8 +420,8 @@
 						"flags": "agreement"
 					},
 					{
-						"from": 20162,
-						"to": 22167,
+						"from": 20161,
+						"to": 22166,
 						"count": 2,
 						"silence": 2005,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -433,8 +433,8 @@
 					},
 					{
 						"from": 24174,
-						"to": 42178,
-						"count": 10,
+						"to": 40180,
+						"count": 9,
 						"silence": 2007,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
 						"cost": 0,
@@ -553,7 +553,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 2015
 		},
 		{
 			"name": "primary-carrier",
@@ -566,7 +567,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 431,
+					"sent": 428,
 					"lost": 130,
 					"gaps": [
 						{
@@ -584,11 +585,11 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 431,
+					"sent": 428,
 					"lost": 71,
 					"gaps": [
 						{
-							"from": 16037,
+							"from": 16036,
 							"to": 23274,
 							"ms": 7237
 						}
@@ -597,12 +598,12 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 431,
+					"sent": 428,
 					"lost": 133,
 					"gaps": [
 						{
 							"from": 1164,
-							"to": 3192,
+							"to": 3191,
 							"ms": 2028
 						},
 						{
@@ -615,11 +616,11 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 431,
+					"sent": 428,
 					"lost": 123,
 					"gaps": [
 						{
-							"from": 1164,
+							"from": 1163,
 							"to": 3193,
 							"ms": 2030
 						},
@@ -636,7 +637,7 @@
 				"acs1": [
 					{
 						"from": -3550,
-						"to": 453,
+						"to": 452,
 						"count": 3,
 						"silence": 2005,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -659,8 +660,8 @@
 						"flags": "proposal"
 					},
 					{
-						"from": 16099,
-						"to": 16099,
+						"from": 16098,
+						"to": 16098,
 						"count": 1,
 						"silence": 0,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -671,8 +672,8 @@
 						"flags": "agreement"
 					},
 					{
-						"from": 16101,
-						"to": 17205,
+						"from": 16100,
+						"to": 17204,
 						"count": 2,
 						"silence": 1104,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -683,9 +684,9 @@
 						"flags": "tc,learning,forwarding"
 					},
 					{
-						"from": 19200,
-						"to": 43214,
-						"count": 13,
+						"from": 19199,
+						"to": 41212,
+						"count": 12,
 						"silence": 2005,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
 						"cost": 0,
@@ -697,8 +698,8 @@
 				],
 				"acs2": [
 					{
-						"from": 1030,
-						"to": 14881,
+						"from": 1029,
+						"to": 14880,
 						"count": 8,
 						"silence": 2003,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -792,7 +793,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 2005
 		},
 		{
 			"name": "secondary-ports",
@@ -811,12 +813,12 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 58,
 					"gaps": [
 						{
 							"from": 946,
-							"to": 6899,
+							"to": 6898,
 							"ms": 5953
 						}
 					],
@@ -824,12 +826,12 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 58,
 					"gaps": [
 						{
-							"from": 946,
-							"to": 6899,
+							"from": 945,
+							"to": 6898,
 							"ms": 5953
 						}
 					],
@@ -837,12 +839,12 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 58,
 					"gaps": [
 						{
 							"from": 946,
-							"to": 6899,
+							"to": 6898,
 							"ms": 5953
 						}
 					],
@@ -850,12 +852,12 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 58,
 					"gaps": [
 						{
 							"from": 946,
-							"to": 6899,
+							"to": 6898,
 							"ms": 5953
 						}
 					],
@@ -865,7 +867,7 @@
 			"bpdus": {
 				"acs1": [
 					{
-						"from": -3191,
+						"from": -3192,
 						"to": 14807,
 						"count": 10,
 						"silence": 2004,
@@ -877,8 +879,8 @@
 						"flags": "learning,forwarding"
 					},
 					{
-						"from": 16809,
-						"to": 16809,
+						"from": 16808,
+						"to": 16808,
 						"count": 1,
 						"silence": 2002,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -889,8 +891,8 @@
 						"flags": "tc,learning,forwarding"
 					},
 					{
-						"from": 18811,
-						"to": 34823,
+						"from": 18810,
+						"to": 34822,
 						"count": 9,
 						"silence": 2003,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -927,8 +929,8 @@
 						"flags": "learning,forwarding"
 					},
 					{
-						"from": 1010,
-						"to": 1010,
+						"from": 1009,
+						"to": 1009,
 						"count": 1,
 						"silence": 1,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -1014,7 +1016,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 2004
 		},
 		{
 			"name": "secondary-carrier",
@@ -1027,11 +1030,11 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 359,
+					"sent": 358,
 					"lost": 62,
 					"gaps": [
 						{
-							"from": 967,
+							"from": 966,
 							"to": 7391,
 							"ms": 6424
 						}
@@ -1040,17 +1043,17 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 359,
+					"sent": 358,
 					"lost": 48,
 					"gaps": [
 						{
 							"from": 966,
-							"to": 7753,
+							"to": 7752,
 							"ms": 6787
 						},
 						{
-							"from": 16208,
-							"to": 16620,
+							"from": 16207,
+							"to": 16619,
 							"ms": 412
 						}
 					],
@@ -1058,12 +1061,12 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 359,
+					"sent": 358,
 					"lost": 62,
 					"gaps": [
 						{
 							"from": 967,
-							"to": 7348,
+							"to": 7347,
 							"ms": 6381
 						}
 					],
@@ -1071,11 +1074,11 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 359,
+					"sent": 358,
 					"lost": 62,
 					"gaps": [
 						{
-							"from": 966,
+							"from": 965,
 							"to": 7359,
 							"ms": 6394
 						}
@@ -1086,7 +1089,7 @@
 			"bpdus": {
 				"acs1": [
 					{
-						"from": -4685,
+						"from": -4686,
 						"to": 15327,
 						"count": 11,
 						"silence": 2012,
@@ -1098,7 +1101,7 @@
 						"flags": "learning,forwarding"
 					},
 					{
-						"from": 16329,
+						"from": 16328,
 						"to": 17328,
 						"count": 2,
 						"silence": 1001,
@@ -1136,8 +1139,8 @@
 						"flags": "learning,forwarding"
 					},
 					{
-						"from": 1020,
-						"to": 1020,
+						"from": 1019,
+						"to": 1019,
 						"count": 1,
 						"silence": 0,
 						"root": "0x1000.02:5E:BD:BF:94:7B",
@@ -1160,7 +1163,7 @@
 						"flags": "learning,forwarding,agreement"
 					},
 					{
-						"from": 9616,
+						"from": 9615,
 						"to": 11513,
 						"count": 2,
 						"silence": 8571,
@@ -1247,7 +1250,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 2012
 		}
 	],
 	"outcome": "complete",

@@ -1,0 +1,22 @@
+# rc4/runs/two-pair: loops.py's events per run, from captures that were not kept
+run	back at sender	twice at a host	broadcast pings	unknown-unicast pings
+1-lacp-fallback-7.26rc2	119	236	4134	4137
+1-lacp-fallback-7.26rc4	93	212	4552	4553
+1-no-lacp-fallback-7.26rc2	96	184	4132	4129
+1-no-lacp-fallback-7.26rc4	117	136	4206	4208
+2-lacp-fallback-7.26rc2	96	147	3970	3971
+2-lacp-fallback-7.26rc4	99	208	4184	4183
+2-no-lacp-fallback-7.26rc2	97	136	4579	4581
+2-no-lacp-fallback-7.26rc4	70	103	4266	4267
+3-lacp-fallback-7.26rc2	89	208	4092	4092
+3-lacp-fallback-7.26rc4	44	66	4554	4553
+3-no-lacp-fallback-7.26rc2	115	176	4005	4004
+3-no-lacp-fallback-7.26rc4	106	71	4224	4225
+4-lacp-fallback-7.26rc2	62	181	4192	4193
+4-lacp-fallback-7.26rc4	104	172	4617	4618
+4-no-lacp-fallback-7.26rc2	106	161	3990	3990
+4-no-lacp-fallback-7.26rc4	110	159	4012	4013
+5-lacp-fallback-7.26rc2	89	107	3975	3976
+5-lacp-fallback-7.26rc4	92	112	4205	4205
+5-no-lacp-fallback-7.26rc2	107	211	4108	4106
+5-no-lacp-fallback-7.26rc4	116	161	3992	3992

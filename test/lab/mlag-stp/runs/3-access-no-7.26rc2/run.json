@@ -283,7 +283,60 @@
 				"restMs": 9384
 			},
 			"seconds": 85,
-			"streams": [],
+			"streams": [
+				{
+					"stream": "10.0.11.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.12.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.13.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				},
+				{
+					"stream": "10.0.14.2",
+					"sent": 0,
+					"lost": 0,
+					"gaps": [
+						{
+							"from": 0,
+							"to": null,
+							"ms": 85000
+						}
+					],
+					"upAtEnd": false
+				}
+			],
 			"bpdus": {
 				"acs1": [
 					{
@@ -312,7 +365,7 @@
 					},
 					{
 						"from": 7609,
-						"to": 14283,
+						"to": 14284,
 						"count": 3,
 						"silence": 4997,
 						"root": "0x1000.02:E2:50:8C:52:47",
@@ -335,8 +388,8 @@
 						"flags": "tc,proposal"
 					},
 					{
-						"from": 17285,
-						"to": 17285,
+						"from": 17286,
+						"to": 17286,
 						"count": 1,
 						"silence": 2000,
 						"root": "0x8000.02:E4:E7:DB:D3:14",
@@ -452,7 +505,8 @@
 					}
 				]
 			},
-			"settled": false
+			"settled": false,
+			"bpduSilence": 67714
 		},
 		{
 			"name": "cable-replug",
@@ -461,30 +515,54 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 157,
+					"sent": 170,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12098,
+							"ms": 12098
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 157,
+					"sent": 170,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12098,
+							"ms": 12098
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 160,
+					"sent": 173,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 11776,
+							"ms": 11776
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 155,
+					"sent": 168,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 12337,
+							"ms": 12337
+						}
+					],
 					"upAtEnd": true
 				}
 			],
@@ -518,7 +596,7 @@
 				"acs2": [
 					{
 						"from": -4506,
-						"to": -509,
+						"to": -508,
 						"count": 3,
 						"silence": 2002,
 						"root": "0x1000.02:E2:50:8C:52:47",
@@ -565,7 +643,7 @@
 						"flags": "tc,learning,forwarding"
 					},
 					{
-						"from": 13491,
+						"from": 13492,
 						"to": 25506,
 						"count": 7,
 						"silence": 2005,
@@ -628,7 +706,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 69049
 		},
 		{
 			"name": "uplink-replug",
@@ -637,7 +716,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 89,
+					"sent": 80,
 					"lost": 80,
 					"gaps": [
 						{
@@ -650,7 +729,7 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 357,
+					"sent": 348,
 					"lost": 348,
 					"gaps": [
 						{
@@ -663,7 +742,7 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 82,
+					"sent": 73,
 					"lost": 73,
 					"gaps": [
 						{
@@ -676,7 +755,7 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 306,
+					"sent": 297,
 					"lost": 297,
 					"gaps": [
 						{
@@ -703,7 +782,7 @@
 						"flags": "proposal"
 					},
 					{
-						"from": 11620,
+						"from": 11621,
 						"to": 13523,
 						"count": 2,
 						"silence": 1902,
@@ -804,7 +883,8 @@
 					}
 				]
 			},
-			"settled": false
+			"settled": false,
+			"bpduSilence": 69513
 		},
 		{
 			"name": "primary-ports",
@@ -823,16 +903,27 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 355,
+					"sent": 365,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 1531,
+							"ms": 1531
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 336,
+					"sent": 346,
 					"lost": 1,
 					"gaps": [
+						{
+							"from": 0,
+							"to": 2411,
+							"ms": 2411
+						},
 						{
 							"from": 18422,
 							"to": 18619,
@@ -843,16 +934,28 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 330,
+					"sent": 339,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 2024,
+							"ms": 2024
+						}
+					],
 					"upAtEnd": true
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 355,
+					"sent": 365,
 					"lost": 0,
-					"gaps": [],
+					"gaps": [
+						{
+							"from": 0,
+							"to": 1532,
+							"ms": 1532
+						}
+					],
 					"upAtEnd": true
 				}
 			],
@@ -871,7 +974,7 @@
 						"flags": "learning,forwarding,agreement"
 					},
 					{
-						"from": 16042,
+						"from": 16043,
 						"to": 17101,
 						"count": 2,
 						"silence": 15038,
@@ -946,7 +1049,7 @@
 					},
 					{
 						"from": 3438,
-						"to": 35440,
+						"to": 35441,
 						"count": 17,
 						"silence": 2005,
 						"root": "0x1000.02:E2:50:8C:52:47",
@@ -1040,7 +1143,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 71681
 		}
 	],
 	"outcome": "complete",

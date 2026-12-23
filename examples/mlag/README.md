@@ -327,8 +327,9 @@ About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each
 ## Results
 
 **7.26rc4 (#432)**: 32 local KVM runs on 23 December 2026 against 7.26rc2. With
-`mlag-lacp-fallback` set the same, the two builds measure alike in this lab, with one pair and
-two. 7.26rc4 changes that setting's default to `no`, so a plain run now measures what
+`mlag-lacp-fallback` set the same, the two builds measure broadly alike in this lab, with one
+pair and two. The one cell whose ranges don't overlap has three runs a build, too few to call a
+difference. 7.26rc4 changes that setting's default to `no`, so a plain run now measures what
 `--no-lacp-fallback` did before. Its three STP fixes don't show here, as this lab runs with
 spanning tree off: [`test/lab/mlag-stp`](../../test/lab/mlag-stp/REPORT.md) covers them, with an
 access switch below the pair. Details in

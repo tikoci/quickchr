@@ -137,8 +137,8 @@ function table(runs: Loaded[], builds: string[], rows: Row[]): void {
 }
 
 const buildsOf = (runs: Loaded[]) => BUILDS.filter(b => runs.some(l => build(l.run) === b));
-const variants = ["defaults", "--lacp-strict", "--lacp-fallback", "--no-lacp-fallback", "--mlag-init-delay 1m", "--mlag-init-delay 5m"]
-	.filter(v => v !== "--lacp-fallback" || sweep.some(l => variant(l.run) === v));
+// The sweep's own variants in the report's order, then any other combination the records hold.
+const variants = [...new Set(["defaults", "--lacp-strict", "--no-lacp-fallback", "--mlag-init-delay 1m", "--mlag-init-delay 5m", ...sweep.map(l => variant(l.run)).sort()])];
 
 console.log("## Runs\n");
 console.log("| Variant | Build | Runs (stream path) |");

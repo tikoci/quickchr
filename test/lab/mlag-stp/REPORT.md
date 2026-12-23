@@ -24,7 +24,7 @@ with spanning tree off is in
    27–28 proposals while the lab was set up and the pair sent no agreement. On 7.26rc4 it
    sent 2, got 2–3 agreements, and forwarded. After the access switch rebooted, and after both uplink
    cables were pulled and put back, 7.26rc2 still had the uplink blocked when the step gave up
-   (75–86 s, 12 of 12). On 7.26rc4 traffic was back about 3.5 s after the cables (3.4–4.3 s,
+   (75–79 s of readings, 12 of 12). On 7.26rc4 traffic was back about 3.5 s after the cables (3.4–4.3 s,
    but for one stream in one run at 0.1 s). On 7.26rc2 pulling and
    returning one of the two cables did unblock the uplink (6 of 6: three at the pull, three
    after the cable was back). That fits sirbryan's hardware result (#97, test 4), where a member
@@ -42,10 +42,10 @@ with spanning tree off is in
 
 - **With `mlag-lacp-fallback=yes` and carrier kept, the access switch still makes itself root**
   for 2–3 s, about 6–9 s after the primary's reboot request, 3 of 3. MikroTik's summary says the
-  pair stays root "for both fallback values". Here the survivor never advertises another root. But
-  the fallback makes it renegotiate its LACP bond, and neither cable carried a BPDU from the
-  pair for 6.9–7.3 s, longer than three 2 s hellos. The uplink stayed forwarding, and traffic was already out for
-  the renegotiation (6.5–7.3 s). It didn't happen when the ports dropped (0 of 3), so a hardware
+  pair stays root "for both fallback values". Here the survivor never advertises another root, but
+  neither cable carried a BPDU from the pair for 6.9–7.3 s, longer than three 2 s hellos. The
+  likely cause is the fallback making the bond renegotiate LACP; that is inferred, not measured
+  here. The uplink stayed forwarding, and traffic was out for about as long (6.5–7.3 s). It didn't happen when the ports dropped (0 of 3), so a hardware
   switch may never show it, and not with fallback off (0 of 6).
 - **The rebooted primary's slow LACP rejoin** (first seen on 7.26rc1, #431) is not an STP
   fault, and it remains. With fallback off and carrier kept, two of three runs lost about 6 s at
@@ -68,7 +68,7 @@ with spanning tree off is in
 | Runs | 24 on 2026-12-23: 2 builds × 2 roots × 2 fallback settings × 3. All completed |
 | Host | One 8-core Linux x86_64 workstation, KVM, QEMU 11.1.2. Up to nine labs ran at once, builds side by side. Load averages of 1.8–11.5 were logged as runs ended |
 | Traffic | Four 100 ms ping streams from host2 to host1 from four MACs, so both legs carry some |
-| Records | `runs/<round>-<root>-<fallback>-<build>/run.json`. The pcaps and STP logs were not kept in the repo |
+| Records | `runs/<round>-<root>-<fallback>-<build>/run.json`. Their streams and BPDUs were recomputed from the pcaps after the review of PR #462 fixed `wire.ts`. The pcaps and STP logs were not kept in the repo |
 
 **Two reboots.** `carrier` is a CHR's own `/system/reboot`, which keeps every cable's carrier.
 `ports` drops the switch's cables at both ends when the guest resets (about 1.4 s after the
@@ -78,7 +78,8 @@ for REST to fail. A real switch boots slower and holds its ports up for longer f
 
 **Clocks.** Gaps and BPDUs come from captures on the access switch, all from one QEMU. Its
 `filter-dump` counts from a whole second, so the lab finds the offset with marker ARP frames.
-The root and forwarding columns are readings every 250 ms.
+The root and forwarding columns are readings every 250 ms. Time the access switch could not be
+read (its own reboot) is not counted as blocked.
 
 ## Results
 
@@ -110,17 +111,17 @@ run. Three runs per cell. "Worst gap" is the longest on any stream.
 
 | Step | Fallback | Build | Worst gap, s | Uplink blocked, s | Proposals to / agreements from the pair |
 | --- | --- | --- | --- | --- | --- |
-| access-reboot | no | 7.26rc2 | no traffic, no traffic, no traffic | 85.0, 86.0, 85.0 | 36, 36, 36 / 0, 0, 0 |
+| access-reboot | no | 7.26rc2 | no traffic, no traffic, no traffic | 77.5, 78.4, 78.9 | 36, 36, 36 / 0, 0, 0 |
 | access-reboot | no | 7.26rc4 | 15.5, 16.4, 25.6 | 0.0, 0.0, 0.0 | 3, 3, 2 / 5, 5, 6 |
-| access-reboot | yes | 7.26rc2 | no traffic, no traffic, no traffic | 85.0, 86.0, 84.0 | 35, 39, 36 / 0, 0, 0 |
+| access-reboot | yes | 7.26rc2 | no traffic, no traffic, no traffic | 77.5, 78.5, 77.9 | 35, 39, 36 / 0, 0, 0 |
 | access-reboot | yes | 7.26rc4 | 15.4, 16.1, 15.3 | 0.7, 0.0, 0.2 | 2, 2, 3 / 6, 6, 5 |
-| cable-replug | no | 7.26rc2 | 0.0, 14.9, 0.0 | 11.8, 2.5, 11.5 | 6, 12, 5 / 7, 0, 4 |
+| cable-replug | no | 7.26rc2 | 12.7, 14.9, 12.3 | 11.8, 2.5, 11.5 | 6, 12, 5 / 7, 0, 4 |
 | cable-replug | no | 7.26rc4 | 0.0, 2.8, 2.5 | 0.0, 0.0, 0.0 | 0, 0, 0 / 5, 4, 4 |
-| cable-replug | yes | 7.26rc2 | 2.8, 15.1, 0.0 | 2.5, 2.5, 11.5 | 7, 12, 5 / 7, 0, 4 |
+| cable-replug | yes | 7.26rc2 | 2.8, 15.1, 11.9 | 2.5, 2.5, 11.5 | 7, 12, 5 / 7, 0, 4 |
 | cable-replug | yes | 7.26rc4 | 2.8, 2.9, 2.7 | 0.0, 0.0, 0.0 | 0, 0, 0 / 4, 4, 3 |
-| primary-ports | no | 7.26rc2 | 0.0, 0.0, 0.2 | 1.0, 1.0, 1.0 | 0, 3, 0 / 3, 3, 3 |
+| primary-ports | no | 7.26rc2 | 2.1, 2.3, 2.4 | 1.0, 1.0, 1.0 | 0, 3, 0 / 3, 3, 3 |
 | primary-ports | no | 7.26rc4 | 0.0, 0.5, 0.4 | 0.0, 0.0, 0.0 | 0, 0, 0 / 4, 5, 5 |
-| primary-ports | yes | 7.26rc2 | 0.7, 0.5, 0.2 | 1.0, 1.0, 1.3 | 0, 3, 0 / 3, 3, 3 |
+| primary-ports | yes | 7.26rc2 | 2.7, 2.4, 2.7 | 1.0, 1.0, 1.3 | 0, 3, 0 / 3, 3, 3 |
 | primary-ports | yes | 7.26rc4 | 0.5, 0.7, 0.6 | 0.0, 0.0, 0.0 | 0, 0, 0 / 4, 4, 5 |
 | uplink-replug | no | 7.26rc2 | 83.2, 83.2, 83.1 | 74.7, 74.7, 74.7 | 37, 37, 37 / 0, 0, 0 |
 | uplink-replug | no | 7.26rc4 | 11.8, 11.8, 12.0 | 3.3, 3.5, 0.0 | 2, 2, 1 / 2, 3, 4 |
@@ -131,9 +132,9 @@ run. Three runs per cell. "Worst gap" is the longest on any stream.
 - `cable-replug` and `uplink-replug` hold the cables down for 8 s, inside the gap.
 - `access-reboot` includes the access switch's own boot, as host2 is behind it. One 7.26rc4 run
   (25.6 s) had a slow boot: its ports opened at 17.2 s.
-- On 7.26rc2 `cable-replug` starts with the uplink blocked, so its gaps don't compare with
-  7.26rc4's. In two of its six runs some streams stopped when the cable came back and were still
-  down 15 s later.
+- On 7.26rc2 `cable-replug` and `primary-ports` start with the uplink blocked and no traffic, so
+  their gaps count from the step's start and don't compare with 7.26rc4's. In two of the six
+  `cable-replug` runs some streams stopped when the cable came back and were still down 15 s later.
 
 ### The new default
 
@@ -164,5 +165,5 @@ turns an unset `yes` into `no`. That follows from the table; the import itself w
 bun run test/lab/mlag-stp/stp.ts --version 7.26rc4 --root pair --fallback no --out <dir>    # 3.5 min
 bun run test/lab/mlag-stp/stp.ts --version 7.26rc2 --root access --fallback no --out <dir>  # 5.5 min
 bun run test/lab/mlag-stp/analyze.ts <parent of the dirs>
-bun run test/lab/mlag-stp/fallback-upgrade.ts
+bun run test/lab/mlag-stp/fallback-upgrade.ts --from 7.26rc2 --to 7.26rc4    # while testing offers 7.26rc4
 ```

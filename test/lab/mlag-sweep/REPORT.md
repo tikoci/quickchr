@@ -1021,9 +1021,11 @@ all had fallback on. A "defaults" run on 7.26rc4 has it off. `examples/mlag` now
 | Lab | `examples/mlag` with `--lacp-fallback` added, `--capture`; two pairs with `--flood` |
 | Host | One Linux x86_64 workstation, local KVM, QEMU 11.1.2, several labs at once. Not a CI runner, so compare within this section |
 | Runs | 32 on 2026-12-23, all passed: 12 single pair (three per cell), 20 two pairs (five per cell) |
-| Records | `rc4/runs/single/<round>-<setting>/<build>.json`, `rc4/runs/two-pair/…`. Captures were not kept |
+| Records | `rc4/runs/single/<round>-<setting>/<build>.json`, `rc4/runs/two-pair/…`. Captures were not kept; what the scripts read from them is in [`rc4/lacp-timeline.md`](rc4/lacp-timeline.md) and [`rc4/loops.tsv`](rc4/loops.tsv) |
 
-**With the setting equal, nothing here separates 7.26rc4 from 7.26rc2.** Longest gap, s,
+**With the setting equal, 7.26rc4 and 7.26rc2 measure broadly alike.** One cell doesn't overlap:
+with fallback off, the stream through a rebooting primary lost 4.8–5.6 s on 7.26rc4 and 5.7–9.9 s
+on 7.26rc2. With three runs a build that is a lead, not a measured difference. Longest gap, s,
 median (range):
 
 | Single pair, three runs | 7.26rc2 on | 7.26rc4 on | 7.26rc2 off | 7.26rc4 off |

@@ -314,7 +314,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 112,
+					"sent": 109,
 					"lost": 2,
 					"gaps": [
 						{
@@ -327,11 +327,11 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 112,
+					"sent": 109,
 					"lost": 2,
 					"gaps": [
 						{
-							"from": 1079,
+							"from": 1080,
 							"to": 17456,
 							"ms": 16376
 						}
@@ -340,7 +340,7 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 112,
+					"sent": 109,
 					"lost": 2,
 					"gaps": [
 						{
@@ -353,7 +353,7 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 114,
+					"sent": 111,
 					"lost": 2,
 					"gaps": [
 						{
@@ -556,7 +556,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 16998
 		},
 		{
 			"name": "cable-replug",
@@ -619,7 +620,7 @@
 			"bpdus": {
 				"acs1": [
 					{
-						"from": -4373,
+						"from": -4372,
 						"to": 21635,
 						"count": 9,
 						"silence": 12013,
@@ -740,7 +741,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 10990
 		},
 		{
 			"name": "uplink-replug",
@@ -749,7 +751,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 266,
+					"sent": 269,
 					"lost": 115,
 					"gaps": [
 						{
@@ -762,7 +764,7 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 234,
+					"sent": 237,
 					"lost": 63,
 					"gaps": [
 						{
@@ -775,7 +777,7 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 266,
+					"sent": 269,
 					"lost": 95,
 					"gaps": [
 						{
@@ -788,7 +790,7 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 266,
+					"sent": 269,
 					"lost": 115,
 					"gaps": [
 						{
@@ -968,7 +970,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 21999
 		},
 		{
 			"name": "primary-ports",
@@ -987,7 +990,7 @@
 			"streams": [
 				{
 					"stream": "10.0.11.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 5,
 					"gaps": [
 						{
@@ -1005,7 +1008,7 @@
 				},
 				{
 					"stream": "10.0.12.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 5,
 					"gaps": [
 						{
@@ -1023,7 +1026,7 @@
 				},
 				{
 					"stream": "10.0.13.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 5,
 					"gaps": [
 						{
@@ -1041,7 +1044,7 @@
 				},
 				{
 					"stream": "10.0.14.2",
-					"sent": 361,
+					"sent": 359,
 					"lost": 5,
 					"gaps": [
 						{
@@ -1135,8 +1138,8 @@
 						"flags": "learning,forwarding"
 					},
 					{
-						"from": 16122,
-						"to": 16122,
+						"from": 16123,
+						"to": 16123,
 						"count": 1,
 						"silence": 15118,
 						"root": "0x1000.02:5F:67:45:23:B6",
@@ -1214,7 +1217,8 @@
 					}
 				]
 			},
-			"settled": true
+			"settled": true,
+			"bpduSilence": 15924
 		}
 	],
 	"outcome": "complete",

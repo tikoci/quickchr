@@ -7,7 +7,7 @@
  * gets three bridges on the older build (left at the default, set to yes, set to no), is
  * upgraded in place with /system/package/update, and gets a fourth, new one.
  *
- * Run:  bun run test/lab/mlag-stp/fallback-upgrade.ts [--from 7.26rc2] [--channel testing] [--json <file>]
+ * Run:  bun run test/lab/mlag-stp/fallback-upgrade.ts [--from 7.26rc2] [--to 7.26rc4] [--channel testing] [--json <file>]
  */
 import { writeFileSync } from "node:fs";
 import { QuickCHR, type ChrInstance } from "../../../src/index.ts";
@@ -16,6 +16,7 @@ import { check, exampleMachineName, runExample } from "../../../examples/lib.ts"
 const argv = process.argv.slice(2);
 const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
 const from = opt("from") ?? "7.26rc2";
+const to = opt("to") ?? "7.26rc4";
 const channel = opt("channel") ?? "testing";
 type Row = Record<string, string>;
 
@@ -40,7 +41,7 @@ await runExample(async track => {
 		await Bun.sleep(1000);
 		now = await Promise.race([chr.rest("/system/resource").then(r => (r as Row).version, () => before.routeros), Bun.sleep(3000).then(() => before.routeros)]);
 	}
-	check(now !== before.routeros, `still ${now} after the upgrade`);
+	check(now?.split(" ")[0] === to, `expected ${to} after the upgrade, got ${now}; the ${channel} channel may have moved on`);
 	await chr.exec("/interface/bridge/add name=new-default");
 	const after = await read(chr);
 	const json = opt("json");

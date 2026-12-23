@@ -29,7 +29,8 @@ import type { Bpdu, Gap } from "./wire.ts";
 interface Step {
 	name: string; error?: string; seconds: number; settled: boolean;
 	reboot?: { resetMs?: number; restMs?: number; portsMs?: Record<string, number> };
-	streams: { stream: string; gaps: Gap[]; upAtEnd: boolean }[];
+	streams: { stream: string; sent: number; gaps: Gap[]; upAtEnd: boolean }[];
+	bpduSilence?: number;
 	changes: Record<string, { ms: number; value: string }[]>;
 	bpdus: Record<string, Bpdu[]>;
 }
@@ -44,19 +45,23 @@ const runs = files.map(f => ({ id: relative(dir, f).replace(/\/run\.json$/, ""),
 	.sort((a, b) => a.id.localeCompare(b.id));
 const sec = (ms: number) => (ms / 1000).toFixed(1);
 
-/** ms the access switch read its uplink as not forwarding (or absent) after the fault. */
+/** Each stretch after the fault in which a reading had a value `test` accepts: [from, to] in ms. */
+function spansOf(step: Step, key: string, test: (value: string) => boolean): [number, number][] {
+	const list = step.changes[key] ?? [];
+	return list.flatMap((c, i): [number, number][] => {
+		const to = list[i + 1]?.ms ?? step.seconds * 1000;
+		return test(c.value) && to > 0 ? [[Math.max(0, c.ms), to]] : [];
+	});
+}
+/** ms the access switch read its uplink as not forwarding after the fault, less the time it could not be read. */
 function blocked(step: Step): number {
-	const list = step.changes["access uplink"] ?? [];
-	return list.reduce((sum, c, i) => !/forwarding=false/.test(c.value) ? sum
-		: sum + Math.max(0, (list[i + 1]?.ms ?? step.seconds * 1000) - Math.max(0, c.ms)), 0);
+	const unreadable = spansOf(step, "access root", v => v === "unreadable");
+	return spansOf(step, "access uplink", v => /forwarding=false/.test(v)).reduce((sum, [from, to]) => sum + to - from
+		- unreadable.reduce((n, [a, b]) => n + Math.max(0, Math.min(to, b) - Math.max(from, a)), 0), 0);
 }
 /** Each stretch a switch read `id` as root: [from, to] in ms, from the fault on. */
 function readsRoot(step: Step, role: string, id: string | undefined): [number, number][] {
-	const list = step.changes[`${role} root`] ?? [];
-	return list.flatMap((c, i): [number, number][] => {
-		const to = list[i + 1]?.ms ?? step.seconds * 1000;
-		return c.value === id && to > 0 ? [[Math.max(0, c.ms), to]] : [];
-	});
+	return spansOf(step, `${role} root`, v => v === id);
 }
 function wrongRoot(run: Run, step: Step): { ms: number; text: string } {
 	const spans = run.root === "pair" ? readsRoot(step, "access", run.ids.access)
@@ -74,21 +79,12 @@ function wire(run: Run, step: Step) {
 	const own = run.ids.access;
 	const mine = all.filter(b => b.bridge === own);
 	const pair = all.filter(b => b.bridge !== own);
-	// The pair's sends on both cables, as intervals; a run's inner silence counts too.
-	const spans = pair.map(b => [b.from, b.to, b.silence] as const).sort((a, b) => a[0] - b[0]);
-	let silence = 0;
-	let end: number | undefined;
-	for (const [from, to] of spans) {
-		if (end !== undefined) silence = Math.max(silence, from - end);
-		end = Math.max(end ?? to, to);
-	}
 	return {
 		roots: [...new Set(pair.map(b => b.root === run.ids.switch1 ? "pair" : b.root === own ? "access" : "other"))],
 		bridges: [...new Set(pair.map(b => b.bridge === run.ids.switch1 ? "pair" : "other"))],
 		ports: [...new Set(pair.map(b => b.port))],
 		agreements: pair.filter(b => b.flags.includes("agreement")).reduce((n, b) => n + b.count, 0),
 		proposals: mine.filter(b => b.flags.includes("proposal")).reduce((n, b) => n + b.count, 0),
-		silence,
 	};
 }
 const cells = new Map<string, { gap: string[]; blocked: number[]; wrong: string[]; down: number; other: number; ports: number; agreements: number[]; proposals: number[]; n: number; failed: number }>();
@@ -99,9 +95,10 @@ for (const { id, run } of runs) {
 		const w = wire(run, step);
 		const longest = step.streams.map(s => s.gaps.reduce<Gap | undefined>((a, g) => !a || g.ms > a.ms ? g : a, undefined));
 		const worst = longest.reduce<Gap | undefined>((a, g) => g && (!a || g.ms > a.ms) ? g : a, undefined);
-		const down = step.streams.length === 0 || step.streams.some(s => !s.upAtEnd);
-		const gapText = step.streams.length === 0 ? "no traffic" : sec(worst?.ms ?? 0);
-		console.log(`| ${id} | ${step.name}${step.error ? ` (failed: ${step.error})` : ""} | ${step.streams.length === 0 ? "no traffic" : longest.map(g => g ? sec(g.ms) : "0.0").join(" / ")}${down ? " **down at end**" : ""} | ${worst ? `${sec(worst.from)}–${worst.to === null ? "end" : sec(worst.to)}` : "–"} | ${sec(blocked(step))} | ${wrongRoot(run, step).text} | ${w.roots.join("+")} / ${w.bridges.join("+")} / ${w.ports.join(" ")} | ${w.agreements} | ${sec(w.silence)} | ${step.settled ? "yes" : "**no**"} |`);
+		const down = step.streams.some(s => !s.upAtEnd);
+		const silent = step.streams.every(s => s.sent === 0);
+		const gapText = silent ? "no traffic" : sec(worst?.ms ?? 0);
+		console.log(`| ${id} | ${step.name}${step.error ? ` (failed: ${step.error})` : ""} | ${silent ? "no traffic" : longest.map(g => g ? sec(g.ms) : "0.0").join(" / ")}${down ? " **down at end**" : ""} | ${worst ? `${sec(worst.from)}–${worst.to === null ? "end" : sec(worst.to)}` : "–"} | ${sec(blocked(step))} | ${wrongRoot(run, step).text} | ${w.roots.join("+")} / ${w.bridges.join("+")} / ${w.ports.join(" ")} | ${w.agreements} | ${run.root !== "pair" ? "–" : step.bpduSilence === undefined ? "?" : sec(step.bpduSilence)} | ${step.settled ? "yes" : "**no**"} |`);
 		const key = [run.root, step.name, run.fallback, run.version].join("\t");
 		const c = cells.get(key) ?? { gap: [], blocked: [], wrong: [], down: 0, other: 0, ports: 0, agreements: [], proposals: [], n: 0, failed: 0 };
 		cells.set(key, c);
