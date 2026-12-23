@@ -11,14 +11,16 @@
 #   2. Guard it with the shared dispatch pattern so a run can target just it:
 #        if: ${{ github.event_name != 'workflow_dispatch'
 #                || inputs.lab == 'all' || inputs.lab == '<job-name>' }}
-#   3. Add '<job-name>' to the workflow_dispatch `lab` choice options.
+#   3. Add '<job-name>' to the workflow_dispatch `lab` choice options. If it should run on
+#      push, add its directory to `on.push.paths` too.
 #   4. Keep it NON-GATING. A lab job must never block a PR and is intentionally
 #      NOT a required branch-protection check (see ci.instructions.md). Publish
 #      findings to the job summary + an uploaded artifact; write them up in the
 #      lab's REPORT.md. CI is the evidence source here, not a pass/fail gate.
 # ───────────────────────────────────────────────────────────────────────────────
 #
-# Triggers: manual dispatch (pick one lab or `all`), or a push touching lab files.
+# Triggers: manual dispatch (pick one lab or `all`), or a push touching this
+# file or a probe that runs on push (`on.push.paths`).
 # Low-noise by design — path-filtered, and never a required check.
 name: lab
 
@@ -68,7 +70,11 @@ on:
   push:
     paths:
       - ".github/workflows/lab.yml"
-      - "test/lab/**"
+      # Only the labs whose job runs on push, and not their reports. Most labs have no job
+      # here, and ssh-os-baseline reads no repo file, so their edits can't change a result.
+      - "test/lab/doctor-timing/**"
+      - "test/lab/windows-arm64-qemu/**"
+      - "!test/lab/**/*.md"
 
 # Chocolatey's QEMU, pinned (#383). The `qemu` package mirrors every weilnetz.de build,
 # release candidates included, as an approved non-prerelease version, so unpinned CI
