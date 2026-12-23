@@ -41,16 +41,29 @@ with spanning tree off is in
 ### Still there on 7.26rc4
 
 - **With `mlag-lacp-fallback=yes` and carrier kept, the access switch still makes itself root**
-  for 2–3 s, about 6–9 s after the primary's reboot request, 3 of 3. MikroTik's summary says the
-  pair stays root "for both fallback values". Here the survivor never advertises another root, but
-  neither cable carried a BPDU from the pair for 6.9–7.3 s, longer than three 2 s hellos. The
-  likely cause is the fallback making the bond renegotiate LACP; that is inferred, not measured
-  here. The uplink stayed forwarding, and traffic was out for about as long (6.5–7.3 s). It didn't happen when the ports dropped (0 of 3), so a hardware
-  switch may never show it, and not with fallback off (0 of 6).
+  for 2–3 s, about 6–9 s after the primary's reboot request, 3 of 3. The survivor never advertises
+  another root; it stops sending BPDUs. The uplink stays forwarding, but traffic is out for
+  6.5–7.3 s. From the captures ([`lacp-primary-carrier.txt`](lacp-primary-carrier.txt), read by
+  [`lacp.ts`](lacp.ts)), in s from the request:
+  - 1.2: the survivor's LACPDUs change from the pair's system ID to its own, and within 0.1 s the
+    access switch clears Sync, Collecting and Distributing on that link.
+  - 7.5–8.1: both ends have them set again. The access switch sets its own in the same instant that
+    it gives the primary's dead link up as defaulted, so the wait may be for that timeout. That
+    part is inferred.
+  - 9.0–9.2: the survivor's first BPDU since 1.0, and the access switch reads the pair as root
+    again. The rebooting primary sent one at 7.9–8.3, on the link not yet in the bond, without
+    that effect. So neither cable carried a BPDU for 6.9–7.3 s, longer than three 2 s hellos.
+  - 16.1–16.3: the survivor returns to the pair's system ID, and some streams lose another
+    0.5–1.7 s.
+
+  With fallback off, the ID never changed, the link stayed in the bond, and BPDUs continued on it
+  every 2 s (3 of 3). MikroTik's summaries say the pair stays root "for both fallback values", and
+  that the survivor announces it "as long as it still has a dual-connected link up"; this may be
+  that exception. It didn't happen when the ports dropped (0 of 3), so hardware may not show it.
 - **The rebooted primary's slow LACP rejoin** (first seen on 7.26rc1, #431) is not an STP
   fault, and it remains. With fallback off and carrier kept, two of three runs lost about 6 s at
   10–16 s with the uplink forwarding throughout.
-- **After the access switch itself reboots, traffic takes 8.3–9.6 s to return for good** once
+- **After the access switch itself reboots, traffic takes 8.5–9.6 s to return for good** once
   its ports are up. In four of the six runs one to three streams came back after about 2 s and were
   lost again for 6.1–6.2 s. The pair reads itself as root again for 2–3 s in this window. It
   does so on 7.26rc2 too, so that part is not new.
