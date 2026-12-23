@@ -1,0 +1,137 @@
+## 1-pair-yes-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:49:86:8F:8F:65, access 0x8000.02:44:4D:30:19:EF
+acs1  -3.78  from 02:65:79:0d:00:c7: 02:65:79:0d:00:c7 sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs1  -3.66  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef sync+coll+dist, lists 02:65:79:0d:00:c7 sync+coll+dist
+acs1   4.26  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef sync+expired, lists 02:65:79:0d:00:c7 coll+dist
+acs1   7.56  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef defaulted, lists 00:00:00:00:00:00 none
+acs1   8.06  from 02:65:79:0d:00:c7: 02:65:79:0d:00:c7 defaulted+expired, lists 00:00:00:00:00:00 none (7.2 s after its last)
+acs1   8.22  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef none, lists 02:65:79:0d:00:c7 defaulted+expired
+acs1   9.05  from 02:65:79:0d:00:c7: 02:65:79:0d:00:c7 none, lists 02:44:4d:30:19:ef none
+acs1   9.21  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef none, lists 02:65:79:0d:00:c7 none
+acs1  10.37  from 02:65:79:0d:00:c7: 02:65:79:0d:00:c7 sync, lists 02:44:4d:30:19:ef none
+acs1  10.53  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef none, lists 02:65:79:0d:00:c7 sync
+acs1  16.47  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef sync+coll+dist, lists 02:65:79:0d:00:c7 sync
+acs1  16.56  from 02:65:79:0d:00:c7: 02:65:79:0d:00:c7 sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs1  17.13  from 02:44:4d:30:19:ef: 02:44:4d:30:19:ef sync+coll+dist, lists 02:65:79:0d:00:c7 sync+coll+dist
+acs2  -3.99  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef sync+coll+dist, lists 02:65:79:0d:00:c7 sync+coll+dist
+acs2  -3.73  from 02:c3:e9:7e:71:9c: 02:65:79:0d:00:c7 sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs2   1.22  from 02:c3:e9:7e:71:9c: 02:c3:e9:7e:71:9c sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs2   1.29  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef none, lists 02:c3:e9:7e:71:9c sync+coll+dist
+acs2   1.55  from 02:c3:e9:7e:71:9c: 02:c3:e9:7e:71:9c sync, lists 02:44:4d:30:19:ef none
+acs2   1.62  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef none, lists 02:c3:e9:7e:71:9c sync
+acs2   7.56  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef sync+coll+dist, lists 02:c3:e9:7e:71:9c sync
+acs2   7.82  from 02:c3:e9:7e:71:9c: 02:c3:e9:7e:71:9c sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs2   8.22  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef sync+coll+dist, lists 02:c3:e9:7e:71:9c sync+coll+dist
+acs2  16.07  from 02:c3:e9:7e:71:9c: 02:65:79:0d:00:c7 sync+coll+dist, lists 02:44:4d:30:19:ef sync+coll+dist
+acs2  17.13  from 02:d2:9c:36:d9:05: 02:44:4d:30:19:ef sync+coll+dist, lists 02:65:79:0d:00:c7 sync+coll+dist
+BPDUs from the pair: -3.54@acs1, -1.53@acs1, 0.47@acs1, 0.99@acs2, 1.02@acs2, 7.95@acs1, 9.00@acs2, 9.04@acs2, 9.84@acs1, 11.04@acs2, 13.04@acs2, 15.04@acs2, 16.00@acs2, 17.85@acs1, 17.85@acs1, 19.85@acs1, 21.85@acs1, 23.85@acs1, 25.86@acs1, 27.87@acs1, 29.87@acs1, 31.87@acs1, 33.87@acs1, 35.87@acs1
+
+## 1-pair-no-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:4C:5D:65:1E:1E, access 0x8000.02:C2:FC:0D:C0:A9
+acs1  -3.71  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync+coll+dist, lists 02:5f:26:59:38:88 sync+coll+dist
+acs1  -3.51  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 sync+coll+dist, lists 02:c2:fc:0d:c0:a9 sync+coll+dist
+acs1   4.21  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync+expired, lists 02:5f:26:59:38:88 coll+dist
+acs1   7.51  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 defaulted, lists 00:00:00:00:00:00 none
+acs1   7.74  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 defaulted+expired, lists 00:00:00:00:00:00 none (7.0 s after its last)
+acs1   7.84  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync, lists 02:5f:26:59:38:88 defaulted+expired
+acs1   8.73  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 none, lists 02:c2:fc:0d:c0:a9 sync
+acs1   9.16  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync, lists 02:5f:26:59:38:88 none
+acs1  10.05  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 sync, lists 02:c2:fc:0d:c0:a9 sync
+acs1  10.15  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync+coll+dist, lists 02:5f:26:59:38:88 sync
+acs1  11.04  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 sync, lists 02:c2:fc:0d:c0:a9 sync+coll+dist
+acs1  16.24  from 02:5f:26:59:38:88: 02:5f:26:59:38:88 sync+coll+dist, lists 02:c2:fc:0d:c0:a9 sync+coll+dist
+acs1  16.75  from 02:c2:fc:0d:c0:a9: 02:c2:fc:0d:c0:a9 sync+coll+dist, lists 02:5f:26:59:38:88 sync+coll+dist
+acs2  -3.36  from 02:a7:4e:70:6a:eb: 02:5f:26:59:38:88 sync+coll+dist, lists 02:c2:fc:0d:c0:a9 sync+coll+dist
+acs2  -2.72  from 02:d9:9a:f3:d4:9c: 02:c2:fc:0d:c0:a9 sync+coll+dist, lists 02:5f:26:59:38:88 sync+coll+dist
+BPDUs from the pair: -2.09@acs1, -0.09@acs1, 1.00@acs2, 2.98@acs2, 4.99@acs2, 6.99@acs2, 7.68@acs1, 8.98@acs2, 9.60@acs1, 10.99@acs2, 12.99@acs2, 14.99@acs2, 16.01@acs2, 16.04@acs1, 16.05@acs1, 17.60@acs1, 19.60@acs1, 21.60@acs1, 23.60@acs1, 25.60@acs1, 27.60@acs1, 29.60@acs1, 31.61@acs1, 33.61@acs1, 35.61@acs1
+
+## 2-pair-yes-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:BF:E1:87:A3:2E, access 0x8000.02:73:FC:04:0D:A8
+acs1  -3.61  from 02:bd:26:a9:b6:67: 02:bd:26:a9:b6:67 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs1  -3.42  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync+coll+dist
+acs1   4.50  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 sync+expired, lists 02:bd:26:a9:b6:67 coll+dist
+acs1   7.80  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 defaulted, lists 00:00:00:00:00:00 none
+acs1   8.48  from 02:bd:26:a9:b6:67: 02:bd:26:a9:b6:67 defaulted+expired, lists 00:00:00:00:00:00 none (7.5 s after its last)
+acs1   8.79  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 none, lists 02:bd:26:a9:b6:67 defaulted+expired
+acs1   9.47  from 02:bd:26:a9:b6:67: 02:bd:26:a9:b6:67 none, lists 02:73:fc:04:0d:a8 none
+acs1   9.78  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 none, lists 02:bd:26:a9:b6:67 none
+acs1  10.79  from 02:bd:26:a9:b6:67: 02:bd:26:a9:b6:67 sync, lists 02:73:fc:04:0d:a8 none
+acs1  12.09  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 none, lists 02:bd:26:a9:b6:67 sync
+acs1  16.71  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync
+acs1  17.00  from 02:bd:26:a9:b6:67: 02:bd:26:a9:b6:67 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs1  17.37  from 02:73:fc:04:0d:a8: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync+coll+dist
+acs2  -3.75  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync+coll+dist
+acs2  -3.47  from 02:c2:e3:21:24:46: 02:bd:26:a9:b6:67 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs2   1.15  from 02:c2:e3:21:24:46: 02:c2:e3:21:24:46 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs2   1.20  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 none, lists 02:c2:e3:21:24:46 sync+coll+dist
+acs2   1.48  from 02:c2:e3:21:24:46: 02:c2:e3:21:24:46 sync, lists 02:73:fc:04:0d:a8 none
+acs2   1.86  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 none, lists 02:c2:e3:21:24:46 sync
+acs2   7.80  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:c2:e3:21:24:46 sync
+acs2   8.08  from 02:c2:e3:21:24:46: 02:c2:e3:21:24:46 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs2   8.46  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:c2:e3:21:24:46 sync+coll+dist
+acs2  16.33  from 02:c2:e3:21:24:46: 02:bd:26:a9:b6:67 sync, lists 02:73:fc:04:0d:a8 coll+dist
+acs2  16.38  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync
+acs2  16.66  from 02:c2:e3:21:24:46: 02:bd:26:a9:b6:67 sync+coll+dist, lists 02:73:fc:04:0d:a8 sync+coll+dist
+acs2  17.37  from 02:94:de:60:28:d1: 02:73:fc:04:0d:a8 sync+coll+dist, lists 02:bd:26:a9:b6:67 sync+coll+dist
+BPDUs from the pair: -3.91@acs1, -1.91@acs1, 0.09@acs1, 0.99@acs2, 8.28@acs1, 9.22@acs2, 9.26@acs2, 10.20@acs1, 11.26@acs2, 13.26@acs2, 15.26@acs2, 16.00@acs2, 17.20@acs1, 17.20@acs1, 19.20@acs1, 21.20@acs1, 23.20@acs1, 25.19@acs1, 27.20@acs1, 29.20@acs1, 31.20@acs1, 33.20@acs1, 35.21@acs1
+
+## 2-pair-no-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:75:E7:78:A3:F0, access 0x8000.02:29:A9:F9:D7:FE
+acs1  -3.68  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 sync+coll+dist, lists 02:29:a9:f9:d7:fe sync+coll+dist
+acs1  -3.54  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync+coll+dist, lists 02:81:82:aa:a0:c9 sync+coll+dist
+acs1   4.38  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync+expired, lists 02:81:82:aa:a0:c9 coll+dist
+acs1   7.68  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe defaulted, lists 00:00:00:00:00:00 none
+acs1   8.52  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 defaulted+expired, lists 00:00:00:00:00:00 none (7.6 s after its last)
+acs1   8.67  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync, lists 02:81:82:aa:a0:c9 defaulted+expired
+acs1   9.51  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 none, lists 02:29:a9:f9:d7:fe sync
+acs1   9.66  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync, lists 02:81:82:aa:a0:c9 none
+acs1  10.83  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 sync, lists 02:29:a9:f9:d7:fe sync
+acs1  10.98  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync+coll+dist, lists 02:81:82:aa:a0:c9 sync
+acs1  11.82  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 sync, lists 02:29:a9:f9:d7:fe sync+coll+dist
+acs1  16.04  from 02:81:82:aa:a0:c9: 02:81:82:aa:a0:c9 sync+coll+dist, lists 02:29:a9:f9:d7:fe sync+coll+dist
+acs1  16.26  from 02:29:a9:f9:d7:fe: 02:29:a9:f9:d7:fe sync+coll+dist, lists 02:81:82:aa:a0:c9 sync+coll+dist
+acs2  -3.87  from 02:9d:0d:6e:6b:f5: 02:29:a9:f9:d7:fe sync+coll+dist, lists 02:81:82:aa:a0:c9 sync+coll+dist
+acs2  -3.62  from 02:37:2c:b0:21:e4: 02:81:82:aa:a0:c9 sync+coll+dist, lists 02:29:a9:f9:d7:fe sync+coll+dist
+BPDUs from the pair: -3.98@acs1, -1.97@acs1, 0.02@acs1, 1.00@acs2, 1.20@acs2, 3.19@acs2, 5.20@acs2, 7.20@acs2, 8.32@acs1, 9.20@acs2, 10.23@acs1, 11.20@acs2, 13.20@acs2, 15.19@acs2, 16.02@acs2, 16.06@acs1, 16.06@acs1, 17.23@acs1, 19.23@acs1, 21.22@acs1, 23.22@acs1, 25.23@acs1, 27.23@acs1, 29.23@acs1, 31.23@acs1, 33.23@acs1, 35.22@acs1
+
+## 3-pair-yes-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:1A:1A:19:B6:30, access 0x8000.02:42:70:E9:BD:92
+acs1  -3.96  from 02:e6:71:47:e4:0c: 02:e6:71:47:e4:0c sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs1  -3.66  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:e6:71:47:e4:0c sync+coll+dist
+acs1   3.93  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 sync+expired, lists 02:e6:71:47:e4:0c coll+dist
+acs1   7.23  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 defaulted, lists 00:00:00:00:00:00 none
+acs1   8.02  from 02:e6:71:47:e4:0c: 02:e6:71:47:e4:0c defaulted+expired, lists 00:00:00:00:00:00 none (7.4 s after its last)
+acs1   8.22  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 none, lists 02:e6:71:47:e4:0c defaulted+expired
+acs1   9.01  from 02:e6:71:47:e4:0c: 02:e6:71:47:e4:0c none, lists 02:42:70:e9:bd:92 none
+acs1   9.21  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 none, lists 02:e6:71:47:e4:0c none
+acs1  10.33  from 02:e6:71:47:e4:0c: 02:e6:71:47:e4:0c sync, lists 02:42:70:e9:bd:92 none
+acs1  10.53  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 none, lists 02:e6:71:47:e4:0c sync
+acs1  16.47  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:e6:71:47:e4:0c sync
+acs1  16.56  from 02:e6:71:47:e4:0c: 02:e6:71:47:e4:0c sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs1  17.13  from 02:42:70:e9:bd:92: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:e6:71:47:e4:0c sync+coll+dist
+acs2  -3.99  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:e6:71:47:e4:0c sync+coll+dist
+acs2  -3.74  from 02:d1:35:ff:05:7a: 02:e6:71:47:e4:0c sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs2   1.21  from 02:d1:35:ff:05:7a: 02:d1:35:ff:05:7a sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs2   1.29  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 none, lists 02:d1:35:ff:05:7a sync+coll+dist
+acs2   1.54  from 02:d1:35:ff:05:7a: 02:d1:35:ff:05:7a sync, lists 02:42:70:e9:bd:92 none
+acs2   1.62  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 none, lists 02:d1:35:ff:05:7a sync
+acs2   7.23  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:d1:35:ff:05:7a sync
+acs2   7.48  from 02:d1:35:ff:05:7a: 02:d1:35:ff:05:7a sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs2   8.22  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:d1:35:ff:05:7a sync+coll+dist
+acs2  16.06  from 02:d1:35:ff:05:7a: 02:e6:71:47:e4:0c sync+coll+dist, lists 02:42:70:e9:bd:92 sync+coll+dist
+acs2  17.13  from 02:1c:96:f1:6e:cf: 02:42:70:e9:bd:92 sync+coll+dist, lists 02:e6:71:47:e4:0c sync+coll+dist
+BPDUs from the pair: -2.52@acs1, -0.52@acs1, 1.00@acs2, 7.88@acs1, 8.98@acs2, 9.00@acs2, 9.79@acs1, 11.00@acs2, 13.00@acs2, 15.01@acs2, 16.01@acs2, 17.81@acs1, 17.81@acs1, 19.80@acs1, 21.80@acs1, 23.80@acs1, 25.80@acs1, 27.80@acs1, 29.80@acs1, 31.80@acs1, 33.80@acs1, 35.80@acs1
+
+## 3-pair-no-7.26rc4, primary-carrier. Bridge IDs: pair 0x1000.02:F7:7D:D0:59:2E, access 0x8000.02:29:49:AD:87:27
+acs1  -3.76  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 sync+coll+dist, lists 02:29:49:ad:87:27 sync+coll+dist
+acs1  -3.34  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync+coll+dist, lists 02:e7:83:90:62:c2 sync+coll+dist
+acs1   4.25  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync+expired, lists 02:e7:83:90:62:c2 coll+dist
+acs1   7.55  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 defaulted, lists 00:00:00:00:00:00 none
+acs1   7.93  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 defaulted+expired, lists 00:00:00:00:00:00 none (7.1 s after its last)
+acs1   8.21  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync, lists 02:e7:83:90:62:c2 defaulted+expired
+acs1   8.92  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 none, lists 02:29:49:ad:87:27 sync
+acs1   9.20  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync, lists 02:e7:83:90:62:c2 none
+acs1  10.24  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 sync, lists 02:29:49:ad:87:27 sync
+acs1  10.52  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync+coll+dist, lists 02:e7:83:90:62:c2 sync
+acs1  11.23  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 sync, lists 02:29:49:ad:87:27 sync+coll+dist
+acs1  16.12  from 02:e7:83:90:62:c2: 02:e7:83:90:62:c2 sync+coll+dist, lists 02:29:49:ad:87:27 sync+coll+dist
+acs1  16.79  from 02:29:49:ad:87:27: 02:29:49:ad:87:27 sync+coll+dist, lists 02:e7:83:90:62:c2 sync+coll+dist
+acs2  -3.74  from 02:93:10:77:ca:61: 02:e7:83:90:62:c2 sync+coll+dist, lists 02:29:49:ad:87:27 sync+coll+dist
+acs2  -2.68  from 02:d9:d0:19:b1:8a: 02:29:49:ad:87:27 sync+coll+dist, lists 02:e7:83:90:62:c2 sync+coll+dist
+BPDUs from the pair: -2.30@acs1, -0.30@acs1, 1.00@acs2, 1.01@acs2, 3.01@acs2, 5.02@acs2, 7.02@acs2, 7.79@acs1, 9.02@acs2, 9.71@acs1, 11.02@acs2, 13.02@acs2, 15.02@acs2, 16.00@acs2, 16.03@acs1, 16.04@acs1, 17.71@acs1, 19.71@acs1, 21.71@acs1, 23.72@acs1, 25.71@acs1, 27.71@acs1, 29.72@acs1, 31.72@acs1, 33.71@acs1, 35.71@acs1
+

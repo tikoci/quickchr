@@ -2,11 +2,12 @@
 
 **Status:** ⚠ Lab · four CHRs, six with `--two-pair` · opt-in in CI (`example-filter=mlag`), not in the default smoke subset
 
-**Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7, 7.26beta8 and 7.26rc1, x86 CHR under KVM
+**Validated against:** RouterOS 7.24.7, 7.25.2, 7.26beta7, 7.26beta8, 7.26rc1, 7.26rc2 and 7.26rc4, x86 CHR under KVM
 ([version sweep](../../test/lab/mlag-approaches/REPORT.md), [7.26rc1](../../test/lab/mlag-sweep/REPORT.md#726rc1-431),
 [MLAG state and ports-down reboot](../../test/lab/mlag-sweep/REPORT.md#mikrotiks-questions-on-the-726rc1-report-442-443)); 7.25.2 in CI on
 linux-x86, linux-arm64 and macos-arm64 (library) and windows-x86 (`mlag.ps1`). `--version` runs
-another build; `--lacp-strict` needs 7.26beta4+ and `--no-lacp-fallback` 7.25+.
+another build; `--lacp-strict` needs 7.26beta4+ and `--lacp-fallback`
+and `--no-lacp-fallback` need 7.25+.
 
 ## What it does
 
@@ -181,7 +182,8 @@ bun run mlag.ts
 bun run mlag.ts --version 7.26beta7   # pin a build
 bun run mlag.ts --channel long-term   # or the latest build of a channel
 bun run mlag.ts --version 7.26beta7 --lacp-strict   # lacp-strict=yes min-links=1 on the switches' host bonds (7.26beta4+)
-bun run mlag.ts --no-lacp-fallback    # mlag-lacp-fallback=no on both switches (7.25+)
+bun run mlag.ts --lacp-fallback       # mlag-lacp-fallback=yes on both switches (7.25+)
+bun run mlag.ts --no-lacp-fallback    # …or no. Neither: the build's default, yes before 7.26rc4 and no from it
 bun run mlag.ts --socket-mode listen-connect   # the links Windows gets, on any host
 bun run mlag.ts --mlag-init-delay 2m  # mlag-init-delay on both switches (7.25.2: 1m to 1h, default 1m)
 bun run mlag.ts --capture ./caps      # a pcap of every cable NIC from boot, kept in ./caps
@@ -324,6 +326,15 @@ About 7–11 minutes with KVM (the lab itself, in the CI runs and locally); each
 
 ## Results
 
+**7.26rc4 (#432)**: 32 local KVM runs on 23 December 2026 against 7.26rc2. With
+`mlag-lacp-fallback` set the same, the two builds measure broadly alike in this lab, with one
+pair and two. The one cell whose ranges don't overlap has three runs a build, too few to call a
+difference. 7.26rc4 changes that setting's default to `no`, so a plain run now measures what
+`--no-lacp-fallback` did before. Its three STP fixes don't show here, as this lab runs with
+spanning tree off: [`test/lab/mlag-stp`](../../test/lab/mlag-stp/REPORT.md) covers them, with an
+access switch below the pair. Details in
+[`test/lab/mlag-sweep/REPORT.md`](../../test/lab/mlag-sweep/REPORT.md#726rc4-with-spanning-tree-off-432).
+
 **MLAG state and the ports-down reboot (#442, #443)**: 18 CI runs on 8 December 2026: 7.25.2,
 7.26beta8 and 7.26rc1, defaults and `--no-lacp-fallback`, three runs each. During a carrier-kept
 reboot, the survivor read `connected` throughout on 7.25.2 and 7.26beta8 (12 of 12). On
@@ -345,7 +356,7 @@ runs, on older lab code. A primary reboot costs more on 7.26rc1:
 | single pair, stream did not | 0.0 s | 6.6 s | 0.0 s | 12.6–14.9 s |
 | two pairs | 7.5–7.6 s | 13.6–14.8 s | not run | 6.7–6.8 s (2.1–2.9 s on 7.26beta8) |
 
-With the default `mlag-lacp-fallback=yes`, the captures show the secondary offering the hosts
+With `mlag-lacp-fallback=yes` (the default until 7.26rc4), the captures show the secondary offering the hosts
 its own LACP ID within about a second of the reboot request, while the rebooting CHR keeps
 carrier. In every variant, the rebooted switch took 8.2–8.6 s from its first LACPDU to
 advertising Collecting and Distributing, against 2.3 s on 7.26beta8. A hung primary cost

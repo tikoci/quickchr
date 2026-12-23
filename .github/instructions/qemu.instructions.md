@@ -283,6 +283,19 @@ so a link peer sees a hung box, not a cable pull. Grounded on Linux/KVM, RouterO
   kept, RouterOS ready again in 12–23 s on KVM. A reset of a held guest (`stop`, or
   `-S`) leaves it in `paused (prelaunch)`; `cont` boots it.
 
+### Seeing a guest reset and its ports open, from QEMU
+
+For a lab that must act at the moment a guest reboots (`test/lab/mlag-stp`, #432), add a QMP
+socket (`qemuArgs: ["-qmp", "unix:<path>,server=on,wait=off"]`):
+
+- The `RESET` event fires when RouterOS resets the machine: 1.4 s after
+  `:execute {:delay 1s; /system/reboot}` on 7.26rc4 under KVM. It can fire twice.
+- `query-rx-filter` shows each NIC's `multicast-table`. It is empty after a reset and fills when
+  RouterOS opens the port, about 6 s later there.
+- **Never read `info virtio-status` (HMP) or `x-query-virtio-status` (QMP) on a CHR's virtio-net.**
+  Either one killed QEMU 11.1.2 (SIGSEGV and SIGABRT, the latter in `visit_type_VirtioDeviceFeatures`), and
+  the VM with it.
+
 ### `filter-dump`: a pcap of one NIC, from QEMU
 
 `-object filter-dump,id=<id>,netdev=net<N>,file=<path>[,maxlen=…][,queue=…][,status=on|off]`

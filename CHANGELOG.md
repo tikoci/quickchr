@@ -11,6 +11,17 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ## [Unreleased]
 
+### Added
+
+- `examples/mlag --lacp-fallback` sets `mlag-lacp-fallback=yes`, next to the existing
+  `--no-lacp-fallback`. RouterOS 7.26rc4 changed the default to `no` for new bridges, so a run
+  with neither option no longer measures the same setting on every build. (#432)
+- `test/lab/mlag-stp/`: an MLAG pair running RSTP with an access switch below it, which reads
+  the BPDUs on the wire. 7.26rc4's three MLAG STP fixes show on CHR against 7.26rc2: the pair
+  answers a root access switch, its port ID no longer changes, and a primary reboot that drops
+  its ports costs 0.0–1.5 s instead of 5.6–9.5 s. With fallback on and carrier kept, the access
+  switch still takes root for 2–3 s. (#432)
+
 ### Changed
 
 - `examples/cmr/` now defaults to RouterOS 7.26rc2 (7.26beta8 and 7.26rc1 came out in

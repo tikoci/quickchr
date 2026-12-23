@@ -29,6 +29,7 @@ Each subdirectory is a self-contained lab covering one subsystem:
 | `filter-dump/` | QEMU `filter-dump` pcaps on the `dgram`, `listen-connect`, `mcast` and `user` transports: run-time switching, direction, timestamps, cost (#338); `lab.yml` job | probe | `qemu.instructions.md` |
 | `mlag-approaches/` | `examples/mlag` across RouterOS 7.24.7–7.26beta8, against the forum's MLAG research and the containerlab suite (#343) | runs | `REPORT.md` |
 | `mlag-sweep/` | `examples/mlag` with three runs per cell on 7.24.7–7.26beta8 and four option variants, from CI dispatches; the 7.24.7 reboot that leaves the pair broken (#380) | runs (`analyze.ts`) | `REPORT.md` |
+| `mlag-stp/` | An MLAG pair running RSTP with an access switch below it: BPDUs, root and uplink state through reboots and cable pulls, 7.26rc2 against 7.26rc4 (#432) | runs (`analyze.ts`) | `REPORT.md` |
 | `tcp-pair-recovery/` | Can a TCP named pair survive either end restarting? `-netdev stream` + reconnect vs legacy `socket`, QEMU 8.2–11.1 (#337); `lab.yml` job | probe | `qemu.instructions.md` |
 | `link-impairment/` | Can QEMU's own netfilters (`filter-buffer`, `filter-redirector` loop, virtio-net `tx=timer`) delay, drop or rate-limit a quickchr link without root? LACP on an impaired member (#339); `lab.yml` job | probe | `qemu.instructions.md` |
 

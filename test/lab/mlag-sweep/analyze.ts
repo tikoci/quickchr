@@ -32,7 +32,7 @@ interface Run {
 	outcome: string;
 	error?: string;
 	routeros: string | null;
-	options: { twoPair?: boolean; lacpStrict: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
+	options: { twoPair?: boolean; lacpStrict: boolean; lacpFallback?: boolean; noLacpFallback: boolean; mlagInitDelaySeconds: number | null };
 	steps: Step[];
 }
 interface Loaded { id: string; group: "sweep" | "verification"; run: Run }
@@ -64,10 +64,11 @@ if (twoPair.length > 0) {
 }
 const sweep = all.filter(l => l.group === "sweep");
 
-const BUILDS = ["7.24.7", "7.25.2", "7.26beta7", "7.26beta8", "7.26rc1"];
+const BUILDS = ["7.24.7", "7.25.2", "7.26beta7", "7.26beta8", "7.26rc1", "7.26rc2", "7.26rc4"];
 const build = (r: Run) => r.routeros?.split(" ")[0] ?? "?";
 const variant = (r: Run) => [
 	r.options.lacpStrict ? "--lacp-strict" : "",
+	r.options.lacpFallback ? "--lacp-fallback" : "",
 	r.options.noLacpFallback ? "--no-lacp-fallback" : "",
 	r.options.mlagInitDelaySeconds !== null ? `--mlag-init-delay ${r.options.mlagInitDelaySeconds / 60}m` : "",
 ].filter(Boolean).join(" ") || "defaults";
@@ -136,7 +137,8 @@ function table(runs: Loaded[], builds: string[], rows: Row[]): void {
 }
 
 const buildsOf = (runs: Loaded[]) => BUILDS.filter(b => runs.some(l => build(l.run) === b));
-const variants = ["defaults", "--lacp-strict", "--no-lacp-fallback", "--mlag-init-delay 1m", "--mlag-init-delay 5m"];
+// The sweep's own variants in the report's order, then any other combination the records hold.
+const variants = [...new Set(["defaults", "--lacp-strict", "--no-lacp-fallback", "--mlag-init-delay 1m", "--mlag-init-delay 5m", ...sweep.map(l => variant(l.run)).sort()])];
 
 console.log("## Runs\n");
 console.log("| Variant | Build | Runs (stream path) |");

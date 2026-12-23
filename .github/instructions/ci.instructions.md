@@ -971,7 +971,7 @@ target is a parallel KVM leg of about 10 minutes:
 gh workflow run integration.yml --ref main -f platforms=linux-x86 \
   -f run-integration=false -f example-filter=mlag \
   -f routeros-targets=7.26beta7,7.26beta8 \
-  -f example-args="--lacp-strict"   # lacp-strict needs 7.26beta4+; --no-lacp-fallback 7.25+
+  -f example-args="--lacp-strict"   # lacp-strict needs 7.26beta4+; --[no-]lacp-fallback 7.25+ (set one: 7.26rc4 changed the default to no)
 gh run download <run-id> -p 'integration-results-*'   # one mlag.json per leg
 ```
 

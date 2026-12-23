@@ -700,3 +700,10 @@ libspice
 libu
 coreutils
 eaddrnotavail
+bpdus
+chrs
+fbup
+nics
+qmps
+replug
+sigabrt
