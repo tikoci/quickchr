@@ -21,17 +21,30 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   answers a root access switch, its port ID no longer changes, and a primary reboot that drops
   its ports costs 0.0–1.5 s instead of 5.6–9.5 s. With fallback on and carrier kept, the access
   switch still takes root for 2–3 s. (#432)
+- `examples/cmr/ --study selection`: what a multi-client `/cmr/device/run-script` does with
+  a client it cannot use. A paired client that is offline gets a `skipped`, `disconnected`
+  row. One that lost its pairing or was never approved is left out with no row and no
+  error, even when named with `numbers=`. (#464)
 
 ### Changed
 
-- `examples/cmr/` now defaults to RouterOS 7.26rc2 (7.26beta8 and 7.26rc1 came out in
+- `examples/cmr/` now defaults to RouterOS 7.26rc4 (rc3 was never published). Every study
+  except `isolated` was re-run. Pairing outcomes match 7.26rc2 (no half-pair in 90 tries).
+  A credentialed `pair` whose last row is not `paired` can settle up to 8.2 s later (4 of
+  24 wire trials), and one of six fresh boots connected at once instead of after 85 s. (#464)
+- `examples/cmr/ --study policy` leaves each of `read`, `write`, `test` and `reboot` out of
+  one controller login, and also tries `pair`, `upgrade`, `upgrade/trigger` and `reboot`
+  against the real client. All of them, `run-script` and `alert/test` need all four
+  policies. MikroTik's manual now documents that a CMR script runs with `policy` and
+  `sensitive`, so support report 6 is answered, not a bug. (#464)
+- `examples/cmr/` was first re-grounded on RouterOS 7.26rc2 (7.26beta8 and 7.26rc1 came out in
   between). Every study except the `isolated` control was re-run on it, and `FINDINGS.md` has an
   rc2 column. **The half-pair has not recurred since 7.26beta8**, whose changelog has "fix
   password pairing getting stuck without completing": the single credentialed
   `/cmr/device/pair` settled `paired` in all 90 rc2 tries across the pairing, repair,
   transport and wire studies (the 18 restart-tested ones were committed), and committed 6
   of 6 on beta8. Unchanged from beta7: import after export still fails with
-  `duplicate ids`, a `run-script` line still exceeds the documented policies, and a fresh
+  `duplicate ids`, a `run-script` line still exceeds the policies the manual listed then, and a fresh
   client's first connect still takes 85 s. The `/cmr` command tree matches beta7's line
   for line; the walks are saved as `evidence/<build>/cmr-tree.txt`.
   `pairClient()` keeps its half-pair repair for older builds.

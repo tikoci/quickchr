@@ -15,7 +15,7 @@ Every cell says where it comes from:
 | **lab** | Measured by this example; the evidence file is linked. |
 | **centrs** | Measured by centrs' integration lab (linked issue or PR). |
 | **log** | MikroTik's `CHANGELOG` for that build. A claim, until a lab cell confirms it. |
-| **manual** | [manual.mikrotik.com → CMR](https://manual.mikrotik.com/docs/management-tools/cmr/) (7.26), read 2026-11-12. |
+| **manual** | [manual.mikrotik.com → CMR](https://manual.mikrotik.com/docs/management-tools/cmr/) (7.26), read 2026-11-12, or 2026-12-27 where a cell says so. The page changed in between: its `run-script` permissions and server replacement sections are new or rewritten. |
 | **vendor** | A MikroTik staff statement on the forum (linked). |
 | — | Not measured on that build. |
 
@@ -32,7 +32,9 @@ Every cell says where it comes from:
 | 7.26beta7 | 2026-11-19 | Three CMR changelog lines: client VRF, same-version upgrade, import after export ([beta7 changes](#726beta7-changes)). Every study re-run on a Linux KVM host, 2026-11-24: [evidence/7.26beta7/](./evidence/7.26beta7/). The half-pair is unchanged. |
 | 7.26beta8 | 2026-11-27 | Three CMR changelog lines: "fix password pairing getting stuck without completing" and two WiFi lines this lab cannot test. Pairing study only, 2026-12-21: [evidence/7.26beta8/](./evidence/7.26beta8/). **No half-pair** ([7.26rc2 pairing](#pairing-study-726rc2-and-beta8)). |
 | 7.26rc1 | 2026-12-04 | Not booted here. No CMR line in its own section; the rest of its `CHANGELOG` ("Other changes since 7.25.2") repeats the cycle. |
-| 7.26rc2 | 2026-12-08 | **Lab default.** No CMR line in its own section. The `/cmr` command tree matches beta7's line for line (1171 nodes: [beta7](./evidence/7.26beta7/cmr-tree.txt), [rc2](./evidence/7.26rc2/cmr-tree.txt)). Every study but `isolated` re-run on a Linux KVM host, 2026-12-21: [evidence/7.26rc2/](./evidence/7.26rc2/). **No half-pair**; the other studies' results match beta7's, apart from the `allowed-versions` format ([upgrade rules](#upgrade-rules)). |
+| 7.26rc2 | 2026-12-08 | No CMR line in its own section. The `/cmr` command tree matches beta7's line for line (1171 nodes: [beta7](./evidence/7.26beta7/cmr-tree.txt), [rc2](./evidence/7.26rc2/cmr-tree.txt)). Every study but `isolated` re-run on a Linux KVM host, 2026-12-21: [evidence/7.26rc2/](./evidence/7.26rc2/). **No half-pair**; the other studies' results match beta7's, apart from the `allowed-versions` format ([upgrade rules](#upgrade-rules)). |
+| 7.26rc3 | never published | Not on the download server (`CHANGELOG` 404). rc2→rc4 is one step. |
+| 7.26rc4 | 2026-12-22 | **Lab default.** No CMR line in its own section. The `/cmr` command tree matches rc2's line for line ([rc4](./evidence/7.26rc4/cmr-tree.txt)). Every study but `isolated` re-run on a Linux KVM host, 2026-12-27: [evidence/7.26rc4/](./evidence/7.26rc4/). Pairing outcomes and every claim in the tables match rc2's, except that one fresh boot of six skipped the [85 s first connect](#first-connect-the-85-s). New here, not new in RouterOS as far as we know: the full [controller login policy](#which-controller-logins-may-send-a-script) and [unpaired clients in a selection](#unpaired-and-disconnected-clients-in-a-selection), which earlier builds were not tested for. |
 
 The lab is x86 CHR only. arm64 CHR, physical radios and IPv6 transport are
 not grounded here.
@@ -59,35 +61,58 @@ definitions (`observe()`, `verdict()`, `selectable()`, `restartController()`).
 
 ### Claims
 
-| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 |
-|---|---|---|---|---|---|---|
-| Fresh client default `pairing-requirement` | — | — | — | `password` (lab, manual) | `password` (lab) | `password`: the credentialed `pair` prints `device:password required` first (lab) |
-| Fresh device row default (controller per-device) | — | — | — | `confirm` (lab); the manual does not state the server default | `confirm` (lab) | `confirm`: `cmr:waiting confirmation` (lab) |
-| Without any `pair` command, a fresh client pairs | — | — | — | no (centrs, 3/3) | — | — |
-| After pairing, the row's `pairing-requirement` reads `none` | — | — | — | yes, for paired and half-paired rows (lab) | yes (lab) | yes (lab, exports) |
-| One credentialed `/cmr/device/pair … username= password=` (the manual's path for server `confirm` + client `password`) can end **half-paired** | no: `state` cleared on first pair (centrs) | yes (centrs, #527) | yes (centrs) | yes: 7/9 trials on three boots (lab, KVM); 24/26 on two boots (lab, HVF, [repair study](#repair-study-726beta5)); 0–100% per boot (centrs). See [the pairing study](#pairing-study-726beta5) | **yes**: 7/9 trials on three boots, the same count as beta5 (lab, KVM, [pairing study](#pairing-study-726beta7)) | **not seen**: 0 half-pairs in 90 tries, all `paired` (9/9 pairing study, 48/48 [repair study](#pairing-study-726rc2-and-beta8), 9/9 over five transports, 24/24 [wire](#discovery-method-delay-and-the-half-pair)). Commitment (a controller CMR restart) was checked for the 18 pairing and transport tries: 18/18. beta8: 6/6 committed on two boots. log (beta8): "fix password pairing getting stuck without completing" (lab, KVM) |
-| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 41 of 42 recorded runs (pairing 9/9, transport 9/9, wire 23/24, beta8 6/6). One wire trial ended `device:password required, cmr:ok` and settled `paired` 3.4 s later, so a caller must poll the settled state, not trust the last `pair` row (lab, [wire.json](./evidence/7.26rc2/wire.json)) |
-| A half-paired session is idle | — | — | — | yes: a client tcp-reset rule saw 0 packets in 60 s, so it never disconnects (lab) | the controller sent no CMR payload after any of the wire study's half-pairs ([Wire](#the-half-pair-on-the-wire)) | — (no half-pair) |
-| A half-paired pairing is not committed | — | — | — | yes: after a controller CMR restart the row is `pending`, `state="pair: device:ok, cmr:waiting confirmation"` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair) |
-| A reboot fixes a half-paired client | — | — | — | no: after a client reboot (6/6) or a controller reboot (6/6) the row is `pending` with `cmr:waiting confirmation`, as after a CMR restart (6/6), and the client reads `waiting-for-pairing,connected` (lab, [repair study](#repair-study-726beta5)) | — (repair study not re-run) | — (no half-pair to repair, so the repair study's actions never ran) |
-| A bare `/cmr/device/pair` finishes a half-paired client | — | yes (centrs) | yes (centrs) | yes, before or after a restart or reboot (lab, centrs). The repair is committed: 24/24 survived a controller CMR restart (lab, [repair study](#repair-study-726beta5)) | yes, 7/7 after a restart (lab) | — (no half-pair) |
-| Committing the controller's approval first (bare `pair`, then credentialed) avoids the half-pair | works: 3/3 clients paired, demo passed ([demo-2026-11-12.json](./evidence/7.26beta1/demo-2026-11-12.json)); centrs suite passed | — | — | yes, 9/9 committed (lab); centrs 3/3 | yes, 9/9 committed (lab); the fleet demo's three clients paired with no repair | 9/9 committed (lab); the fleet demo's three clients paired with no repair |
-| A client-side `/cmr/client/pair`, then a bare controller `pair`, avoids it | — | — | — | yes, 9/9 (lab); centrs 7/7 | yes, 9/9 (lab) | yes, 9/9 (lab) |
-| Client `pairing-requirement=none`, then a bare controller `pair`, avoids it | — | — | — | yes, 9/9 (lab); centrs 3/3 | yes, 9/9 (lab) | yes, 9/9 (lab) |
-| Client `pairing-requirement=confirm` accepted | no: syntax error at column 37 (lab) | — | — | **yes**: accepted, and the paired client drops to `waiting-for-pairing` with `device:waiting confirmation` until approved locally (lab). Vendor said it was [frozen before release](https://forum.mikrotik.com/t/claude-and-codex-try-out-cmr-in-7-26beta-mostly-successful/273613/4) | yes, same behaviour (lab) | yes, same behaviour (lab) |
-| Client `enabled=no`, `enabled=yes` clears the pairing | yes (lab) | — | — | yes: client `device:password required`, row kept with `remote-pending` (lab). Vendor: intended. The manual says enabling again "reconnects the client with its existing pairing" | yes, same (lab) | yes, same (lab) |
-| Clean reboot, power-off or controller reboot keeps the pairing | yes (lab) | — | — | power-off of the remote and a backup-load reboot of the controller: yes, no re-pairing (lab, `--probe`) | yes, same two cases (lab, `--probe`) | yes, same two cases (lab, `--probe`) |
-| In the six-combination matrix (client none/password × device none/password/confirm), only client `password` + device `confirm` half-pairs | — | — | — | it is the only one seen to: it half-paired on the KVM run ([demo-probe.json](./evidence/7.26beta5/demo-probe.json)) and reached `paired` without a repair on the HVF run ([demo-probe-hvf-2026-11-20.json](./evidence/7.26beta5/demo-probe-hvf-2026-11-20.json)); the same credentialed command against device `none` paired cleanly on both. One run per combination per host, settled state only: the matrix does not restart-test commitment (lab `--probe`) | yes: password + `confirm` half-paired and needed the bare `pair`; the other five paired cleanly (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | **no combination half-pairs**: all six, password + `confirm` included, paired without the bare `pair` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) |
-| Changing a paired client's `pairing-requirement` makes it pair again | — | — | — | yes: `confirm`, and unsetting back to the default, each left the client pending (lab) | yes (lab) | `confirm` left it pending; after unsetting, the study re-paired it with `pairClient()` before reading it, so the unset step's own state was not recorded (lab, [recheck.json](./evidence/7.26rc2/recheck.json)) |
-| A fresh client's first connect can take over a minute | — | — | — | yes: 85 s from `enabled=yes` to pending on each of 7 boots, and on 4 more with the wire capture; about 1 s after a later `forget` (lab). Cause: the first SYN is sourced from the management NIC's 10.0.2.15 and times out. See [Wire → first connect](#first-connect-the-85-s) | yes: 85 s on each of 3 boots (pairing study) and 3 more with the wire capture, each a first SYN from 10.0.2.15 (lab, [wire.json](./evidence/7.26beta7/wire.json)) | yes: 85 s on each of 3 boots (pairing study), 2 more (beta8) and 3 with the wire capture (lab, [wire.json](./evidence/7.26rc2/wire.json)) |
+| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|---|---|
+| Fresh client default `pairing-requirement` | — | — | — | `password` (lab, manual) | `password` (lab) | `password`: the credentialed `pair` prints `device:password required` first (lab) | `password`, same (lab) |
+| Fresh device row default (controller per-device) | — | — | — | `confirm` (lab); the manual does not state the server default | `confirm` (lab) | `confirm`: `cmr:waiting confirmation` (lab) | `confirm`, same (lab) |
+| Without any `pair` command, a fresh client pairs | — | — | — | no (centrs, 3/3) | — | — | — |
+| After pairing, the row's `pairing-requirement` reads `none` | — | — | — | yes, for paired and half-paired rows (lab) | yes (lab) | yes (lab, exports) | yes (lab, exports) |
+| One credentialed `/cmr/device/pair … username= password=` (the manual's path for server `confirm` + client `password`) can end **half-paired** | no: `state` cleared on first pair (centrs) | yes (centrs, #527) | yes (centrs) | yes: 7/9 trials on three boots (lab, KVM); 24/26 on two boots (lab, HVF, [repair study](#repair-study-726beta5)); 0–100% per boot (centrs). See [the pairing study](#pairing-study-726beta5) | **yes**: 7/9 trials on three boots, the same count as beta5 (lab, KVM, [pairing study](#pairing-study-726beta7)) | **not seen**: 0 half-pairs in 90 tries, all `paired` (9/9 pairing study, 48/48 [repair study](#pairing-study-726rc2-and-beta8), 9/9 over five transports, 24/24 [wire](#discovery-method-delay-and-the-half-pair)). Commitment (a controller CMR restart) was checked for the 18 pairing and transport tries: 18/18. beta8: 6/6 committed on two boots. log (beta8): "fix password pairing getting stuck without completing" (lab, KVM) | **not seen**: 0 half-pairs in 90 tries, all `paired`, in the same four studies as rc2 (9 pairing, 48 repair, 9 transport, 24 wire). Commitment was checked for the 18 pairing and transport tries: 18/18 (lab, KVM). centrs: 3 fresh lab pairings, none half-paired ([#464](https://github.com/tikoci/quickchr/issues/464)) |
+| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 41 of 42 recorded runs (pairing 9/9, transport 9/9, wire 23/24, beta8 6/6). One wire trial ended `device:password required, cmr:ok` and settled `paired` 3.4 s later, so a caller must poll the settled state, not trust the last `pair` row (lab, [wire.json](./evidence/7.26rc2/wire.json)) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 38 of 42 recorded runs (pairing 9/9, transport 9/9, wire 20/24). The other four wire trials ended `device:password required, cmr:ok` and settled `paired` 1.1 to 8.2 s later (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
+| A half-paired session is idle | — | — | — | yes: a client tcp-reset rule saw 0 packets in 60 s, so it never disconnects (lab) | the controller sent no CMR payload after any of the wire study's half-pairs ([Wire](#the-half-pair-on-the-wire)) | — (no half-pair) | — (no half-pair) |
+| A half-paired pairing is not committed | — | — | — | yes: after a controller CMR restart the row is `pending`, `state="pair: device:ok, cmr:waiting confirmation"` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair) | — (no half-pair) |
+| A reboot fixes a half-paired client | — | — | — | no: after a client reboot (6/6) or a controller reboot (6/6) the row is `pending` with `cmr:waiting confirmation`, as after a CMR restart (6/6), and the client reads `waiting-for-pairing,connected` (lab, [repair study](#repair-study-726beta5)) | — (repair study not re-run) | — (no half-pair to repair, so the repair study's actions never ran) | — (no half-pair to repair) |
+| A bare `/cmr/device/pair` finishes a half-paired client | — | yes (centrs) | yes (centrs) | yes, before or after a restart or reboot (lab, centrs). The repair is committed: 24/24 survived a controller CMR restart (lab, [repair study](#repair-study-726beta5)) | yes, 7/7 after a restart (lab) | — (no half-pair) | — (no half-pair). On a paired client a bare `pair` prints `already paired` and changes nothing (lab, policy study) |
+| Committing the controller's approval first (bare `pair`, then credentialed) avoids the half-pair | works: 3/3 clients paired, demo passed ([demo-2026-11-12.json](./evidence/7.26beta1/demo-2026-11-12.json)); centrs suite passed | — | — | yes, 9/9 committed (lab); centrs 3/3 | yes, 9/9 committed (lab); the fleet demo's three clients paired with no repair | 9/9 committed (lab); the fleet demo's three clients paired with no repair | 9/9 committed (lab); the fleet demo's three clients paired with no repair |
+| A client-side `/cmr/client/pair`, then a bare controller `pair`, avoids it | — | — | — | yes, 9/9 (lab); centrs 7/7 | yes, 9/9 (lab) | yes, 9/9 (lab) | yes, 9/9 (lab) |
+| Client `pairing-requirement=none`, then a bare controller `pair`, avoids it | — | — | — | yes, 9/9 (lab); centrs 3/3 | yes, 9/9 (lab) | yes, 9/9 (lab) | yes, 9/9 (lab) |
+| Client `pairing-requirement=confirm` accepted | no: syntax error at column 37 (lab) | — | — | **yes**: accepted, and the paired client drops to `waiting-for-pairing` with `device:waiting confirmation` until approved locally (lab). Vendor said it was [frozen before release](https://forum.mikrotik.com/t/claude-and-codex-try-out-cmr-in-7-26beta-mostly-successful/273613/4) | yes, same behaviour (lab) | yes, same behaviour (lab) | yes, same behaviour (lab) |
+| Client `enabled=no`, `enabled=yes` clears the pairing | yes (lab) | — | — | yes: client `device:password required`, row kept with `remote-pending` (lab). Vendor: intended. The manual says enabling again "reconnects the client with its existing pairing" | yes, same (lab) | yes, same (lab) | yes, same (lab, [recheck.json](./evidence/7.26rc4/recheck.json), [selection.json](./evidence/7.26rc4/selection.json)) |
+| Clean reboot, power-off or controller reboot keeps the pairing | yes (lab) | — | — | power-off of the remote and a backup-load reboot of the controller: yes, no re-pairing (lab, `--probe`) | yes, same two cases (lab, `--probe`) | yes, same two cases (lab, `--probe`) | yes, same two cases (lab, `--probe`), and after a `/cmr/device/reboot` of the client (lab, policy study, 2/2) |
+| In the six-combination matrix (client none/password × device none/password/confirm), only client `password` + device `confirm` half-pairs | — | — | — | it is the only one seen to: it half-paired on the KVM run ([demo-probe.json](./evidence/7.26beta5/demo-probe.json)) and reached `paired` without a repair on the HVF run ([demo-probe-hvf-2026-11-20.json](./evidence/7.26beta5/demo-probe-hvf-2026-11-20.json)); the same credentialed command against device `none` paired cleanly on both. One run per combination per host, settled state only: the matrix does not restart-test commitment (lab `--probe`) | yes: password + `confirm` half-paired and needed the bare `pair`; the other five paired cleanly (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | **no combination half-pairs**: all six, password + `confirm` included, paired without the bare `pair` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) | no combination half-pairs, same as rc2 (lab, [demo-probe.json](./evidence/7.26rc4/demo-probe.json)) |
+| Changing a paired client's `pairing-requirement` makes it pair again | — | — | — | yes: `confirm`, and unsetting back to the default, each left the client pending (lab) | yes (lab) | `confirm` left it pending; after unsetting, the study re-paired it with `pairClient()` before reading it, so the unset step's own state was not recorded (lab, [recheck.json](./evidence/7.26rc2/recheck.json)) | same as rc2 (lab, [recheck.json](./evidence/7.26rc4/recheck.json)) |
+| A fresh client's first connect can take over a minute | — | — | — | yes: 85 s from `enabled=yes` to pending on each of 7 boots, and on 4 more with the wire capture; about 1 s after a later `forget` (lab). Cause: the first SYN is sourced from the management NIC's 10.0.2.15 and times out. See [Wire → first connect](#first-connect-the-85-s) | yes: 85 s on each of 3 boots (pairing study) and 3 more with the wire capture, each a first SYN from 10.0.2.15 (lab, [wire.json](./evidence/7.26beta7/wire.json)) | yes: 85 s on each of 3 boots (pairing study), 2 more (beta8) and 3 with the wire capture (lab, [wire.json](./evidence/7.26rc2/wire.json)) | **not always**: 85–86 s on 5 of 6 boots (3 pairing, 2 wire), each wire one a first SYN from 10.0.2.15. On the third wire boot the first SYN came from 192.0.2.2 and the client was pending in 1.1 s; see [Wire → first connect](#first-connect-the-85-s) (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
 
-**Recommended lab sequence (beta5 to rc2):** `pairClient()` in
+**Recommended lab sequence (beta5 to rc4):** `pairClient()` in
 [`tool/pairing.ts`](./tool/pairing.ts): wait for the row to be pending, run the
 `confirm-first` sequence, and if the row is still half-paired run one bare
 `pair` and **record that it was needed**. Then require `run-script` to select
 the client. Do not treat the client's `paired,connected` as proof. From beta8
 on the repair has not been needed, but it costs nothing and keeps older builds
 working.
+
+### Pairing study (7.26rc4)
+
+The same studies, unchanged, on 7.26rc4. Runs 2026-12-27, Linux KVM host, several side
+by side ([evidence/7.26rc4/](./evidence/7.26rc4/)).
+
+| Study | `credentialed` | Other three strategies |
+|---|---|---|
+| `pairing` (3 boots × 12) | **9/9** committed (3/3 per boot) | 27/27 committed |
+| `repair` (2 boots × 4 trials, up to 6 tries each) | **48/48** tries settled `paired` (not restart-tested) | — |
+| `transport` (1 boot × 9) | **9/9** committed, all five invocations | — |
+| `wire` (3 boots × 8) | **24/24** settled `paired` (not restart-tested) | — |
+
+The outcomes are the same as rc2's. Two details differ, both in [wire.json](./evidence/7.26rc4/wire.json):
+
+- **The last `pair` row was not final more often.** In 4 of 24 wire trials (1 of 24 on rc2)
+  it read `device:password required, cmr:ok`, and the row settled `paired` 1.1, 1.2, 4.0
+  and 8.2 s after `pair` returned. A caller that polls for less than about 10 s can give
+  up on a pairing that is about to finish. In all five such trials, rc2's included, the
+  client's second segment was 106 B, not 143 B ([Wire](#the-half-pair-on-the-wire)); most
+  trials with 106 B did print `paired`.
+- **One fresh boot connected in 1.1 s**, not 85 s
+  ([first connect](#first-connect-the-85-s)).
 
 ### Pairing study (7.26rc2 and beta8)
 
@@ -127,7 +152,8 @@ together with the beta8 changelog line the fix belongs to beta8. rc1 was not boo
   through the fix.
 - `isolated` was not re-run: it is a control for a half-pair that no longer happens.
 
-The beta5 and beta7 sections below are kept as the record of the bug.
+The beta5 and beta7 sections below are kept as the record of the bug. On 7.26rc4 it was
+also not seen ([above](#pairing-study-726rc4)).
 
 ### Pairing study (7.26beta7)
 
@@ -305,11 +331,11 @@ build, so beta5 is the baseline. Run 2026-11-24, Linux KVM host:
 [evidence/7.26beta7/beta7.json](./evidence/7.26beta7/beta7.json) and
 [evidence/7.26beta5/beta7.json](./evidence/7.26beta5/beta7.json).
 
-| Changelog line | What the study does | beta5 | beta7 | rc2 |
-|---|---|---|---|---|
-| "add VRF support for the CMR client" | Move the client's link (`ether2`) into `/ip/vrf` `cmr-vrf`, wait, then `/cmr/client/set vrf=cmr-vrf` | `vrf=` is `bad parameter vrf`. With its link in the VRF the client stays `paired,disconnected` | Without `vrf=`: `paired,disconnected` within 21 s, still down 30 s later. With `vrf=cmr-vrf`: `paired,connected` within 1 s, no re-pairing, `run-script` selects it. Back to `vrf=main` and the VRF removed: paired again in 10 s | same: down within 20 s without `vrf=`, connected in 1 s with it, paired again after (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) |
-| "do not fail an upgrade when the device is already on the requested version" | `/cmr/device/upgrade [find identity=…] channel=<running version>` | job `state=done`, `success=0/1` | job `state=done`, **`success=1/1`** | `success=1/1` |
-| "fix import failing with duplicate device ids after exporting CMR settings" | `/cmr/export file=`, then `/import` on the **same** controller | `failure: duplicate ids` | **still** `failure: duplicate ids`; see [below](#import-after-export) | still `failure: duplicate ids` (line 5) |
+| Changelog line | What the study does | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|
+| "add VRF support for the CMR client" | Move the client's link (`ether2`) into `/ip/vrf` `cmr-vrf`, wait, then `/cmr/client/set vrf=cmr-vrf` | `vrf=` is `bad parameter vrf`. With its link in the VRF the client stays `paired,disconnected` | Without `vrf=`: `paired,disconnected` within 21 s, still down 30 s later. With `vrf=cmr-vrf`: `paired,connected` within 1 s, no re-pairing, `run-script` selects it. Back to `vrf=main` and the VRF removed: paired again in 10 s | same: down within 20 s without `vrf=`, connected in 1 s with it, paired again after (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) | same: down in 21 s without `vrf=`, connected in 1 s with it, paired again after (lab, [beta7.json](./evidence/7.26rc4/beta7.json)) |
+| "do not fail an upgrade when the device is already on the requested version" | `/cmr/device/upgrade [find identity=…] channel=<running version>` | job `state=done`, `success=0/1` | job `state=done`, **`success=1/1`** | `success=1/1` | `success=1/1` |
+| "fix import failing with duplicate device ids after exporting CMR settings" | `/cmr/export file=`, then `/import` on the **same** controller | `failure: duplicate ids` | **still** `failure: duplicate ids`; see [below](#import-after-export) | still `failure: duplicate ids` (line 5) | still `failure: duplicate ids` (line 5) |
 
 On both builds the same-version upgrade left the client on its version, with no
 reboot (uptime kept counting) and still paired.
@@ -321,7 +347,7 @@ controller's own `ids`. That row (the controller managing itself) always exists,
 the import stops there: `Script Error: failure: duplicate ids (/cmr/device/add;
 line 5)`. An import stops at its first failing line, so nothing after it runs.
 
-| Before the import | beta5, beta7 and rc2 (same result) |
+| Before the import | beta5, beta7, rc2 and rc4 (same result) |
 |---|---|
 | Nothing removed | stops at the controller row; the client stays paired |
 | The client's row removed | stops at the controller row; the client is **not** re-added from the export |
@@ -331,13 +357,19 @@ The line number differs (beta5 line 7, beta7 line 5) only because beta7 moved
 `/cmr set` after the device section.
 
 So on one controller, an export cannot be imported back, and an import does not
-restore a pairing. The changelog fix may be about importing on another or a reset
-controller, which this lab does not test.
+restore a pairing. The changelog fix is probably about another controller: the manual
+now has a [server replacement](https://manual.mikrotik.com/docs/management-tools/cmr/)
+procedure (read 2026-12-27) that imports a `/cmr/export show-sensitive` file on the
+**replacement** device. That export carries the server's `local-id`, which a plain
+export leaves out, and the paired clients then follow without pairing again. This lab
+exports without `show-sensitive` and imports on the same controller, so it does not test
+that procedure.
 
 Removing a client's row on the controller also clears the **client's** approval: the
 client comes back `waiting-for-pairing,connected` with
 `device:password required, cmr:waiting confirmation`, and the new row has the
-default `pairing-requirement=confirm`. It must pair from the start (beta5, beta7 and rc2).
+default `pairing-requirement=confirm`. It must pair from the start (beta5 to rc4). The
+manual now documents this as the way to revoke a device (read 2026-12-27).
 
 ## Wire
 
@@ -404,6 +436,14 @@ because it leaves through `ether2`. Why the first connect picks 10.0.2.15 is not
 established. In the pair lab, the client is enabled within a second of its
 `ether2` address being added. The fleet lab enables clients minutes later.
 
+On 7.26rc4 one of the three wire boots did not do this ([wire.json](./evidence/7.26rc4/wire.json), trial 3.1): the
+first SYN left 74 ms after `enabled=yes`, from 192.0.2.2, and the client was pending after
+1.1 s. On the other two rc4 boots and all three rc2 boots the first SYN left after
+1046–1124 ms, from 10.0.2.15. The host was slower on that boot: 365 ms passed between
+enabling the controller and the client, against 57–95 ms on the other five. That fits the
+guess that the client is enabled too soon after its address is added, but it is one boot,
+and the report does not record when the address was added.
+
 So the 85 s is a TCP connect timeout behind a source-address choice, not a CMR
 retry interval. It is the same trap as the OSPF case in the
 [README](./README.md#what-it-does), with a different trigger.
@@ -458,6 +498,12 @@ exchange changed, not how. beta8 was not captured. The first-connect SYN from
 10.0.2.15 still opened each fresh boot (3/3). MNDP was unchanged: controller TLV 18
 `02` while enabled, client `00`, TLV 19 `79`, gaps up to about 30 s (max 30,009 ms).
 
+On 7.26rc4 ([wire.json](./evidence/7.26rc4/wire.json), 3 boots × 8, 2026-12-27) all 24 trials settled
+`paired` and started `<97 >89 <122` again. The client's second segment was 143 B in 8 trials
+and 106 B in 16 (18 and 6 on rc2), so the split between the two varies and both pair. In
+the 25 s after `pair` returned the controller sent 3426–5924 B. MNDP was unchanged:
+controller TLV 18 `02` and `running=cmr` before each client enable, gaps up to 30,010 ms.
+
 Counts are the 24 beta5 `wire.json` trials, each with an `exchange` field, plus the
 first run's 8, read from their `cmr` segments. This morning's ad hoc capture
 matched too. After that:
@@ -493,10 +539,10 @@ work:
 - **`routeros-mndp` skill:** done. It has the 30 s `discover-interval`, the
   header counter and TLVs 18 and 19 (tikoci/routeros-skills#60 and tikoci/routeros-skills#70).
 - **`routeros-cmr` skill:** discovery uses the neighbor table (`running=cmr`); the
-  85 s first connect is a SYN from the wrong source address (still on rc2). The
+  85 s first connect is a SYN from the wrong source address (still on rc4, 5 of 6 boots). The
   half-pair matched the client's fourth pairing message in 32/32 beta5 trials, under
   either discovery method (3/16 committed each). From beta8 it did not recur: on rc2
-  all 24 wire trials settled `paired`.
+  and rc4 all 24 wire trials each settled `paired`.
 - **A TZSP package:** [README → Wire capture](./README.md#wire-capture) lists what
   `tool/tzsp.ts` covers and what it does not.
 
@@ -505,17 +551,44 @@ work:
 `/cmr/device/run-script` runs a script on each selected client. The manual
 calls it a single line, but on 7.26beta1 multi-line scripts (LF and CRLF) ran
 every line ([centrs](https://github.com/tikoci/centrs/blob/main/commands/execute/README.md));
-not tested on beta5, whose studies send one line each. The manual says it runs
-"with the `read`, `write`, `test`, and `reboot` policies, without a user
-session".
+not tested on beta5, whose studies send one line each. The manual now says a script
+runs "with the `reboot`, `read`, `write`, `policy`, `test`, `sniff`, and `sensitive`
+policies, without a user session" (read 2026-12-27). On 2026-11-12 it listed only
+`read`, `write`, `test` and `reboot`. RouterOS did not change between beta5 and rc4;
+the manual did.
 
 ### Which controller logins may send a script
 
-| Controller login | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 |
-|---|---|---|---|---|---|---|
-| Group without `write` or `reboot` dispatches `run-script` | yes, a write went through (centrs CMR15, [#456](https://github.com/tikoci/centrs/issues/456)) | no: `not enough permissions (9)` over the native API; REST drops the connection (centrs, [#527](https://github.com/tikoci/centrs/issues/527)) | no (centrs) | no: `read`, `read+write` and `read+reboot` groups all get `not enough permissions (9)`; `read+write+reboot` runs it (lab, REST `/execute`) | no, same four results (lab, [policy.json](./evidence/7.26beta7/policy.json)) | no, same four results (lab, [policy.json](./evidence/7.26rc2/policy.json)) |
-| `/cmr/alert/test` needs `write` | — | — | log: "require write policy to run the alert test command" | needs more than `write`: a `read+write` group is refused, and `read+write+reboot` runs it (lab) | same as beta5 (lab) | same as beta5 (lab) |
-| A `read`-only group can still list `/cmr/device` | yes (centrs) | yes (centrs) | — | yes (lab) | yes (lab) | yes (lab) |
+| Controller login | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|---|---|
+| Group without `write` or `reboot` dispatches `run-script` | yes, a write went through (centrs CMR15, [#456](https://github.com/tikoci/centrs/issues/456)) | no: `not enough permissions (9)` over the native API; REST drops the connection (centrs, [#527](https://github.com/tikoci/centrs/issues/527)) | no (centrs) | no: `read`, `read+write` and `read+reboot` groups all get `not enough permissions (9)`; `read+write+reboot` runs it (lab, REST `/execute`) | no, same four results (lab, [policy.json](./evidence/7.26beta7/policy.json)) | no, same four results (lab, [policy.json](./evidence/7.26rc2/policy.json)) | no, and `read` and `test` are required too: leaving out any one of the four gets `not enough permissions (9)`, `read,write,test,reboot` runs it (lab, [policy.json](./evidence/7.26rc4/policy.json); centrs measured the `test` case, [#464](https://github.com/tikoci/quickchr/issues/464)) |
+| `/cmr/alert/test` needs `write` | — | — | log: "require write policy to run the alert test command" | needs more than `write`: a `read+write` group is refused, and `read+write+reboot` runs it (lab) | same as beta5 (lab) | same as beta5 (lab) | needs the same four policies as `run-script` (lab) |
+| A `read`-only group can still list `/cmr/device` | yes (centrs) | yes (centrs) | — | yes (lab) | yes (lab) | yes (lab) | yes (lab). Without `read`, `[/cmr/device/find]` prints an empty value and no error (lab) |
+
+**The login needs `read`, `write`, `test` and `reboot`, all four.** The rc4 policy study
+leaves each one out once, and sends each command to the real client by item ID, so an
+accepted command shows its effect
+([policy.json](./evidence/7.26rc4/policy.json), REST; every group also has `api,rest-api`):
+
+| Controller login (7.26rc4) | `run-script`, `alert/test`, `device/pair`, `device/upgrade`, `upgrade/trigger`, `device/reboot` | Effect on the client |
+|---|---|---|
+| `read,test` | all refused | none: no upgrade job, no reboot |
+| `read,write,test` (no `reboot`) | all refused | none |
+| `read,reboot,test` (no `write`) | all refused | none |
+| `read,write,reboot` (no `test`) | all refused | none |
+| `write,reboot,test` (no `read`) | all refused | none |
+| `read,write,test,reboot` | all accepted | the script ran; `pair` said `already paired`; `upgrade` and `trigger` each made a job that ended `done`, `success=1/1`; `reboot` restarted the client, which came back paired |
+| `admin` (`full`) | all accepted | same |
+
+- Refused is `not enough permissions (9)`. The policy check comes before the selection:
+  a refused login gets it for an item that does not exist too, where `admin` gets `no
+  devices selected` (`reboot`, `upgrade`) or no output (`pair`, `trigger`) (ad hoc run on
+  rc4, 2026-12-27, not kept; centrs measured the same with `numbers=*99`,
+  [#464](https://github.com/tikoci/quickchr/issues/464)).
+- `alert/test`, `trigger` and `reboot` print nothing when accepted. Read `trigger` from
+  the new `/cmr/upgrade/job` row (flag `R`, `rule=true`), and `reboot` from the client.
+- Before rc4 the study always granted `read` and `test`, and tested only `run-script`
+  and `alert/test`, so the older columns cannot say more than their cells do.
 
 The refusal arrived with beta3, the first published build after beta1.
 [Vendor](https://forum.mikrotik.com/t/7-26beta-development-is-released/273582/139)
@@ -531,73 +604,108 @@ test,api,rest-api`, no `policy` or `sensitive`). Side effects were read back
 over the client's REST API. **Both logins gave identical results.** The same study on
 7.26beta7 ([evidence/7.26beta7/policy.json](./evidence/7.26beta7/policy.json)) gave the
 same result for all 26 cases, so the table below holds for beta7 too, and so did
-7.26rc2 ([evidence/7.26rc2/policy.json](./evidence/7.26rc2/policy.json)).
+7.26rc2 ([evidence/7.26rc2/policy.json](./evidence/7.26rc2/policy.json)) and 7.26rc4
+([evidence/7.26rc4/policy.json](./evidence/7.26rc4/policy.json)). The `manual` fields in
+the evidence files up to rc2 quote the older manual.
 
-| Script line | Manual says | beta5, either login (lab) |
-|---|---|---|
-| `:put [/system/identity/get name]` | ok | ok |
-| `/file/add name=… contents=x` | ok | ok, file created |
-| `/system/script/add … policy=read,write,test,reboot,policy,sensitive` | ok, saved as `policy=reboot,read,write,test`, owner `*sys` | ok, owner `*sys`, but **saved with all six requested policies** |
-| `/ping … count=1` | ok | ok |
-| `/user/add … group=read` | fail, `not enough permissions (9)` | **ok, user created** (centrs: since beta4) |
-| `/user/add … group=full` | fail, `not enough permissions (9)` | **ok, full user created** |
-| `/user/group/add … policy=read` | fail, `not enough permissions (9)` | **ok, group created** |
-| `/ppp/secret/add … password=abc` | ok (sensitive values can be set) | ok |
-| `:put [/ppp/secret/get … password]` | shows `*` | **prints `abc`** |
-| `:put [/cmr/client/get local-id]` | not documented | full ID (centrs: masked before beta4) |
-| `/tool/sniffer/start` | fail, `not enough permissions (9)` | **ok** (side effect not read back) |
-| `/system/backup/save … dont-encrypt=yes` | fail, `not enough permissions (9)` | **ok, `.backup` file created** |
-| `/export file=…` | `/export` works | **fail, `not enough permissions (9)`** |
+| Script line | Manual, 2026-11-12 | Manual, 2026-12-27 | beta5 to rc4, either login (lab) |
+|---|---|---|---|
+| `:put [/system/identity/get name]` | ok | ok | ok |
+| `/file/add name=… contents=x` | ok | ok | ok, file created |
+| `/system/script/add … policy=read,write,test,reboot,policy,sensitive` | ok, saved as `policy=reboot,read,write,test`, owner `*sys` | ok, owner `*sys`; saved with at most the seven policies | ok, owner `*sys`, but **saved with all six requested policies** |
+| `/ping … count=1` | ok | ok | ok |
+| `/user/add … group=read` | fail, `not enough permissions (9)` | ok | **ok, user created** (centrs: since beta4) |
+| `/user/add … group=full` | fail, `not enough permissions (9)` | ok | **ok, full user created** |
+| `/user/group/add … policy=read` | fail, `not enough permissions (9)` | ok | **ok, group created** |
+| `/ppp/secret/add … password=abc` | ok (sensitive values can be set) | not listed | ok |
+| `:put [/ppp/secret/get … password]` | shows `*` | ok, returns the password | **prints `abc`** |
+| `:put [/cmr/client/get local-id]` | not documented | not listed, but `/export show-sensitive` includes it | full ID (centrs: masked before beta4) |
+| `/tool/sniffer/start` | fail, `not enough permissions (9)` | ok (`sniff` is granted) | **ok** (side effect not read back) |
+| `/system/backup/save … dont-encrypt=yes` | fail, `not enough permissions (9)` | ok, creates a file | **ok, `.backup` file created** |
+| `/export file=…` | `/export` works | fail: `file=` needs `ftp` | **fail, `not enough permissions (9)`** |
 
 What this means:
 
-- **The controller account is the gate.** RouterOS requires `write` and
-  `reboot` on the controller login to send a script. A tool should follow
-  that (centrs does: it uses the RouterOS policy of the login it was given).
-- **On the client, a script is not bounded by the sender's policy**, nor by the
-  manual's `read,write,test,reboot`. A sender without `policy` or `sensitive`
-  created a `group=full` user and read a secret on the client. In practice, a
-  `write`+`reboot` controller login has close to full control of every
-  client it can select.
-- Only `/export file=` was refused, by either login.
+- **The controller account is the gate.** RouterOS requires `read`, `write`, `test` and
+  `reboot` on the controller login to send a script, and the same four for `pair`,
+  `upgrade`, `trigger` and `reboot`. A tool should follow that (centrs uses the
+  RouterOS policy of the login it was given).
+- **On the client, a script is not bounded by the sender's policy.** A sender without
+  `policy` or `sensitive` created a `group=full` user and read a secret on the client. In
+  practice, a controller login with those four policies has close to full control of
+  every client it can select. The manual now warns about this; until some time after
+  2026-11-12 it said the opposite.
+- Only `/export file=` was refused, by either login. It needs `ftp`, which CMR does not
+  grant.
 
-This is candidate report #6 in [SUPPORT-REPORTS.md](./SUPPORT-REPORTS.md):
-either the client should apply the documented policies (or the sender's), or
-the manual should say what a CMR script may do.
+This was candidate report #6 in [SUPPORT-REPORTS.md](./SUPPORT-REPORTS.md). The manual
+now documents what the lab measured, so it is answered.
+
+### Unpaired and disconnected clients in a selection
+
+`--study selection`, 7.26rc4, 2026-12-27
+([selection.json](./evidence/7.26rc4/selection.json)). The client is put in each state,
+then one script is sent to four selections. The other selected row is the controller's
+own, which ran the script (`success`) every time. Not tested on earlier builds.
+
+| Client state | Controller row | In `labels=all`, `numbers=<both>` or `[find]` | Selected alone |
+|---|---|---|---|
+| Paired | `connected=true` | `success` | `success` |
+| Paired, link down | `connected=false` | `skipped`, `disconnected` | `skipped`, `disconnected` |
+| `/cmr/client/set enabled=no` | `connected=false`, no `state` | `skipped`, `disconnected` | `skipped`, `disconnected` |
+| Then `enabled=yes`: pairing lost | `remote-pending`, `state="pair: device:password required, cmr:ok"` | **no row, no error** | `failure: no devices selected` |
+| The same, then link down | as above, `connected=false` | **no row, no error** | `failure: no devices selected` |
+| Row removed, client back: never approved | `pending`, `remote-pending`, `state="pair: device:password required, cmr:waiting confirmation"` | **no row, no error** | `failure: no devices selected` |
+| Item ID that does not exist (`*99`) next to the controller | — | **no row, no error** | not run |
+
+- **A missing row is the only sign.** RouterOS reports a selected client it cannot reach,
+  but not one it does not consider paired. Every row that is printed can say `success`
+  while a client the caller named with `numbers=` was never sent the script.
+- **Unpaired wins over disconnected.** A client that lost its pairing and then its link
+  is left out, not `skipped`.
+- A tool has to compare the rows it gets back with `/cmr/device` (`pending`,
+  `remote-pending`, `state`). centrs plans that in
+  [centrs#657](https://github.com/tikoci/centrs/issues/657).
+- A dropped link takes time to show: after `ether2` went down the row read
+  `connected=true` for about 17 s once and 29 s once (ad hoc run, not kept).
+- The manual says `labels=all` "selects every device", and separately that a removed
+  device "is managed only after it is paired again" (read 2026-12-27). It does not say
+  that `run-script` leaves such a client out. This is draft report 7 in
+  [SUPPORT-REPORTS.md](./SUPPORT-REPORTS.md).
 
 ## Export, backup, identity
 
-| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 |
-|---|---|---|---|---|---|---|
-| `/cmr/export` includes the server settings (`/cmr set …`) | no (lab) | log: "fix /cmr configuration missing from the export" | — | yes: `/cmr set` with every value that was set (lab) | yes; `/cmr set` now comes after the other `/cmr` sections instead of first (lab) | yes, same order as beta7 (lab) |
-| `/cmr/device/export` exists | no (lab; the demo skips its check there) | log: "fix missing device export command" | — | yes: `add identity= ids= pairing-requirement=` per row; `/cmr/export` includes it (lab) | yes (lab) | yes (lab) |
-| Device labels are exported | no (lab) | — | — | yes: `labels=` on the device `add` line (lab) | yes (lab) | yes (lab) |
-| An export can be imported again on the same controller | — | — | — | no: `failure: duplicate ids` on the first device `add` (lab, [beta7 study](#726beta7-changes)) | no, unchanged; see [beta7 changes → import](#import-after-export) | no, unchanged (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) |
-| A layout node is exported by name | — | — | — | not always: the node of the discovery-only client is exported as `device=*4` (an internal item number), in a second `/cmr layout node` section at the end; the other nodes use `identity@address` names (lab, both `--probe` runs). Cause unknown | same (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | same: `device=*4` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) |
-| Binary backup restores controller settings, labels and pairing IDs | yes (lab) | — | — | yes (lab, `--probe`) | yes (lab, `--probe`) | yes (lab, `--probe`) |
-| `/cmr/device/set identity=` renames the client | — | log: "fix device identity changes not syncing with the server" | — | yes, both ways: the controller renames the client, and a client rename updates the row (lab) | yes, both ways (lab) | yes, both ways (lab) |
-| `/cmr/print` shows only values that were set | — | log (beta4): "fix configuration display not showing effective values for unset fields" | — | `/cmr/print` lists only set values: a fresh controller prints only `enabled: yes`; REST `/cmr` returns the set values plus `local-id` and `self-client-id` (lab) | same (lab) | on a configured controller it lists only the five values set (lab, recheck.json); a fresh controller was not printed |
-| `packages-directory` must exist and end in `/` | yes (lab) | — | — | yes: without the slash, `input does not match any value of packages-directory` (lab) | yes, same error (lab) | yes, same error (lab) |
+| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|---|---|
+| `/cmr/export` includes the server settings (`/cmr set …`) | no (lab) | log: "fix /cmr configuration missing from the export" | — | yes: `/cmr set` with every value that was set (lab) | yes; `/cmr set` now comes after the other `/cmr` sections instead of first (lab) | yes, same order as beta7 (lab) | yes, same order (lab) |
+| `/cmr/device/export` exists | no (lab; the demo skips its check there) | log: "fix missing device export command" | — | yes: `add identity= ids= pairing-requirement=` per row; `/cmr/export` includes it (lab) | yes (lab) | yes (lab) | yes (lab) |
+| Device labels are exported | no (lab) | — | — | yes: `labels=` on the device `add` line (lab) | yes (lab) | yes (lab) | yes (lab) |
+| An export can be imported again on the same controller | — | — | — | no: `failure: duplicate ids` on the first device `add` (lab, [beta7 study](#726beta7-changes)) | no, unchanged; see [beta7 changes → import](#import-after-export) | no, unchanged (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) | no, unchanged (lab, [beta7.json](./evidence/7.26rc4/beta7.json)). The manual (read 2026-12-27) describes importing a `show-sensitive` export on a **replacement** server only; see [below](#import-after-export) |
+| A layout node is exported by name | — | — | — | not always: the node of the discovery-only client is exported as `device=*4` (an internal item number), in a second `/cmr layout node` section at the end; the other nodes use `identity@address` names (lab, both `--probe` runs). Cause unknown | same (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | same: `device=*4` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) | same: `device=*4` (lab, [demo-probe.json](./evidence/7.26rc4/demo-probe.json)) |
+| Binary backup restores controller settings, labels and pairing IDs | yes (lab) | — | — | yes (lab, `--probe`) | yes (lab, `--probe`) | yes (lab, `--probe`) | yes, on the same controller (lab, `--probe`). Manual (read 2026-12-27): restored on another device it gets a new `local-id`, and clients stay `paired,disconnected` |
+| `/cmr/device/set identity=` renames the client | — | log: "fix device identity changes not syncing with the server" | — | yes, both ways: the controller renames the client, and a client rename updates the row (lab) | yes, both ways (lab) | yes, both ways (lab) | yes, both ways (lab) |
+| `/cmr/print` shows only values that were set | — | log (beta4): "fix configuration display not showing effective values for unset fields" | — | `/cmr/print` lists only set values: a fresh controller prints only `enabled: yes`; REST `/cmr` returns the set values plus `local-id` and `self-client-id` (lab) | same (lab) | on a configured controller it lists only the five values set (lab, recheck.json); a fresh controller was not printed | same five values as rc2 on a configured controller (lab, [recheck.json](./evidence/7.26rc4/recheck.json)) |
+| `packages-directory` must exist and end in `/` | yes (lab) | — | — | yes: without the slash, `input does not match any value of packages-directory` (lab) | yes, same error (lab) | yes, same error (lab) | yes, same error (lab) |
 
 ## Alerts
 
-| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 |
-|---|---|---|---|---|---|---|
-| The first `interface-change=added` on a device with no interface of that type fires | no: missed on three devices; the second fires (lab) | log: "fix the first interface-change alert not firing" | — | yes, 2/2 runs where the rule already covered the client (`ruleCovered`, `devices=1`). In an earlier run with the rule 5 s old, the first bridge was missed and the second fired, but that run did not confirm the rule covered the client yet. The study now records `ruleCovered` (lab) | yes, 1/1 with `ruleCovered`; the second bridge fired too (lab, [recheck.json](./evidence/7.26beta7/recheck.json)) | yes, 1/1 with `ruleCovered`; the second bridge fired too (lab, [recheck.json](./evidence/7.26rc2/recheck.json)) |
-| Log-regex, bridge-added, connected, disconnected-more-than, rebooted alerts and HTTP webhooks | yes (lab) | — | — | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26beta5/demo-probe.json)) | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) |
-| An alert's `fired` counter survives a controller reboot | — | — | — | no: after the `--probe` backup-restore reboot, `lab-log` and `lab-interface` read 0 although both fired before it (lab, both `--probe` runs) | no, same (lab) | no, same (lab) |
-| `rebooted=no` / `unpaired-device-connected=no` create no condition | — | log | — | — | — | — |
+| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|---|---|
+| The first `interface-change=added` on a device with no interface of that type fires | no: missed on three devices; the second fires (lab) | log: "fix the first interface-change alert not firing" | — | yes, 2/2 runs where the rule already covered the client (`ruleCovered`, `devices=1`). In an earlier run with the rule 5 s old, the first bridge was missed and the second fired, but that run did not confirm the rule covered the client yet. The study now records `ruleCovered` (lab) | yes, 1/1 with `ruleCovered`; the second bridge fired too (lab, [recheck.json](./evidence/7.26beta7/recheck.json)) | yes, 1/1 with `ruleCovered`; the second bridge fired too (lab, [recheck.json](./evidence/7.26rc2/recheck.json)) | yes, 1/1 with `ruleCovered`; the second bridge fired too (lab, [recheck.json](./evidence/7.26rc4/recheck.json)) |
+| Log-regex, bridge-added, connected, disconnected-more-than, rebooted alerts and HTTP webhooks | yes (lab) | — | — | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26beta5/demo-probe.json)) | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) | yes, `action-failures=0` (lab, [demo-probe.json](./evidence/7.26rc4/demo-probe.json)) |
+| An alert's `fired` counter survives a controller reboot | — | — | — | no: after the `--probe` backup-restore reboot, `lab-log` and `lab-interface` read 0 although both fired before it (lab, both `--probe` runs) | no, same (lab) | no, same (lab) | no, same (lab) |
+| `rebooted=no` / `unpaired-device-connected=no` create no condition | — | log | — | — | — | — | — |
 
 ## Upgrade rules
 
-| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 |
-|---|---|---|---|---|---|---|
-| A dynamic `default` rule (`channel=stable`) covers unclaimed devices and cannot be edited | yes (lab) | — | — | yes: `failure: can't edit default rule` (lab) | yes, same error (lab) | yes, same error (lab) |
-| On a development build, the default rule offers an older stable as `available-version` | yes: 7.24.5 on 7.26beta1 (lab) | — | — | not seen: no `available-version` within 60 s of pairing; a version check was not awaited (lab). [Vendor](https://forum.mikrotik.com/t/claude-and-codex-try-out-cmr-in-7-26beta-mostly-successful/273613/4): stable points to 7.24.5, no exception until 7.26 is released (not "intended"); manual: "Can be earlier than installed" | not seen, same 60 s window (lab) | not seen, same 60 s window (lab) |
-| A labelled rule claims matching devices first | yes (lab) | — | — | yes (lab, [demo-probe.json](./evidence/7.26beta5/demo-probe.json)) | yes (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | yes (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) |
-| A rule pinned to an older version marks devices `U` and fires `upgrade-available` | — | — | — | yes: `channel=7.26beta1` on 7.26beta5 devices gave `available-version=7.26beta1`, `upgrade-available=true`, and the `upgrade-available` rule fired (lab, demo-probe.json). Manual: "a pinned channel can downgrade devices" | — (the demo pins the running version, so nothing is offered) | — |
-| `/cmr/device` `allowed-versions` reads as version ranges | — | — | — | — | no: `7186604..7ffffff,7.23.7+,6.49.22+`, the first range apparently raw (lab, demo-probe.json) | yes: `7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*` on every row (lab, demo-probe.json). No changelog line |
-| `/cmr/device/upgrade channel=<the running version>` succeeds without a reboot | — | — | — | no: the job ends `state=done`, `success=0/1`; the client does not reboot (lab, [beta7 study](#726beta7-changes)) | yes: `success=1/1`, no reboot. log: "do not fail an upgrade when the device is already on the requested version" (lab) | yes: `success=1/1`, no reboot (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) |
+| Claim | beta1 | beta3 | beta4 | beta5 | beta7 | rc2 | rc4 |
+|---|---|---|---|---|---|---|---|
+| A dynamic `default` rule (`channel=stable`) covers unclaimed devices and cannot be edited | yes (lab) | — | — | yes: `failure: can't edit default rule` (lab) | yes, same error (lab) | yes, same error (lab) | yes, same error (lab) |
+| On a development build, the default rule offers an older stable as `available-version` | yes: 7.24.5 on 7.26beta1 (lab) | — | — | not seen: no `available-version` within 60 s of pairing; a version check was not awaited (lab). [Vendor](https://forum.mikrotik.com/t/claude-and-codex-try-out-cmr-in-7-26beta-mostly-successful/273613/4): stable points to 7.24.5, no exception until 7.26 is released (not "intended"); manual: "Can be earlier than installed" | not seen, same 60 s window (lab) | not seen, same 60 s window (lab) | not seen, same 60 s window (lab) |
+| A labelled rule claims matching devices first | yes (lab) | — | — | yes (lab, [demo-probe.json](./evidence/7.26beta5/demo-probe.json)) | yes (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | yes (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) | yes (lab, [demo-probe.json](./evidence/7.26rc4/demo-probe.json)) |
+| A rule pinned to an older version marks devices `U` and fires `upgrade-available` | — | — | — | yes: `channel=7.26beta1` on 7.26beta5 devices gave `available-version=7.26beta1`, `upgrade-available=true`, and the `upgrade-available` rule fired (lab, demo-probe.json). Manual: "a pinned channel can downgrade devices" | — (the demo pins the running version, so nothing is offered) | — | — |
+| `/cmr/device` `allowed-versions` reads as version ranges | — | — | — | — | no: `7186604..7ffffff,7.23.7+,6.49.22+`, the first range apparently raw (lab, demo-probe.json) | yes: `7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*` on every row (lab, demo-probe.json). No changelog line | yes, same ranges as rc2 (lab, demo-probe.json) |
+| `/cmr/device/upgrade channel=<the running version>` succeeds without a reboot | — | — | — | no: the job ends `state=done`, `success=0/1`; the client does not reboot (lab, [beta7 study](#726beta7-changes)) | yes: `success=1/1`, no reboot. log: "do not fail an upgrade when the device is already on the requested version" (lab) | yes: `success=1/1`, no reboot (lab, [beta7.json](./evidence/7.26rc2/beta7.json)) | yes: `success=1/1`, no reboot (lab, [beta7.json](./evidence/7.26rc4/beta7.json)) |
 
 ## VLAN, WiFi, application traffic
 
@@ -622,7 +730,7 @@ lab's own CMR link). Known from elsewhere:
   [wire](#the-half-pair-on-the-wire) sections keep what was measured before.
 - Why is a fresh client's first connect sourced from `ether1`'s 10.0.2.15
   ([Wire](#first-connect-the-85-s))? Waiting after adding the link address
-  would test the timing guess.
+  would test the timing guess; one slower rc4 boot, which picked the right address, fits it.
 - Push-button pairing, DNS-SRV discovery (`_cmr._tcp`), IPv6, NAT between
   client and controller, arm64 CHR.
 
@@ -631,9 +739,9 @@ lab's own CMR link). Known from elsewhere:
 1. Read the build's `CHANGELOG` for `cmr` lines; add a column note to each
    matching claim as **log**. Diff the `/cmr` command tree against the previous
    build (`/console/inspect request=child`, recursively): on beta7 that found the
-   one new argument, `/cmr/client vrf`. rc2 matched beta7 line for line (1171 nodes,
-   saved as `evidence/<build>/cmr-tree.txt`).
-   A build number can be skipped (beta2 and beta6 were never published). An rc's
+   one new argument, `/cmr/client vrf`. rc2 and rc4 matched beta7 line for line (1171
+   nodes, saved as `evidence/<build>/cmr-tree.txt`).
+   A build number can be skipped (beta2, beta6 and rc3 were never published). An rc's
    `CHANGELOG` repeats the whole cycle under "Other changes since 7.25.x"; only the
    section above that is new.
    The studies boot independent labs and can run side by side; on 7.26beta7 they
@@ -641,10 +749,11 @@ lab's own CMR link). Known from elsewhere:
 2. Run the studies on it, keeping each report:
 
    ```sh
-   v=7.26rc3
+   v=7.26rc5
    mkdir -p evidence/$v
    bun run cmr.ts --version $v --study pairing --boots 3 --trials 12 --report evidence/$v/pairing.json
    bun run cmr.ts --version $v --study policy --report evidence/$v/policy.json
+   bun run cmr.ts --version $v --study selection --report evidence/$v/selection.json
    bun run cmr.ts --version $v --study recheck --report evidence/$v/recheck.json
    bun run cmr.ts --version $v --study beta7 --report evidence/$v/beta7.json
    bun run cmr.ts --version $v --study wire --boots 3 --report evidence/$v/wire.json
@@ -655,7 +764,11 @@ lab's own CMR link). Known from elsewhere:
 
 3. Add the build's column here. Change `DEFAULT_VERSION` in
    [`tool/lab.ts`](./tool/lab.ts) once the default demo passes on it.
-4. Tell consumers: centrs' lab pin and version splits
+4. Re-read the [manual](https://manual.mikrotik.com/docs/management-tools/cmr/) and
+   update the **manual** cells and the `manual` fields in the policy study. The page
+   changes without a changelog line: between beta5 and rc4 its `run-script` permissions
+   were rewritten while RouterOS stayed the same.
+5. Tell consumers: centrs' lab pin and version splits
    (`test/integration/chr.ts`), and the `routeros-cmr` skill.
 
 A study records; it does not assert. It fails only when the lab breaks. The

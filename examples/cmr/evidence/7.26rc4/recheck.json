@@ -1,0 +1,113 @@
+{
+  "study": "recheck",
+  "version": "7.26rc4",
+  "timestamp": "2026-12-27T18:01:43.295Z",
+  "arch": "x86",
+  "host": "linux/x64",
+  "question": "Do the 7.26beta1 lab findings still hold on this build?",
+  "checks": {
+    "directoryWithoutSlash": "input does not match any value of packages-directory (/cmr/set (packages-directory); line 1)",
+    "export": "# 2026-12-27 18:05:02 by RouterOS 7.26rc4\n# system id = T9wYuGeZ6sG\n#\n/cmr device\nadd identity=cmr-controller ids=\"59DC628B35D82E6200718879045EF6976E992F1132530\\\n    D177BCEF665F232BE50/D4A9622638C00D9C99F7002E60E23A4751E5A78BE828C963653CE4\\\n    9A41C8202F\" pairing-requirement=none\nadd identity=cmr-client ids=\"54AFEC21C9CD2DEDEB6530F54AA25F62821778E89271B6ECE\\\n    4CDDC0B871DD42B/D4A9622638C00D9C99F7002E60E23A4751E5A78BE828C963653CE49A41\\\n    C8202F\" labels=lab,recheck pairing-requirement=none\n/cmr\nset auto-labels=model,identity enabled=yes fetch-comments=no \\\n    packages-directory=cmr-lab-packages/ track-topology=yes",
+    "exportHasServerSettings": true,
+    "exportHasDeviceLabels": true,
+    "cmrPrint": "             enabled: yes              \r\n  packages-directory: cmr-lab-packages/\r\n      track-topology: yes              \r\n      fetch-comments: no               \r\n         auto-labels: model            \r\n                      identity         ",
+    "cmrGet": {
+      "auto-labels": "model,identity",
+      "enabled": "yes",
+      "fetch-comments": "false",
+      "local-id": "D4A9622638C00D9C99F7002E60E23A4751E5A78BE828C963653CE49A41C8202F888E3DABBEDA521888078F71B502A396B51BCCFB953FBAF14BBB7AF564FD95D3",
+      "packages-directory": "cmr-lab-packages/",
+      "self-client-id": "59DC628B35D82E6200718879045EF6976E992F1132530D177BCEF665F232BE50CA82357C224975CE6C947924DFC00A727F93A385E322A5B94DE3B28AC5AA110D",
+      "track-topology": "true"
+    },
+    "clientPrint": "               enabled: yes             \r\n  controller-addresses: 192.0.2.1       \r\n                status: paired,connected\r\n   controller-identity: cmr-controller  \r\n    controller-address: 192.0.2.1       ",
+    "firstBridgeRuleBefore": {
+      ".id": "*9",
+      "action-failures": "0",
+      "action.log": "IFACE [identity] [iface-name]",
+      "category": "network",
+      "devices": "1",
+      "devices-on": "0",
+      "fired": "0",
+      "interface-change": "added",
+      "interface-type": "bridge",
+      "labels": "cmr-client",
+      "name": "first-bridge",
+      "severity": "medium"
+    },
+    "ruleCovered": true,
+    "firstBridgeFired": true,
+    "firstBridgeAlertCount": 1,
+    "secondBridgeFired": true,
+    "bridgeAlertFired": 2,
+    "identityFromController": true,
+    "identityFromClient": true,
+    "upgradeRules": [
+      {
+        ".id": "*1",
+        "channel": "stable",
+        "dynamic": "true",
+        "fail-policy": "stop",
+        "labels": "all",
+        "name": "default",
+        "strategy": "parallel"
+      }
+    ],
+    "deviceUpgradeView": [
+      {
+        "identity": "cmr-controller",
+        "version": "7.26rc4",
+        "channel": "stable",
+        "upgrade-available": "false",
+        "upgrade-rule": "default"
+      },
+      {
+        "identity": "cmr-client",
+        "version": "7.26rc4",
+        "channel": "stable",
+        "upgrade-available": "false",
+        "upgrade-rule": "default"
+      }
+    ],
+    "defaultRuleEdit": "failure: can't edit default rule (/cmr/upgrade/set *0) (/cmr/upgrade/set; line 1)",
+    "clientConfirm": "",
+    "afterClientConfirm": {
+      "clientStatus": "waiting-for-pairing,connected",
+      "pairingStatus": "192.0.2.1: cmr:ok, device:waiting confirmation",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "remote-pending": "true",
+        "state": "pair: device:waiting confirmation, cmr:ok",
+        "pairing-requirement": "none"
+      },
+      "verdict": "pending"
+    },
+    "afterConfirmRestored": {
+      "clientStatus": "paired,connected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "paired"
+    },
+    "afterDisableEnable": {
+      "clientStatus": "waiting-for-pairing,connected",
+      "pairingStatus": "192.0.2.1: cmr:ok, device:password required",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "remote-pending": "true",
+        "state": "pair: device:password required, cmr:ok",
+        "pairing-requirement": "none"
+      },
+      "verdict": "pending"
+    }
+  }
+}
