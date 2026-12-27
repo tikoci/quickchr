@@ -36,7 +36,7 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   one controller login, and also tries `pair`, `upgrade`, `upgrade/trigger` and `reboot`
   against the real client. All of them, `run-script` and `alert/test` need all four
   policies. MikroTik's manual now documents that a CMR script runs with `policy` and
-  `sensitive`, so support report 6 is answered, not a bug. (#464)
+  `sensitive`, which settles support report 6. (#464)
 - `examples/cmr/` was first re-grounded on RouterOS 7.26rc2 (7.26beta8 and 7.26rc1 came out in
   between). Every study except the `isolated` control was re-run on it, and `FINDINGS.md` has an
   rc2 column. **The half-pair has not recurred since 7.26beta8**, whose changelog has "fix

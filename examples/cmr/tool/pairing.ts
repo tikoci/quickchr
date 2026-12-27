@@ -221,12 +221,20 @@ function seconds(duration: string | undefined): number {
 	return total;
 }
 
-/** Whether RouterOS answers REST with an uptime younger than `started`, i.e. it restarted since then. */
-export async function restartedSince(chr: ChrInstance, started: number): Promise<boolean> {
+/**
+ * Whether RouterOS answers REST with an uptime younger than `started`, i.e. it restarted since then.
+ * REST fails while a router reboots, so a failed read is `false`; `lastError` gets its message, or
+ * undefined after a good read, for a caller that must tell "did not restart" from "could not read".
+ */
+export async function restartedSince(chr: ChrInstance, started: number, lastError?: (message: string | undefined) => void): Promise<boolean> {
 	try {
 		const uptime = seconds((await read(chr, "/system/resource"))[0]?.uptime);
+		lastError?.(uptime > 0 ? undefined : "no uptime");
 		return uptime > 0 && uptime < (Date.now() - started) / 1000;
-	} catch { return false; } // Down while it reboots.
+	} catch (error) {
+		lastError?.(error instanceof Error ? error.message : String(error));
+		return false;
+	}
 }
 
 /**

@@ -8,7 +8,7 @@ action. Current status of every item, per build, is in
 |---|---|---|
 | 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: no half-pair in 6 beta8, 90 rc2 and 90 rc4 credentialed pairs, 2026-12-21 and 2026-12-27). Do not send |
 | 7 | [`run-script` leaves out an unpaired client without saying so](#7-726rc4-run-script-leaves-out-an-unpaired-client-without-saying-so) | Draft, candidate to send. 7.26rc4 lab, 2026-12-27 |
-| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | **Answered by the manual** (read 2026-12-27): it now documents seven policies, `policy` and `sensitive` among them, which is what the lab measured on beta5 to rc4. Do not send |
+| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | **Answered by the manual** (read 2026-12-27): it now documents seven policies, `policy` and `sensitive` among them, and that was the discrepancy. Do not send |
 | 1 | [Export omits the controller settings](#1-export-omits-the-controller-settings) | **Fixed** (beta3 changelog; beta5 lab: settings and labels exported). Do not send |
 | 2 | [Client `confirm` not accepted](#2-client-pairing-requirementconfirm-is-documented-but-not-accepted) | **Works on beta5**: client `confirm` is accepted. Do not send |
 | 3 | [First bridge does not fire `interface-change=added`](#3-the-first-bridge-added-to-a-device-does-not-fire-interface-changeadded) | beta3 changelog says fixed. beta5 lab: fired once the rule covered the client (2/2). An earlier miss came from a 5 s-old rule whose coverage was not confirmed. Do not send |
@@ -141,8 +141,9 @@ that timing is the cause, so this is not a report. It resembles the withdrawn
 OSPF item below: a connect that picks the default route's address.
 Evidence: [FINDINGS.md → Wire](./FINDINGS.md#first-connect-the-85-s).
 Unchanged on 7.26rc2 (2026-12-21): 85 s on every fresh boot, the first SYN from
-10.0.2.15 in all three wire boots. On 7.26rc4 (2026-12-27) 5 of 6 fresh boots did the same;
-one connected from `192.0.2.2` in about a second.
+10.0.2.15 in all three wire boots. On 7.26rc4 (2026-12-27) 5 of 6 fresh boots took 85–86 s;
+two of those were captured, both with a first SYN from 10.0.2.15. The sixth connected from
+`192.0.2.2` in about a second.
 
 ## 6. 7.26beta5 and beta7: a `run-script` line has more than the documented policies
 
@@ -187,8 +188,9 @@ for all 26 client cases and all four controller logins
 **Answered by the manual** (read 2026-12-27). It now says a script runs with `reboot`,
 `read`, `write`, `policy`, `test`, `sniff` and `sensitive`, warns that a script can add
 users and read passwords, and says `/export file=` fails because `ftp` is not granted.
-That is what every run above measured, so the behaviour is intended and the text was
-fixed. We did not find the policies the **controller** login needs in the page: the lab
+So creating users and reading secrets, as every run above did, is documented, and the
+original question is settled. One detail differs: the manual says a saved script has the
+seven policies, and ours, which asked for six, kept those six. We did not find the policies the **controller** login needs in the page: the lab
 measures `read`, `write`, `test` and `reboot`, all four
 ([FINDINGS.md → Which controller logins](./FINDINGS.md#which-controller-logins-may-send-a-script)).
 This report is kept as the record; do not send it.

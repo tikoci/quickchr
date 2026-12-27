@@ -99,14 +99,14 @@ controller: `[find identity=…]` selects every matching row.
    `waitStable()` uses 3 s), then repeat 1 and 2. A half-paired client came back
    pending (beta5 and beta7).
 
-**A multi-client `run-script` does not tell you about unpaired clients.** It prints
+**A multi-client `run-script` does not tell you about unpaired clients** (7.26rc4). It prints
 `skipped`, `disconnected` for a paired client that is offline, but a selected client that
 lost its pairing or was never approved gets no row and no error, even when named with
 `numbers=`. Compare the rows with the clients you meant to reach
 ([FINDINGS.md](./FINDINGS.md#unpaired-and-disconnected-clients-in-a-selection)).
 
-**The controller login needs `read`, `write`, `test` and `reboot`.** Without any one of
-them, check 2 fails with `not enough permissions (9)`, whatever the pairing state
+**The controller login needs `read`, `write`, `test` and `reboot`** (7.26rc4). Without any
+one of them, check 2 on a paired client fails with `not enough permissions (9)`
 ([FINDINGS.md](./FINDINGS.md#which-controller-logins-may-send-a-script)).
 
 The lab's own `paired` verdict (`verdict()`) also requires the client side: its

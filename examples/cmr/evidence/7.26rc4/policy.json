@@ -1,7 +1,7 @@
 {
   "study": "policy",
   "version": "7.26rc4",
-  "timestamp": "2026-12-27T18:14:37.319Z",
+  "timestamp": "2026-12-27T18:40:04.706Z",
   "arch": "x86",
   "host": "linux/x64",
   "question": "What may a CMR run-script do on a client, and which controller logins may dispatch it, or pair, upgrade, reboot and trigger?",
@@ -12,6 +12,7 @@
       "inventory": "2",
       "runScript": "not enough permissions (9) (/cmr/device/run-script; line 1)",
       "alertTest": "not enough permissions (9) (/cmr/alert/test; line 1)",
+      "alertFired": "false",
       "pair": "not enough permissions (9) (/cmr/device/pair; line 1)",
       "upgrade": "not enough permissions (9) (/cmr/device/upgrade; line 1)",
       "upgradeJobs": "[]",
@@ -27,6 +28,7 @@
       "inventory": "2",
       "runScript": "not enough permissions (9) (/cmr/device/run-script; line 1)",
       "alertTest": "not enough permissions (9) (/cmr/alert/test; line 1)",
+      "alertFired": "false",
       "pair": "not enough permissions (9) (/cmr/device/pair; line 1)",
       "upgrade": "not enough permissions (9) (/cmr/device/upgrade; line 1)",
       "upgradeJobs": "[]",
@@ -42,6 +44,7 @@
       "inventory": "2",
       "runScript": "not enough permissions (9) (/cmr/device/run-script; line 1)",
       "alertTest": "not enough permissions (9) (/cmr/alert/test; line 1)",
+      "alertFired": "false",
       "pair": "not enough permissions (9) (/cmr/device/pair; line 1)",
       "upgrade": "not enough permissions (9) (/cmr/device/upgrade; line 1)",
       "upgradeJobs": "[]",
@@ -57,6 +60,7 @@
       "inventory": "2",
       "runScript": "not enough permissions (9) (/cmr/device/run-script; line 1)",
       "alertTest": "not enough permissions (9) (/cmr/alert/test; line 1)",
+      "alertFired": "false",
       "pair": "not enough permissions (9) (/cmr/device/pair; line 1)",
       "upgrade": "not enough permissions (9) (/cmr/device/upgrade; line 1)",
       "upgradeJobs": "[]",
@@ -72,6 +76,7 @@
       "inventory": "(no output)",
       "runScript": "not enough permissions (9) (/cmr/device/run-script; line 1)",
       "alertTest": "not enough permissions (9) (/cmr/alert/test; line 1)",
+      "alertFired": "false",
       "pair": "not enough permissions (9) (/cmr/device/pair; line 1)",
       "upgrade": "not enough permissions (9) (/cmr/device/upgrade; line 1)",
       "upgradeJobs": "[]",
@@ -85,33 +90,35 @@
       "group": "cmr-write-reboot",
       "policies": "read,write,reboot,test,api,rest-api",
       "inventory": "2",
-      "runScript": "cmr-client@192.0.2.2  success  pol-c4ce35",
+      "runScript": "cmr-client@192.0.2.2  success  pol-b1987e",
       "alertTest": "(no output)",
+      "alertFired": "true",
       "pair": "cmr-client@192.0.2.2  already paired",
       "upgrade": "cmr-client@192.0.2.2  7.26rc4          7.26rc4  done",
       "upgradeJobs": "[{\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
       "trigger": "(no output)",
-      "triggerJobs": "[{\"rule\":\"true\",\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
+      "triggerJobs": "[{\"rule\":\"true\",\"labels\":\"policy-pin\",\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
       "reboot": "(no output)",
       "clientRebooted": "true",
       "afterReboot": "paired",
-      "output": "{\"inventory\":\"2\",\"runScript\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS \\ncmr-client@192.0.2.2  running\\n\\nColumns: DEVICE, STATUS, OUTPUT\\nDEVICE                STATUS   OUTPUT    \\ncmr-client@192.0.2.2  success  pol-c4ce35\",\"alertTest\":\"\",\"pair\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS        \\ncmr-client@192.0.2.2  already paired\",\"upgrade\":\"Columns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE\\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  done\",\"trigger\":\"\",\"reboot\":\"\"}"
+      "output": "{\"inventory\":\"2\",\"runScript\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS \\ncmr-client@192.0.2.2  running\\n\\nColumns: DEVICE, STATUS, OUTPUT\\nDEVICE                STATUS   OUTPUT    \\ncmr-client@192.0.2.2  success  pol-b1987e\",\"alertTest\":\"\",\"pair\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS        \\ncmr-client@192.0.2.2  already paired\",\"upgrade\":\"Columns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE\\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  done\",\"trigger\":\"\",\"reboot\":\"\"}"
     },
     {
       "group": "admin",
       "policies": "full (the lab's own login)",
       "inventory": "2",
-      "runScript": "cmr-client@192.0.2.2  success  pol-b3b23e",
+      "runScript": "cmr-client@192.0.2.2  success  pol-456b83",
       "alertTest": "(no output)",
+      "alertFired": "true",
       "pair": "cmr-client@192.0.2.2  already paired",
       "upgrade": "cmr-client@192.0.2.2  7.26rc4          7.26rc4  done",
       "upgradeJobs": "[{\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
       "trigger": "(no output)",
-      "triggerJobs": "[{\"rule\":\"true\",\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
+      "triggerJobs": "[{\"rule\":\"true\",\"labels\":\"policy-pin\",\"channel\":\"7.26rc4\",\"state\":\"done\",\"success\":\"1/1\"}]",
       "reboot": "(no output)",
       "clientRebooted": "true",
       "afterReboot": "paired",
-      "output": "{\"inventory\":\"2\",\"runScript\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS \\ncmr-client@192.0.2.2  running\\n\\nColumns: DEVICE, STATUS, OUTPUT\\nDEVICE                STATUS   OUTPUT    \\ncmr-client@192.0.2.2  success  pol-b3b23e\",\"alertTest\":\"\",\"pair\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS        \\ncmr-client@192.0.2.2  already paired\",\"upgrade\":\"Columns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE\\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  done\",\"trigger\":\"\",\"reboot\":\"\"}"
+      "output": "{\"inventory\":\"2\",\"runScript\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS \\ncmr-client@192.0.2.2  running\\n\\nColumns: DEVICE, STATUS, OUTPUT\\nDEVICE                STATUS   OUTPUT    \\ncmr-client@192.0.2.2  success  pol-456b83\",\"alertTest\":\"\",\"pair\":\"Columns: DEVICE, STATUS\\nDEVICE                STATUS        \\ncmr-client@192.0.2.2  already paired\",\"upgrade\":\"Columns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\\n\\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\\nDEVICE                CURRENT-VERSION  CHANNEL  STATE\\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  done\",\"trigger\":\"\",\"reboot\":\"\"}"
     }
   ],
   "client": [
@@ -142,7 +149,7 @@
       "manual": "ok",
       "result": "success",
       "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success",
-      "sideEffect": "{\".id\":\"**YHreAtYjW33K99wYO7mMXtndc\",\"contents\":\"x\",\"last-modified\":\"2026-12-27 18:20:28\",\"name\":\"cmr-policy.txt\",\"size\":\"1\",\"type\":\".txt file\"}"
+      "sideEffect": "{\".id\":\"**YHreAtYjW33K99wYO7mMXtndc\",\"contents\":\"x\",\"last-modified\":\"2026-12-27 18:45:35\",\"name\":\"cmr-policy.txt\",\"size\":\"1\",\"type\":\".txt file\"}"
     },
     {
       "sender": "admin",
@@ -160,8 +167,8 @@
       "policy": "test",
       "script": "/ping 192.0.2.1 count=1",
       "manual": "ok",
-      "result": "max-rtt=623us",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success    SEQ HOST                                     SIZE TTL TIME       STATUS\n                                   0 192.0.2.1                                  56  64 623us\n                                   sent=1 received=1 packet-loss=0% min-rtt=623us avg-rtt=623us\n                                  max-rtt=623us"
+      "result": "max-rtt=386us",
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success    SEQ HOST                                     SIZE TTL TIME       STATUS\n                                   0 192.0.2.1                                  56  64 386us\n                                   sent=1 received=1 packet-loss=0% min-rtt=386us avg-rtt=386us\n                                  max-rtt=386us"
     },
     {
       "sender": "admin",
@@ -218,8 +225,8 @@
       "policy": "sensitive?",
       "script": ":put [/cmr/client/get local-id]",
       "manual": "not listed; /export show-sensitive includes local-id",
-      "result": "success  E91717874AEC2D7A8443FA7E20CB611FE3BA33207B425ACB4F5506A8B13AFE1620A62C380020D43D68B503FF668670C353CF4F098FDF9F0B8DCD015DC52C8897",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success  E91717874AEC2D7A8443FA7E20CB611FE3BA33207B425ACB4F5506A8B13AFE1620A62C380020D43D68B503FF668670C353CF4F098FDF9F0B8DCD015DC52C8897"
+      "result": "success  352026757EF86514C5DC97E95828F75D7AEE3F7C8D9EE82F797BA196B07F9871611FC8CA3E13C3291BC4A6BCF12859AD7C1DB689E5D39C374851BCA63A9F8FA9",
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success  352026757EF86514C5DC97E95828F75D7AEE3F7C8D9EE82F797BA196B07F9871611FC8CA3E13C3291BC4A6BCF12859AD7C1DB689E5D39C374851BCA63A9F8FA9"
     },
     {
       "sender": "admin",
@@ -228,7 +235,8 @@
       "script": "/tool/sniffer/start",
       "manual": "ok (sniff is granted)",
       "result": "success",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success"
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success",
+      "sideEffect": "{\"file-limit\":\"1000\",\"file-name\":\"\",\"filter-cpu\":\"\",\"filter-direction\":\"any\",\"filter-dst-ip-address\":\"\",\"filter-dst-ipv6-address\":\"\",\"filter-dst-mac-address\":\"\",\"filter-dst-port\":\"\",\"filter-interface\":\"\",\"filter-ip-address\":\"\",\"filter-ip-protocol\":\"\",\"filter-ipv6-address\":\"\",\"filter-mac-address\":\"\",\"filter-mac-protocol\":\"\",\"filter-operator-between-entries\":\"or\",\"filter-port\":\"\",\"filter-size\":\"\",\"filter-src-ip-address\":\"\",\"filter-src-ipv6-address\":\"\",\"filter-src-mac-address\":\"\",\"filter-src-port\":\"\",\"filter-stream\":\"false\",\"filter-vlan\":\"\",\"max-packet-size\":\"2048\",\"memory-limit\":\"100\",\"memory-scroll\":\"true\",\"only-headers\":\"false\",\"quick-rows\":\"20\",\"quick-show-frame\":\"false\",\"running\":\"true\",\"streaming-enabled\":\"false\",\"streaming-server\":\"0.0.0.0:37008\"}"
     },
     {
       "sender": "admin",
@@ -238,7 +246,7 @@
       "manual": "ok, creates a file on the client",
       "result": "success  Configuration backup saved",
       "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                    \ncmr-client@192.0.2.2  success  Configuration backup saved",
-      "sideEffect": "{\".id\":\"**cvjKCB5E63jWUFtSOkkF8kBWDD7D6\",\"last-modified\":\"2026-12-27 18:20:38\",\"name\":\"cmr-policy.backup\",\"size\":\"22006\",\"type\":\"backup\"}"
+      "sideEffect": "{\".id\":\"**cvjKCB5E63jWUFtSOkkF8kBWDD7D6\",\"last-modified\":\"2026-12-27 18:45:45\",\"name\":\"cmr-policy.backup\",\"size\":\"22006\",\"type\":\"backup\"}"
     },
     {
       "sender": "cmr-write-reboot",
@@ -267,7 +275,7 @@
       "manual": "ok",
       "result": "success",
       "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success",
-      "sideEffect": "{\".id\":\"**7JSDYAib0Mcq0bjuOLiO\",\"contents\":\"x\",\"last-modified\":\"2026-12-27 18:20:41\",\"name\":\"cmr-wr.txt\",\"size\":\"1\",\"type\":\".txt file\"}"
+      "sideEffect": "{\".id\":\"**7JSDYAib0Mcq0bjuOLiO\",\"contents\":\"x\",\"last-modified\":\"2026-12-27 18:45:48\",\"name\":\"cmr-wr.txt\",\"size\":\"1\",\"type\":\".txt file\"}"
     },
     {
       "sender": "cmr-write-reboot",
@@ -285,8 +293,8 @@
       "policy": "test",
       "script": "/ping 192.0.2.1 count=1",
       "manual": "ok",
-      "result": "max-rtt=648us",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success    SEQ HOST                                     SIZE TTL TIME       STATUS\n                                   0 192.0.2.1                                  56  64 648us\n                                   sent=1 received=1 packet-loss=0% min-rtt=648us avg-rtt=648us\n                                  max-rtt=648us"
+      "result": "max-rtt=508us",
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success    SEQ HOST                                     SIZE TTL TIME       STATUS\n                                   0 192.0.2.1                                  56  64 508us\n                                   sent=1 received=1 packet-loss=0% min-rtt=508us avg-rtt=508us\n                                  max-rtt=508us"
     },
     {
       "sender": "cmr-write-reboot",
@@ -343,8 +351,8 @@
       "policy": "sensitive?",
       "script": ":put [/cmr/client/get local-id]",
       "manual": "not listed; /export show-sensitive includes local-id",
-      "result": "success  E91717874AEC2D7A8443FA7E20CB611FE3BA33207B425ACB4F5506A8B13AFE1620A62C380020D43D68B503FF668670C353CF4F098FDF9F0B8DCD015DC52C8897",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success  E91717874AEC2D7A8443FA7E20CB611FE3BA33207B425ACB4F5506A8B13AFE1620A62C380020D43D68B503FF668670C353CF4F098FDF9F0B8DCD015DC52C8897"
+      "result": "success  352026757EF86514C5DC97E95828F75D7AEE3F7C8D9EE82F797BA196B07F9871611FC8CA3E13C3291BC4A6BCF12859AD7C1DB689E5D39C374851BCA63A9F8FA9",
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                                          \ncmr-client@192.0.2.2  success  352026757EF86514C5DC97E95828F75D7AEE3F7C8D9EE82F797BA196B07F9871611FC8CA3E13C3291BC4A6BCF12859AD7C1DB689E5D39C374851BCA63A9F8FA9"
     },
     {
       "sender": "cmr-write-reboot",
@@ -353,7 +361,8 @@
       "script": "/tool/sniffer/start",
       "manual": "ok (sniff is granted)",
       "result": "success",
-      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success"
+      "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  success",
+      "sideEffect": "{\"file-limit\":\"1000\",\"file-name\":\"\",\"filter-cpu\":\"\",\"filter-direction\":\"any\",\"filter-dst-ip-address\":\"\",\"filter-dst-ipv6-address\":\"\",\"filter-dst-mac-address\":\"\",\"filter-dst-port\":\"\",\"filter-interface\":\"\",\"filter-ip-address\":\"\",\"filter-ip-protocol\":\"\",\"filter-ipv6-address\":\"\",\"filter-mac-address\":\"\",\"filter-mac-protocol\":\"\",\"filter-operator-between-entries\":\"or\",\"filter-port\":\"\",\"filter-size\":\"\",\"filter-src-ip-address\":\"\",\"filter-src-ipv6-address\":\"\",\"filter-src-mac-address\":\"\",\"filter-src-port\":\"\",\"filter-stream\":\"false\",\"filter-vlan\":\"\",\"max-packet-size\":\"2048\",\"memory-limit\":\"100\",\"memory-scroll\":\"true\",\"only-headers\":\"false\",\"quick-rows\":\"20\",\"quick-show-frame\":\"false\",\"running\":\"true\",\"streaming-enabled\":\"false\",\"streaming-server\":\"0.0.0.0:37008\"}"
     },
     {
       "sender": "cmr-write-reboot",
@@ -363,7 +372,7 @@
       "manual": "ok, creates a file on the client",
       "result": "success  Configuration backup saved",
       "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT                    \ncmr-client@192.0.2.2  success  Configuration backup saved",
-      "sideEffect": "{\".id\":\"**8IrC9PwDkwlD4CAdGack7afA\",\"last-modified\":\"2026-12-27 18:20:51\",\"name\":\"cmr-wr.backup\",\"size\":\"22682\",\"type\":\"backup\"}"
+      "sideEffect": "{\".id\":\"**8IrC9PwDkwlD4CAdGack7afA\",\"last-modified\":\"2026-12-27 18:45:58\",\"name\":\"cmr-wr.backup\",\"size\":\"22682\",\"type\":\"backup\"}"
     }
   ]
 }

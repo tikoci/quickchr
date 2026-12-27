@@ -68,7 +68,7 @@ definitions (`observe()`, `verdict()`, `selectable()`, `restartController()`).
 | Without any `pair` command, a fresh client pairs | — | — | — | no (centrs, 3/3) | — | — | — |
 | After pairing, the row's `pairing-requirement` reads `none` | — | — | — | yes, for paired and half-paired rows (lab) | yes (lab) | yes (lab, exports) | yes (lab, exports) |
 | One credentialed `/cmr/device/pair … username= password=` (the manual's path for server `confirm` + client `password`) can end **half-paired** | no: `state` cleared on first pair (centrs) | yes (centrs, #527) | yes (centrs) | yes: 7/9 trials on three boots (lab, KVM); 24/26 on two boots (lab, HVF, [repair study](#repair-study-726beta5)); 0–100% per boot (centrs). See [the pairing study](#pairing-study-726beta5) | **yes**: 7/9 trials on three boots, the same count as beta5 (lab, KVM, [pairing study](#pairing-study-726beta7)) | **not seen**: 0 half-pairs in 90 tries, all `paired` (9/9 pairing study, 48/48 [repair study](#pairing-study-726rc2-and-beta8), 9/9 over five transports, 24/24 [wire](#discovery-method-delay-and-the-half-pair)). Commitment (a controller CMR restart) was checked for the 18 pairing and transport tries: 18/18. beta8: 6/6 committed on two boots. log (beta8): "fix password pairing getting stuck without completing" (lab, KVM) | **not seen**: 0 half-pairs in 90 tries, all `paired`, in the same four studies as rc2 (9 pairing, 48 repair, 9 transport, 24 wire). Commitment was checked for the 18 pairing and transport tries: 18/18 (lab, KVM). centrs: 3 fresh lab pairings, none half-paired ([#464](https://github.com/tikoci/quickchr/issues/464)) |
-| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 41 of 42 recorded runs (pairing 9/9, transport 9/9, wire 23/24, beta8 6/6). One wire trial ended `device:password required, cmr:ok` and settled `paired` 3.4 s later, so a caller must poll the settled state, not trust the last `pair` row (lab, [wire.json](./evidence/7.26rc2/wire.json)) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 38 of 42 recorded runs (pairing 9/9, transport 9/9, wire 20/24). The other four wire trials ended `device:password required, cmr:ok` and settled `paired` 1.1 to 8.2 s later (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
+| The half-paired `pair` command still prints success | — | — | — | yes: its last table ends `device:ok, cmr:ok`, not `paired` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 41 of 42 recorded rc2 runs (pairing 9/9, transport 9/9, wire 23/24) and 6 of 6 on beta8. One wire trial ended `device:password required, cmr:ok` and settled `paired` 3.4 s later, so a caller must poll the settled state, not trust the last `pair` row (lab, [wire.json](./evidence/7.26rc2/wire.json)) | — (no half-pair). The credentialed `pair`'s last row was `paired` in 38 of 42 recorded runs (pairing 9/9, transport 9/9, wire 20/24). The other four wire trials ended `device:password required, cmr:ok` and settled `paired` 1.1 to 8.2 s later (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
 | A half-paired session is idle | — | — | — | yes: a client tcp-reset rule saw 0 packets in 60 s, so it never disconnects (lab) | the controller sent no CMR payload after any of the wire study's half-pairs ([Wire](#the-half-pair-on-the-wire)) | — (no half-pair) | — (no half-pair) |
 | A half-paired pairing is not committed | — | — | — | yes: after a controller CMR restart the row is `pending`, `state="pair: device:ok, cmr:waiting confirmation"` (lab, centrs) | yes, 7/7 (lab) | — (no half-pair) | — (no half-pair) |
 | A reboot fixes a half-paired client | — | — | — | no: after a client reboot (6/6) or a controller reboot (6/6) the row is `pending` with `cmr:waiting confirmation`, as after a CMR restart (6/6), and the client reads `waiting-for-pairing,connected` (lab, [repair study](#repair-study-726beta5)) | — (repair study not re-run) | — (no half-pair to repair, so the repair study's actions never ran) | — (no half-pair to repair) |
@@ -81,7 +81,7 @@ definitions (`observe()`, `verdict()`, `selectable()`, `restartController()`).
 | Clean reboot, power-off or controller reboot keeps the pairing | yes (lab) | — | — | power-off of the remote and a backup-load reboot of the controller: yes, no re-pairing (lab, `--probe`) | yes, same two cases (lab, `--probe`) | yes, same two cases (lab, `--probe`) | yes, same two cases (lab, `--probe`), and after a `/cmr/device/reboot` of the client (lab, policy study, 2/2) |
 | In the six-combination matrix (client none/password × device none/password/confirm), only client `password` + device `confirm` half-pairs | — | — | — | it is the only one seen to: it half-paired on the KVM run ([demo-probe.json](./evidence/7.26beta5/demo-probe.json)) and reached `paired` without a repair on the HVF run ([demo-probe-hvf-2026-11-20.json](./evidence/7.26beta5/demo-probe-hvf-2026-11-20.json)); the same credentialed command against device `none` paired cleanly on both. One run per combination per host, settled state only: the matrix does not restart-test commitment (lab `--probe`) | yes: password + `confirm` half-paired and needed the bare `pair`; the other five paired cleanly (lab, [demo-probe.json](./evidence/7.26beta7/demo-probe.json)) | **no combination half-pairs**: all six, password + `confirm` included, paired without the bare `pair` (lab, [demo-probe.json](./evidence/7.26rc2/demo-probe.json)) | no combination half-pairs, same as rc2 (lab, [demo-probe.json](./evidence/7.26rc4/demo-probe.json)) |
 | Changing a paired client's `pairing-requirement` makes it pair again | — | — | — | yes: `confirm`, and unsetting back to the default, each left the client pending (lab) | yes (lab) | `confirm` left it pending; after unsetting, the study re-paired it with `pairClient()` before reading it, so the unset step's own state was not recorded (lab, [recheck.json](./evidence/7.26rc2/recheck.json)) | same as rc2 (lab, [recheck.json](./evidence/7.26rc4/recheck.json)) |
-| A fresh client's first connect can take over a minute | — | — | — | yes: 85 s from `enabled=yes` to pending on each of 7 boots, and on 4 more with the wire capture; about 1 s after a later `forget` (lab). Cause: the first SYN is sourced from the management NIC's 10.0.2.15 and times out. See [Wire → first connect](#first-connect-the-85-s) | yes: 85 s on each of 3 boots (pairing study) and 3 more with the wire capture, each a first SYN from 10.0.2.15 (lab, [wire.json](./evidence/7.26beta7/wire.json)) | yes: 85 s on each of 3 boots (pairing study), 2 more (beta8) and 3 with the wire capture (lab, [wire.json](./evidence/7.26rc2/wire.json)) | **not always**: 85–86 s on 5 of 6 boots (3 pairing, 2 wire), each wire one a first SYN from 10.0.2.15. On the third wire boot the first SYN came from 192.0.2.2 and the client was pending in 1.1 s; see [Wire → first connect](#first-connect-the-85-s) (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
+| A fresh client's first connect can take over a minute | — | — | — | yes: 85 s from `enabled=yes` to pending on each of 7 boots, and on 4 more with the wire capture; about 1 s after a later `forget` (lab). Cause: the first SYN is sourced from the management NIC's 10.0.2.15 and times out. See [Wire → first connect](#first-connect-the-85-s) | yes: 85 s on each of 3 boots (pairing study) and 3 more with the wire capture, each a first SYN from 10.0.2.15 (lab, [wire.json](./evidence/7.26beta7/wire.json)) | yes: 85 s on each of 3 boots (pairing study), 2 more (beta8) and 3 with the wire capture (lab, [wire.json](./evidence/7.26rc2/wire.json)) | **not always**: 85–86 s on 5 of 6 boots (3 pairing, 2 wire). The two wire ones were captured: a first SYN from 10.0.2.15. On the third wire boot the first SYN came from 192.0.2.2 and the client was pending in 1.1 s; see [Wire → first connect](#first-connect-the-85-s) (lab, [wire.json](./evidence/7.26rc4/wire.json)) |
 
 **Recommended lab sequence (beta5 to rc4):** `pairClient()` in
 [`tool/pairing.ts`](./tool/pairing.ts): wait for the row to be pending, run the
@@ -439,10 +439,11 @@ established. In the pair lab, the client is enabled within a second of its
 On 7.26rc4 one of the three wire boots did not do this ([wire.json](./evidence/7.26rc4/wire.json), trial 3.1): the
 first SYN left 74 ms after `enabled=yes`, from 192.0.2.2, and the client was pending after
 1.1 s. On the other two rc4 boots and all three rc2 boots the first SYN left after
-1046–1124 ms, from 10.0.2.15. The host was slower on that boot: 365 ms passed between
-enabling the controller and the client, against 57–95 ms on the other five. That fits the
-guess that the client is enabled too soon after its address is added, but it is one boot,
-and the report does not record when the address was added.
+1046–1124 ms, from 10.0.2.15. On that boot 365 ms passed
+between the marks for enabling the controller and the client, against 57–95 ms on the
+other five. A longer interval fits the guess that the client is enabled too soon after
+its address is added, but it is one boot, and the report does not record when the
+address was added.
 
 So the 85 s is a TCP connect timeout behind a source-address choice, not a CMR
 retry interval. It is the same trap as the OSPF case in the
@@ -492,7 +493,7 @@ On 7.26rc2 ([evidence/7.26rc2/wire.json](./evidence/7.26rc2/wire.json), 3 boots 
 It starts `<97 >89 <122` in all 24, where beta5 and beta7 started `<97 >88 <87`. The
 client's next segment was 143 B in 18 trials. In the other 6 it was 106 B, and the
 client's next segment after that was 66 B (in 4 a 57 B controller segment came between). Neither beta7's single 108 B segment (half-paired) nor its 71 B then 66 B
-(paired) appeared. In the 25 s after `pair` returned the controller sent 3484–5924 B,
+(paired) appeared. In the 25 s after the pairing settled the controller sent 3484–5924 B,
 as in a paired session. Segment lengths are not message boundaries, so this shows the
 exchange changed, not how. beta8 was not captured. The first-connect SYN from
 10.0.2.15 still opened each fresh boot (3/3). MNDP was unchanged: controller TLV 18
@@ -501,7 +502,7 @@ exchange changed, not how. beta8 was not captured. The first-connect SYN from
 On 7.26rc4 ([wire.json](./evidence/7.26rc4/wire.json), 3 boots × 8, 2026-12-27) all 24 trials settled
 `paired` and started `<97 >89 <122` again. The client's second segment was 143 B in 8 trials
 and 106 B in 16 (18 and 6 on rc2), so the split between the two varies and both pair. In
-the 25 s after `pair` returned the controller sent 3426–5924 B. MNDP was unchanged:
+the 25 s after the pairing settled the controller sent 3426–5924 B. MNDP was unchanged:
 controller TLV 18 `02` and `running=cmr` before each client enable, gaps up to 30,010 ms.
 
 Counts are the 24 beta5 `wire.json` trials, each with an `exchange` field, plus the
@@ -539,7 +540,7 @@ work:
 - **`routeros-mndp` skill:** done. It has the 30 s `discover-interval`, the
   header counter and TLVs 18 and 19 (tikoci/routeros-skills#60 and tikoci/routeros-skills#70).
 - **`routeros-cmr` skill:** discovery uses the neighbor table (`running=cmr`); the
-  85 s first connect is a SYN from the wrong source address (still on rc4, 5 of 6 boots). The
+  85 s first connect is a SYN from the wrong source address (still on rc4: 5 of 6 boots were that slow, 2 of them captured). The
   half-pair matched the client's fourth pairing message in 32/32 beta5 trials, under
   either discovery method (3/16 committed each). From beta8 it did not recur: on rc2
   and rc4 all 24 wire trials each settled `paired`.
@@ -577,15 +578,17 @@ accepted command shows its effect
 | `read,reboot,test` (no `write`) | all refused | none |
 | `read,write,reboot` (no `test`) | all refused | none |
 | `write,reboot,test` (no `read`) | all refused | none |
-| `read,write,test,reboot` | all accepted | the script ran; `pair` said `already paired`; `upgrade` and `trigger` each made a job that ended `done`, `success=1/1`; `reboot` restarted the client, which came back paired |
+| `read,write,test,reboot` | all accepted | the script ran; `alert/test` raised the rule's `fired`; `pair` said `already paired`; `upgrade` and `trigger` each made a job that ended `done`, `success=1/1`; `reboot` restarted the client, which came back paired |
 | `admin` (`full`) | all accepted | same |
 
 - Refused is `not enough permissions (9)`. The policy check comes before the selection:
   a refused login gets it for an item that does not exist too, where `admin` gets `no
-  devices selected` (`reboot`, `upgrade`) or no output (`pair`, `trigger`) (ad hoc run on
-  rc4, 2026-12-27, not kept; centrs measured the same with `numbers=*99`,
-  [#464](https://github.com/tikoci/quickchr/issues/464)).
-- `alert/test`, `trigger` and `reboot` print nothing when accepted. Read `trigger` from
+  devices selected` (`reboot`, `upgrade`) or no output (`pair`, `trigger`). The order was
+  also measured by centrs with `numbers=*99`
+  ([#464](https://github.com/tikoci/quickchr/issues/464)); the output per command is from
+  an ad hoc rc4 run (2026-12-27) whose report was not kept.
+- `alert/test`, `trigger` and `reboot` print nothing when accepted. Read `alert/test` from
+  the rule's `fired` (unchanged for every refused login), `trigger` from
   the new `/cmr/upgrade/job` row (flag `R`, `rule=true`), and `reboot` from the client.
 - Before rc4 the study always granted `read` and `test`, and tested only `run-script`
   and `alert/test`, so the older columns cannot say more than their cells do.
@@ -612,7 +615,7 @@ the evidence files up to rc2 quote the older manual.
 |---|---|---|---|
 | `:put [/system/identity/get name]` | ok | ok | ok |
 | `/file/add name=… contents=x` | ok | ok | ok, file created |
-| `/system/script/add … policy=read,write,test,reboot,policy,sensitive` | ok, saved as `policy=reboot,read,write,test`, owner `*sys` | ok, owner `*sys`; saved with at most the seven policies | ok, owner `*sys`, but **saved with all six requested policies** |
+| `/system/script/add … policy=read,write,test,reboot,policy,sensitive` | ok, saved as `policy=reboot,read,write,test`, owner `*sys` | ok, owner `*sys`; saved with the seven policies | ok, owner `*sys`, but **saved with all six requested policies** |
 | `/ping … count=1` | ok | ok | ok |
 | `/user/add … group=read` | fail, `not enough permissions (9)` | ok | **ok, user created** (centrs: since beta4) |
 | `/user/add … group=full` | fail, `not enough permissions (9)` | ok | **ok, full user created** |
@@ -620,7 +623,7 @@ the evidence files up to rc2 quote the older manual.
 | `/ppp/secret/add … password=abc` | ok (sensitive values can be set) | not listed | ok |
 | `:put [/ppp/secret/get … password]` | shows `*` | ok, returns the password | **prints `abc`** |
 | `:put [/cmr/client/get local-id]` | not documented | not listed, but `/export show-sensitive` includes it | full ID (centrs: masked before beta4) |
-| `/tool/sniffer/start` | fail, `not enough permissions (9)` | ok (`sniff` is granted) | **ok** (side effect not read back) |
+| `/tool/sniffer/start` | fail, `not enough permissions (9)` | ok (`sniff` is granted) | **ok** (read back as `running` on rc4; not read back before) |
 | `/system/backup/save … dont-encrypt=yes` | fail, `not enough permissions (9)` | ok, creates a file | **ok, `.backup` file created** |
 | `/export file=…` | `/export` works | fail: `file=` needs `ftp` | **fail, `not enough permissions (9)`** |
 
@@ -639,14 +642,17 @@ What this means:
   grant.
 
 This was candidate report #6 in [SUPPORT-REPORTS.md](./SUPPORT-REPORTS.md). The manual
-now documents what the lab measured, so it is answered.
+now documents `policy` and `sensitive` for a CMR script, which was the discrepancy, so it
+is answered. One detail differs from its wording: it says a saved script has the seven
+policies, and the lab's script, which asked for six (without `sniff`), kept those six.
 
 ### Unpaired and disconnected clients in a selection
 
 `--study selection`, 7.26rc4, 2026-12-27
 ([selection.json](./evidence/7.26rc4/selection.json)). The client is put in each state,
 then one script is sent to four selections. The other selected row is the controller's
-own, which ran the script (`success`) every time. Not tested on earlier builds.
+own, which ran the script (`success`) every time. The controller's row was read before and
+after each script and held the listed state. Not tested on earlier builds.
 
 | Client state | Controller row | In `labels=all`, `numbers=<both>` or `[find]` | Selected alone |
 |---|---|---|---|
@@ -666,8 +672,8 @@ own, which ran the script (`success`) every time. Not tested on earlier builds.
 - A tool has to compare the rows it gets back with `/cmr/device` (`pending`,
   `remote-pending`, `state`). centrs plans that in
   [centrs#657](https://github.com/tikoci/centrs/issues/657).
-- A dropped link takes time to show: after `ether2` went down the row read
-  `connected=true` for about 17 s once and 29 s once (ad hoc run, not kept).
+- A dropped link takes time to show, so a client can be gone while its row still reads
+  `connected=true`: about 17 s and 29 s in two examples (ad hoc run, not kept).
 - The manual says `labels=all` "selects every device", and separately that a removed
   device "is managed only after it is paired again" (read 2026-12-27). It does not say
   that `run-script` leaves such a client out. This is draft report 7 in
@@ -730,7 +736,7 @@ lab's own CMR link). Known from elsewhere:
   [wire](#the-half-pair-on-the-wire) sections keep what was measured before.
 - Why is a fresh client's first connect sourced from `ether1`'s 10.0.2.15
   ([Wire](#first-connect-the-85-s))? Waiting after adding the link address
-  would test the timing guess; one slower rc4 boot, which picked the right address, fits it.
+  would test the timing guess; one rc4 boot with a longer interval picked the right address, which fits it.
 - Push-button pairing, DNS-SRV discovery (`_cmr._tcp`), IPv6, NAT between
   client and controller, arm64 CHR.
 

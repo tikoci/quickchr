@@ -183,32 +183,43 @@ async function policy(context: StudyContext): Promise<void> {
 				raw[key] = output;
 				return output.split("\n").at(-1)?.trim() || "(no output)";
 			};
+			// Only RouterOS's own refusal counts as one. A command that failed in transport ("error: …") may
+			// still have run, so it gets the full wait for an effect, like an accepted command.
+			const refused = (key: string) => REJECTED.test(raw[key] ?? "");
 			// `trigger` prints nothing, so an accepted upgrade or trigger is read from the job it creates.
-			const newJobs = async (before: Row[], accepted: boolean) => {
+			// Every new job must finish before the next command, so that no job can be credited to a later one.
+			const newJobs = async (before: Row[], key: string) => {
 				const added = async () => (await read(controller, "/cmr/upgrade/job")).filter(j => !before.some(b => b[".id"] === j[".id"]));
-				await until("upgrade job done", async () => (await added()).some(j => j.state === "done"), accepted ? 30_000 : 3000).catch(ignoreDeadline);
-				return JSON.stringify((await added()).map(j => ({ rule: j.rule, channel: j.channel, state: j.state, success: j.success })));
+				await until(`${key} job appears`, async () => (await added()).length > 0, refused(key) ? 3000 : 30_000).catch(ignoreDeadline);
+				await until(`${key} job finishes`, async () => (await added()).every(j => j.state === "done"), 120_000);
+				return JSON.stringify((await added()).map(j => ({ rule: j.rule, labels: j.labels, channel: j.channel, state: j.state, success: j.success })));
 			};
+			// `alert/test` prints nothing either; it counts in the rule's `fired`.
+			const fired = async () => Number((await read(controller, "/cmr/alert")).find(r => r[".id"] === alert)?.fired ?? 0);
+			const firedBefore = await fired();
 			const row: Row = {
 				group, policies,
 				inventory: await run("inventory", ":put [:len [/cmr/device/find]]"),
 				runScript: await run("runScript", `/cmr/device/run-script numbers=${device} script=":put ${nonce}"`),
 				alertTest: await run("alertTest", `/cmr/alert/test numbers=${alert}`),
+				alertFired: String(await until("alert test counted", async () => await fired() > firedBefore, refused("alertTest") ? 2000 : 10_000).then(() => true, ignoreDeadline)),
 				pair: await run("pair", `/cmr/device/pair numbers=${device}`),
 			};
 			for (const [key, line] of [["upgrade", `/cmr/device/upgrade numbers=${device} channel=${context.version}`], ["trigger", `/cmr/upgrade/trigger numbers=${rule}`]] as const) {
 				const before = await read(controller, "/cmr/upgrade/job");
 				row[key] = await run(key, line);
-				row[`${key}Jobs`] = await newJobs(before, !REJECTED.test(raw[key] ?? ""));
+				row[`${key}Jobs`] = await newJobs(before, key);
 			}
 			// Last, because an accepted one really reboots the client. An accepted reboot shows within a few seconds.
 			const started = Date.now();
 			row.reboot = await run("reboot", `/cmr/device/reboot numbers=${device}`);
-			row.clientRebooted = String(await until("client rebooted", () => restartedSince(client, started), REJECTED.test(raw.reboot ?? "") ? 8000 : 60_000).then(() => true, ignoreDeadline));
+			let readError: string | undefined;
+			const rebooted = await until("client rebooted", () => restartedSince(client, started, message => { readError = message; }), refused("reboot") ? 8000 : 60_000).then(() => true, ignoreDeadline);
+			row.clientRebooted = !rebooted && readError ? `unknown: ${readError}` : String(rebooted);
 			if (row.clientRebooted === "true") row.afterReboot = (await waitStable(controller, client, identity)).verdict;
 			row.output = JSON.stringify(raw);
 			controllerCases.push(row);
-			console.log(`  ${group.padEnd(17)} ${["runScript", "alertTest", "pair", "upgrade", "upgradeJobs", "trigger", "triggerJobs", "reboot", "clientRebooted", "afterReboot"].map(k => `${k}: ${row[k] ?? "-"}`).join(" | ")}`);
+			console.log(`  ${group.padEnd(17)} ${["runScript", "alertTest", "alertFired", "pair", "upgrade", "upgradeJobs", "trigger", "triggerJobs", "reboot", "clientRebooted", "afterReboot"].map(k => `${k}: ${row[k] ?? "-"}`).join(" | ")}`);
 		}
 		await command(controller, `/cmr/upgrade/remove ${rule}`);
 
@@ -229,7 +240,7 @@ async function policy(context: StudyContext): Promise<void> {
 				{ id: "sensitive-set", policy: "write", script: `/ppp/secret/add name=${n} password=abc`, manual: "not listed; write and sensitive are granted", verify: named("/ppp/secret", n) },
 				{ id: "sensitive-get", policy: "sensitive", script: `:put [/ppp/secret/get ${n} password]`, manual: "ok, the password is returned" },
 				{ id: "client-local-id", policy: "sensitive?", script: ":put [/cmr/client/get local-id]", manual: "not listed; /export show-sensitive includes local-id" },
-				{ id: "sniff", policy: "sniff", script: "/tool/sniffer/start", manual: "ok (sniff is granted)" },
+				{ id: "sniff", policy: "sniff", script: "/tool/sniffer/start", manual: "ok (sniff is granted)", verify: async chr => (await read(chr, "/tool/sniffer")).find(r => r.running === "true") ?? null },
 				{ id: "backup-save", policy: "sensitive/ftp?", script: `/system/backup/save name=${n} dont-encrypt=yes`, manual: "ok, creates a file on the client", verify: named("/file", `${n}.backup`) },
 			];
 		};
@@ -257,6 +268,9 @@ async function policy(context: StudyContext): Promise<void> {
  * paired? Each stage puts the client in one state and sends the same script to four selections:
  * `labels=all`, both rows by number, `[find]`, and the client alone. The other row is the
  * controller's own (it always manages itself), so every multi-client selection has one healthy target.
+ * Each selection is bracketed by reads of the controller's row: unless both show the stage's state on
+ * the same row, its result is recorded as inconclusive, so a late or missing change is never published
+ * under the wrong label.
  */
 async function selection(context: StudyContext): Promise<void> {
 	context.evidence.question = "Does run-script report a disconnected or unpaired client in a multi-client selection, or leave it out?";
@@ -269,13 +283,24 @@ async function selection(context: StudyContext): Promise<void> {
 		const summary: Record<string, Record<string, string>> = {};
 		context.evidence.summary = summary;
 		const seen = () => observe(controller, client, identity);
-		const reach = (description: string, predicate: (o: Observation) => boolean) => until(description, async () => predicate(await seen()), 180_000);
+		type Expected = (row: Row) => boolean;
+		const unpaired: Expected = row => row["remote-pending"] === "true" && row.state?.startsWith("pair:") === true;
+		const paired: Expected = row => !row.state && row.pending !== "true" && row["remote-pending"] !== "true";
+		const up: Expected = row => row.connected === "true";
+		const down: Expected = row => row.connected === "false";
+		const all = (...tests: Expected[]): Expected => row => tests.every(test => test(row));
+		/** Wait for the stage's state on the controller; a build that never gets there leaves the stage inconclusive. */
+		const reach = (description: string, expected: Expected) => until(description, async () => {
+			const { row } = await seen();
+			return row !== undefined && expected(row);
+		}, 180_000).catch(ignoreDeadline);
 		/** One router's line in the last table run-script printed. */
 		const lineOf = (output: string, name: string) => {
 			const line = (output.split(/\n\s*\n/).at(-1) ?? "").split("\n").find(l => l.startsWith(`${name}@`) || l.startsWith(`${name} `));
 			return line ? line.trim().split(/\s+/).slice(1).join(" ") : "no row";
 		};
-		const stage = async (name: string, extra: Record<string, string> = {}) => {
+		const stage = async (name: string, expected: Expected, extra: Record<string, string> = {}) => {
+			await reach(name, expected);
 			const before = await seen();
 			const self = (await read(controller, "/cmr/device")).find(r => r.identity === controllerIdentity)?.[".id"];
 			check(self && before.row?.[".id"], `${name}: a controller row is missing`);
@@ -283,42 +308,41 @@ async function selection(context: StudyContext): Promise<void> {
 				...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.replace("SELF", self)])) };
 			const results: Record<string, unknown> = {};
 			const cells: Record<string, string> = {};
+			let previous = before;
 			for (const [label, selector] of Object.entries(selections)) {
 				const line = `/cmr/device/run-script ${selector} script=":put hi"`;
 				const output = (await attempt(controller, line)).replaceAll("\r", "").trim();
 				const failure = /^failure:.*$/m.exec(output)?.[0];
-				results[label] = { command: line, client: failure ?? lineOf(output, identity), controller: failure ?? lineOf(output, controllerIdentity), output };
-				cells[label] = failure ?? `client: ${lineOf(output, identity)}; controller: ${lineOf(output, controllerIdentity)}`;
+				const next = await seen();
+				const held = [previous, next].every(o => o.row?.[".id"] === before.row?.[".id"] && o.row !== undefined && expected(o.row));
+				results[label] = { command: line, stateHeld: held, client: failure ?? lineOf(output, identity), controller: failure ?? lineOf(output, controllerIdentity), output, rowAfter: next.row };
+				previous = next;
+				cells[label] = !held ? "inconclusive: the row was not in this state throughout" : failure ?? `client: ${lineOf(output, identity)}; controller: ${lineOf(output, controllerIdentity)}`;
 			}
-			// A state that changed while the selections ran would mislabel them, so keep both reads.
-			stages.push({ stage: name, before, results, after: await seen() });
+			stages.push({ stage: name, before, results, after: previous });
 			summary[name] = cells;
 			console.log(`  ${name}: client ${before.clientStatus ?? "-"}, row connected=${before.row.connected} state=${before.row.state ?? "-"}`);
 			for (const [label, cell] of Object.entries(cells)) console.log(`    ${label.padEnd(13)} ${cell}`);
 		};
 
-		await stage("paired", { "unknown ID": "numbers=SELF,*99" });
+		await stage("paired", all(paired, up), { "unknown ID": "numbers=SELF,*99" });
 		await command(client, "/interface/disable ether2");
-		await reach("link-down client disconnected", o => o.row?.connected !== "true");
-		await stage("paired, link down");
+		await stage("paired, link down", all(paired, down));
 		await command(client, "/interface/enable ether2");
-		await reach("client reconnected, still paired", o => o.verdict === "paired");
+		await reach("client reconnected, still paired", all(paired, up));
 		await command(client, "/cmr/client/set enabled=no");
-		await reach("disabled client disconnected", o => o.row?.connected !== "true");
-		await stage("client disabled");
+		await stage("client disabled", all(paired, down));
 		await command(client, "/cmr/client/set enabled=yes");
-		await waitPending(controller, client, identity);
-		await stage("client re-enabled, unpaired");
+		await stage("client re-enabled, unpaired", all(unpaired, up));
 		await command(client, "/interface/disable ether2");
-		await reach("unpaired client disconnected", o => o.row?.connected !== "true");
-		await stage("unpaired, link down");
+		await stage("unpaired, link down", all(unpaired, down));
 		await command(client, "/interface/enable ether2");
 		await pairClient(controller, client);
+		const removed = (await seen()).row?.[".id"];
 		await command(controller, `/cmr/device/remove [find identity=${quote(identity)}]`);
-		await waitPending(controller, client, identity);
-		await stage("row removed, client back unpaired");
+		await stage("row removed, client back unpaired", all(unpaired, up, row => row.pending === "true" && row[".id"] !== removed));
 		await pairClient(controller, client);
-		await stage("paired again");
+		await stage("paired again", all(paired, up));
 	});
 }
 

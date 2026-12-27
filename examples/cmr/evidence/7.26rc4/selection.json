@@ -1,7 +1,7 @@
 {
   "study": "selection",
   "version": "7.26rc4",
-  "timestamp": "2026-12-27T18:08:42.808Z",
+  "timestamp": "2026-12-27T18:40:04.706Z",
   "arch": "x86",
   "host": "linux/x64",
   "question": "Does run-script report a disconnected or unpaired client in a multi-client selection, or leave it out?",
@@ -23,33 +23,78 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "no row",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "unknown ID": {
           "command": "/cmr/device/run-script numbers=*1,*99 script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         }
       },
       "after": {
@@ -82,27 +127,63 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "no row",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE      STATUS   OUTPUT      \ncmr-client  skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE      STATUS   OUTPUT      \ncmr-client  skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         }
       },
       "after": {
@@ -134,27 +215,63 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  running              \ncmr-client      skipped  disconnected\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT      \ncmr-controller  success  hi          \ncmr-client      skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "skipped disconnected",
           "controller": "no row",
-          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE      STATUS   OUTPUT      \ncmr-client  skipped  disconnected"
+          "output": "Columns: DEVICE, STATUS, OUTPUT\nDEVICE      STATUS   OUTPUT      \ncmr-client  skipped  disconnected",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         }
       },
       "after": {
@@ -187,27 +304,63 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "failure: no devices selected (/cmr/device/run-script; line 1)",
           "controller": "failure: no devices selected (/cmr/device/run-script; line 1)",
-          "output": "failure: no devices selected (/cmr/device/run-script; line 1)"
+          "output": "failure: no devices selected (/cmr/device/run-script; line 1)",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         }
       },
       "after": {
@@ -227,8 +380,7 @@
     {
       "stage": "unpaired, link down",
       "before": {
-        "clientStatus": "waiting-for-pairing,connected",
-        "pairingStatus": "192.0.2.1: cmr:ok, device:password required",
+        "clientStatus": "searching",
         "row": {
           ".id": "*2",
           "identity": "cmr-client",
@@ -242,27 +394,63 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*2 script=\":put hi\"",
+          "stateHeld": true,
           "client": "failure: no devices selected (/cmr/device/run-script; line 1)",
           "controller": "failure: no devices selected (/cmr/device/run-script; line 1)",
-          "output": "failure: no devices selected (/cmr/device/run-script; line 1)"
+          "output": "failure: no devices selected (/cmr/device/run-script; line 1)",
+          "rowAfter": {
+            ".id": "*2",
+            "identity": "cmr-client",
+            "connected": "false",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:ok",
+            "pairing-requirement": "none"
+          }
         }
       },
       "after": {
@@ -297,27 +485,67 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pending": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:waiting confirmation",
+            "pairing-requirement": "confirm"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*3 script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pending": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:waiting confirmation",
+            "pairing-requirement": "confirm"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "no row",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE          STATUS \ncmr-controller  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE          STATUS   OUTPUT\ncmr-controller  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pending": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:waiting confirmation",
+            "pairing-requirement": "confirm"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*3 script=\":put hi\"",
+          "stateHeld": true,
           "client": "failure: no devices selected (/cmr/device/run-script; line 1)",
           "controller": "failure: no devices selected (/cmr/device/run-script; line 1)",
-          "output": "failure: no devices selected (/cmr/device/run-script; line 1)"
+          "output": "failure: no devices selected (/cmr/device/run-script; line 1)",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pending": "true",
+            "remote-pending": "true",
+            "state": "pair: device:password required, cmr:waiting confirmation",
+            "pairing-requirement": "confirm"
+          }
         }
       },
       "after": {
@@ -352,27 +580,63 @@
       "results": {
         "labels=all": {
           "command": "/cmr/device/run-script labels=all script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "numbers=both": {
           "command": "/cmr/device/run-script numbers=*1,*3 script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "[find]": {
           "command": "/cmr/device/run-script [find] script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "success hi",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-controller        running\ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-controller        success  hi    \ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         },
         "client only": {
           "command": "/cmr/device/run-script numbers=*3 script=\":put hi\"",
+          "stateHeld": true,
           "client": "success hi",
           "controller": "no row",
-          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-client@192.0.2.2  success  hi"
+          "output": "Columns: DEVICE, STATUS\nDEVICE                STATUS \ncmr-client@192.0.2.2  running\n\nColumns: DEVICE, STATUS, OUTPUT\nDEVICE                STATUS   OUTPUT\ncmr-client@192.0.2.2  success  hi",
+          "rowAfter": {
+            ".id": "*3",
+            "identity": "cmr-client",
+            "connected": "true",
+            "pairing-requirement": "none",
+            "upgrade-rule": "default",
+            "channel": "stable"
+          }
         }
       },
       "after": {
