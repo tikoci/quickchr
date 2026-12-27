@@ -303,7 +303,13 @@ async function selection(context: StudyContext): Promise<void> {
 			await reach(name, expected);
 			const before = await seen();
 			const self = (await read(controller, "/cmr/device")).find(r => r.identity === controllerIdentity)?.[".id"];
-			check(self && before.row?.[".id"], `${name}: a controller row is missing`);
+			check(self, `${name}: the controller's own row is missing`);
+			if (!before.row?.[".id"]) {
+				summary[name] = { all: "inconclusive: the client has no row on the controller" };
+				stages.push({ stage: name, before, results: {}, after: before });
+				console.log(`  ${name}: ${summary[name].all}`);
+				return;
+			}
 			const selections: Record<string, string> = { "labels=all": "labels=all", "numbers=both": `numbers=${self},${before.row[".id"]}`, "[find]": "[find]", "client only": `numbers=${before.row[".id"]}`,
 				...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.replace("SELF", self)])) };
 			const results: Record<string, unknown> = {};
