@@ -2,7 +2,7 @@
 
 **Status:** ⚠ Beta lab · manual only · not part of the routine CI smoke subset
 
-**Validated against:** RouterOS 7.26rc2 (default), 7.26beta7 and 7.26beta5, x86 CHR. Other builds
+**Validated against:** RouterOS 7.26rc4 (default), 7.26rc2, 7.26beta7 and 7.26beta5, x86 CHR. Other builds
 with `--version`; what changed per build is in [FINDINGS.md](./FINDINGS.md).
 
 This example is also quickchr's **CMR grounding lab**. CMR is still unreleased, so
@@ -52,8 +52,8 @@ Neither the `pair` command's output nor the client's own status alone proves a
 pairing. On 7.26beta3 to beta7 a client could read `paired,connected` while the
 controller had not committed its approval (the half-pair). On 7.26rc2 one
 credentialed `pair` printed `device:password required, cmr:ok` as its last row, and
-the client was observed paired 3.4 s after the command returned. So poll, with a
-bound. The lab first polls for up to 10 s after the `pair` commands return
+the client was observed paired 3.4 s after the command returned; on 7.26rc4 that
+happened in 4 of 24 wire trials and took up to 8.2 s. So poll, with a bound. The lab first polls for up to 10 s after the `pair` commands return
 (`pairWith()`), then `pairClient()` waits up to 90 s for the `paired` verdict.
 
 The examples set `controller` to the controller's machine name and use the
@@ -98,6 +98,16 @@ controller: `[find identity=…]` selects every matching row.
    client is connected again and two reads a few seconds apart agree (the lab's
    `waitStable()` uses 3 s), then repeat 1 and 2. A half-paired client came back
    pending (beta5 and beta7).
+
+**A multi-client `run-script` does not tell you about unpaired clients** (7.26rc4). It prints
+`skipped`, `disconnected` for a paired client that is offline, but a selected client that
+lost its pairing or was never approved gets no row and no error, even when named with
+`numbers=`. Compare the rows with the clients you meant to reach
+([FINDINGS.md](./FINDINGS.md#unpaired-and-disconnected-clients-in-a-selection)).
+
+**The controller login needs `read`, `write`, `test` and `reboot`** (7.26rc4). Without any
+one of them, check 2 on a paired client fails with `not enough permissions (9)`
+([FINDINGS.md](./FINDINGS.md#which-controller-logins-may-send-a-script)).
 
 The lab's own `paired` verdict (`verdict()`) also requires the client side: its
 `/cmr/client` `status` must be exactly `paired,connected`. Checks 1 and 2 are what a
@@ -171,6 +181,7 @@ record rather than assert, so they fail only when the lab breaks.
 ```sh
 bun run cmr.ts --study pairing --boots 3 --trials 12 --report /tmp/pairing.json
 bun run cmr.ts --study policy --report /tmp/policy.json
+bun run cmr.ts --study selection --report /tmp/selection.json
 bun run cmr.ts --study recheck --report /tmp/recheck.json
 bun run cmr.ts --study wire --report /tmp/wire.json
 bun run cmr.ts --study repair --report /tmp/repair.json
@@ -182,7 +193,8 @@ bun run cmr.ts --study transport --boots 2 --trials 9 --report /tmp/transport.js
 | Study | Question |
 |---|---|
 | `pairing` | Which pairing sequences leave a fresh client half-paired, how often, and is it per boot? Each trial checks `run-script` selection and then restarts the controller's CMR service to see whether the pairing was committed. `--strategies` picks from `credentialed`, `confirm-first`, `client-local`, `client-none`. |
-| `policy` | What may a `run-script` line do on a client, compared with the manual's permission table, and which controller login groups may send one? |
+| `policy` | What may a `run-script` line do on a client, compared with the manual's permission table, and which controller logins may send one, or run `alert/test`, `pair`, `upgrade`, `upgrade/trigger` and `reboot`? Each of `read`, `write`, `test` and `reboot` is left out of one login. The commands name the real client, so an accepted `reboot` restarts it; `upgrade` and `trigger` name the version it already runs. |
+| `selection` | In a multi-client `run-script`, is a client that is disconnected or not paired reported or left out? Puts the client in each state and sends a script with `labels=all`, both rows by number, `[find]`, and the client alone. |
 | `recheck` | Do the 7.26beta1 findings (export, client `confirm`, first-interface alert, identity sync, default upgrade rule, disable/enable) still hold? |
 | `wire` | What crosses the link while a client connects and pairs? Does MNDP carry CMR state? Do the discovery method (`controller-addresses` or MNDP) or the delay between enabling controller and client change the first connect or the half-pair? `--delays 0,5,30,75` (seconds) and `--trials` pick the grid; it always captures. |
 | `beta7` | Do the three 7.26beta7 changelog lines hold, and what did the same steps do before? Moves the client's link into a VRF with and without `/cmr/client vrf=`, runs `/cmr/device/upgrade` to the running version, and imports an export back onto the controller (as-is, without the client row, without every row). Runs on any build; on beta5 it is the baseline. |
@@ -268,7 +280,7 @@ Notes for a shared TZSP package (quickchr, centrs or a new tikoci repo):
   ad hoc capture hung after teardown until a 20-minute limit killed it.
 - **Grounded so far:** x86 CHR on Linux/KVM: 7.26beta5 for the pair lab and the
   four-router lab (two interfaces in one `filter-interface`), and 7.26beta7 and
-  7.26rc2 for the pair lab (`wire` study). The gateway path is
+  7.26rc2 and 7.26rc4 for the pair lab (`wire` study). The gateway path is
   quickchr's documented guest→host UDP primitive (`hostGatewayIp`,
   `captureInterface`), also documented for macOS and Windows hosts but not run
   there with this code.

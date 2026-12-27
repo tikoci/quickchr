@@ -1,0 +1,278 @@
+{
+  "study": "beta7",
+  "version": "7.26rc4",
+  "timestamp": "2026-12-27T18:01:43.295Z",
+  "arch": "x86",
+  "host": "linux/x64",
+  "question": "Do the 7.26beta7 CMR changelog lines (client VRF, upgrade to the running version, import after export) hold?",
+  "checks": {
+    "clientBefore": {
+      "controller-address": "192.0.2.1",
+      "controller-addresses": "192.0.2.1",
+      "controller-identity": "cmr-controller",
+      "enabled": "yes",
+      "local-id": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B166AA5E83CA16FA602E0801FFDB4432F8AD1D86D37C970DFFE58FFFDCB3487A34C",
+      "status": "paired,connected"
+    },
+    "vrfMainSet": "",
+    "inVrfWithoutSetting": {
+      "reached": true,
+      "seconds": 21,
+      "clientStatus": "paired,disconnected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "false",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "other"
+    },
+    "inVrfWithoutSetting30s": {
+      "clientStatus": "paired,disconnected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "false",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "other"
+    },
+    "vrfSet": "",
+    "clientWithVrf": {
+      "controller-addresses": "192.0.2.1",
+      "controller-identity": "cmr-controller",
+      "enabled": "yes",
+      "local-id": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B166AA5E83CA16FA602E0801FFDB4432F8AD1D86D37C970DFFE58FFFDCB3487A34C",
+      "status": "paired,disconnected",
+      "vrf": "cmr-vrf"
+    },
+    "inVrfWithSetting": {
+      "reached": true,
+      "seconds": 1,
+      "clientStatus": "paired,connected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "paired"
+    },
+    "inVrfSelectable": true,
+    "controllerRowInVrf": {
+      ".id": "*2",
+      "address": "192.0.2.2",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "x86,CHR,cmr-client,192.0.2.2",
+      "board": "CHR",
+      "channel": "stable",
+      "connected": "true",
+      "connected-time": "2s",
+      "identity": "cmr-client",
+      "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros",
+      "pairing-requirement": "none",
+      "peer": "peer-766a",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "default",
+      "uptime": "3m",
+      "version": "7.26rc4"
+    },
+    "backInMain": {
+      "reached": true,
+      "seconds": 10,
+      "clientStatus": "paired,connected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "paired"
+    },
+    "sameVersionUpgrade": "Columns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\n\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\n\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\n\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\nDEVICE                CURRENT-VERSION  CHANNEL  STATE  \ncmr-client@192.0.2.2  7.26rc4          7.26rc4  pending\n\nColumns: DEVICE, CURRENT-VERSION, CHANNEL, STATE\nDEVICE                CURRENT-VERSION  CHANNEL  STATE\ncmr-client@192.0.2.2  7.26rc4          7.26rc4  done",
+    "upgradeJobs": [
+      {
+        ".id": "*1",
+        "channel": "7.26rc4",
+        "schedule-time": "2026-12-27 18:05:53",
+        "start-time": "2026-12-27 18:05:55",
+        "state": "done",
+        "success": "1/1"
+      }
+    ],
+    "deviceAfterUpgrade": {
+      ".id": "*2",
+      "address": "192.0.2.2",
+      "allowed-versions": "7.24.4..7.*,7.23.7..7.23.*,6.49.22..6.49.*",
+      "auto-labels": "x86,CHR,cmr-client,192.0.2.2",
+      "board": "CHR",
+      "channel": "stable",
+      "connected": "true",
+      "connected-time": "32s",
+      "identity": "cmr-client",
+      "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+      "minimum-version": "7.26beta1",
+      "packages": "routeros",
+      "pairing-requirement": "none",
+      "peer": "peer-766a",
+      "serial": "",
+      "stale": "false",
+      "upgrade-available": "false",
+      "upgrade-rule": "default",
+      "uptime": "3m42s",
+      "version": "7.26rc4"
+    },
+    "clientVersionAfterUpgrade": "7.26rc4",
+    "clientUptime": {
+      "before": "3m10s",
+      "after": "3m42s"
+    },
+    "afterUpgrade": {
+      "clientStatus": "paired,connected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "paired"
+    },
+    "export": "# 2026-12-27 18:06:25 by RouterOS 7.26rc4\n# system id = 3PgI3oE5P1E\n#\n/cmr device\nadd identity=cmr-controller ids=\"4DF2FA575916762A557C15414741807172564E409A0CC\\\n    D7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A2912\\\n    09B544C7D9\" pairing-requirement=none\nadd identity=cmr-client ids=\"766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF529\\\n    5FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B5\\\n    44C7D9\" labels=lab,import pairing-requirement=none\n/cmr\nset enabled=yes",
+    "rowsBeforeImport": [
+      {
+        "identity": "cmr-controller",
+        "ids": "4DF2FA575916762A557C15414741807172564E409A0CCD7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "none",
+        "connected": "false"
+      },
+      {
+        "identity": "cmr-client",
+        "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "labels": "lab,import",
+        "pairing-requirement": "none",
+        "connected": "true"
+      }
+    ],
+    "importAsIs": "Script Error: failure: duplicate ids (/cmr/device/add; line 5) (:import; line 1)",
+    "rowsAfterImportAsIs": [
+      {
+        "identity": "cmr-controller",
+        "ids": "4DF2FA575916762A557C15414741807172564E409A0CCD7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "none",
+        "connected": "false"
+      },
+      {
+        "identity": "cmr-client",
+        "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "labels": "lab,import",
+        "pairing-requirement": "none",
+        "connected": "true"
+      }
+    ],
+    "afterImportAsIs": {
+      "clientStatus": "paired,connected",
+      "row": {
+        ".id": "*2",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pairing-requirement": "none",
+        "upgrade-rule": "default",
+        "channel": "stable"
+      },
+      "verdict": "paired"
+    },
+    "afterRemove": {
+      "reached": true,
+      "seconds": 0,
+      "clientStatus": "paired,connected",
+      "verdict": "absent"
+    },
+    "importAfterRemove": "Script Error: failure: duplicate ids (/cmr/device/add; line 5) (:import; line 1)",
+    "rowsAfterImportAfterRemove": [
+      {
+        "identity": "cmr-controller",
+        "ids": "4DF2FA575916762A557C15414741807172564E409A0CCD7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "none",
+        "connected": "false"
+      }
+    ],
+    "afterImportAfterRemove": {
+      "reached": false,
+      "seconds": 60,
+      "clientStatus": "waiting-for-pairing,connected",
+      "pairingStatus": "192.0.2.1: cmr:waiting confirmation, device:password required",
+      "row": {
+        ".id": "*5",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pending": "true",
+        "remote-pending": "true",
+        "state": "pair: device:password required, cmr:waiting confirmation",
+        "pairing-requirement": "confirm"
+      },
+      "verdict": "pending"
+    },
+    "removeAll": "",
+    "rowsAfterRemoveAll": [
+      {
+        "identity": "cmr-controller",
+        "ids": "4DF2FA575916762A557C15414741807172564E409A0CCD7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "none",
+        "connected": "false"
+      },
+      {
+        "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "confirm",
+        "connected": "true",
+        "state": "pair: device:password required, cmr:waiting confirmation"
+      }
+    ],
+    "importAfterRemoveAll": "Script Error: failure: duplicate ids (/cmr/device/add; line 5) (:import; line 1)",
+    "rowsAfterImportAfterRemoveAll": [
+      {
+        "identity": "cmr-controller",
+        "ids": "4DF2FA575916762A557C15414741807172564E409A0CCD7F1F9752811D8E25E7/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "none",
+        "connected": "false"
+      },
+      {
+        "identity": "cmr-client",
+        "ids": "766ABE66AB6D63A6C83D31F0D08676EB9D3E59260781BF5295FC5048613F7B16/F4FCC6910E0F8C9112CA08D10B8B78D00188C37EF9B3FB423A291209B544C7D9",
+        "pairing-requirement": "confirm",
+        "connected": "true",
+        "state": "pair: device:password required, cmr:waiting confirmation"
+      }
+    ],
+    "afterImportAfterRemoveAll": {
+      "reached": false,
+      "seconds": 121,
+      "clientStatus": "waiting-for-pairing,connected",
+      "pairingStatus": "192.0.2.1: cmr:waiting confirmation, device:password required",
+      "row": {
+        ".id": "*7",
+        "identity": "cmr-client",
+        "connected": "true",
+        "pending": "true",
+        "remote-pending": "true",
+        "state": "pair: device:password required, cmr:waiting confirmation",
+        "pairing-requirement": "confirm"
+      },
+      "verdict": "pending"
+    },
+    "selectableAfterImport": false
+  }
+}

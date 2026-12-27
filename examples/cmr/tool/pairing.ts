@@ -5,7 +5,7 @@
  *
  * Vocabulary (FINDINGS.md → Pairing):
  * - The client and the controller each have a `pairing-requirement` (none | password | confirm).
- *   7.26beta5 to 7.26rc2 defaults: client `password`, controller per-device `confirm`.
+ *   7.26beta5 to 7.26rc4 defaults: client `password`, controller per-device `confirm`.
  * - A row in `/cmr/device` is **paired** when `state` is empty and it is not pending. Only then
  *   does `run-script` select it.
  * - **half-paired**: the client says `paired,connected` but the row keeps
@@ -81,7 +81,7 @@ export async function selectable(controller: ChrInstance, identity: string): Pro
 /**
  * The final STATUS cell the `pair` command printed (its last progress table). A record, not a
  * verdict: on 7.26rc2 one pair ended `device:password required, cmr:ok` and the client was
- * observed `paired` 3.4 s after the command returned. Decide with `observe()` and `selectable()`.
+ * observed `paired` 3.4 s after the command returned (up to 8.2 s on 7.26rc4). Decide with `observe()` and `selectable()`.
  */
 export function lastPairStatus(output: string): string {
 	const lines = output.replaceAll("\r", "").split("\n").map(l => l.trim()).filter(Boolean);
@@ -222,6 +222,22 @@ function seconds(duration: string | undefined): number {
 }
 
 /**
+ * Whether RouterOS answers REST with an uptime younger than `started`, i.e. it restarted since then.
+ * REST fails while a router reboots, so a failed read is `false`; `lastError` gets its message, or
+ * undefined after a good read, for a caller that must tell "did not restart" from "could not read".
+ */
+export async function restartedSince(chr: ChrInstance, started: number, lastError?: (message: string | undefined) => void): Promise<boolean> {
+	try {
+		const uptime = seconds((await read(chr, "/system/resource"))[0]?.uptime);
+		lastError?.(uptime > 0 ? undefined : "no uptime");
+		return uptime > 0 && uptime < (Date.now() - started) / 1000;
+	} catch (error) {
+		lastError?.(error instanceof Error ? error.message : String(error));
+		return false;
+	}
+}
+
+/**
  * Reboot RouterOS in place (`/system/reboot`; the QEMU process and its ports stay) and wait until
  * REST answers with an uptime younger than the reboot. Returns the seconds that took.
  */
@@ -234,12 +250,7 @@ export async function rebootRouter(chr: ChrInstance): Promise<number> {
 		// The reply can be lost to the reboot; an HTTP status (auth, bad path) stays fatal.
 		if (error instanceof Error && error.message.startsWith("REST ")) throw error;
 	}
-	await until(`${chr.name} back after reboot`, async () => {
-		try {
-			const uptime = seconds((await read(chr, "/system/resource"))[0]?.uptime);
-			return uptime > 0 && uptime < (Date.now() - started) / 1000;
-		} catch { return false; } // Down while it reboots.
-	}, 180_000);
+	await until(`${chr.name} back after reboot`, () => restartedSince(chr, started), 180_000);
 	return Math.round((Date.now() - started) / 1000);
 }
 

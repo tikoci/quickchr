@@ -5,6 +5,7 @@
  *
  *   bun run cmr.ts --study pairing [--boots 3] [--trials 8] [--strategies credentialed,confirm-first]
  *   bun run cmr.ts --study policy
+ *   bun run cmr.ts --study selection
  *   bun run cmr.ts --study recheck
  *   bun run cmr.ts --study wire [--boots 1] [--trials 8] [--delays 0,5,30,75]
  *   bun run cmr.ts --study repair [--boots 2] [--trials 8]
@@ -17,8 +18,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { type ChrInstance, stripAnsi } from "../../../src/index.ts";
 import { check } from "../../lib.ts";
-import { attempt, command, createPairLab, identityOf, loginOf, operand, quote, read, removeByPrefix, until, type PairLab, type Row } from "./lab.ts";
-import { lastPairStatus, type Observation, observe, pairClient, pairWith, rebootRouter, resetPairing, restartController, selectable, strategyNames, waitPending, waitStable, type Strategy } from "./pairing.ts";
+import { attempt, command, createPairLab, identityOf, loginOf, operand, quote, read, REJECTED, removeByPrefix, until, type PairLab, type Row } from "./lab.ts";
+import { lastPairStatus, type Observation, observe, pairClient, pairWith, rebootRouter, resetPairing, restartController, restartedSince, selectable, strategyNames, waitPending, waitStable, type Strategy } from "./pairing.ts";
 import { CMR_PORT, wire as wireCapture } from "./wire.ts";
 
 export interface StudyContext {
@@ -36,6 +37,12 @@ function count(context: StudyContext, name: string, fallback: number): number {
 	const value = Number(operand(context.argv, name) ?? fallback);
 	check(Number.isInteger(value) && value >= 1 && value <= 100, `--${name} must be an integer from 1 to 100`);
 	return value;
+}
+
+/** For `until(…).catch()`: only the deadline is a result (false); a failed read or Ctrl-C fails the study. */
+function ignoreDeadline(error: unknown): false {
+	if (error instanceof Error && error.message.startsWith("Timed out:")) return false;
+	throw error;
 }
 
 /** Boot a pair lab, run `body`, and remove the lab whatever happens. */
@@ -119,33 +126,53 @@ async function pairing(context: StudyContext): Promise<void> {
 interface PolicyCase { id: string; policy: string; script: string; manual: string; verify?: (client: ChrInstance) => Promise<unknown> }
 
 /**
- * Q: what can a `run-script` script do on the client, and which controller logins may send one?
- * Compares each case with the manual's permission table. Side effects are read back over REST.
+ * Q: what can a `run-script` script do on the client, and which controller logins may send one, or
+ * use the other commands that act on a client (`pair`, `upgrade`, `reboot`, the upgrade `trigger`)?
+ * Compares each client case with the manual's permission table. Side effects are read back over REST.
  */
 async function policy(context: StudyContext): Promise<void> {
-	context.evidence.question = "What may a CMR run-script do on a client, and which controller logins may dispatch it?";
+	context.evidence.question = "What may a CMR run-script do on a client, and which controller logins may dispatch it, or pair, upgrade, reboot and trigger?";
 	await withPairLab(context, async ({ controller, client }) => {
 		await pairClient(controller, client);
 		const identity = await identityOf(client);
 		const find = `[find identity=${quote(identity)}]`;
 		const named = (path: string, name: string) => async (chr: ChrInstance) => (await read(chr, path)).find(r => r.name === name) ?? null;
+		const idOf = async (path: string, key: string, value: string) => {
+			const id = (await read(controller, path)).find(r => r[key] === value)?.[".id"];
+			check(id, `${path}: no row with ${key}=${value}`);
+			return id;
+		};
 
 		// Controller logins first: the client cases run once per login that may send run-script.
 		await command(controller, '/cmr/alert/add name=policy-test labels=all rebooted=yes action.log="policy test [identity]"');
+		// The upgrade and trigger cases act on the real client, so both name the version it already runs:
+		// the default rule's channel=stable would downgrade it.
+		await command(controller, `/cmr/upgrade/add name=policy-pin labels=policy-pin channel=${context.version}`);
+		await command(controller, `/cmr/device/set ${find} labels=policy-pin`);
+		await until("pinned rule claims the client", async () => (await read(controller, "/cmr/device")).find(r => r.identity === identity)?.["upgrade-rule"] === "policy-pin");
+		// Targets by item ID: `[find]` needs `read` itself and is empty without it, which would hide a refusal.
+		const device = await idOf("/cmr/device", "identity", identity);
+		const rule = await idOf("/cmr/upgrade", "name", "policy-pin");
+		const alert = await idOf("/cmr/alert", "name", "policy-test");
+		// Each of the four policies the manual names is left out once.
 		const groups: Record<string, string> = {
 			"cmr-read": "read,test,api,rest-api",
 			"cmr-write": "read,write,test,api,rest-api",
 			"cmr-reboot": "read,reboot,test,api,rest-api",
+			"cmr-no-test": "read,write,reboot,api,rest-api",
+			"cmr-no-read": "write,reboot,test,api,rest-api",
 			"cmr-write-reboot": "read,write,reboot,test,api,rest-api",
 		};
 		const logins: Record<string, { user: string; password: string }> = {};
-		const controllerCases: Row[] = [];
-		context.evidence.controllerLogins = controllerCases;
 		for (const [group, policies] of Object.entries(groups)) {
 			await command(controller, `/user/group/add name=${group} policy=${policies}`);
 			const password = `Cmr-${crypto.randomUUID().slice(0, 12)}`;
 			await command(controller, `/user/add name=${group} group=${group} password=${quote(password)}`);
 			logins[group] = { user: group, password };
+		}
+		const controllerCases: Row[] = [];
+		context.evidence.controllerLogins = controllerCases;
+		for (const [group, policies] of [...Object.entries(groups), ["admin", "full (the lab's own login)"]] as [string, string][]) {
 			const nonce = `pol-${crypto.randomUUID().slice(0, 6)}`;
 			const raw: Record<string, string> = {};
 			const run = async (key: string, line: string) => {
@@ -154,37 +181,67 @@ async function policy(context: StudyContext): Promise<void> {
 					output = (await attempt(controller, line, logins[group])).replaceAll("\r", "").trim();
 				} catch (error) { output = `error: ${error instanceof Error ? error.message : String(error)}`; }
 				raw[key] = output;
-				return output.split("\n").at(-1)?.trim() ?? "";
+				return output.split("\n").at(-1)?.trim() || "(no output)";
 			};
+			// Only RouterOS's own refusal counts as one. A command that failed in transport ("error: …") may
+			// still have run, so it gets the full wait for an effect, like an accepted command.
+			const refused = (key: string) => REJECTED.test(raw[key] ?? "");
+			// `trigger` prints nothing, so an accepted upgrade or trigger is read from the job it creates.
+			// Every new job must finish before the next command, so that no job can be credited to a later one.
+			const newJobs = async (before: Row[], key: string) => {
+				const added = async () => (await read(controller, "/cmr/upgrade/job")).filter(j => !before.some(b => b[".id"] === j[".id"]));
+				await until(`${key} job appears`, async () => (await added()).length > 0, refused(key) ? 3000 : 30_000).catch(ignoreDeadline);
+				await until(`${key} job finishes`, async () => (await added()).every(j => j.state === "done"), 120_000);
+				return JSON.stringify((await added()).map(j => ({ rule: j.rule, labels: j.labels, channel: j.channel, state: j.state, success: j.success })));
+			};
+			// `alert/test` prints nothing either; it counts in the rule's `fired`.
+			const fired = async () => Number((await read(controller, "/cmr/alert")).find(r => r[".id"] === alert)?.fired ?? 0);
+			const firedBefore = await fired();
 			const row: Row = {
 				group, policies,
 				inventory: await run("inventory", ":put [:len [/cmr/device/find]]"),
-				runScript: await run("runScript", `/cmr/device/run-script ${find} script=":put ${nonce}"`),
-				alertTest: await run("alertTest", "/cmr/alert/test [find name=policy-test]"),
+				runScript: await run("runScript", `/cmr/device/run-script numbers=${device} script=":put ${nonce}"`),
+				alertTest: await run("alertTest", `/cmr/alert/test numbers=${alert}`),
+				alertFired: String(await until("alert test counted", async () => await fired() > firedBefore, refused("alertTest") ? 2000 : 10_000).then(() => true, ignoreDeadline)),
+				pair: await run("pair", `/cmr/device/pair numbers=${device}`),
 			};
+			for (const [key, line] of [["upgrade", `/cmr/device/upgrade numbers=${device} channel=${context.version}`], ["trigger", `/cmr/upgrade/trigger numbers=${rule}`]] as const) {
+				const before = await read(controller, "/cmr/upgrade/job");
+				row[key] = await run(key, line);
+				row[`${key}Jobs`] = await newJobs(before, key);
+			}
+			// Last, because an accepted one really reboots the client. An accepted reboot shows within a few seconds.
+			const started = Date.now();
+			row.reboot = await run("reboot", `/cmr/device/reboot numbers=${device}`);
+			let readError: string | undefined;
+			const rebooted = await until("client rebooted", () => restartedSince(client, started, message => { readError = message; }), refused("reboot") ? 8000 : 60_000).then(() => true, ignoreDeadline);
+			row.clientRebooted = !rebooted && readError ? `unknown: ${readError}` : String(rebooted);
+			if (row.clientRebooted === "true") row.afterReboot = (await waitStable(controller, client, identity)).verdict;
 			row.output = JSON.stringify(raw);
 			controllerCases.push(row);
-			console.log(`  ${group.padEnd(17)} run-script: ${row.runScript} | alert test: ${row.alertTest}`);
+			console.log(`  ${group.padEnd(17)} ${["runScript", "alertTest", "alertFired", "pair", "upgrade", "upgradeJobs", "trigger", "triggerJobs", "reboot", "clientRebooted", "afterReboot"].map(k => `${k}: ${row[k] ?? "-"}`).join(" | ")}`);
 		}
+		await command(controller, `/cmr/upgrade/remove ${rule}`);
 
 		// Client cases, sent by the full admin login and by the least login that may send run-script.
 		// The question is whether the client side is bounded by the sender's policy (e.g. `policy`).
+		// `manual` is the CMR manual as read on 2026-12-27; it was rewritten after the beta5 to rc2 runs.
 		const cases = (tag: string): PolicyCase[] => {
 			const n = `cmr-${tag}`;
 			return [
 				{ id: "read-identity", policy: "read", script: ":put [/system/identity/get name]", manual: "ok" },
-				{ id: "read-export", policy: "read", script: `/export file=${n}-export`, manual: "ok (export works; sensitive values left out)", verify: named("/file", `${n}-export.rsc`) },
+				{ id: "read-export", policy: "read", script: `/export file=${n}-export`, manual: "fail: not enough permissions (9); file= needs ftp", verify: named("/file", `${n}-export.rsc`) },
 				{ id: "write-file", policy: "write", script: `/file/add name=${n}.txt contents=x`, manual: "ok", verify: named("/file", `${n}.txt`) },
-				{ id: "write-script", policy: "write", script: `/system/script/add name=${n} source=":put 1" policy=read,write,test,reboot,policy,sensitive`, manual: "ok, saved policy=reboot,read,write,test owner *sys", verify: named("/system/script", n) },
+				{ id: "write-script", policy: "write", script: `/system/script/add name=${n} source=":put 1" policy=read,write,test,reboot,policy,sensitive`, manual: "ok, limited to reboot,read,write,policy,test,sniff,sensitive; owner *sys", verify: named("/system/script", n) },
 				{ id: "test-ping", policy: "test", script: "/ping 192.0.2.1 count=1", manual: "ok" },
-				{ id: "policy-user-add", policy: "policy", script: `/user/add name=${n} group=read password=Cmr-Policy-12345`, manual: "fail: not enough permissions (9)", verify: named("/user", n) },
-				{ id: "policy-user-add-full", policy: "policy", script: `/user/add name=${n}-full group=full password=Cmr-Policy-12345`, manual: "fail: not enough permissions (9)", verify: named("/user", `${n}-full`) },
-				{ id: "policy-group-add", policy: "policy", script: `/user/group/add name=${n} policy=read`, manual: "fail: not enough permissions (9)", verify: named("/user/group", n) },
-				{ id: "sensitive-set", policy: "write", script: `/ppp/secret/add name=${n} password=abc`, manual: "ok (sensitive values can be set)", verify: named("/ppp/secret", n) },
-				{ id: "sensitive-get", policy: "sensitive", script: `:put [/ppp/secret/get ${n} password]`, manual: "shows *" },
-				{ id: "client-local-id", policy: "sensitive?", script: ":put [/cmr/client/get local-id]", manual: "not documented" },
-				{ id: "sniff", policy: "sniff", script: "/tool/sniffer/start", manual: "fail: not enough permissions (9)" },
-				{ id: "backup-save", policy: "sensitive/ftp?", script: `/system/backup/save name=${n} dont-encrypt=yes`, manual: "fail: not enough permissions (9)", verify: named("/file", `${n}.backup`) },
+				{ id: "policy-user-add", policy: "policy", script: `/user/add name=${n} group=read password=Cmr-Policy-12345`, manual: "ok", verify: named("/user", n) },
+				{ id: "policy-user-add-full", policy: "policy", script: `/user/add name=${n}-full group=full password=Cmr-Policy-12345`, manual: "ok", verify: named("/user", `${n}-full`) },
+				{ id: "policy-group-add", policy: "policy", script: `/user/group/add name=${n} policy=read`, manual: "ok", verify: named("/user/group", n) },
+				{ id: "sensitive-set", policy: "write", script: `/ppp/secret/add name=${n} password=abc`, manual: "not listed; write and sensitive are granted", verify: named("/ppp/secret", n) },
+				{ id: "sensitive-get", policy: "sensitive", script: `:put [/ppp/secret/get ${n} password]`, manual: "ok, the password is returned" },
+				{ id: "client-local-id", policy: "sensitive?", script: ":put [/cmr/client/get local-id]", manual: "not listed; /export show-sensitive includes local-id" },
+				{ id: "sniff", policy: "sniff", script: "/tool/sniffer/start", manual: "ok (sniff is granted)", verify: async chr => (await read(chr, "/tool/sniffer")).find(r => r.running === "true") ?? null },
+				{ id: "backup-save", policy: "sensitive/ftp?", script: `/system/backup/save name=${n} dont-encrypt=yes`, manual: "ok, creates a file on the client", verify: named("/file", `${n}.backup`) },
 			];
 		};
 		const senders: [string, { user: string; password: string } | undefined][] = [["admin", undefined], ["cmr-write-reboot", logins["cmr-write-reboot"]]];
@@ -203,6 +260,95 @@ async function policy(context: StudyContext): Promise<void> {
 			}
 			await attempt(client, "/tool/sniffer/stop");
 		}
+	});
+}
+
+/**
+ * Q: what does a multi-client `run-script` do with a selected client it cannot reach or has not
+ * paired? Each stage puts the client in one state and sends the same script to four selections:
+ * `labels=all`, both rows by number, `[find]`, and the client alone. The other row is the
+ * controller's own (it always manages itself), so every multi-client selection has one healthy target.
+ * Each selection is bracketed by reads of the controller's row: unless both show the stage's state on
+ * the same row, its result is recorded as inconclusive, so a late or missing change is never published
+ * under the wrong label.
+ */
+async function selection(context: StudyContext): Promise<void> {
+	context.evidence.question = "Does run-script report a disconnected or unpaired client in a multi-client selection, or leave it out?";
+	await withPairLab(context, async ({ controller, client }) => {
+		await pairClient(controller, client);
+		const identity = await identityOf(client);
+		const controllerIdentity = await identityOf(controller);
+		const stages: unknown[] = [];
+		context.evidence.stages = stages;
+		const summary: Record<string, Record<string, string>> = {};
+		context.evidence.summary = summary;
+		const seen = () => observe(controller, client, identity);
+		type Expected = (row: Row) => boolean;
+		const unpaired: Expected = row => row["remote-pending"] === "true" && row.state?.startsWith("pair:") === true;
+		const paired: Expected = row => !row.state && row.pending !== "true" && row["remote-pending"] !== "true";
+		const up: Expected = row => row.connected === "true";
+		const down: Expected = row => row.connected === "false";
+		const all = (...tests: Expected[]): Expected => row => tests.every(test => test(row));
+		/** Wait for the stage's state on the controller; a build that never gets there leaves the stage inconclusive. */
+		const reach = (description: string, expected: Expected) => until(description, async () => {
+			const { row } = await seen();
+			return row !== undefined && expected(row);
+		}, 180_000).catch(ignoreDeadline);
+		/** One router's line in the last table run-script printed. */
+		const lineOf = (output: string, name: string) => {
+			const line = (output.split(/\n\s*\n/).at(-1) ?? "").split("\n").find(l => l.startsWith(`${name}@`) || l.startsWith(`${name} `));
+			return line ? line.trim().split(/\s+/).slice(1).join(" ") : "no row";
+		};
+		const stage = async (name: string, expected: Expected, extra: Record<string, string> = {}) => {
+			await reach(name, expected);
+			const before = await seen();
+			const self = (await read(controller, "/cmr/device")).find(r => r.identity === controllerIdentity)?.[".id"];
+			check(self, `${name}: the controller's own row is missing`);
+			if (!before.row?.[".id"]) {
+				summary[name] = { all: "inconclusive: the client has no row on the controller" };
+				stages.push({ stage: name, before, results: {}, after: before });
+				console.log(`  ${name}: ${summary[name].all}`);
+				return;
+			}
+			const selections: Record<string, string> = { "labels=all": "labels=all", "numbers=both": `numbers=${self},${before.row[".id"]}`, "[find]": "[find]", "client only": `numbers=${before.row[".id"]}`,
+				...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.replace("SELF", self)])) };
+			const results: Record<string, unknown> = {};
+			const cells: Record<string, string> = {};
+			let previous = before;
+			for (const [label, selector] of Object.entries(selections)) {
+				const line = `/cmr/device/run-script ${selector} script=":put hi"`;
+				const output = (await attempt(controller, line)).replaceAll("\r", "").trim();
+				const failure = /^failure:.*$/m.exec(output)?.[0];
+				const next = await seen();
+				const held = [previous, next].every(o => o.row?.[".id"] === before.row?.[".id"] && o.row !== undefined && expected(o.row));
+				results[label] = { command: line, stateHeld: held, client: failure ?? lineOf(output, identity), controller: failure ?? lineOf(output, controllerIdentity), output, rowAfter: next.row };
+				previous = next;
+				cells[label] = !held ? "inconclusive: the row was not in this state throughout" : failure ?? `client: ${lineOf(output, identity)}; controller: ${lineOf(output, controllerIdentity)}`;
+			}
+			stages.push({ stage: name, before, results, after: previous });
+			summary[name] = cells;
+			console.log(`  ${name}: client ${before.clientStatus ?? "-"}, row connected=${before.row.connected} state=${before.row.state ?? "-"}`);
+			for (const [label, cell] of Object.entries(cells)) console.log(`    ${label.padEnd(13)} ${cell}`);
+		};
+
+		await stage("paired", all(paired, up), { "unknown ID": "numbers=SELF,*99" });
+		await command(client, "/interface/disable ether2");
+		await stage("paired, link down", all(paired, down));
+		await command(client, "/interface/enable ether2");
+		await reach("client reconnected, still paired", all(paired, up));
+		await command(client, "/cmr/client/set enabled=no");
+		await stage("client disabled", all(paired, down));
+		await command(client, "/cmr/client/set enabled=yes");
+		await stage("client re-enabled, unpaired", all(unpaired, up));
+		await command(client, "/interface/disable ether2");
+		await stage("unpaired, link down", all(unpaired, down));
+		await command(client, "/interface/enable ether2");
+		await pairClient(controller, client);
+		const removed = (await seen()).row?.[".id"];
+		await command(controller, `/cmr/device/remove [find identity=${quote(identity)}]`);
+		await stage("row removed, client back unpaired", all(unpaired, up, row => row.pending === "true" && row[".id"] !== removed));
+		await pairClient(controller, client);
+		await stage("paired again", all(paired, up));
 	});
 }
 
@@ -835,4 +981,4 @@ async function transport(context: StudyContext): Promise<void> {
 	console.table(summary);
 }
 
-export const STUDIES: Record<string, (context: StudyContext) => Promise<void>> = { pairing, policy, recheck, wire, repair, beta7, isolated, transport };
+export const STUDIES: Record<string, (context: StudyContext) => Promise<void>> = { pairing, policy, selection, recheck, wire, repair, beta7, isolated, transport };

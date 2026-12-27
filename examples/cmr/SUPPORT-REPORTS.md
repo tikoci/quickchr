@@ -6,8 +6,9 @@ action. Current status of every item, per build, is in
 
 | # | Report | Status |
 |---|---|---|
-| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: no half-pair in 6 beta8 and 90 rc2 credentialed pairs, 2026-12-21). Do not send |
-| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | Draft, candidate to send. **Still on 7.26rc2**, all 26 cases unchanged (2026-12-21) |
+| 5 | [7.26beta5 and beta7: one credentialed `pair` can leave the client half-paired](#5-726beta5-and-beta7-one-credentialed-pair-can-leave-the-client-half-paired) | **Fixed in 7.26beta8** (changelog: "fix password pairing getting stuck without completing"; lab: no half-pair in 6 beta8, 90 rc2 and 90 rc4 credentialed pairs, 2026-12-21 and 2026-12-27). Do not send |
+| 7 | [`run-script` leaves out an unpaired client without saying so](#7-726rc4-run-script-leaves-out-an-unpaired-client-without-saying-so) | Draft, candidate to send. 7.26rc4 lab, 2026-12-27 |
+| 6 | [7.26beta5 and beta7: a `run-script` line has more than the documented policies](#6-726beta5-and-beta7-a-run-script-line-has-more-than-the-documented-policies) | **Answered by the manual** (read 2026-12-27): it now documents seven policies, `policy` and `sensitive` among them, and that was the discrepancy. Do not send |
 | 1 | [Export omits the controller settings](#1-export-omits-the-controller-settings) | **Fixed** (beta3 changelog; beta5 lab: settings and labels exported). Do not send |
 | 2 | [Client `confirm` not accepted](#2-client-pairing-requirementconfirm-is-documented-but-not-accepted) | **Works on beta5**: client `confirm` is accepted. Do not send |
 | 3 | [First bridge does not fire `interface-change=added`](#3-the-first-bridge-added-to-a-device-does-not-fire-interface-changeadded) | beta3 changelog says fixed. beta5 lab: fired once the rule covered the client (2/2). An earlier miss came from a 5 s-old rule whose coverage was not confirmed. Do not send |
@@ -140,7 +141,9 @@ that timing is the cause, so this is not a report. It resembles the withdrawn
 OSPF item below: a connect that picks the default route's address.
 Evidence: [FINDINGS.md → Wire](./FINDINGS.md#first-connect-the-85-s).
 Unchanged on 7.26rc2 (2026-12-21): 85 s on every fresh boot, the first SYN from
-10.0.2.15 in all three wire boots.
+10.0.2.15 in all three wire boots. On 7.26rc4 (2026-12-27) 5 of 6 fresh boots took 85–86 s;
+two of those were captured, both with a first SYN from 10.0.2.15. The sixth connected from
+`192.0.2.2` in about a second.
 
 ## 6. 7.26beta5 and beta7: a `run-script` line has more than the documented policies
 
@@ -181,6 +184,57 @@ for all 26 client cases and all four controller logins
 ([evidence/7.26beta7/policy.json](./evidence/7.26beta7/policy.json)).
 **Still present on 7.26rc2** (2026-12-21), again all 26 cases and all four logins
 ([evidence/7.26rc2/policy.json](./evidence/7.26rc2/policy.json)).
+
+**Answered by the manual** (read 2026-12-27). It now says a script runs with `reboot`,
+`read`, `write`, `policy`, `test`, `sniff` and `sensitive`, warns that a script can add
+users and read passwords, and says `/export file=` fails because `ftp` is not granted.
+So creating users and reading secrets, as every run above did, is documented, and the
+original question is settled. One detail differs: the manual says a saved script has the
+seven policies, and ours, which asked for six, kept those six. We did not find the policies the **controller** login needs in the page: the lab
+measures `read`, `write`, `test` and `reboot`, all four
+([FINDINGS.md → Which controller logins](./FINDINGS.md#which-controller-logins-may-send-a-script)).
+This report is kept as the record; do not send it.
+
+## 7. 7.26rc4: `run-script` leaves out an unpaired client without saying so
+
+When a multi-client `/cmr/device/run-script` selects a client it cannot run on, what it
+prints depends on why:
+
+| Selected client | `run-script` on the other clients | The client's row in the output |
+|---|---|---|
+| Paired, but disconnected | runs | `skipped`, `disconnected` |
+| Lost its pairing (`/cmr/client/set enabled=no`, then `enabled=yes`) | runs | **none** |
+| Its row was removed and it came back pending | runs | **none** |
+
+Reproduce on a controller with one paired client, `cmr-client`:
+
+```routeros
+# client: clears the pairing (intended, report 4)
+/cmr/client/set enabled=no
+/cmr/client/set enabled=yes
+# controller, once the row shows p (REMOTE-PENDING)
+/cmr/device/run-script labels=all script=":put hi"
+```
+
+```text
+Columns: DEVICE, STATUS, OUTPUT
+DEVICE          STATUS   OUTPUT
+cmr-controller  success  hi
+```
+
+`cmr-client` is connected, and the manual says `all` "selects every device", but nothing
+says it was left out. Naming both rows with `numbers=` gives the same output. Selecting
+only the unpaired client does fail, with `no devices selected`.
+
+Not running on an unpaired client is right. The problem is that a fleet change looks
+complete: every row printed says `success`.
+
+**Expected:** a row for a selected client that is not paired, for example `skipped`,
+`not paired`, as a disconnected one already gets. Or a sentence in the manual that
+unpaired clients are never part of a selection. Evidence:
+[FINDINGS.md → Unpaired and disconnected clients](./FINDINGS.md#unpaired-and-disconnected-clients-in-a-selection),
+[evidence/7.26rc4/selection.json](./evidence/7.26rc4/selection.json). centrs measured
+the same ([centrs#657](https://github.com/tikoci/centrs/issues/657)).
 
 ## 7.26beta1 findings (reports 1–4)
 

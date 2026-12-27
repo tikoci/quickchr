@@ -8,7 +8,7 @@ import { wire } from "./wire.ts";
  * between betas and release candidates, so the lab pins one. `--version <v>` or `QUICKCHR_CMR_VERSION` reruns an
  * older or newer build; FINDINGS.md records which build each claim was measured on.
  */
-export const DEFAULT_VERSION = "7.26rc2";
+export const DEFAULT_VERSION = "7.26rc4";
 export function labVersion(argv = process.argv): string {
 	return operand(argv, "version") ?? (process.env.QUICKCHR_CMR_VERSION?.trim() || DEFAULT_VERSION);
 }
