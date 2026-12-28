@@ -23,8 +23,8 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   switch still takes root for 2–3 s. (#432)
 - `test/lab/mlag-sweep/session/`: what makes frames loop back to MLAG hosts since 7.26rc1. The loop
   follows how long a rebooted switch has its ports up without a peer session. 7.25.3 and 7.26beta8
-  loop as much when that is held to 5–11 s, but reconnect in about 1 s by themselves; from 7.26rc1
-  a peer waits 15 s after a reboot notice. `mlag-storm/storm.ts --fallback yes|no` sets
+  loop too when the session is kept down for 5–11 s, but reconnect in about 1 s by themselves; from
+  7.26rc1 a peer waits 15 s after a reboot notice. `mlag-storm/storm.ts --fallback yes|no` sets
   `mlag-lacp-fallback`: with it on, the session reset that ends a storm changes the LACP system ID
   and costs the other hosts pings. (#469)
 - `examples/cmr/ --study selection`: what a multi-client `/cmr/device/run-script` does with

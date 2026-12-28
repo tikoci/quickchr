@@ -119,16 +119,19 @@ that sees it tells its peer, and the peer sends the same update back.
 | #121: it does not end by itself | **On 7.25.3, yes** (10 minutes). On 7.26rc4 a third ended within the watch |
 | #121: `heartbeat timeout` in 3 of 4 storms | Rare within 90 s on 7.25.3, in both 10-minute storms |
 | #122: 7.26rc4 recovers from a 5 s loop (0 of 6 stuck) | Not tested |
-| #128: on 7.26rc4, 14 s of the duplicate storms only when both senders' frames enter the same switch (12 of 20 at 15 s, against 0 of 10 with one switch each) | **Fits, but only half tested**: both always entered switch1, the primary, and 42 of 45 stormed |
-| #128: there, both through the primary, MAC in use: 1 of 5 still storming at 75 s (#122 had 0 of 5, entry switch not recorded) | **It lasts far more often here**: 8 of 8 at 60 s and 7 of 8 at 90 s, and in the `fallback` set 12 of 16 and 10 of 16 |
-| #128: the same, MAC silent: 3 of 5 at 75 s (#122 too had 3 of 5) | **Yes**: 4 of 5 at 60 s and 3 of 5 at 90 s, and in the `fallback` set 12 of 16 and 10 of 16 |
+| #128: on 7.26rc4, 14 s of the duplicate storms only when both senders' frames enter the same switch (storming about 15 s after it: 12 of 20, against 0 of 10 with one switch each) | **Fits, but only half tested**: both always entered switch1, the primary. In the 10 s up to about 15 s after it: 41 of 45 with spanning tree off, 5 of 6 with RSTP |
+| #128: there, both through the primary, MAC in use: 1 of 5 still storming about 75 s after (#122 had 0 of 5, entry switch not recorded) | **It lasts far more often here**. Spanning tree off: 20 of 24 at 60 s, 17 of 24 at 90 s. RSTP: 2 of 3 at both |
+| #128: the same, MAC silent: 3 of 5 (#122 too had 3 of 5) | **Yes**. Spanning tree off: 16 of 21 at 60 s, 13 of 21 at 90 s. RSTP: 2 of 3 at both |
 | #122: on 7.25.3 a bond bounce never clears it (0 of 5), a reboot of either peer does | **Yes**, both |
 | #122: 7.24.8 gets stuck too (11 of 14, after a 5 s loop) | **Not here**: 0 of 6 |
 
+The three #128 rows count the 7.26rc4 runs with a 14 s duplicate. "Spanning tree off" is the `kvm` and
+`fallback` sets together, "RSTP" the RSTP runs in `kvm`. #128 had RSTP on, and doesn't say how it counted a
+storm, so read these side by side, not as one measure.
+
 The two that differ, how long a storm lasts with the MAC in use and 7.24.8, compare CHRs with CRS318
-switches. The runs in #128 had RSTP on (here 2 of 3 such runs still stormed at 90 s), and for 7.24.8
-the trigger there was a real loop. The entry switch doesn't explain the first: the rows above compare
-the same case, both senders through the primary. This lab can't say what the reason is.
+switches. For 7.24.8 the trigger there was also a real loop. The entry switch doesn't explain the first,
+as both senders entered the primary in both. This lab can't say what the reason is.
 
 ## Setup
 

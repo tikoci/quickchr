@@ -1063,7 +1063,8 @@ median (range):
   Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8).
 - **Looped frames remain.** Two pairs with `--flood`: 44–117 of a host's own frames came back to
   it per run on 7.26rc4, 62–119 on 7.26rc2. MikroTik says this is still open (274744 #114).
-  Builds since 7.26rc1 show it on every reboot, older ones only when the session stays down:
+  On 7.26rc1 and 7.26rc4 an ordinary reboot usually shows it, on older builds only one after which the
+  session is kept down:
   [the next section](#looped-frames-since-726rc1).
 - One 7.26rc2 run with fallback off lost 9.9 s on both streams in the primary's reboot. It was
   not looked into.
@@ -1149,9 +1150,9 @@ bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/loops/runs
 
 ### Does the loop follow the session or the build? (#469)
 
-**It follows how long the rebooted switch has its ports up without a session. The build doesn't
-matter, once that time is equal.** Every reboot of pair A's secondary below, whatever the kind of
-step, by how long that was:
+**It follows how long the rebooted switch has its ports up without a session.** With 5 s or more, all
+four builds looped, 24–51 frames in each of 41 steps. With 1.4 s or less it was 0–14 in 67 steps.
+Every reboot of pair A's secondary below, whatever the kind of step, by how long that was:
 
 | Without a session | Build | Steps | Back at sender, frames | Twice at a host, frames | Rejoin, s |
 | --- | --- | --- | --- | --- | --- |
@@ -1163,6 +1164,10 @@ step, by how long that was:
 | | 7.26beta8 | 7 | **24–29** | **27–52** | 5.2–11.2 |
 | | 7.26rc1 | 7 | **26–51** | **4–30** | 9.2–10.2 |
 | | 7.26rc4 | 19 | **25–46** | **11–61** | 7.2–10.5 |
+
+**What this doesn't show** is that the build has no effect of its own. The steps were not matched for
+duration across builds, and 7.25.3 and 7.26beta8 only stayed without a session that long when a filter
+held it down, which also dropped peer data ("held" below). A smaller difference between builds could hide in that.
 
 These are the runs without `lacp-strict`; no step of theirs fell in between. "Rejoin" is switch-a2's first LACPDU to host1 after the reboot until its first
 with Collecting and Distributing. Frames are counted from switch-a2's ports opening.
@@ -1178,12 +1183,12 @@ fallback on and three runs, behaved as 7.26rc4 does:
 | **Held**: as the first, and switch-a1 hears nothing on the peer link until 16 s | 8 of 8, 5.0–11.0 s without a session, **24–30 frames in 8 of 8** | 8 of 8, 5.0–11.2 s in 7 of 8, **24–29 in those 7** | 8 of 8, 7.0–10.3 s in 7 of 8, 25–28 in those 7 |
 
 - **Older builds loop too.** Kept without a session for as long, 7.25.3 and 7.26beta8 looped in all 15
-  steps, the same way and for the same time as 7.26rc4.
+  steps, 24–30 frames each, where 7.26rc4 looped 25–28 in the same kind of step.
 - **Losing the session is not enough.** In the peer-only and hard-reset rows the older builds did lose
   it, and looped 0–4 frames, because they had a new one about 1 s after the ports opened.
 - **What 7.26rc1 and 7.26rc4 add is a 15 s wait after the goodbye.** The survivor logs `peer rebooted`, and
   `peer link up` exactly 15 s later, however soon the switch is back. Without the goodbye (hard reset)
-  it reconnects in about 1 s like the others, and doesn't loop.
+  it reconnects in about 1 s like the others, and loops 0–2 frames.
 - **Five 7.26rc4 steps lost their goodbye wait to a slow boot**, by chance, and say the same. switch-a2's
   ports opened 15 s or more after the request, so the session was back within 1.2 s of that. They looped
   0, 2, 2, 4 and 10 frames.
