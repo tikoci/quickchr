@@ -13,6 +13,7 @@
  * - "stormed": more than STORM sync frames in some 10 s after the burst's last frame.
  * - "at 60 s": the 10 s that start 60 s after the burst's last frame, and "at end" the watch's last 10 s.
  * - "both ids": of the frames with a complete update for the burst's MAC, those with it on two mlag-ids.
+ * - "Clearing": the cell table counts only what was tried on a storm that still ran, and leaves out an attempt marked "unclear".
  * - "CPU": the highest reading of switch1 / switch2 from the burst to the end of the watch, %; "–" when it never answered.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -54,6 +55,10 @@ function cpu(run: Run, role: string): number | "–" {
 	const read = run.health.flatMap(h => h.role === role && h.cpu !== null && h.at >= run.marks.burst && h.at <= run.marks.watchEnd ? [h.cpu] : []);
 	return read.length ? Math.max(...read) : "–";
 }
+/** Not cleared by its 10 s reading, but the storm was over by the next attempt: neither a yes nor a no. */
+function unclear(result: Result, attempt: Result["attempts"][number]): boolean {
+	return !attempt.cleared && result.attempts[result.attempts.indexOf(attempt) + 1]?.onStorm === false;
+}
 const cells = new Map<string, { id: string; run: Run; result: Result }[]>();
 console.log("| Run | Burst frames (s1+s2), s | Closest to a host1 frame, ms | Before | Each 10 s from the burst | At 60 s | At end | First overlapping moves | Both ids / frames with the MAC | host1's last ping, s | Lost: host1 during, after the burst | Lost: host2 | CPU, % | Heartbeat timeouts | Peer session reset at, s | Last frame with both ids, s | Clearing |");
 console.log(`|${" --- |".repeat(17)}`);
@@ -66,13 +71,13 @@ for (const { id, run } of runs) {
 		r.overlap ? `${r.overlap.atS} s, ${r.overlap.sameFrame ? "one frame" : `two frames ${r.overlap.gapMs} ms apart`}` : "none",
 		`${r.frames.bothIds}/${r.frames.withMac}`, r.host1LastS ?? "–", `${lost(r.pings.host1.during)}, ${lost(r.pings.host1.after)}`,
 		`${lost(r.pings.host2.during)}, ${lost(r.pings.host2.after)}`, `${cpu(run, "switch1")} / ${cpu(run, "switch2")}`, heartbeats(run), r.sessionResets.join(", ") || "–", r.lastBothS ?? "–",
-		r.attempts.map(a => `${a.name}: ${a.cleared ? "**cleared**" : "no"} (${a.lastRate}${a.sessionReset ? ", session reset" : ""})`).join("; ") || "–"].join(" | ")} |`);
+		r.attempts.map(a => `${a.name}: ${!a.onStorm ? "the storm had already ended" : unclear(r, a) ? "unclear" : a.cleared ? "**cleared**" : "no"} (${a.lastRate}${a.sessionReset ? ", session reset" : ""})`).join("; ") || "–"].join(" | ")} |`);
 }
 console.log("\n| Build | STP | Case | Burst | Overlapping moves | Stormed | Still at 60 s | Still at end | Most in 10 s | Runs where host1 lost pings after the burst | Ended by itself, of them with a session reset | Runs with a heartbeat timeout | Bounce of host1's bond cleared it | Then of host2's | Then a reboot |");
 console.log(`|${" --- |".repeat(15)}`);
 for (const [key, list] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
 	const n = (test: (x: { run: Run; result: Result }) => boolean) => `${list.filter(test).length}/${list.length}`;
-	const cleared = (what: RegExp) => { const tried = list.flatMap(x => x.result.attempts.filter(a => what.test(a.name))); return tried.length ? `${tried.filter(a => a.cleared).length}/${tried.length}` : "–"; };
+	const cleared = (what: RegExp) => { const tried = list.flatMap(x => x.result.attempts.filter(a => what.test(a.name) && a.onStorm && !unclear(x.result, a))); return tried.length ? `${tried.filter(a => a.cleared).length}/${tried.length}` : "–"; };
 	const ended = (results: Result[]) => { const over = results.filter(r => r.stormed && r.atEnd <= STORM); return over.length ? `${over.length}, ${over.filter(r => r.sessionResets.length > 0).length}` : "–"; };
 	const most = list.map(x => Math.max(...x.result.after));
 	console.log(`| ${[key, n(x => x.result.overlap !== null), n(x => x.result.stormed), n(x => x.result.at60 > STORM), n(x => x.result.atEnd > STORM), `${Math.min(...most)}–${Math.max(...most)}`,

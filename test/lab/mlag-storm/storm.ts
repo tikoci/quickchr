@@ -22,41 +22,39 @@
  *   --stp none|rstp      spanning tree on the switches (default none)
  *   --watch <s>          how long to watch after the burst (default 90, at least 70)
  *   --reboot <switch>    the switch rebooted last (default switch2, the MLAG secondary)
- *   --keep               leave the lab running
+ *   --keep               leave the lab running, also when interrupted (otherwise Ctrl-C removes it)
  *
  * <dir> gets run.json, the switches' bridge log and the pcaps, so it takes one run.
  */
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { detectAccel, QuickCHR, type ChrInstance } from "../../../src/index.ts";
 import { check, exampleMachineName } from "../../../examples/lib.ts";
-import { HOST1, SPARE, STORM, measure, rateAt, readCaptures, type Marks, type Result } from "./sync.ts";
+import { HOST1, SPARE, measure, rateAt, readCaptures, verdictAt, type Marks, type Result } from "./sync.ts";
 
-const argv = process.argv.slice(2);
-const VALUED = ["version", "out", "ending", "burst", "stp", "watch", "reboot"];
-const FLAGS = ["control", "keep"];
-const given = new Set<string>();
-for (let i = 0; i < argv.length; i++) {
-	const name = (argv[i] as string).replace(/^--/, "");
-	check((argv[i] as string).startsWith("--") && (VALUED.includes(name) || FLAGS.includes(name)), `unknown argument ${argv[i]}`);
-	check(!given.has(name), `--${name} is given twice`);
-	given.add(name);
-	if (VALUED.includes(name)) check(argv[++i] !== undefined, `--${name} needs a value`);
-}
-const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
-const version = opt("version") ?? "";
-check(version && opt("out"), "--version and --out are required");
-const out = resolve(opt("out") ?? "");
-const control = argv.includes("--control");
-const ending = opt("ending") ?? "use";
+const text = { type: "string" } as const;
+const flag = { type: "boolean", default: false } as const;
+// Strict: an unknown option, or a value that looks like one, is an error.
+const { values: opt, tokens } = parseArgs({
+	tokens: true,
+	options: { version: text, out: text, ending: text, burst: text, stp: text, watch: text, reboot: text, control: flag, keep: flag },
+});
+const names = tokens.flatMap(token => token.kind === "option" ? [token.name] : []);
+for (const name of names) check(names.indexOf(name) === names.lastIndexOf(name), `--${name} is given twice`);
+const version = opt.version ?? "";
+check(version && opt.out, "--version and --out are required");
+const out = resolve(opt.out ?? "");
+const { control } = opt;
+const ending = opt.ending ?? "use";
 check(["use", "silent"].includes(ending), "--ending must be use or silent");
-const stp = opt("stp") ?? "none";
+const stp = opt.stp ?? "none";
 check(["none", "rstp"].includes(stp), "--stp must be none or rstp");
-const burstSeconds = Number(opt("burst") ?? 1);
-const watchSeconds = Number(opt("watch") ?? 90);
+const burstSeconds = Number(opt.burst ?? 1);
+const watchSeconds = Number(opt.watch ?? 90);
 // The reading "at 60 s" takes 10 s, and must end before the attempts to clear the storm begin.
 check(burstSeconds > 0 && watchSeconds >= 70, "--burst must be positive and --watch at least 70");
-const rebooted = (opt("reboot") ?? "switch2") as "switch1" | "switch2";
+const rebooted = (opt.reboot ?? "switch2") as "switch1" | "switch2";
 check(["switch1", "switch2"].includes(rebooted), "--reboot must be switch1 or switch2");
 
 const ROLES = ["switch1", "switch2", "host1", "host2", "host3"] as const;
@@ -130,6 +128,8 @@ check(!existsSync(join(out, "pcap")), `${out} already holds a run`);
 mkdirSync(join(out, "pcap"), { recursive: true });
 const prefix = exampleMachineName("storm");
 const booted: ChrInstance[] = [];
+/** Settles when every start has ended, well or not. */
+let booting: Promise<unknown> = Promise.resolve();
 async function boot(role: Role): Promise<ChrInstance> {
 	const capture = role.startsWith("switch") ? { capture: { start: "on" as const, dir: join(out, "pcap") } } : {};
 	const chr = await QuickCHR.start({
@@ -183,7 +183,9 @@ async function saveLogs(lab: Lab, when: string): Promise<void> {
 
 async function exercise(): Promise<void> {
 	// All of them settle first, so that a failed boot leaves no other one starting behind the cleanup.
-	const boots = await Promise.allSettled(ROLES.map(boot));
+	const starts = Promise.allSettled(ROLES.map(boot));
+	booting = starts;
+	const boots = await starts;
 	const lab = Object.fromEntries(boots.map((b, i) => { if (b.status === "rejected") throw b.reason; return [ROLES[i], b.value]; })) as Lab;
 	record.routeros = rows(await lab.switch1.rest("/system/resource"))[0]?.version ?? "";
 	check(record.routeros.split(" ")[0] === version, `expected ${version}, booted ${record.routeros}`);
@@ -206,8 +208,17 @@ async function exercise(): Promise<void> {
 		await saveLogs(lab, "end of the watch");
 		save();
 
-		/** The rate over 10 s, up to now. */
-		const running = async () => { const rate = rateAt(readCaptures(join(out, "pcap")).sync, Date.now()); console.log(`  now ${rate} sync frames per 10 s`); return rate > STORM; };
+		const running = async () => {
+			for (let reads = 0; reads < 12; reads++) {
+				const now = Date.now();
+				const { sync } = readCaptures(join(out, "pcap"));
+				const verdict = verdictAt(sync, now);
+				console.log(`  now ${rateAt(sync, now)} sync frames per 10 s: ${verdict}`);
+				if (verdict !== "unclear") return verdict === "running";
+				await Bun.sleep(10_000);
+			}
+			throw new Error("the sync frames never settled into a storm or its end");
+		};
 		if (await running()) {
 			const attempt = async (name: string, waitSeconds: number, act: () => Promise<void>) => {
 				const at = Date.now();
@@ -238,6 +249,24 @@ async function exercise(): Promise<void> {
 	record.outcome = "complete";
 }
 
+let removal: Promise<void> | undefined;
+/** Once, however often it is called. */
+const removeAll = () => removal ??= (async () => {
+	if (opt.keep) return;
+	for (const chr of booted) await chr.remove().catch(error => { console.error(`✗ ${chr.name}: ${error}`); process.exitCode = 1; });
+})();
+// QEMU runs detached, so an interrupted lab has to remove its VMs itself. A second signal must not cut that short.
+let interrupted = false;
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => {
+	if (interrupted) return;
+	interrupted = true;
+	console.error(`${signal}: ${opt.keep ? "leaving the VMs running" : "removing the VMs, after any start still under way"}`);
+	void booting.then(removeAll).finally(() => {
+		record.outcome = "interrupted";
+		try { save(); } finally { process.exit(130); }
+	});
+});
+
 try {
 	await exercise();
 } catch (error) {
@@ -246,9 +275,7 @@ try {
 	console.error(`✗ ${record.error}`);
 	process.exitCode = 1;
 } finally {
-	try { save(); } finally {
-		if (!argv.includes("--keep")) for (const chr of booted) await chr.remove().catch(error => { console.error(`✗ ${chr.name}: ${error}`); process.exitCode = 1; });
-	}
+	try { save(); } finally { await removeAll(); }
 }
 if (record.outcome === "complete") {
 	record.result = measure(readCaptures(join(out, "pcap")), record.marks, control);

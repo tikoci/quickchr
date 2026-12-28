@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { openings } from "../lab/mlag-storm/sync.ts";
+import { openings, verdictAt } from "../lab/mlag-storm/sync.ts";
 
 const A = "020000000101";
 const B = "020000000202";
-const [SYN, SYN_ACK, ACK] = [0x02, 0x12, 0x10];
+const [SYN, SYN_ACK, ACK, RST, RST_ACK] = [0x02, 0x12, 0x10, 0x04, 0x14];
 /** A sync frame's headers. As on the wire, it goes to a multicast address, never to the peer's own. */
 function frame(at: number, from: string, seq: number, ack: number, flags: number) {
 	const data = Buffer.alloc(36);
@@ -40,5 +40,36 @@ describe("mlag-storm: when the peers opened a TCP session", () => {
 			frame(1, A, 0xffffffff, 0, SYN), frame(2, B, 50, 0, SYN_ACK), frame(3, A, 0, 51, ACK),
 			frame(9, B, 70, 0, SYN), frame(10, A, 80, 71, SYN_ACK), frame(11, B, 71, 81, ACK),
 		])).toEqual([3, 11]);
+	});
+	test("only the ACK that continues the handshake completes it", () => {
+		const asked = [frame(1, A, 10, 0, SYN), frame(2, B, 50, 11, SYN_ACK)];
+		expect(openings([...asked, frame(3, A, 999, 51, ACK), frame(4, A, 11, 40, ACK)])).toEqual([]);
+		expect(openings([...asked, frame(3, A, 11, 51, RST_ACK), frame(4, A, 11, 51, ACK)])).toEqual([]);
+		expect(openings([frame(1, A, 10, 0, SYN), frame(2, B, 0, 11, RST_ACK), frame(3, B, 50, 11, SYN_ACK), frame(4, A, 11, 51, ACK)])).toEqual([]);
+	});
+	test("a reset of the old session leaves the new handshake alone", () => {
+		expect(openings([frame(1, A, 10, 0, SYN), frame(2, A, 7000, 0, RST), frame(3, B, 50, 11, SYN_ACK), frame(4, A, 11, 51, ACK)])).toEqual([4]);
+	});
+	test("a new SYN drops the answer to the one before it", () => {
+		expect(openings([frame(1, A, 10, 0, SYN), frame(2, B, 50, 11, SYN_ACK), frame(3, A, 30, 0, SYN), frame(4, A, 11, 51, ACK)])).toEqual([]);
+	});
+});
+
+describe("mlag-storm: whether a storm still runs", () => {
+	const now = 100_000;
+	/** 100 frames a second from `from` to `to`, both before `now`, ms. */
+	const storm = (from: number, to: number) => Array.from({ length: (from - to) / 10 }, (_, i) => frame(now - from + i * 10, A, 7, 7, ACK));
+	const reopening = (ago: number) => [frame(now - ago, A, 10, 0, SYN), frame(now - ago + 1, B, 50, 11, SYN_ACK), frame(now - ago + 2, A, 11, 51, ACK)];
+	test("running up to now, or quiet", () => {
+		expect(verdictAt(storm(20_000, 0), now)).toBe("running");
+		expect(verdictAt(storm(40_000, 12_000), now)).toBe("quiet");
+	});
+	test("unclear when it stopped inside the reading, and quiet 10 s later", () => {
+		expect(verdictAt(storm(20_000, 4000), now)).toBe("unclear");
+		expect(verdictAt(storm(20_000, 4000), now + 10_000)).toBe("quiet");
+	});
+	test("unclear when the peers opened a session inside the reading, however busy the link", () => {
+		expect(verdictAt([...storm(20_000, 3000), ...reopening(3000), ...storm(2990, 0)], now)).toBe("unclear");
+		expect(verdictAt([...storm(20_000, 15_000), ...reopening(15_000), ...storm(14_990, 0)], now)).toBe("running");
 	});
 });

@@ -34,10 +34,12 @@ carries 40–56.
    storms ended during the watch. Each time a heartbeat timeout had made the peers open a new
    session. None of 7.25.3's 31 storms ended, and there a heartbeat timeout did not reset the
    session. Two 7.25.3 storms watched for 10 minutes were still running, with 2 and 16 timeouts logged.
-3. **Rebooting one peer cleared every storm it was tried on**: 31 of 31 on 7.25.3, 19 of 19 on
-   7.26rc4, the primary (6) as well as the secondary (44).
+3. **Rebooting one peer cleared every storm it was tried on**: 31 of 31 on 7.25.3, 18 of 18 on
+   7.26rc4, the primary (6) as well as the secondary (43).
 4. **Bouncing a bond rarely did.** Disabling a bond on switch1 for 3 s, host1's and then host2's,
-   cleared 0 of 31 storms on 7.25.3 and 3 of 22 on 7.26rc4.
+   cleared 0 of 31 storms on 7.25.3 and 3 of 21 on 7.26rc4. One more, on 7.26rc4, can't be judged: it
+   ended at a session reset 2 s before the second bounce's 10 s reading was over. The reboot that
+   followed found no storm and isn't counted. (The lab now reads again in such a case.)
 5. **RSTP makes no difference to whether it happens**, in a smaller set (three runs a cell).
 6. **On 7.24.8 the loop started in 6 of 6 runs but died within 13.1 s**, before the
    14 s duplicate had ended. The hardware reports have it getting stuck.
@@ -71,8 +73,8 @@ that sees it tells its peer, and the peer sends the same update back.
   segments were cut. One 7.26rc4 storm restarted after a session reset and then ran at 29,000 frames per 10 s
   with no frame holding both moves. That is the "second form" of #122.
 - **A session reset came with every storm that ended by itself (12, all on 7.26rc4) and with every
-  reboot that cleared one (50).** It is not a sure cure: on 7.26rc4 one storm restarted at once after
-  a reset, another needed two, and two ran on through a reset that came during a bond bounce. Nor is
+  reboot that cleared one (49).** It is not a sure cure: on 7.26rc4 one storm restarted at once after
+  a reset, another needed two, and one ran on through a reset that came during a bond bounce. Nor is
   it the only way out: of the three bounces that cleared a storm, two did it with no reset.
 
 ### Against the forum reports

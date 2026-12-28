@@ -133,8 +133,9 @@ export interface Result {
 	sessionResets: number[];
 	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
 	lastBothS: number | null;
-	/** What was tried on a storm, the sync frames in the last 10 s of each wait, and whether the session was reset in it. */
-	attempts: { name: string; seconds: number; lastRate: number; cleared: boolean; sessionReset: boolean }[];
+	/** What was tried on a storm, whether it still ran just before (read 1 s early: `at` can be up to that late on the wire's
+	 *  clock), the sync frames in the last 10 s of each wait, and whether the session was reset in it. */
+	attempts: { name: string; onStorm: boolean; seconds: number; lastRate: number; cleared: boolean; sessionReset: boolean }[];
 }
 
 function firstOverlap(sync: Frame[], mac: string, t0: number): Result["overlap"] {
@@ -158,25 +159,43 @@ function firstOverlap(sync: Frame[], mac: string, t0: number): Result["overlap"]
 /** When the peers opened a TCP session: the ACK that completes a handshake. A SYN nobody answered opens nothing, and two peers that both sent one open one. */
 export function openings(sync: Frame[]): number[] {
 	const found: number[] = [];
-	/** Per sender, the acknowledgement that would answer its last SYN, and the one that would complete the handshake. */
-	const asked = new Map<string, number>();
-	const answered = new Map<string, number>();
+	/** Per sender of a SYN, the sequence number it goes on from, and once it is answered the acknowledgement it owes. */
+	const pending = new Map<string, { next: number; owes: number | null }>();
 	for (const { at, data } of sync) {
 		const from = macAt(data, 6);
-		const next = (data.readUInt32BE(20) + 1) >>> 0;
+		const seq = data.readUInt32BE(20);
 		const ack = data.readUInt32BE(24);
 		const flags = data[29] ?? 0;
-		if ((flags & 0x12) === 0x02) asked.set(from, next);
-		// The frames go to a multicast address, so the peer is whoever else sent one.
-		else if ((flags & 0x12) === 0x12) { for (const [peer, expected] of asked) if (peer !== from && expected === ack) answered.set(peer, next); }
-		else if (answered.get(from) === ack) {
+		const [syn, rst, acks] = [flags & 0x02, flags & 0x04, flags & 0x10];
+		const own = pending.get(from);
+		// The frames go to a multicast address, so the peer is whoever else sent a SYN.
+		const [peer, theirs] = [...pending].find(([sender]) => sender !== from) ?? [];
+		if (rst) {
+			// A reset ends the handshake it names, not one that follows a reset of the old session.
+			if (own?.next === seq) pending.delete(from);
+			if (acks && peer && theirs?.next === ack) pending.delete(peer);
+		} else if (syn && !acks) {
+			// The same SYN again changes nothing; another one starts over.
+			if (own?.next !== (seq + 1) >>> 0) pending.set(from, { next: (seq + 1) >>> 0, owes: null });
+		} else if (syn) {
+			if (theirs?.next === ack) theirs.owes = (seq + 1) >>> 0;
+		} else if (acks && own && own.next === seq && own.owes === ack) {
 			found.push(at);
-			asked.clear();
-			answered.clear();
+			pending.clear();
 		}
 	}
 	return found;
 }
+
+/** Whether a storm runs at `now`, on the host's clock. "unclear": the last 10 s hold a storm's frames, but it stopped in them
+ *  or the peers opened a new session, so only a fresh reading tells whether it goes on. */
+export function verdictAt(sync: Frame[], now: number): "running" | "quiet" | "unclear" {
+	if (rateAt(sync, now) <= STORM) return "quiet";
+	const reopened = openings(sync.filter(f => f.at >= now - 21_000)).some(at => at >= now - 11_000);
+	return reopened || !activeAt(sync, now - 1000) ? "unclear" : "running";
+}
+/** At least a storm's rate in the second before `at`, on the capture's clock. */
+const activeAt = (sync: Frame[], at: number) => between(sync, at - 1000, at).length > STORM / 10;
 
 function loss(probes: PingProbe[], from: number, to: number): Loss {
 	const inside = probes.filter(p => p.sent >= from && p.sent < to);
@@ -236,6 +255,6 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
 		sessionResets: opened.filter(at => at < end).map(at => Math.round((at - t0) / 1000)),
 		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
-		attempts: marks.attempts.map(a => ({ name: a.name, seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
+		attempts: marks.attempts.map(a => ({ name: a.name, onStorm: activeAt(sync, onWire(a.at) - 1000), seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
 	};
 }
