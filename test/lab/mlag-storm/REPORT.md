@@ -114,18 +114,18 @@ duplicate itself: 14 s of it made up to 820 frames in 10 s with no loop at all. 
 
 | Set | Runs | Where |
 | --- | --- | --- |
-| `runs/kvm` | 98 | `lab.yml` on GitHub-hosted runners, one lab per runner, KVM: runs [52197850096](https://github.com/tikoci/quickchr/actions/runs/52197850096), [52197853568](https://github.com/tikoci/quickchr/actions/runs/52197853568), [52197856460](https://github.com/tikoci/quickchr/actions/runs/52197856460), [52201569735](https://github.com/tikoci/quickchr/actions/runs/52201569735), [52201692430](https://github.com/tikoci/quickchr/actions/runs/52201692430) |
-| `runs/long-watch` | 4 | The same, with a 600 s watch: [52201569538](https://github.com/tikoci/quickchr/actions/runs/52201569538) |
-| `runs/emulated` | 30 | The same without KVM, because the job didn't enable it yet: [52196801027](https://github.com/tikoci/quickchr/actions/runs/52196801027). Slower guests, and more storms |
-| `runs/macos` | 4 | An Intel Mac, HVF, QEMU 11.1.1 |
+| [`runs/kvm.jsonl`](runs/kvm.jsonl) | 98 | `lab.yml` on GitHub-hosted runners, one lab per runner, KVM: runs [52197850096](https://github.com/tikoci/quickchr/actions/runs/52197850096), [52197853568](https://github.com/tikoci/quickchr/actions/runs/52197853568), [52197856460](https://github.com/tikoci/quickchr/actions/runs/52197856460), [52201569735](https://github.com/tikoci/quickchr/actions/runs/52201569735), [52201692430](https://github.com/tikoci/quickchr/actions/runs/52201692430) |
+| [`runs/long-watch.jsonl`](runs/long-watch.jsonl) | 4 | The same, with a 600 s watch: [52201569538](https://github.com/tikoci/quickchr/actions/runs/52201569538) |
+| [`runs/emulated.jsonl`](runs/emulated.jsonl) | 30 | The same without KVM, because the job didn't enable it yet: [52196801027](https://github.com/tikoci/quickchr/actions/runs/52196801027). Slower guests, and more storms |
+| [`runs/macos.jsonl`](runs/macos.jsonl) | 4 | An Intel Mac, HVF, QEMU 11.1.1 |
 
 Two early dispatches gave no data and are not counted: a two-run test whose way of silencing host1
 failed, and runs cancelled when a mistake in the lab was fixed.
 
 ## Results
 
-From `bun run test/lab/mlag-storm/analyze.ts test/lab/mlag-storm/runs/<set>`, which also prints a
-row per run.
+From `bun run test/lab/mlag-storm/analyze.ts test/lab/mlag-storm/runs/<set>.jsonl`, which also
+prints a row per run. A set holds one run record per line.
 
 RSTP, KVM, 90 s watch:
 

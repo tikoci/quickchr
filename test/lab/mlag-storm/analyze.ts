@@ -2,10 +2,11 @@
 /**
  * Tables from the mlag-storm lab's run records (#466): one row per run, then one per cell.
  *
- *   bun run test/lab/mlag-storm/analyze.ts <runs dir> [--remeasure]
+ *   bun run test/lab/mlag-storm/analyze.ts <runs dir | set.jsonl> [--remeasure] [--pack <set.jsonl>]
  *
- * Reads every run.json below the directory. --remeasure reads the numbers from the pcaps next to
- * each record again (and rewrites the record), after a change to sync.ts.
+ * Reads every run.json below the directory, or a packed set: one record per line, each with its
+ * run's name as `id`. --pack writes one. --remeasure reads the numbers from the pcaps next to each
+ * run.json again (and rewrites it), after a change to sync.ts.
  *
  * - "overlapping moves": one switch sent the MAC's opposite move before the peer had acknowledged its last (sync.ts, overlap).
  *   Every storm had one; a few runs had one and no storm.
@@ -23,17 +24,25 @@ interface Run {
 	health: { at: number; role: string; cpu: number | null; mlag: string | null }[]; warnings: { role: string; line: string }[];
 	result?: Result; outcome: string; error: string;
 }
-const dir = process.argv[2];
-if (!dir) throw new Error("usage: analyze.ts <runs dir> [--remeasure]");
-const runs = readdirSync(dir, { recursive: true }).map(String).filter(f => basename(f) === "run.json").sort().map(f => {
-	const path = join(dir, f);
-	const run = JSON.parse(readFileSync(path, "utf8")) as Run;
-	if (process.argv.includes("--remeasure") && run.outcome === "complete" && existsSync(join(dirname(path), "pcap"))) {
-		run.result = measure(readCaptures(join(dirname(path), "pcap")), run.marks, run.control);
-		writeFileSync(path, `${JSON.stringify(run, null, "\t")}\n`);
-	}
-	return { id: basename(dirname(path)), run };
-});
+const [source, ...options] = process.argv.slice(2);
+if (!source) throw new Error("usage: analyze.ts <runs dir | set.jsonl> [--remeasure] [--pack <set.jsonl>]");
+const pack = options.includes("--pack") ? options[options.indexOf("--pack") + 1] : undefined;
+if (options.includes("--pack") && !pack) throw new Error("--pack needs a file");
+
+function readDir(dir: string): { id: string; run: Run }[] {
+	return readdirSync(dir, { recursive: true }).map(String).filter(f => basename(f) === "run.json").map(f => {
+		const path = join(dir, f);
+		const run = JSON.parse(readFileSync(path, "utf8")) as Run;
+		if (options.includes("--remeasure") && run.outcome === "complete" && existsSync(join(dirname(path), "pcap"))) {
+			run.result = measure(readCaptures(join(dirname(path), "pcap")), run.marks, run.control);
+			writeFileSync(path, `${JSON.stringify(run, null, "\t")}\n`);
+		}
+		return { id: basename(dirname(path)), run };
+	});
+}
+const readSet = (file: string) => readFileSync(file, "utf8").trim().split("\n").map(line => { const { id, ...run } = JSON.parse(line) as Run & { id: string }; return { id, run }; });
+const runs = (source.endsWith(".jsonl") ? readSet(source) : readDir(source)).sort((a, b) => a.id < b.id ? -1 : 1);
+if (pack) writeFileSync(pack, runs.map(({ id, run }) => `${JSON.stringify({ id, ...run })}\n`).join(""));
 
 const lost = (l: Loss) => `${l.lost}/${l.sent}`;
 /** Heartbeat timeouts from the burst to the watch's end. A CHR's clock is its host's, in UTC. */
