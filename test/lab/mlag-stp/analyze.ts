@@ -136,7 +136,7 @@ for (const [key, c] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
 	const plain = lab === "plain";
 	console.log(`| ${key.split("\t").join(" | ")} | ${c.gap.join(", ")}${c.failed ? ` (${c.failed} failed)` : ""} | ${c.down}/${c.n} | ${list(c.blocked)} | ${c.wrong.join("; ")} | ${plain ? "–" : `${c.other}/${c.n}`} | ${plain ? "–" : `${c.ports}/${c.n}`} | ${c.proposals.join(", ")} / ${c.agreements.join(", ")} |`);
 }
-console.log("\n| Lab | Root | Fallback | Protocol | Build | Uplink forwards within 45 s of configuring | Proposals to / agreements from the pair |");
+console.log("\n| Lab | Root | Fallback | Protocol | Build | Uplink forwards within 45 s, once MLAG connected | Proposals to / agreements from the pair |");
 console.log("| --- | --- | --- | --- | --- | --- | --- |");
 const starts = new Map<string, string[][]>();
 for (const { run } of runs) {

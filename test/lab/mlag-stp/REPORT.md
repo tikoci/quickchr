@@ -14,7 +14,7 @@ with spanning tree off is in
 
 | MikroTik's summary | 7.26rc2 | 7.26rc4 | Verdict |
 | --- | --- | --- | --- |
-| The pair never agreed to a root access switch, so its uplink stayed `designated-port forwarding=false` | Not forwarding 45 s after setup, 6 of 6 | Forwards, 6 of 6 | **Fixed** |
+| The pair never agreed to a root access switch, so its uplink stayed `designated-port forwarding=false` | Not forwarding in the 45 s after MLAG connected, 6 of 6 | Forwards, 6 of 6 | **Fixed** |
 | The pair's STP port ID changed across teardown and rejoin | Changed in all 12 primary reboots; uplink blocked 5.5–18.5 s | One ID (`0x8402`) in all 24 reboots; uplink never blocked | **Fixed** |
 | The survivor dropped the pair's ID and advertised itself as root while the primary rebooted | With fallback on, 6 of 6 | None of 12 | **Fixed** |
 | `mlag-lacp-fallback` now defaults to `no` for new bridges; old ones keep `yes`, now shown in the export | `yes` | As described | **Confirmed** |
@@ -82,7 +82,7 @@ adds one MSTI for each of two VLANs, with all three roots on the same switch.
 
 | MikroTik's summary | Build | RSTP | MSTP | MSTP, 2 MSTIs | Covers MSTP? |
 | --- | --- | --- | --- | --- | --- |
-| The pair never agreed to a root access switch: uplink not forwarding 45 s after setup | 7.26rc2 | 3 of 3 | 3 of 3 | 3 of 3 | |
+| The pair never agreed to a root access switch: uplink not forwarding in the 45 s after MLAG connected | 7.26rc2 | 3 of 3 | 3 of 3 | 3 of 3 | |
 | | 7.26rc4 | 0 of 9 | 0 of 3 | 0 of 9 | **Yes** |
 | The pair's STP port ID changed in a primary reboot | 7.26rc2 | 5 of 6 | 5 of 6 | 5 of 6 | |
 | | 7.26rc4 | 0 of 12 | 0 of 12 | 0 of 12 | **Yes** |
