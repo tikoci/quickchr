@@ -125,6 +125,10 @@ duplicate itself: 14 s of it made up to 820 frames in 10 s with no loop at all. 
 Two early dispatches gave no data and are not counted: a two-run test whose way of silencing host1
 failed, and runs cancelled when a mistake in the lab was fixed.
 
+Two later runs, made to check a change to the lab, are not counted either
+([52206177185](https://github.com/tikoci/quickchr/actions/runs/52206177185), KVM, 14 s, MAC in use):
+7.25.3 did not storm; 7.26rc4 did, was still running at 90 s, and ended at the first bounce, with a session reset.
+
 ## Results
 
 From `bun run test/lab/mlag-storm/analyze.ts test/lab/mlag-storm/runs/<set>.jsonl`, which also
