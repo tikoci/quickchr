@@ -1,0 +1,130 @@
+# loops.py --tsv on every surviving capture of the CI runs in this report, and on the runs in runs/. "-": no flood stream, or nothing looped
+run	build	options	back at sender	twice at a host	broadcast pings	unknown-unicast pings	where
+47036863539/7.24.7	7.24.7	defaults	12	12	-	-	reboot of the primary: 12+12
+47036863539/7.25.2	7.25.2	defaults	0	0	-	-	-
+47036863539/7.26beta7	7.26beta7	defaults	0	0	-	-	-
+47036863539/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47036872830/7.26beta7	7.26beta7	--lacp-strict	0	0	-	-	-
+47036872830/7.26beta8	7.26beta8	--lacp-strict	0	0	-	-	-
+47036881360/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+47036881360/7.26beta7	7.26beta7	--no-lacp-fallback	0	0	-	-	-
+47036881360/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+47036890058/7.25.2	7.25.2	--mlag-init-delay 60s	0	0	-	-	-
+47036890058/7.26beta7	7.26beta7	--mlag-init-delay 60s	0	0	-	-	-
+47036890058/7.26beta8	7.26beta8	--mlag-init-delay 60s	0	0	-	-	-
+47036899391/7.25.2	7.25.2	--mlag-init-delay 300s	0	0	-	-	-
+47036899391/7.26beta7	7.26beta7	--mlag-init-delay 300s	0	0	-	-	-
+47036899391/7.26beta8	7.26beta8	--mlag-init-delay 300s	0	0	-	-	-
+47036908514/7.24.7	7.24.7	defaults	0	0	-	-	-
+47036908514/7.25.2	7.25.2	defaults	0	0	-	-	-
+47036908514/7.26beta7	7.26beta7	defaults	0	0	-	-	-
+47036908514/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47036918242/7.26beta7	7.26beta7	--lacp-strict	0	0	-	-	-
+47036918242/7.26beta8	7.26beta8	--lacp-strict	0	0	-	-	-
+47036928760/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+47036928760/7.26beta7	7.26beta7	--no-lacp-fallback	0	0	-	-	-
+47036928760/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+47036938522/7.25.2	7.25.2	--mlag-init-delay 60s	0	0	-	-	-
+47036938522/7.26beta7	7.26beta7	--mlag-init-delay 60s	0	0	-	-	-
+47036938522/7.26beta8	7.26beta8	--mlag-init-delay 60s	0	0	-	-	-
+47036949168/7.25.2	7.25.2	--mlag-init-delay 300s	0	0	-	-	-
+47036949168/7.26beta7	7.26beta7	--mlag-init-delay 300s	0	0	-	-	-
+47036949168/7.26beta8	7.26beta8	--mlag-init-delay 300s	0	0	-	-	-
+47036960466/7.24.7	7.24.7	defaults	12	12	-	-	reboot of the primary: 12+12
+47036960466/7.25.2	7.25.2	defaults	0	0	-	-	-
+47036960466/7.26beta7	7.26beta7	defaults	0	0	-	-	-
+47036960466/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47036970231/7.26beta7	7.26beta7	--lacp-strict	0	0	-	-	-
+47036970231/7.26beta8	7.26beta8	--lacp-strict	0	0	-	-	-
+47036980688/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+47036980688/7.26beta7	7.26beta7	--no-lacp-fallback	0	0	-	-	-
+47036980688/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+47036990466/7.25.2	7.25.2	--mlag-init-delay 60s	0	0	-	-	-
+47036990466/7.26beta7	7.26beta7	--mlag-init-delay 60s	0	0	-	-	-
+47036990466/7.26beta8	7.26beta8	--mlag-init-delay 60s	0	0	-	-	-
+47037000728/7.25.2	7.25.2	--mlag-init-delay 300s	0	0	-	-	-
+47037000728/7.26beta7	7.26beta7	--mlag-init-delay 300s	0	0	-	-	-
+47037000728/7.26beta8	7.26beta8	--mlag-init-delay 300s	0	0	-	-	-
+47200488738/7.24.7	7.24.7	--two-pair --flood	894	868	5462	0	reboot of pair A's primary: 16+0; reboot of pair A's secondary: 878+868
+47200488738/7.25.2	7.25.2	--two-pair --flood	1	0	4052	4051	power back on pair A's primary: 1+0
+47200488738/7.26beta8	7.26beta8	--two-pair --flood	3	3	4081	1	reboot of pair A's secondary: 3+3
+47200509195/7.25.2	7.25.2	--two-pair --flood --mlag-init-delay 60s	0	0	3795	0	-
+47200509195/7.26beta8	7.26beta8	--two-pair --flood --mlag-init-delay 60s	0	0	3940	3	-
+47200529543/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	4	0	4085	4083	power back on pair A's primary: 2+0; reboot of pair A's secondary: 2+0
+47200550367/7.24.7	7.24.7	--two-pair --flood	127	5095	5828	5827	reboot of pair A's primary: 60+5022; reboot of pair A's secondary: 67+73
+47200550367/7.25.2	7.25.2	--two-pair --flood	0	0	3957	0	-
+47200550367/7.26beta8	7.26beta8	--two-pair --flood	0	0	3851	0	-
+47200569045/7.25.2	7.25.2	--two-pair --flood --mlag-init-delay 60s	0	0	4061	4059	-
+47200569045/7.26beta8	7.26beta8	--two-pair --flood --mlag-init-delay 60s	2	2	4110	4107	power back on pair A's primary: 2+2
+47200589438/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	0	0	3962	3959	-
+47200607658/7.24.7	7.24.7	--two-pair --flood	180	2948	5755	1	reboot of pair A's primary: 41+2818; reboot of pair A's secondary: 139+130
+47200607658/7.25.2	7.25.2	--two-pair --flood	0	0	3911	3908	-
+47200607658/7.26beta8	7.26beta8	--two-pair --flood	2	0	4117	4115	reboot of pair A's primary: 2+0
+47200627350/7.25.2	7.25.2	--two-pair --flood --mlag-init-delay 60s	0	0	3833	0	-
+47200627350/7.26beta8	7.26beta8	--two-pair --flood --mlag-init-delay 60s	2	0	3810	3808	reboot of pair A's secondary: 2+0
+47200645988/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	0	0	3885	3883	-
+47203087735/7.24.7	7.24.7	--two-pair --flood	87	2939	5633	0	reboot of pair A's primary: 44+2892; reboot of pair A's secondary: 43+47
+47203087735/7.25.2	7.25.2	--two-pair --flood	0	0	4046	1	-
+47203087735/7.26beta8	7.26beta8	--two-pair --flood	2	0	3934	3932	power back on pair A's primary: 2+0
+47203119940/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	1	0	4060	4059	reboot of pair A's primary: 1+0
+47203149967/7.24.7	7.24.7	--two-pair --flood	914	3794	5637	0	reboot of pair A's primary: 40+2916; reboot of pair A's secondary: 874+878
+47203149967/7.25.2	7.25.2	--two-pair --flood	0	0	4060	0	-
+47203149967/7.26beta8	7.26beta8	--two-pair --flood	0	0	3985	0	-
+47203181942/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	0	0	3864	0	-
+47833237200/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47833237200/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+47833260933/7.26rc1	7.26rc1	--no-lacp-fallback	1	9	-	-	hung primary (20 s): 0+6; reboot of the primary: 1+3
+47833278929/7.26rc1	7.26rc1	--lacp-strict	0	0	-	-	-
+47833303186/7.26rc1	7.26rc1	--two-pair --flood	52	202	4066	4066	hung primary of pair A (20 s): 2+90; reboot of pair A's primary: 2+31; reboot of pair A's secondary: 48+81
+47833326890/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	86	23	4594	4595	hung primary of pair A (20 s): 6+19; reboot of pair A's primary: 32+2; reboot of pair A's secondary: 48+2
+47833359533/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47833359533/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+47833385647/7.26rc1	7.26rc1	--no-lacp-fallback	0	6	-	-	hung primary (20 s): 0+6
+47833418622/7.26rc1	7.26rc1	--lacp-strict	0	0	-	-	-
+47833444758/7.26rc1	7.26rc1	--two-pair --flood	61	160	3921	3920	hung primary of pair A (20 s): 9+82; reboot of pair A's primary: 4+7; reboot of pair A's secondary: 48+71
+47833470002/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	92	23	3965	3966	hung primary of pair A (20 s): 8+19; reboot of pair A's primary: 34+2; power back on pair A's primary: 2+0; reboot of pair A's secondary: 48+2
+47833496694/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+47833496694/7.26rc1	7.26rc1	defaults	0	6	-	-	hung primary (20 s): 0+6
+47833585211/7.26rc1	7.26rc1	--no-lacp-fallback	0	7	-	-	hung primary (20 s): 0+6; reboot of the primary: 0+1
+47833611391/7.26rc1	7.26rc1	--lacp-strict	0	0	-	-	-
+47833629223/7.26rc1	7.26rc1	--two-pair --flood	56	158	3920	3921	hung primary of pair A (20 s): 8+82; reboot of pair A's primary: 2+5; reboot of pair A's secondary: 46+71
+47833660731/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	77	27	4530	4529	hung primary of pair A (20 s): 9+17; reboot of pair A's primary: 32+4; power back on pair A's primary: 2+0; reboot of pair A's secondary: 34+6
+48090161847/7.25.2	7.25.2	defaults	0	0	-	-	-
+48090161847/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+48090161847/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+48090178755/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+48090178755/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+48090178755/7.26rc1	7.26rc1	--no-lacp-fallback	0	0	-	-	-
+48090195970/7.25.2	7.25.2	defaults	0	0	-	-	-
+48090195970/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+48090195970/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+48090214063/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+48090214063/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+48090214063/7.26rc1	7.26rc1	--no-lacp-fallback	1	3	-	-	reboot of the primary: 1+3
+48090233496/7.25.2	7.25.2	defaults	0	0	-	-	-
+48090233496/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+48090233496/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+48090251894/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+48090251894/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+48090251894/7.26rc1	7.26rc1	--no-lacp-fallback	0	1	-	-	reboot of the primary: 0+1
+48115030796/7.25.2	7.25.2	defaults	0	0	-	-	-
+48115030796/7.26beta8	7.26beta8	defaults	0	0	-	-	-
+48115030796/7.26rc1	7.26rc1	defaults	0	0	-	-	-
+48115048547/7.25.2	7.25.2	--no-lacp-fallback	0	0	-	-	-
+48115048547/7.26beta8	7.26beta8	--no-lacp-fallback	0	0	-	-	-
+48115048547/7.26rc1	7.26rc1	--no-lacp-fallback	0	1	-	-	reboot of the primary: 0+1
+48115243730/7.26rc1	7.26rc1	--lacp-strict --no-lacp-fallback	0	0	-	-	-
+48115260008/7.26rc1	7.26rc1	--lacp-strict --no-lacp-fallback	0	0	-	-	-
+48115278126/7.26rc1	7.26rc1	--lacp-strict --no-lacp-fallback	0	2	-	-	hung primary (20 s): 0+1; reboot of the primary: 0+1
+52308893529/7.26beta8	7.26beta8	--two-pair --flood	0	0	3993	3994	-
+52308893529/7.26rc1	7.26rc1	--two-pair --flood	40	111	4119	4120	hung primary of pair A (20 s): 4+83; reboot of pair A's primary: 2+2; reboot of pair A's secondary: 34+26
+52308898191/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	0	0	4227	4227	-
+52308898191/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	40	82	4099	4099	hung primary of pair A (20 s): 8+19; reboot of pair A's primary: 2+21; reboot of pair A's secondary: 30+42
+52308902718/7.26beta8	7.26beta8	--two-pair --flood	0	0	4447	4447	-
+52308902718/7.26rc1	7.26rc1	--two-pair --flood	44	145	4094	4094	hung primary of pair A (20 s): 8+87; reboot of pair A's primary: 2+31; power back on pair A's primary: 0+1; reboot of pair A's secondary: 34+26
+52308907275/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	0	0	4100	4100	-
+52308907275/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	96	48	4217	4217	hung primary of pair A (20 s): 2+26; reboot of pair A's primary: 46+10; reboot of pair A's secondary: 48+12
+52308912478/7.26beta8	7.26beta8	--two-pair --flood	1	0	3871	3871	reboot of pair A's primary: 1+0
+52308912478/7.26rc1	7.26rc1	--two-pair --flood	61	142	4584	4584	hung primary of pair A (20 s): 11+20; reboot of pair A's primary: 2+41; reboot of pair A's secondary: 48+81
+52308917005/7.26beta8	7.26beta8	--two-pair --flood --lacp-strict	1	0	3864	3864	reboot of pair A's primary: 1+0
+52308917005/7.26rc1	7.26rc1	--two-pair --flood --lacp-strict	99	33	4104	4105	hung primary of pair A (20 s): 6+19; reboot of pair A's primary: 34+4; power back on pair A's primary: 10+0; reboot of pair A's secondary: 49+10

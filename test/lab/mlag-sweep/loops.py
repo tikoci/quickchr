@@ -8,8 +8,9 @@
 # dual-connected MLAG bond"). Each copy is traced to the switch that sent it and, where the
 # peer-link capture has it, to the peer-link crossing (VLAN 10 tagged, so compared untagged).
 #
-# Usage: python3 -I loops.py <run dir>...   (a dir with mlag.json and pcap/, as uploaded by CI)
-# Prints one line per run and one per event, with the step the event fell in.
+# Usage: python3 -I loops.py [--tsv] <run dir>...   (a dir with mlag.json and pcap/, as uploaded by CI)
+# Prints one line per run and one per event, with the step the event fell in. --tsv prints one
+# row per run instead (loops.tsv), its last column "step: back at sender + twice at a host".
 import glob, json, os, re, struct, sys
 from datetime import datetime, timezone
 
@@ -199,9 +200,12 @@ def run(path):
 
 
 def main():
+    tsv = "--tsv" in sys.argv[1:]
+    if tsv:
+        print("run", "build", "options", "back at sender", "twice at a host", "broadcast pings", "unknown-unicast pings", "where", sep="\t")
     total = {}
     flood_total = {}
-    for path in sys.argv[1:]:
+    for path in [a for a in sys.argv[1:] if a != "--tsv"]:
         record, events, floods, step_at, streams = run(path)
         opts = record["options"]
         variant = " ".join(filter(None, [
@@ -213,6 +217,16 @@ def main():
             f"--mlag-init-delay {opts['mlagInitDelaySeconds']}s" if opts["mlagInitDelaySeconds"] else "",
         ])) or "defaults"
         build = (record["routeros"] or "?").split(" ")[0]
+        if tsv:
+            where = {}
+            for e in sorted(events, key=lambda e: e["t"]):
+                step = re.sub(r" \(within .*\)$", "", step_at(e["t"]))
+                where.setdefault(step, {"back at sender": 0, "twice at a host": 0})[e["kind"]] += 1
+            kinds = [e["kind"] for e in events]
+            print(path, build, variant, kinds.count("back at sender"), kinds.count("twice at a host"),
+                  *(streams.values() if opts.get("flood") else ("-", "-")),
+                  "; ".join(f"{step}: {n['back at sender']}+{n['twice at a host']}" for step, n in where.items()) or "-", sep="\t")
+            continue
         # Any reboot step (single pair: "reboot of the primary"; two pairs: each pair-A reboot)
         # whose lab was not whole at its deadline, or whose stream was still down.
         broken = any(s.get("settled") is False or not s.get("recovered")
@@ -225,6 +239,8 @@ def main():
         for e in sorted(events, key=lambda e: e["t"]):
             print(f"  {datetime.fromtimestamp(e['t'], timezone.utc).strftime('%H:%M:%S.%f')[:-3]} {e['host']} {e['kind']:15} {e['what']:34} "
                   f"src {e['src']} via {e['returnedVia'] or '-':7} +{e['lagMs']} ms peer link {'+'.join(e['peerLink']) or 'not seen'}  [{step_at(e['t'])}]")
+    if tsv:
+        return
     print("\n## Events per run")
     for (build, variant), counts in sorted(total.items()):
         print(f"  {build:10} {variant:28} {counts}")

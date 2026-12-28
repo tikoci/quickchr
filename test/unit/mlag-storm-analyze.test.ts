@@ -15,9 +15,10 @@ test("mlag-storm: a storm that ended in the watch's last 10 s is not still runni
 	try {
 		const set = join(dir, "set.jsonl");
 		writeFileSync(set, `${JSON.stringify(ended)}\n${JSON.stringify(lasting)}\n`);
-		const proc = Bun.spawn([process.execPath, join(LAB, "analyze.ts"), set], { stdout: "pipe", stderr: "pipe" });
+		const proc = Bun.spawn([process.execPath, join(LAB, "analyze.ts"), set], { stdout: "pipe", stderr: "pipe", timeout: 4000 });
+		const started = performance.now();
 		const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-		expect([err, code]).toEqual(["", 0]);
+		expect([err, code], `analyze.ts after ${Math.round(performance.now() - started)} ms, output: ${out}`).toEqual(["", 0]);
 		const table = out.slice(out.indexOf("| Build |")).split("\n").map(line => line.split(" | ").map(cell => cell.replace(/^\| | \|$/g, "")));
 		const cell = (name: string) => table[2]?.[table[0]?.indexOf(name) ?? -1];
 		expect(cell("Stormed")).toBe("2/2");
