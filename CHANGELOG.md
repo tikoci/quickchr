@@ -21,6 +21,9 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   answers a root access switch, its port ID no longer changes, and a primary reboot that drops
   its ports costs 0.0–1.5 s instead of 5.6–9.5 s. With fallback on and carrier kept, the access
   switch still takes root for 2–3 s. (#432)
+- `test/lab/mlag-stp/stp.ts --protocol rstp|mstp|mstp2` runs the same lab with MSTP, with or without
+  MSTIs, and `--lab plain` runs it without MLAG. 7.26rc4's three MLAG STP fixes cover MSTP too, and
+  the baseline without MLAG recovers as fast with MSTP as with RSTP. (#432)
 - `test/lab/mlag-sweep/session/`: when frames loop back to MLAG hosts. On 7.25.3, 7.26beta8,
   7.26rc1 and 7.26rc4 without `lacp-strict`, 24–51 came back in every reboot that left the switch's
   ports up for about 5 s or more without a peer session, and 0–14 in those with about 1.4 s or less. 7.25.3

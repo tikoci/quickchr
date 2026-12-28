@@ -342,6 +342,8 @@ modescript
 mountpoint
 mqtts
 msc
+msti
+mstis
 mstp
 mtdblock
 mte

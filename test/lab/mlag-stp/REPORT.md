@@ -89,13 +89,13 @@ adds one MSTI for each of two VLANs, with all three roots on the same switch.
 | The survivor advertised itself as root while the primary rebooted, with fallback on | 7.26rc2 | 6 of 6 | 6 of 6 | 6 of 6 | |
 | | 7.26rc4 | 0 of 6 | 0 of 6 | 0 of 6 | **Yes** |
 
-- **MSTP is as good as RSTP on 7.26rc4.** Every range overlaps RSTP's. With the pair as root, no reboot
+- **MSTP is as good as RSTP on 7.26rc4.** With MLAG, every range overlaps RSTP's. With the pair as root, no reboot
   blocked the uplink in any protocol (0 of 72).
 - **The baseline without MLAG is clean.** Three switches in a triangle, no MLAG and no bonds between them:
   MSTP recovered from every fault as fast as RSTP (table below).
 - **The MSTIs always went the way of the CIST.** On the wire, their roots were the CIST root's in every
   BPDU, and the access switch read the same uplink state in all three, but for up to 1.7 s as it went
-  down for its own reboot. So nothing here is a fault of a single MSTI.
+  down for its own reboot and up to 0.4 s as its cables came back. So nothing here is a fault of a single MSTI.
 - **What remains on 7.26rc4 with RSTP remains with MSTP**: with fallback on and carrier kept, the access
   switch makes itself root, 9 of 9. **How long that costs depends on how fast the primary boots**, in every
   protocol. When it answered REST again 6.8–8.6 s after the request, traffic was out for 14.3–16.1 s (7 of 7).
@@ -104,13 +104,13 @@ adds one MSTI for each of two VLANs, with all three roots on the same switch.
   spanning tree on 7.26rc1. With fallback off, the new default, the access switch never made itself root.
 - **After the access switch's own reboot the uplink usually forwarded at once, but not always.** In 2 of 21 runs
   on 7.26rc4, one with RSTP and one with two MSTIs, the access switch read it as blocked for 8.0–8.5 s after it
-  came up. In both the pair answered neither its first proposal nor, for 8–10 s, anything else. Traffic was
-  back for good 8.6–11.0 s after its ports opened, in these two and in the other 19.
+  came up. In both it sent one proposal as its port opened, then no BPDU for about 10 s, while the pair kept
+  proposing itself as root. Traffic was back for good 8.6–11.0 s after its ports opened, in these two and in the other 19.
 
 **Against narrowin's numbers** (274744 #57, 7.26beta8 CHR): MSTP reboots cost 15–22 s there. On 7.26rc4
 a primary reboot cost 0.5–1.9 s when the ports drop, and 2.9–8.5 s with carrier kept and fallback off,
-the new default. The labs differ, so this is not a measured improvement. On 7.26rc2 MSTP cost no more
-than RSTP either.
+the new default. The labs differ, so this is not a measured improvement. On 7.26rc2 MSTP cost
+about what RSTP did, but for one stream in one run that was still down when the step ended (27.9 s).
 
 ### Pair as root, 7.26rc4
 
