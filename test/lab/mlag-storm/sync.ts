@@ -131,7 +131,7 @@ export interface Result {
 	lateUpdates: Record<string, number>;
 	/** Pings per sender: in the 30 s before the burst, from its start to 1 s after its last frame, and from then to the watch's end. */
 	pings: Record<"host1" | "host2", { before: Loss; during: Loss; after: Loss }>;
-	/** Each time the peers opened their TCP session again before the watch's end, s after the burst's first frame. */
+	/** Each time the peers opened their TCP session again before anything was tried, s after the burst's first frame. */
 	sessionResets: number[];
 	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
 	lastBothS: number | null;
@@ -252,6 +252,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const both = all.filter(f => f.ids.size > 1);
 	const seconds = (at: number) => Number(((at - t0) / 1000).toFixed(1));
 	const opened = openings(sync.filter(f => f.at >= t0));
+	const tried = marks.attempts[0] ? onWire(marks.attempts[0].at) : Number.POSITIVE_INFINITY;
 	return {
 		burst: { switch1: legs[0]?.length ?? 0, switch2: legs[1]?.length ?? 0, mac, seconds: Number(((last.at - t0) / 1000).toFixed(2)) },
 		interleaved: { changes: changes.length, closestMs: changes.length ? Number(Math.min(...changes).toFixed(1)) : null },
@@ -266,7 +267,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		lateFrames: { withMac: lateCarriers.length, bothIds: lateCarriers.filter(f => f.ids.size > 1).length },
 		lateUpdates,
 		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
-		sessionResets: opened.filter(at => at < end).map(at => Math.round((at - t0) / 1000)),
+		sessionResets: opened.filter(at => at < tried).map(at => Math.round((at - t0) / 1000)),
 		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
 		attempts: marks.attempts.map(a => ({ name: a.name, onStorm: onStormAt(sync, onWire(a.at), a.name.startsWith("reboot") ? REBOOT_DELAY_S * 1000 : 0), seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
 	};

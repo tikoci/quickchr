@@ -12,6 +12,8 @@
  *   Every storm had one; a few runs had one and no storm.
  * - "stormed": more than STORM sync frames in some 10 s after the burst's last frame.
  * - "at 60 s": the 10 s that start 60 s after the burst's last frame, and "at end" the watch's last 10 s.
+ * - "still at end": the lab went on to try something on the storm; if not, it "ended by itself". The last 10 s alone can't
+ *   tell: they may hold the frames of a storm that ended in them.
  * - "both ids": of the frames with a complete update for the burst's MAC, those with it on two mlag-ids.
  * - "Clearing": the cell table counts only what was tried on a storm that still ran, and leaves out an attempt marked "unclear".
  * - "CPU": the highest reading of switch1 / switch2 from the burst to the end of the watch, %; "–" when it never answered.
@@ -55,6 +57,8 @@ function cpu(run: Run, role: string): number | "–" {
 	const read = run.health.flatMap(h => h.role === role && h.cpu !== null && h.at >= run.marks.burst && h.at <= run.marks.watchEnd ? [h.cpu] : []);
 	return read.length ? Math.max(...read) : "–";
 }
+/** Whether the storm outlived the watch. */
+const outlived = (result: Result) => result.attempts.some(a => a.onStorm);
 /** Not cleared by its 10 s reading, but the storm was over by the next attempt: neither a yes nor a no. */
 function unclear(result: Result, attempt: Result["attempts"][number]): boolean {
 	return !attempt.cleared && result.attempts[result.attempts.indexOf(attempt) + 1]?.onStorm === false;
@@ -78,9 +82,9 @@ console.log(`|${" --- |".repeat(15)}`);
 for (const [key, list] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
 	const n = (test: (x: { run: Run; result: Result }) => boolean) => `${list.filter(test).length}/${list.length}`;
 	const cleared = (what: RegExp) => { const tried = list.flatMap(x => x.result.attempts.filter(a => what.test(a.name) && a.onStorm && !unclear(x.result, a))); return tried.length ? `${tried.filter(a => a.cleared).length}/${tried.length}` : "–"; };
-	const ended = (results: Result[]) => { const over = results.filter(r => r.stormed && r.atEnd <= STORM); return over.length ? `${over.length}, ${over.filter(r => r.sessionResets.length > 0).length}` : "–"; };
+	const ended = (results: Result[]) => { const over = results.filter(r => r.stormed && !outlived(r)); return over.length ? `${over.length}, ${over.filter(r => r.sessionResets.length > 0).length}` : "–"; };
 	const most = list.map(x => Math.max(...x.result.after));
-	console.log(`| ${[key, n(x => x.result.overlap !== null), n(x => x.result.stormed), n(x => x.result.at60 > STORM), n(x => x.result.atEnd > STORM), `${Math.min(...most)}–${Math.max(...most)}`,
+	console.log(`| ${[key, n(x => x.result.overlap !== null), n(x => x.result.stormed), n(x => x.result.at60 > STORM), n(x => outlived(x.result)), `${Math.min(...most)}–${Math.max(...most)}`,
 		n(x => x.result.pings.host1.after.lost > 0), ended(list.map(x => x.result)), n(x => heartbeats(x.run) > 0), cleared(/host1's/), cleared(/host2's/), cleared(/reboot/)].join(" | ")} |`);
 }
 console.log(`\n${runs.length} runs, ${runs.filter(r => r.run.result).length} measured.`);
