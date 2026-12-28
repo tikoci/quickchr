@@ -4,21 +4,22 @@
  *
  *   bun run test/lab/mlag-stp/analyze.ts <runs dir>
  *
- * Reads every run.json below the directory. One row per run and step, then one per build,
- * fallback setting and step. Times are s from the reboot request (or the first cable pull).
+ * Reads every run.json below the directory. One row per run and step, then one per lab (mlag or
+ * plain), protocol, build, fallback setting and step. Records from before --protocol are RSTP. Times are s from the reboot request (or the first cable pull).
  *
  * - "worst gap": the longest stretch without a reply on any of the four streams. "no traffic"
  *   means no stream sent a single ping: host2 never resolved host1, because the uplink had not
  *   forwarded since the lab was configured.
  * - "uplink blocked": how long the access switch read its uplink as not forwarding, from its
  *   own 250 ms readings (so ±0.25 s), summed over the step. Time it was unreadable (its own
- *   reboot) doesn't count.
+ *   reboot) doesn't count. With MSTP it is the worst of the CIST and the MSTIs. The plain lab has
+ *   two uplinks, one of them always blocked: there it is the time neither forwarded.
  * - "wrong root": how long a switch read the wrong bridge as root, from the same readings. With
  *   the pair as root, the access switch reading itself; with the access switch as root, either
  *   MLAG switch reading the pair's own ID (while the access switch reboots or its uplink is
  *   out, that is right, so the row gives the time after it came back too).
  * - "roots the pair sent": the root IDs in the switches' BPDUs: "pair" is the ID both switches
- *   had before the step. "port IDs" are the ones in those BPDUs; more than one means it changed.
+ *   had before the step. With MSTP that covers the MSTIs' roots, which have the CIST root's MAC. "port IDs" are the ones in those BPDUs; more than one means it changed.
  * - "BPDU silence": the longest time neither cable carried a BPDU from the pair (pair as root:
  *   the hello time is 2 s, and the access switch gives a root up after three missed hellos).
  */
@@ -34,7 +35,7 @@ interface Step {
 	changes: Record<string, { ms: number; value: string }[]>;
 	bpdus: Record<string, Bpdu[]>;
 }
-interface Run { version: string; root: "pair" | "access"; fallback: string; outcome: string; error: string; ids: Record<string, string>; initial: { uplinkForwards?: boolean; wire?: { bpdus: Record<string, Bpdu[]> } }; steps: Step[] }
+interface Run { version: string; lab?: "mlag" | "plain"; protocol?: string; root: "pair" | "access"; fallback: string; outcome: string; error: string; ids: Record<string, string>; initial: { uplinkForwards?: boolean; wire?: { bpdus: Record<string, Bpdu[]> } }; steps: Step[] }
 
 const dir = process.argv[2];
 if (!dir) throw new Error("usage: analyze.ts <runs dir>");
@@ -53,11 +54,20 @@ function spansOf(step: Step, key: string, test: (value: string) => boolean): [nu
 		return test(c.value) && to > 0 ? [[Math.max(0, c.ms), to]] : [];
 	});
 }
-/** ms the access switch read its uplink as not forwarding after the fault, less the time it could not be read. */
+/** ms the access switch read no uplink of an instance as forwarding, less the time it could not be read: the worst instance's. */
 function blocked(step: Step): number {
+	const instances = new Map<string, string[]>();
+	for (const key of Object.keys(step.changes)) {
+		const uplink = key.match(/^access (?!root$)\S+(?: msti (\d+))?$/);
+		if (uplink) instances.set(uplink[1] ?? "", [...instances.get(uplink[1] ?? "") ?? [], key]);
+	}
 	const unreadable = spansOf(step, "access root", v => v === "unreadable");
-	return spansOf(step, "access uplink", v => /forwarding=false/.test(v)).reduce((sum, [from, to]) => sum + to - from
-		- unreadable.reduce((n, [a, b]) => n + Math.max(0, Math.min(to, b) - Math.max(from, a)), 0), 0);
+	const overlap = (spans: [number, number][], [from, to]: [number, number]) => spans.flatMap(([a, b]): [number, number][] => Math.min(to, b) > Math.max(from, a) ? [[Math.max(from, a), Math.min(to, b)]] : []);
+	const length = (spans: [number, number][]) => spans.reduce((sum, [from, to]) => sum + to - from, 0);
+	return Math.max(0, ...[...instances.values()].map(keys => {
+		const down = keys.map(key => spansOf(step, key, v => /forwarding=false/.test(v) && !v.startsWith("unreadable"))).reduce((all, spans) => all.flatMap(span => overlap(spans, span)));
+		return length(down) - length(down.flatMap(span => overlap(unreadable, span)));
+	}));
 }
 /** Each stretch a switch read `id` as root: [from, to] in ms, from the fault on. */
 function readsRoot(step: Step, role: string, id: string | undefined): [number, number][] {
@@ -79,8 +89,10 @@ function wire(run: Run, step: Step) {
 	const own = run.ids.access;
 	const mine = all.filter(b => b.bridge === own);
 	const pair = all.filter(b => b.bridge !== own);
+	const macOf = (bridge: string | undefined) => bridge?.split(".")[1];
+	const nameOf = (mac: string | undefined) => mac === macOf(run.ids.switch1) ? "pair" : mac === macOf(own) ? "access" : "other";
 	return {
-		roots: [...new Set(pair.map(b => b.root === run.ids.switch1 ? "pair" : b.root === own ? "access" : "other"))],
+		roots: [...new Set(pair.flatMap(b => [b.root === run.ids.switch1 ? "pair" : b.root === own ? "access" : "other", ...(b.mstp?.mstis ?? []).map(m => nameOf(macOf(m.root)))]))],
 		bridges: [...new Set(pair.map(b => b.bridge === run.ids.switch1 ? "pair" : "other"))],
 		ports: [...new Set(pair.map(b => b.port))],
 		agreements: pair.filter(b => b.flags.includes("agreement")).reduce((n, b) => n + b.count, 0),
@@ -98,8 +110,8 @@ for (const { id, run } of runs) {
 		const down = step.streams.some(s => !s.upAtEnd);
 		const silent = step.streams.every(s => s.sent === 0);
 		const gapText = silent ? "no traffic" : sec(worst?.ms ?? 0);
-		console.log(`| ${id} | ${step.name}${step.error ? ` (failed: ${step.error})` : ""} | ${silent ? "no traffic" : longest.map(g => g ? sec(g.ms) : "0.0").join(" / ")}${down ? " **down at end**" : ""} | ${worst ? `${sec(worst.from)}–${worst.to === null ? "end" : sec(worst.to)}` : "–"} | ${sec(blocked(step))} | ${wrongRoot(run, step).text} | ${w.roots.join("+")} / ${w.bridges.join("+")} / ${w.ports.join(" ")} | ${w.agreements} | ${run.root !== "pair" ? "–" : step.bpduSilence === undefined ? "?" : sec(step.bpduSilence)} | ${step.settled ? "yes" : "**no**"} |`);
-		const key = [run.root, step.name, run.fallback, run.version].join("\t");
+		console.log(`| ${id} | ${step.name}${step.error ? ` (failed: ${step.error})` : ""} | ${silent ? "no traffic" : longest.map(g => g ? sec(g.ms) : "0.0").join(" / ")}${down ? " **down at end**" : ""} | ${worst ? `${sec(worst.from)}–${worst.to === null ? "end" : sec(worst.to)}` : "–"} | ${sec(blocked(step))} | ${wrongRoot(run, step).text} | ${w.roots.join("+")} / ${w.bridges.join("+")} / ${w.ports.join(" ")} | ${w.agreements} | ${run.root !== "pair" || run.lab === "plain" ? "–" : step.bpduSilence === undefined ? "?" : sec(step.bpduSilence)} | ${step.settled ? "yes" : "**no**"} |`);
+		const key = [run.lab ?? "mlag", run.root, step.name, run.fallback, run.protocol ?? "rstp", run.version].join("\t");
 		const c = cells.get(key) ?? { gap: [], blocked: [], wrong: [], down: 0, other: 0, ports: 0, agreements: [], proposals: [], n: 0, failed: 0 };
 		cells.set(key, c);
 		if (step.error) { c.failed++; continue; }
@@ -115,17 +127,19 @@ for (const { id, run } of runs) {
 	}
 }
 const list = (v: number[]) => v.map(sec).join(", ");
-console.log("\n| Root | Step | Fallback | Build | Worst gap in each run, s | Still down at end | Uplink blocked, s | Wrong root read (s from the fault) | Pair sent another root or bridge ID | Pair's port ID changed | Proposals to / agreements from the pair |");
-console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+console.log("\n| Lab | Root | Step | Fallback | Protocol | Build | Worst gap in each run, s | Still down at end | Uplink blocked, s | Wrong root read (s from the fault) | Pair sent another root or bridge ID | Pair's port ID changed | Proposals to / agreements from the pair |");
+console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 for (const [key, c] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
-	const [root, step, fallback, version] = key.split("\t");
-	console.log(`| ${root} | ${step} | ${fallback} | ${version} | ${c.gap.join(", ")}${c.failed ? ` (${c.failed} failed)` : ""} | ${c.down}/${c.n} | ${list(c.blocked)} | ${c.wrong.join("; ")} | ${c.other}/${c.n} | ${c.ports}/${c.n} | ${c.proposals.join(", ")} / ${c.agreements.join(", ")} |`);
+	const [lab] = key.split("\t");
+	// In the plain lab switch2 is a bridge of its own, so "another root or bridge ID" says nothing there.
+	const plain = lab === "plain";
+	console.log(`| ${key.split("\t").join(" | ")} | ${c.gap.join(", ")}${c.failed ? ` (${c.failed} failed)` : ""} | ${c.down}/${c.n} | ${list(c.blocked)} | ${c.wrong.join("; ")} | ${plain ? "–" : `${c.other}/${c.n}`} | ${plain ? "–" : `${c.ports}/${c.n}`} | ${c.proposals.join(", ")} / ${c.agreements.join(", ")} |`);
 }
-console.log("\n| Root | Fallback | Build | Uplink forwards within 45 s of configuring | Proposals to / agreements from the pair |");
-console.log("| --- | --- | --- | --- | --- |");
+console.log("\n| Lab | Root | Fallback | Protocol | Build | Uplink forwards within 45 s of configuring | Proposals to / agreements from the pair |");
+console.log("| --- | --- | --- | --- | --- | --- | --- |");
 const starts = new Map<string, string[][]>();
 for (const { run } of runs) {
-	const key = [run.root, run.fallback, run.version].join("\t");
+	const key = [run.lab ?? "mlag", run.root, run.fallback, run.protocol ?? "rstp", run.version].join("\t");
 	const w = run.initial.wire ? wire(run, { name: "", seconds: 0, settled: true, streams: [], changes: {}, bpdus: run.initial.wire.bpdus }) : undefined;
 	starts.set(key, [...starts.get(key) ?? [], [run.initial.uplinkForwards === undefined ? "?" : run.initial.uplinkForwards ? "yes" : "**no**", `${w?.proposals ?? "?"} / ${w?.agreements ?? "?"}`]]);
 }
