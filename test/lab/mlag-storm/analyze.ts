@@ -13,7 +13,7 @@
  * - "stormed": more than STORM sync frames in some 10 s after the burst's last frame.
  * - "at 60 s": the 10 s that start 60 s after the burst's last frame, and "at end" the watch's last 10 s.
  * - "both ids": of the frames with a complete update for the burst's MAC, those with it on two mlag-ids.
- * - "CPU": the highest reading of switch1 / switch2 from the burst to the end of the watch, %.
+ * - "CPU": the highest reading of switch1 / switch2 from the burst to the end of the watch, %; "–" when it never answered.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -50,8 +50,9 @@ const heartbeats = (run: Run) => run.warnings.filter(w => {
 	const at = Date.parse(`${w.line.slice(0, 19).replace(" ", "T")}Z`);
 	return /heartbeat/i.test(w.line) && at >= run.marks.burst - 1000 && at <= run.marks.watchEnd;
 }).length;
-function cpu(run: Run, role: string): number {
-	return Math.max(0, ...run.health.filter(h => h.role === role && h.at >= run.marks.burst && h.at <= run.marks.watchEnd).map(h => h.cpu ?? 0));
+function cpu(run: Run, role: string): number | "–" {
+	const read = run.health.flatMap(h => h.role === role && h.cpu !== null && h.at >= run.marks.burst && h.at <= run.marks.watchEnd ? [h.cpu] : []);
+	return read.length ? Math.max(...read) : "–";
 }
 const cells = new Map<string, { id: string; run: Run; result: Result }[]>();
 console.log("| Run | Burst frames (s1+s2), s | Closest to a host1 frame, ms | Before | Each 10 s from the burst | At 60 s | At end | First overlapping moves | Both ids / frames with the MAC | host1's last ping, s | Lost: host1 during, after the burst | Lost: host2 | CPU, % | Heartbeat timeouts | Peer session reset at, s | Last frame with both ids, s | Clearing |");

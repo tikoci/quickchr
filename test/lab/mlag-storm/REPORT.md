@@ -47,8 +47,9 @@ carries 40–56.
 - **The MAC's own traffic.** In every storm where host1 kept using its MAC it kept losing pings
   after the duplicate had stopped: 0.4–28 %. host2, pinging from another MAC across the same
   switches, lost 8 of 150,141 over all runs, controls included.
-- **CPU.** A quiet lab reads 0–4 %. In storms on KVM the busier switch peaked at 10–100 %, with a
-  median of 70 % on 7.25.3 and 63 % on 7.26rc4. These are one-vCPU guests.
+- **CPU.** In the `kvm` set, a run without a storm peaked at 0–3 %. In a storm the busier switch
+  peaked at 10–100 %, with a median of 68 % on 7.25.3 (22 storms) and 60.5 % on 7.26rc4 (24).
+  These are one-vCPU guests.
 
 ### What keeps it going
 
@@ -69,8 +70,10 @@ that sees it tells its peer, and the peer sends the same update back.
   came in two frames, up to 1.2 ms apart, in 30. Since the peers speak TCP, that is only where the
   segments were cut. One 7.26rc4 storm restarted after a session reset and then ran at 29,000 frames per 10 s
   with no frame holding both moves. That is the "second form" of #122.
-- **A session reset is what ends it**, by a reboot or, on 7.26rc4, by the timeout. It is not a
-  sure cure: on 7.26rc4 one storm restarted at once after a reset, another needed two.
+- **A session reset came with every storm that ended by itself (12, all on 7.26rc4) and with every
+  reboot that cleared one (50).** It is not a sure cure: on 7.26rc4 one storm restarted at once after
+  a reset, another needed two, and two ran on through a reset that came during a bond bounce. Nor is
+  it the only way out: of the three bounces that cleared a storm, two did it with no reset.
 
 ### Against the forum reports
 

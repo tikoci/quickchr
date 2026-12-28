@@ -62,10 +62,9 @@ export function updatesIn(data: Buffer): Update[] {
 }
 
 const between = (frames: Frame[], from: number, to: number) => frames.filter(f => f.at >= from && f.at < to);
-/** Frames in the capture's last 10 s. */
-export function lastRate(sync: Frame[]): number {
-	const end = sync.at(-1)?.at ?? 0;
-	return between(sync, end - 10_000, end + 1).length;
+/** Frames in 10 s, up to `now` on the host's clock. The window ends 1 s earlier, since the capture's clock runs up to that far behind. */
+export function rateAt(sync: Frame[], now: number): number {
+	return between(sync, now - 11_000, now - 1000).length;
 }
 /** The most frames in any 10 s inside [from, to). */
 function peak(sync: Frame[], from: number, to: number): number {

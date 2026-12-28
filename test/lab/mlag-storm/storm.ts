@@ -20,24 +20,27 @@
  *   --ending use|silent  afterwards host1 keeps using its MAC (default), or stops with the burst
  *   --burst <s>          how long host2 sends, a frame every 10 ms (default 1: about 100 frames)
  *   --stp none|rstp      spanning tree on the switches (default none)
- *   --watch <s>          how long to watch after the burst (default 90)
+ *   --watch <s>          how long to watch after the burst (default 90, at least 70)
  *   --reboot <switch>    the switch rebooted last (default switch2, the MLAG secondary)
  *   --keep               leave the lab running
  *
- * <dir> gets run.json, the switches' bridge log and the pcaps.
+ * <dir> gets run.json, the switches' bridge log and the pcaps, so it takes one run.
  */
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { detectAccel, QuickCHR, type ChrInstance } from "../../../src/index.ts";
 import { check, exampleMachineName } from "../../../examples/lib.ts";
-import { HOST1, SPARE, STORM, lastRate, measure, readCaptures, type Marks, type Result } from "./sync.ts";
+import { HOST1, SPARE, STORM, measure, rateAt, readCaptures, type Marks, type Result } from "./sync.ts";
 
 const argv = process.argv.slice(2);
 const VALUED = ["version", "out", "ending", "burst", "stp", "watch", "reboot"];
 const FLAGS = ["control", "keep"];
+const given = new Set<string>();
 for (let i = 0; i < argv.length; i++) {
 	const name = (argv[i] as string).replace(/^--/, "");
 	check((argv[i] as string).startsWith("--") && (VALUED.includes(name) || FLAGS.includes(name)), `unknown argument ${argv[i]}`);
+	check(!given.has(name), `--${name} is given twice`);
+	given.add(name);
 	if (VALUED.includes(name)) check(argv[++i] !== undefined, `--${name} needs a value`);
 }
 const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
@@ -51,7 +54,8 @@ const stp = opt("stp") ?? "none";
 check(["none", "rstp"].includes(stp), "--stp must be none or rstp");
 const burstSeconds = Number(opt("burst") ?? 1);
 const watchSeconds = Number(opt("watch") ?? 90);
-check(burstSeconds > 0 && watchSeconds >= 60, "--burst must be positive and --watch at least 60");
+// The reading "at 60 s" takes 10 s, and must end before the attempts to clear the storm begin.
+check(burstSeconds > 0 && watchSeconds >= 70, "--burst must be positive and --watch at least 70");
 const rebooted = (opt("reboot") ?? "switch2") as "switch1" | "switch2";
 check(["switch1", "switch2"].includes(rebooted), "--reboot must be switch1 or switch2");
 
@@ -121,6 +125,8 @@ async function until(what: string, test: () => Promise<boolean>, timeoutMs: numb
 const connected = async (lab: Lab) => (await Promise.all([mlag(lab.switch1), mlag(lab.switch2)])).every(b => b["mlag-state"] === "connected");
 const ping = (chr: ChrInstance, n: number) => run(chr, `:execute {/ping 10.0.10.3 src-address=10.0.10.${n} interval=100ms count=1000000}`);
 
+// readCaptures() would take an earlier run's captures for this one's.
+check(!existsSync(join(out, "pcap")), `${out} already holds a run`);
 mkdirSync(join(out, "pcap"), { recursive: true });
 const prefix = exampleMachineName("storm");
 const booted: ChrInstance[] = [];
@@ -200,8 +206,8 @@ async function exercise(): Promise<void> {
 		await saveLogs(lab, "end of the watch");
 		save();
 
-		/** The rate over the last 10 s. */
-		const running = async () => { const rate = lastRate(readCaptures(join(out, "pcap")).sync); console.log(`  now ${rate} sync frames per 10 s`); return rate > STORM; };
+		/** The rate over 10 s, up to now. */
+		const running = async () => { const rate = rateAt(readCaptures(join(out, "pcap")).sync, Date.now()); console.log(`  now ${rate} sync frames per 10 s`); return rate > STORM; };
 		if (await running()) {
 			const attempt = async (name: string, waitSeconds: number, act: () => Promise<void>) => {
 				const at = Date.now();
@@ -240,8 +246,9 @@ try {
 	console.error(`✗ ${record.error}`);
 	process.exitCode = 1;
 } finally {
-	save();
-	if (!argv.includes("--keep")) for (const chr of booted) await chr.remove().catch(error => { console.error(`✗ ${chr.name}: ${error}`); process.exitCode = 1; });
+	try { save(); } finally {
+		if (!argv.includes("--keep")) for (const chr of booted) await chr.remove().catch(error => { console.error(`✗ ${chr.name}: ${error}`); process.exitCode = 1; });
+	}
 }
 if (record.outcome === "complete") {
 	record.result = measure(readCaptures(join(out, "pcap")), record.marks, control);

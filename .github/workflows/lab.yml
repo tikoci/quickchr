@@ -107,8 +107,9 @@ permissions:
 
 # Collapse redundant runs: rapid pushes to lab files (or repeated dispatches on
 # the same ref) supersede in-flight ones instead of stacking 3-OS legs each.
+# An mlag-storm dispatch is superseded only by one that asks for the same runs.
 concurrency:
-  group: lab-${{ github.ref }}-${{ github.event.inputs.lab || 'push' }}-${{ inputs.mlag-storm-cells }}
+  group: lab-${{ github.ref }}-${{ github.event.inputs.lab || 'push' }}${{ inputs.lab == 'mlag-storm' && format('-{0}-{1}-{2}', inputs.mlag-storm-versions, inputs.mlag-storm-cells, inputs.mlag-storm-runs) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -968,6 +969,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mlag-storm-${{ steps.run.outputs.name }}
+          # The index keeps two cells apart whose options read the same once dashed.
+          name: mlag-storm-${{ strategy.job-index }}-${{ steps.run.outputs.name }}
           path: lab-out
-          if-no-files-found: warn
+          if-no-files-found: error
