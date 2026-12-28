@@ -1,9 +1,10 @@
-# MLAG with RSTP and an access switch: 7.26rc2 against 7.26rc4
+# MLAG with RSTP or MSTP and an access switch: 7.26rc2 against 7.26rc4
 
 Issue: [#432](https://github.com/tikoci/quickchr/issues/432). `examples/mlag` runs with spanning
 tree off, so it can't see an STP fix. 7.26rc4 (2026-12-22) has three, plus a new default
 ([274744 #114](https://forum.mikrotik.com/t/ros-mlag-use-cases-known-issues-and-fixes/274744/114)).
-This lab puts an access switch below the pair and reads the BPDUs on its uplink cables.
+This lab puts an access switch below the pair and reads the BPDUs on its uplink cables. The first runs
+used RSTP; [the same with MSTP](#mstp) followed.
 
 The baseline is 7.26rc2: 7.26rc3 is not on MikroTik's download server. The same change's effect
 with spanning tree off is in
@@ -13,12 +14,14 @@ with spanning tree off is in
 
 | MikroTik's summary | 7.26rc2 | 7.26rc4 | Verdict |
 | --- | --- | --- | --- |
-| The pair never agreed to a root access switch, so its uplink stayed `designated-port forwarding=false` | Not forwarding 45 s after setup, 6 of 6 | Forwards, 6 of 6 | **Fixed** |
+| The pair never agreed to a root access switch, so its uplink stayed `designated-port forwarding=false` | Not forwarding in the 45 s after MLAG connected, 6 of 6 | Forwards, 6 of 6 | **Fixed** |
 | The pair's STP port ID changed across teardown and rejoin | Changed in all 12 primary reboots; uplink blocked 5.5–18.5 s | One ID (`0x8402`) in all 24 reboots; uplink never blocked | **Fixed** |
 | The survivor dropped the pair's ID and advertised itself as root while the primary rebooted | With fallback on, 6 of 6 | None of 12 | **Fixed** |
 | `mlag-lacp-fallback` now defaults to `no` for new bridges; old ones keep `yes`, now shown in the export | `yes` | As described | **Confirmed** |
 
 "Reboots" are the pair-as-root steps: two kinds, both fallback settings, three runs each.
+
+The table is for RSTP. **[With MSTP](#mstp) all three STP fixes hold too**, with and without MSTIs.
 
 1. **With the access switch as root, the pair now answers.** On 7.26rc2 the access switch sent
    27–28 proposals while the lab was set up and the pair sent no agreement. On 7.26rc4 it
@@ -71,7 +74,117 @@ with spanning tree off is in
   reconnects, with carrier kept (6 of 6). The access switch kept the pair as root and the uplink
   forwarding each time.
 
+## MSTP
+
+Do 7.26rc4's STP fixes cover MSTP? **Yes, all three**, on this lab. RSTP ran beside it as a control,
+with the same VLANs on the same host. "MSTP" has one region and no MSTI, so the CIST alone. "MSTP, 2 MSTIs"
+adds one MSTI for each of two VLANs, with all three roots on the same switch.
+
+| MikroTik's summary | Build | RSTP | MSTP | MSTP, 2 MSTIs | Covers MSTP? |
+| --- | --- | --- | --- | --- | --- |
+| The pair never agreed to a root access switch: uplink not forwarding in the 45 s after MLAG connected | 7.26rc2 | 3 of 3 | 3 of 3 | 3 of 3 | |
+| | 7.26rc4 | 0 of 9 | 0 of 3 | 0 of 9 | **Yes** |
+| The pair's STP port ID changed in a primary reboot | 7.26rc2 | 5 of 6 | 5 of 6 | 5 of 6 | |
+| | 7.26rc4 | 0 of 12 | 0 of 12 | 0 of 12 | **Yes** |
+| The survivor advertised itself as root while the primary rebooted, with fallback on | 7.26rc2 | 6 of 6 | 6 of 6 | 6 of 6 | |
+| | 7.26rc4 | 0 of 6 | 0 of 6 | 0 of 6 | **Yes** |
+
+- **MSTP is as good as RSTP on 7.26rc4.** With MLAG, every range overlaps RSTP's. With the pair as root, no reboot
+  blocked the uplink in any protocol (0 of 72).
+- **The baseline without MLAG is clean.** Three switches in a triangle, no MLAG and no bonds between them:
+  MSTP recovered from every fault as fast as RSTP (table below).
+- **The MSTIs always went the way of the CIST.** On the wire, their roots were the CIST root's in every
+  BPDU, and the access switch read the same uplink state in all three, but for up to 1.7 s as it went
+  down for its own reboot and up to 0.4 s as its cables came back. So nothing here is a fault of a single MSTI.
+- **What remains on 7.26rc4 with RSTP remains with MSTP**: with fallback on and carrier kept, the access
+  switch makes itself root, 9 of 9. **How long that costs depends on how fast the primary boots**, in every
+  protocol. When it answered REST again 6.8–8.6 s after the request, traffic was out for 14.3–16.1 s (7 of 7).
+  When it took 10.3–12.1 s, 6.2–7.3 s (5 of 5, the three RSTP runs on KVM below among them). That is the race
+  [`mlag-sweep`](../mlag-sweep/REPORT.md#the-carrier-kept-reboot-on-726rc1-67-s-or-1314-s) found without
+  spanning tree on 7.26rc1. With fallback off, the new default, the access switch never made itself root.
+- **After the access switch's own reboot the uplink usually forwarded at once, but not always.** In 2 of 21 runs
+  on 7.26rc4, one with RSTP and one with two MSTIs, the access switch read it as blocked for 8.0–8.5 s after it
+  came up. In both it sent one proposal as its port opened, then no BPDU for about 10 s, while the pair kept
+  proposing itself as root. Traffic was back for good 8.6–11.0 s after its ports opened, in these two and in the other 19.
+
+**Against narrowin's numbers** (274744 #57, 7.26beta8 CHR): MSTP reboots cost 15–22 s there. On 7.26rc4
+a primary reboot cost 0.5–1.9 s when the ports drop, and 2.9–8.5 s with carrier kept and fallback off,
+the new default. The labs differ, so this is not a measured improvement. On 7.26rc2 MSTP cost
+about what RSTP did, but for one stream in one run that was still down when the step ended (27.9 s).
+
+### Pair as root, 7.26rc4
+
+Worst gap of three runs, s. Fallback off / on:
+
+| Step | RSTP | MSTP | MSTP, 2 MSTIs |
+| --- | --- | --- | --- |
+| primary-ports | 0.7–1.0 / 0.8–1.6 | 0.6–1.0 / 0.5–0.9 | 0.6–1.9 / 0.5–1.0 |
+| primary-carrier | 4.6–8.4 / 6.2–15.3 | 2.9–8.4 / 14.8–15.6 | 3.0–8.5 / 7.0–16.1 |
+| secondary-ports | 0.3 / 0.2–0.3 | 0.2–0.3 / 0.0–0.3 | 0.3 / 0.2–0.3 |
+| secondary-carrier | 3.0–3.4 / 0.2–3.1 | 3.0–3.4 / 0.0–3.0 | 2.9–3.0 / 0.4–3.1 |
+
+On 7.26rc2, with fallback on, the same steps cost, in this order:
+
+| Step | RSTP | MSTP | MSTP, 2 MSTIs |
+| --- | --- | --- | --- |
+| primary-ports | 7.3–10.7 | 6.1–8.3 | 7.2–10.7 |
+| primary-carrier | 14.8–15.6 | 14.1–17.5 | 14.1–27.9 |
+| secondary-ports | 8.3–10.3 | 10.0–10.8 | 6.8–10.4 |
+| secondary-carrier | 6.4–12.1 | 9.5–10.8 | 6.2–11.0 |
+
+### Access switch as root, fallback off
+
+Worst gap, s. "stuck": the uplink still blocked when the step gave up, after 75–80 s.
+
+| Step | Build | RSTP | MSTP | MSTP, 2 MSTIs |
+| --- | --- | --- | --- | --- |
+| access-reboot | 7.26rc2 | stuck, 3 of 3 | stuck, 3 of 3 | stuck, 3 of 3 |
+| | 7.26rc4 | 12.9–20.1 | 13.7–15.8 | 13.5–27.4 |
+| uplink-replug, 8 s out | 7.26rc2 | stuck, 3 of 3 | stuck, 3 of 3 | stuck, 3 of 3 |
+| | 7.26rc4 | 11.8–12.6 | 11.9–12.7 | 10.8–13.1 |
+| cable-replug, 8 s out | 7.26rc2 | 25.7–26.3 | 26.3–27.0 | 17.5–25.4 |
+| | 7.26rc4 | 2.5–2.9 | 2.6–2.7 | 0.0–4.8 |
+| primary-ports | 7.26rc2 | 1.4–2.3 | 1.9–2.3 | 1.8–2.0 |
+| | 7.26rc4 | 0.2–0.3 | 0.2–0.3 | 0.0–0.4 |
+
+On 7.26rc2 `cable-replug` and `primary-ports` start with traffic already down, in 9 of 9 runs each, because the
+step before left the uplink blocked. Their gaps count from the step's start, so they are the time until traffic
+came back, not an outage the step caused, and they don't compare with 7.26rc4's.
+
+### Without MLAG, 7.26rc4
+
+`--lab plain`: the same machines, cables and VLANs, and no MLAG or bonds on the switches. switch1 is the root,
+switch2 the next, and access has its cable to switch2 blocked. Worst gap of three runs, s:
+
+| Step | RSTP | MSTP | MSTP, 2 MSTIs |
+| --- | --- | --- | --- |
+| Reboot of the root, ports drop | 0.3–0.7 | 0.3–0.4 | 0.3–1.2 |
+| Reboot of the root, carrier kept | 4.1–5.6 | 4.3–5.7 | 4.6–5.0 |
+| Pulling the root cable for 8 s and returning it | 0.5–0.6 | 0.2–0.4 | 0.0–0.4 |
+
+With carrier kept, the others can only tell from missing hellos, which take 6 s to expire.
+
+### The MSTP runs
+
+| | |
+| --- | --- |
+| Configuration | Region `lab`, revision 1, VLAN 10 in MSTI 1 and VLAN 20 in MSTI 2. All three switches showed one region digest on the wire in every run. VLANs 10 and 20 are tagged on every cable, in the RSTP runs too, with two ping streams in each |
+| Runs | 66 on 2026-12-28, all completed. 7.26rc4: plain, and MLAG with the pair as root (both fallback settings) and with the access switch as root (fallback off). 7.26rc2: pair as root with fallback on, access switch as root with fallback off. Three runs for each protocol, and six more on 7.26rc4 with the access switch as root for RSTP and for MSTP with two MSTIs |
+| Host | One Intel Mac, HVF, QEMU 11.1.1, two to four labs at once. Compare with the RSTP cells of this section, not with the KVM runs below |
+| Records | With MLAG: `mstp-runs/<round>-<root>-<fallback>-<protocol>-<build>/run.json`. Without: `mstp-runs/<round>-plain-<protocol>-<build>/run.json` |
+
+Not run, as nothing above gave a reason to: MSTIs with roots on different switches, regions that don't match,
+`lacp-strict` and two pairs. So MSTP's load sharing between MSTIs is untested.
+
+```sh
+bun run test/lab/mlag-stp/stp.ts --version 7.26rc4 --root pair --fallback no --protocol mstp2 --out <dir>
+bun run test/lab/mlag-stp/stp.ts --version 7.26rc4 --lab plain --protocol mstp --out <dir>
+bun run test/lab/mlag-stp/analyze.ts test/lab/mlag-stp/mstp-runs
+```
+
 ## Setup
+
+The runs with RSTP alone, on KVM:
 
 | | |
 | --- | --- |
@@ -168,8 +281,8 @@ turns an unset `yes` into `no`. That follows from the table; the import itself w
 - CHRs only: a software bridge, no switch chip, and no hardware port-state timing.
 - Three runs a cell. The before-and-after differences above don't overlap; ranges that do are
   not called different.
-- One pair, RSTP, `point-to-point=auto`. MSTP, two pairs with STP, `point-to-point=no` and
-  `lacp-strict` were not run, so #432's MSTP and `lacp-strict` cases are still open.
+- One pair, `point-to-point=auto`. Two pairs with STP, `point-to-point=no` and `lacp-strict` were not run,
+  so #432's `lacp-strict` case is still open. MSTP's own limits are in [its section](#the-mstp-runs).
 - All five machines run the same build, so a run can't say which side of a link changed.
 
 ## Reproduce
