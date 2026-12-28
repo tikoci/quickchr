@@ -111,8 +111,8 @@ the closest pair 0–2.1 ms apart. (One macOS control run used switch2's leg, be
 MAC was changed to hash like host1's.)
 
 **Why "after the last duplicate".** A flat limit of 300 frames per 10 s false-alarms on the
-duplicate itself: 14 s of it made up to 820 frames in 10 s with no loop at all. Setup stayed at
-88–103 in the control runs checked here, though `examples/mlag` has reached 315 in setup.
+duplicate itself: 14 s of it made up to 820 frames in 10 s with no loop at all. Setup
+peaked at 72–108 in the 27 control runs, though `examples/mlag` has reached 315 in setup.
 
 ### Run sets
 

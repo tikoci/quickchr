@@ -155,18 +155,25 @@ function firstOverlap(sync: Frame[], mac: string, t0: number): Result["overlap"]
 	return null;
 }
 
-/** When the peers opened their TCP session. Both may send a SYN, and more than once, before one is answered: that is one opening. */
-function openings(sync: Frame[]): number[] {
+/** When the peers opened a TCP session: the ACK that completes a handshake. A SYN nobody answered opens nothing, and two peers that both sent one open one. */
+export function openings(sync: Frame[]): number[] {
 	const found: number[] = [];
-	let asked = false;
-	let answered = false;
+	/** Per sender, the acknowledgement that would answer its last SYN, and the one that would complete the handshake. */
+	const asked = new Map<string, number>();
+	const answered = new Map<string, number>();
 	for (const { at, data } of sync) {
+		const from = macAt(data, 6);
+		const next = (data.readUInt32BE(20) + 1) >>> 0;
+		const ack = data.readUInt32BE(24);
 		const flags = data[29] ?? 0;
-		if (flags & 0x02) {
-			if (!asked) found.push(at);
-			asked = true;
-			if (flags & 0x10) answered = true;
-		} else if (answered) asked = answered = false;
+		if ((flags & 0x12) === 0x02) asked.set(from, next);
+		// The frames go to a multicast address, so the peer is whoever else sent one.
+		else if ((flags & 0x12) === 0x12) { for (const [peer, expected] of asked) if (peer !== from && expected === ack) answered.set(peer, next); }
+		else if (answered.get(from) === ack) {
+			found.push(at);
+			asked.clear();
+			answered.clear();
+		}
 	}
 	return found;
 }
