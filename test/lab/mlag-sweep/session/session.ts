@@ -159,14 +159,14 @@ function watch(lab: Lab): () => Promise<Record<string, Change[]>> {
 	return async () => { stop = true; await Promise.all(loops); return seen; };
 }
 
+/** The last log entry saved. A reboot empties the memory log and starts its numbers again, so step() forgets switch-a2's. */
 const logSeen = new Map<Role, number>();
 async function saveLogs(lab: Lab, when: string): Promise<void> {
 	for (const role of ["switch-a1", "switch-a2"] as const) {
 		const lines = rows(await lab[role].rest("/log")).filter(l => /bridge|bond/.test(l.topics ?? ""));
 		const number = (l: Row) => Number.parseInt((l[".id"] ?? "*0").slice(1), 16);
 		const last = logSeen.get(role) ?? -1;
-		// A reboot empties the memory log and starts its numbers again.
-		const fresh = lines.some(l => number(l) >= last) ? lines.filter(l => number(l) > last) : lines;
+		const fresh = lines.filter(l => number(l) > last);
 		logSeen.set(role, Math.max(-1, ...lines.map(number)));
 		appendFileSync(join(out, "switch-log.txt"), `=== ${role}, ${when}\n${fresh.map(l => `${l.time} ${l.topics} ${l.message}`).join("\n")}\n`);
 	}
@@ -188,7 +188,7 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 	await Bun.sleep(3000);
 	const reset = qmp.nextReset();
 	const requested = Date.now();
-	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: true, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, mlag: {} };
+	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: false, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, mlag: {} };
 	record.steps.push(s);
 	const since = () => Date.now() - requested;
 	try {
@@ -196,6 +196,7 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 		else await run(lab["switch-a2"], ":execute {:delay 1s; /system/reboot}");
 		check(await Promise.race([reset.then(() => true), Bun.sleep(30_000).then(() => false)]), "switch-a2 did not reset within 30 s");
 		s.resetMs = since();
+		logSeen.delete("switch-a2");
 		if (kind !== "carrier") {
 			await peerLink(lab, "down");
 			s.peerDownMs = since();
@@ -281,7 +282,14 @@ try {
 	try { save(); } finally { await removeAll(); }
 }
 if (record.steps.length > 0) {
-	await addResults(out, record);
+	try {
+		await addResults(out, record);
+		for (const s of record.steps) console.log(`  ${s.name}: ${JSON.stringify(s.result)}`);
+	} catch (error) {
+		record.outcome = "failed";
+		record.error = `${record.error ? `${record.error}; ` : ""}measuring: ${error instanceof Error ? error.message : String(error)}`;
+		console.error(`✗ ${record.error}`);
+		process.exitCode = 1;
+	}
 	save();
-	for (const s of record.steps) console.log(`  ${s.name}: ${JSON.stringify(s.result)}`);
 }

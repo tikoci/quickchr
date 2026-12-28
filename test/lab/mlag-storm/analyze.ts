@@ -89,8 +89,9 @@ for (const [key, list] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
 	const cleared = (what: RegExp) => { const tried = list.flatMap(x => x.result.attempts.filter(a => what.test(a.name) && a.onStorm && !unclear(x.result, a))); return tried.length ? `${tried.filter(a => a.cleared).length}/${tried.length}` : "–"; };
 	const ended = (results: Result[]) => { const over = results.filter(r => r.stormed && !outlived(r)); return over.length ? `${over.length}, ${over.filter(r => r.sessionResets.length > 0).length}` : "–"; };
 	const most = list.map(x => Math.max(...x.result.after));
+	const withIds = list.flatMap(x => { const ids = idChanges(x.result); return ids ? [ids] : []; });
 	console.log(`| ${[key, n(x => x.result.overlap !== null), n(x => x.result.stormed), n(x => x.result.at60 > STORM), n(x => outlived(x.result)), `${Math.min(...most)}–${Math.max(...most)}`,
 		n(x => x.result.pings.host1.after.lost > 0), ended(list.map(x => x.result)), n(x => heartbeats(x.run) > 0), cleared(/host1's/), cleared(/host2's/), cleared(/reboot/),
-		list.some(x => x.result.systemIds) ? n(x => (idChanges(x.result)?.length ?? 0) > 0) : "–", n(x => x.result.pings.host2.during.lost + x.result.pings.host2.after.lost > 0)].join(" | ")} |`);
+		withIds.length ? `${withIds.filter(ids => ids.length > 0).length}/${withIds.length}` : "–", n(x => x.result.pings.host2.during.lost + x.result.pings.host2.after.lost > 0)].join(" | ")} |`);
 }
 console.log(`\n${runs.length} runs, ${runs.filter(r => r.run.result).length} measured.`);

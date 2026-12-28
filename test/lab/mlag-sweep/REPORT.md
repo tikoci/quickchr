@@ -90,9 +90,10 @@ records are in [`runs/`](runs/). Written for the forum threads
      power cut, in 8 of 21 runs.
    - **7.26rc1 and later: more frames, from an older fault.** With two pairs and the flood stream,
      7.26rc1 looped 122–203 frames a run and 7.26beta8 0 or 1, six runs each on the same day and
-     lab code. The loop needs the rebooted switch's ports up for more than about a second with no
-     MLAG session. 7.25.3 and 7.26beta8 loop just as much when the session is held off that long,
-     but by themselves they reconnect in about 1 s. Since 7.26rc1 a peer that was told of a
+     lab code. Frames loop while the rebooted switch has its ports up and no MLAG session: 0–14 came
+     back in steps where that lasted up to 1.4 s, 24–51 where it lasted 5 s or more. 7.25.3 and
+     7.26beta8 loop just as much when the session is held off that long, but by themselves they
+     reconnect in about 1 s. Since 7.26rc1 a peer that was told of a
      reboot reconnects only 15 s later. [Session or build?](#does-the-loop-follow-the-session-or-the-build-469)
 
    [Looped-back frames](#looped-back-frames-in-the-sweeps-captures-345).
@@ -114,8 +115,7 @@ records are in [`runs/`](runs/). Written for the forum threads
     longer than on 7.26beta8 (its first LACPDU to its first Collecting and Distributing: 8.2–8.6 s
     against 2.3 s). Read these as the cost of what 7.26rc1 does on purpose, not as failover that got
     worse: MikroTik says 7.26rc1 tells the peer about a reboot and drops the session (274744 #127), and
-    in this lab's reboots 7.26beta8 never left `connected`, so it never fell back at all. The late
-    rejoin [follows the MLAG session](#does-the-loop-follow-the-session-or-the-build-469). A hung primary costs about the same as before: rc1's heartbeat fix shows in
+    in this lab's reboots 7.26beta8 never left `connected`, so it never fell back at all. A hung primary costs about the same as before: rc1's heartbeat fix shows in
     the captures. Where the stream avoided the hung switch with fallback on, it added a 0.4–0.5 s
     gap in two of three runs (0.0 s in the third and on 7.26beta8).
     [7.26rc1](#726rc1-431).
@@ -718,7 +718,7 @@ run 47833496694, host2's capture runs 0.7 s behind host1's on the same ICMP fram
    the run whose stream avoided the primary, the traffic stayed on the secondary. The lab was
    whole again 3–9 s after switch1 answered REST on 7.26rc1, against 0–1 s on 7.26beta8. The
    hosts run 7.26rc1 too, so these runs can't say whether the switch side or the host side
-   changed. (Later runs tie it to the MLAG session, a switch matter:
+   changed. (Later runs show a rebooted *secondary* rejoining when the MLAG session is back:
    [Session or build?](#does-the-loop-follow-the-session-or-the-build-469)) No power-back step showed it (0.0–0.5 s).
 3. **`--lacp-strict` doesn't help with the reboot** (12.6–14.9 s, n=3, whichever switch the
    stream used): the secondary changed its ID in all three runs. The earlier sweep's 7.26beta8
@@ -1012,9 +1012,11 @@ before traffic came back.
   7.26beta8), and with fallback on and carrier kept,
   the 13–14 s case waits for it. Separately, the pair reconnected exactly 15 s after
   `peer rebooted` in every 7.26rc1 reboot, though the rebooted switch answered REST again by
-  7.9–9.5 s. They are linked: the rejoin ends 0.3–0.6 s after the session opens
-  ([Session or build?](#does-the-loop-follow-the-session-or-the-build-469)). Why the pair waits
-  15 s is MikroTik's to say.
+  7.9–9.5 s. Whether either is a fixed timer, and whether they are linked, is MikroTik's to say. A rebooted
+  *secondary* does rejoin with the session, 0.3–0.6 s after it opens
+  ([Session or build?](#does-the-loop-follow-the-session-or-the-build-469)). The primary didn't wait for
+  it: in run 48090161847 it advertised Collecting and Distributing about 13.5 s after the fault
+  (capture clock, good to about 1 s), and the pair was `connected` at 16.1 s.
 - **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
   as in the 7.26rc1 section.
 
@@ -1058,9 +1060,7 @@ median (range):
   hosts' partner IDs survived a power loss (6 of 6 with it off, 0 of 6 with it on).
 - **It doesn't help two pairs.** mischa01101 found the same on 7.26rc1 (274744 #83).
 - **The late rejoin remains.** The rebooted primary took 7.2–8.5 s from its first LACPDU to
-  Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8). It waits for the MLAG session, which
-  comes back 15 s after the reboot notice; 7.26beta8 has no such wait
-  ([Session or build?](#does-the-loop-follow-the-session-or-the-build-469)).
+  Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8).
 - **Looped frames remain.** Two pairs with `--flood`: 44–117 of a host's own frames came back to
   it per run on 7.26rc4, 62–119 on 7.26rc2. MikroTik says this is still open (274744 #114).
   Builds since 7.26rc1 show it on every reboot, older ones only when the session stays down:
@@ -1187,11 +1187,12 @@ fallback on and three runs, behaved as 7.26rc4 does:
 - **Five 7.26rc4 steps lost their goodbye wait to a slow boot**, by chance, and say the same. switch-a2's
   ports opened 15 s or more after the request, so the session was back within 1.2 s of that. They looped
   0, 2, 2, 4 and 10 frames.
-- **Fallback makes no difference** to the loop on any of the builds.
-- **The late rejoin has the same cause.** switch-a2 took 2.2–2.5 s to rejoin when the session was quickly
+- **Fallback made no difference** to the loop on 7.25.3, 7.26beta8 and 7.26rc4. 7.26rc1 ran with it on only.
+- **The secondary's late rejoin follows the session too.** switch-a2 took 2.2–2.5 s to rejoin when the session was quickly
   back, on every build, and otherwise until 0.3–0.6 s after the session opened. 7.26beta8's 2.3 s in the
   sections above is therefore not only an effect of a session that never dropped: it is as short in a
-  peer-only reboot, where it did drop.
+  peer-only reboot, where it did drop. This is about a rebooted secondary. On 7.26rc1 a rebooted *primary* also rejoined
+  late, but before the session was back ([Open](#open-1)), so its cause is still open.
 
 **When it loops**, in the 41 steps with 5 s or more without a session:
 

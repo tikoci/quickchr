@@ -22,7 +22,7 @@ export interface Lacp { ms: number; id: string; state: string }
 export interface Result {
 	/** When the pair's TCP session opened (its handshake on the peer link). */
 	sessionOpenMs: number[];
-	/** How long the peer link was up with switch-a2's port open and no session: [from, to]. */
+	/** How long the peer link was up with switch-a2's port open and no session: [from, to]. Equal when the session was there first. */
 	noSessionMs: [number, number | null] | null;
 	/** What switch-a2 and host1 said to each other on their cable, each change. */
 	lacp: { switchA2: Lacp[]; host1: Lacp[] };
@@ -90,7 +90,8 @@ interface LoopEvents { events: { t: number; host: "host1" | "host2"; kind: Loop[
 async function measure(dir: string, record: Record_): Promise<Result[]> {
 	const files = readdirSync(join(dir, "pcap"));
 	const read = (role: string, ether: number, shift = 0) => {
-		const file = files.find(f => f.includes(`-${role}-ether${ether}-`));
+		// A boot that quickchr had to retry leaves the failed attempt's captures too: the last one, by the time in its name.
+		const file = files.filter(f => f.includes(`-${role}-ether${ether}-`)).sort().at(-1);
 		if (!file) throw new Error(`${dir}: no capture of ${role} ether${ether}`);
 		return readPcap(readFileSync(join(dir, "pcap", file)), shift);
 	};
@@ -136,10 +137,11 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 		// The state at the request, then the changes.
 		const during = (list: Lacp[]) => [...list.filter(l => l.ms < t0).slice(-1), ...list.filter(l => inside(l.ms))].map(l => ({ ...l, ms: ms(l.ms) }));
 		const sessionOpenMs = opened.filter(inside).map(ms);
+		const opening = sessionOpenMs.find(at => at >= (s.resetMs ?? 0));
 		const up = s.portsMs.ether2 === undefined ? null : Math.max(s.portsMs.ether2, s.peerUpMs ?? 0);
 		return {
 			sessionOpenMs,
-			noSessionMs: up === null ? null : [up, sessionOpenMs.find(at => at >= (s.resetMs ?? 0)) ?? null] as [number, number | null],
+			noSessionMs: up === null ? null : [up, opening === undefined ? null : Math.max(up, opening)] as [number, number | null],
 			lacp: { switchA2: during(fromA2), host1: during(fromHost1) },
 			loops: fold(looped.filter(l => inside(l.at)).map(({ at, e }) => ({ from: ms(at), to: ms(at), frames: 1, host: e.host, kind: e.kind, via: e.returnedVia }))),
 			flood: { broadcast: broadcast.filter(f => inside(f.at)).length, unknownUnicast: unknown.filter(f => inside(f.at)).length },
@@ -150,7 +152,11 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 
 /** Puts each step's result in the record; the record is saved by the caller. */
 export async function addResults(dir: string, record: Record_): Promise<void> {
-	for (const [i, result] of (await measure(dir, record)).entries()) (record.steps[i] as Step).result = result;
+	for (const [i, result] of (await measure(dir, record)).entries()) {
+		const step = record.steps[i] as Step;
+		step.result = result;
+		step.recovered = result.gaps.every(g => g.to !== null);
+	}
 }
 
 if (import.meta.main) for (const dir of process.argv.slice(2)) {

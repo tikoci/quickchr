@@ -43,14 +43,14 @@ console.log(`|${" --- |".repeat(9)}`);
 for (const { id, run } of runs) for (const step of run.steps) {
 	const r = step.result;
 	if (!r) { console.log(`| ${id} | ${step.kind} | ${run.outcome}: ${run.error ?? ""} |${" |".repeat(6)}`); continue; }
-	const [up, opened] = r.noSessionMs ?? [0, null];
+	const [up, opened] = r.noSessionMs ?? [null, null];
 	const at = r.loops.filter(l => l.from < 1500);
-	const rejoin = r.loops.filter(l => l.from >= 1500 && l.from >= up - 100 && (opened === null || l.from <= opened + 3000));
+	const rejoin = r.loops.filter(l => l.from >= 1500 && up !== null && l.from >= up - 100 && (opened === null || l.from <= opened + 3000));
 	const other = r.loops.filter(l => !at.includes(l) && !rejoin.includes(l));
 	const setting = `${run.options.version} | ${run.options.lacpFallback ? "yes" : "no"}${run.options.lacpStrict ? ", lacp-strict" : ""}`;
 	cells.set(`${step.kind} | ${setting}`, [...cells.get(`${step.kind} | ${setting}`) ?? [], { step, at, rejoin, other }]);
 	const text = (kind: Loop["kind"]) => kindOf(r.loops, kind).map(l => `${l.frames} at ${sec(l.from)}–${sec(l.to)}`).join("; ") || "0";
-	console.log(`| ${id} | ${step.kind} | ${(step.mlag["switch-a1"] ?? []).map(c => `${sec(c.at)} ${c.value}`).join(" → ")} | ${sec(up)} | ${r.sessionOpenMs.map(sec).join(", ") || "no"} | ${opened === null ? "?" : sec(opened - up)} | ${text("back at sender")} | ${text("twice at a host")} | ${step.settled ? "yes" : "**no**"} |`);
+	console.log(`| ${id} | ${step.kind} | ${(step.mlag["switch-a1"] ?? []).map(c => `${sec(c.at)} ${c.value}`).join(" → ")} | ${up === null ? "?" : sec(up)} | ${r.sessionOpenMs.map(sec).join(", ") || "no"} | ${up === null || opened === null ? "?" : sec(opened - up)} | ${text("back at sender")} | ${text("twice at a host")} | ${step.settled ? "yes" : "**no**"} |`);
 }
 console.log("\n| Step | Build | Fallback | Steps | Survivor left connected | No session, s | Rejoin, s | Steps that looped at the rejoin | Rejoin loop: back at sender, frames | First burst, s | Loop's end to Sync, s | Twice at a host, frames | At the goodbye, frames | At other times |");
 console.log(`|${" --- |".repeat(14)}`);

@@ -12,7 +12,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { gapsOf, icmpStreams, readPcap, type Frame, type PingProbe } from "../mlag-stp/wire.ts";
+import { icmpStreams, readPcap, type Frame, type PingProbe } from "../mlag-stp/wire.ts";
 
 export const HOST1 = "02:00:00:00:00:01";
 /** The burst's own MAC in a control run. Odd like host1's, so host2's layer-2 hash picks the same leg. */
@@ -233,6 +233,20 @@ function loss(probes: PingProbe[], from: number, to: number): Loss {
 	return { sent: inside.length, lost: inside.filter(p => p.answered === null || p.answered - p.sent >= 1000).length };
 }
 
+/** The longest time without a reply that a lost or missing ping shows, ms, cut off at `to`. */
+export function longestGap(probes: PingProbe[], from: number, to: number): number {
+	const answer = (p: PingProbe) => p.answered !== null && p.answered - p.sent < 1000 ? p.answered : null;
+	let [last, lost, longest] = [from, false, 0];
+	for (const p of probes.filter(p => p.sent >= from && p.sent < to)) {
+		const answered = answer(p);
+		lost ||= answered === null || p.sent - last > 1000;
+		if (answered === null) continue;
+		if (lost) longest = Math.max(longest, Math.min(answered, to) - last);
+		[last, lost] = [answered, false];
+	}
+	return Math.round(lost || to - last > 1000 ? Math.max(longest, to - last) : longest);
+}
+
 export function measure(captures: Captures, marks: Marks, control: boolean): Result {
 	const { sync, cable } = captures;
 	const legs = [cable("switch1", 2), cable("switch2", 2)].map(frames => frames.filter(({ data }) => echoTo(data, "10.0.20.3")));
@@ -253,7 +267,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const pingsOf = (host: 1 | 2) => {
 		const frames = [...cable("switch1", host), ...cable("switch2", host)].sort((a, b) => a.at - b.at);
 		const probes = icmpStreams(frames).find(s => s.stream === `10.0.10.${host}`)?.probes ?? [];
-		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), gapMs: Math.max(0, ...gapsOf(probes, t0, end).gaps.map(g => g.ms)), last: probes.findLast(p => p.sent < end)?.sent };
+		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), gapMs: longestGap(probes, t0, end), last: probes.findLast(p => p.sent < end)?.sent };
 	};
 	const [ping1, ping2] = [pingsOf(1), pingsOf(2)];
 
