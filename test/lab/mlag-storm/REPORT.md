@@ -128,9 +128,12 @@ peaked at 72–108 in the 27 control runs, though `examples/mlag` has reached 31
 Two early dispatches gave no data and are not counted: a two-run test whose way of silencing host1
 failed, and runs cancelled when a mistake in the lab was fixed.
 
-Two later runs, made to check a change to the lab, are not counted either
-([52206177185](https://github.com/tikoci/quickchr/actions/runs/52206177185), KVM, 14 s, MAC in use):
-7.25.3 did not storm; 7.26rc4 did, was still running at 90 s, and ended at the first bounce, with a session reset.
+Six later runs, made to check changes to the lab, are not counted either (all KVM, 14 s, MAC in use):
+
+- [52206177185](https://github.com/tikoci/quickchr/actions/runs/52206177185), one per build: 7.25.3 did
+  not storm; 7.26rc4 did, was still running at 90 s, and ended at the first bounce, with a session reset.
+- [52214023171](https://github.com/tikoci/quickchr/actions/runs/52214023171), two per build: all four
+  stormed and were still running at 90 s, neither bounce cleared any, and the reboot cleared all.
 
 ## Results
 
