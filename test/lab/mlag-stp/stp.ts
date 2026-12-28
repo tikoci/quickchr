@@ -164,7 +164,7 @@ async function monitor(chr: ChrInstance, path: string, args: Row): Promise<Row> 
 	const read = chr.rest(path, { method: "POST", body: JSON.stringify({ ...args, once: "yes" }) }).then(v => rows(v)[0] ?? {});
 	return Promise.race([read, Bun.sleep(1500).then(() => { throw new Error("unanswered"); })]);
 }
-interface UplinkState { name: string; port: string; msti: string; role: string; forwarding: boolean }
+interface UplinkState { name: string; port: string; msti: string; role: string; forwarding: boolean | undefined }
 /**
  * The access switch's uplinks as it reads them, in the CIST (or RSTP) and in each MSTI. RouterOS makes
  * the per-MSTI entries itself, drops them with the port's carrier and makes new ones, so their IDs are
@@ -173,7 +173,7 @@ interface UplinkState { name: string; port: string; msti: string; role: string; 
 async function uplinks(access: ChrInstance): Promise<UplinkState[]> {
 	const read = async (path: string, numbers: string, port: string, msti: string): Promise<UplinkState> => {
 		const p: Row = numbers ? await monitor(access, path, { numbers }).catch(() => ({ role: "unreadable" })) : { role: "none" };
-		return { name: `${plain ? `access ${port}` : "access uplink"}${msti ? ` msti ${msti}` : ""}`, port, msti, role: p.role ?? "?", forwarding: p.forwarding === "true" };
+		return { name: `${plain ? `access ${port}` : "access uplink"}${msti ? ` msti ${msti}` : ""}`, port, msti, role: p.role ?? "?", forwarding: p.forwarding === undefined ? undefined : p.forwarding === "true" };
 	};
 	const entries = MSTIS.length > 0 ? rows(await access.rest("/interface/bridge/port/mst-override")) : [];
 	return Promise.all([
@@ -276,7 +276,7 @@ function watch(lab: Lab, started: number): () => Promise<Record<string, Change[]
 				const bridge = await monitor(lab[role], "/interface/bridge/monitor", { numbers: "bridge" });
 				note(`${role} root`, bridge["root-bridge-id"] ?? "?");
 				if (role === "access") {
-					for (const u of await uplinks(lab.access)) note(u.name, `${u.role} forwarding=${u.forwarding}`);
+					for (const u of await uplinks(lab.access)) note(u.name, `${u.role} forwarding=${u.forwarding ?? "?"}`);
 				} else if (!plain) note(`${role} mlag`, `${bridge["mlag-state"] ?? "?"} ${bridge["mlag-active-role"] ?? ""}`.trim());
 			} catch {
 				note(`${role} root`, "unreadable");

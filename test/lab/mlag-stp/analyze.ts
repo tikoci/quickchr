@@ -12,7 +12,7 @@
  *   forwarded since the lab was configured.
  * - "uplink blocked": how long the access switch read its uplink as not forwarding, from its
  *   own 250 ms readings (so ±0.25 s), summed over the step. Time it was unreadable (its own
- *   reboot) doesn't count. With MSTP it is the worst of the CIST and the MSTIs. The plain lab has
+ *   reboot) or had no carrier doesn't count. With MSTP it is the worst of the CIST and the MSTIs. The plain lab has
  *   two uplinks, one of them always blocked: there it is the time neither forwarded.
  * - "wrong root": how long a switch read the wrong bridge as root, from the same readings. With
  *   the pair as root, the access switch reading itself; with the access switch as root, either
@@ -54,7 +54,7 @@ function spansOf(step: Step, key: string, test: (value: string) => boolean): [nu
 		return test(c.value) && to > 0 ? [[Math.max(0, c.ms), to]] : [];
 	});
 }
-/** ms the access switch read no uplink of an instance as forwarding, less the time it could not be read: the worst instance's. */
+/** ms the access switch read no uplink of an instance as forwarding, less the time it could not be read or no uplink had a role (cables out): the worst instance's. */
 function blocked(step: Step): number {
 	const instances = new Map<string, string[]>();
 	for (const key of Object.keys(step.changes)) {
@@ -65,8 +65,9 @@ function blocked(step: Step): number {
 	const overlap = (spans: [number, number][], [from, to]: [number, number]) => spans.flatMap(([a, b]): [number, number][] => Math.min(to, b) > Math.max(from, a) ? [[Math.max(from, a), Math.min(to, b)]] : []);
 	const length = (spans: [number, number][]) => spans.reduce((sum, [from, to]) => sum + to - from, 0);
 	return Math.max(0, ...[...instances.values()].map(keys => {
-		const down = keys.map(key => spansOf(step, key, v => /forwarding=false/.test(v) && !v.startsWith("unreadable"))).reduce((all, spans) => all.flatMap(span => overlap(spans, span)));
-		return length(down) - length(down.flatMap(span => overlap(unreadable, span)));
+		const all = (test: (value: string) => boolean) => keys.map(key => spansOf(step, key, test)).reduce((both, spans) => both.flatMap(span => overlap(spans, span)));
+		const down = all(v => /forwarding=(false|\?)/.test(v)), noRole = all(v => /^(\?|none|unreadable) /.test(v));
+		return length(down) - length(down.flatMap(span => overlap(unreadable, span))) - length(noRole.flatMap(span => overlap(down, span)));
 	}));
 }
 /** Each stretch a switch read `id` as root: [from, to] in ms, from the fault on. */
