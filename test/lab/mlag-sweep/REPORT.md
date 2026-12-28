@@ -88,10 +88,13 @@ records are in [`runs/`](runs/). Written for the forum threads
      discovery broadcasts every 30 s to loop. With a flood stream (two pairs), one to three
      frames came back on the other member as the faulted switch came back from a reboot or
      power cut, in 8 of 21 runs.
-   - **7.26rc1 and later: much worse.** With two pairs and the flood stream, 7.26rc1 looped
-     122–203 frames a run and 7.26beta8 0 or 1, six runs each on the same day and lab code.
-     Each time a rebooted secondary came back, the loop lasted 1.3–2.2 s.
-     [Looped frames since 7.26rc1](#looped-frames-since-726rc1).
+   - **7.26rc1 and later: more frames, from an older fault.** With two pairs and the flood stream,
+     7.26rc1 looped 122–203 frames a run and 7.26beta8 0 or 1, six runs each on the same day and
+     lab code. Frames loop while the rebooted switch has its ports up and no MLAG session: 0–14 came
+     back in steps where that lasted up to 1.4 s, 24–51 where it lasted 5 s or more. 7.25.3 and
+     7.26beta8 loop just as much when the session is held off that long, but by themselves they
+     reconnect in about 1 s. Since 7.26rc1 a peer that was told of a
+     reboot reconnects only 15 s later. [Session or build?](#does-the-loop-follow-the-session-or-the-build-469)
 
    [Looped-back frames](#looped-back-frames-in-the-sweeps-captures-345).
 9. **(#345) host1 never reported a static `lacp-system-id` set on an MLAG bond**, on 7.24.7, 7.25.2
@@ -110,7 +113,9 @@ records are in [`runs/`](runs/). Written for the forum threads
     until it moves back about 15 s later; in one run they rejoined on its own ID at 7.8–8.1 s
     instead. The rebooted switch also comes back with its members held out of collecting 5–8 s
     longer than on 7.26beta8 (its first LACPDU to its first Collecting and Distributing: 8.2–8.6 s
-    against 2.3 s). A hung primary costs about the same as before: rc1's heartbeat fix shows in
+    against 2.3 s). Read these as the cost of what 7.26rc1 does on purpose, not as failover that got
+    worse: MikroTik says 7.26rc1 tells the peer about a reboot and drops the session (274744 #127), and
+    in this lab's reboots 7.26beta8 never left `connected`, so it never fell back at all. A hung primary costs about the same as before: rc1's heartbeat fix shows in
     the captures. Where the stream avoided the hung switch with fallback on, it added a 0.4–0.5 s
     gap in two of three runs (0.0 s in the third and on 7.26beta8).
     [7.26rc1](#726rc1-431).
@@ -713,7 +718,8 @@ run 47833496694, host2's capture runs 0.7 s behind host1's on the same ICMP fram
    the run whose stream avoided the primary, the traffic stayed on the secondary. The lab was
    whole again 3–9 s after switch1 answered REST on 7.26rc1, against 0–1 s on 7.26beta8. The
    hosts run 7.26rc1 too, so these runs can't say whether the switch side or the host side
-   changed. No power-back step showed it (0.0–0.5 s).
+   changed. (Later runs show a rebooted *secondary* rejoining when the MLAG session is back:
+   [Session or build?](#does-the-loop-follow-the-session-or-the-build-469)) No power-back step showed it (0.0–0.5 s).
 3. **`--lacp-strict` doesn't help with the reboot** (12.6–14.9 s, n=3, whichever switch the
    stream used): the secondary changed its ID in all three runs. The earlier sweep's 7.26beta8
    runs cost 2.5–3.1 s, all crossing. One other step differed from those runs: one-way loss,
@@ -1006,8 +1012,11 @@ before traffic came back.
   7.26beta8), and with fallback on and carrier kept,
   the 13–14 s case waits for it. Separately, the pair reconnected exactly 15 s after
   `peer rebooted` in every 7.26rc1 reboot, though the rebooted switch answered REST again by
-  7.9–9.5 s. Whether either is a fixed timer, and whether they are linked, is MikroTik's to
-  say.
+  7.9–9.5 s. Whether either is a fixed timer, and whether they are linked, is MikroTik's to say. A rebooted
+  *secondary* does rejoin with the session, 0.3–0.6 s after it opens
+  ([Session or build?](#does-the-loop-follow-the-session-or-the-build-469)). The primary didn't wait for
+  it: in run 48090161847 it advertised Collecting and Distributing about 13.5 s after the fault
+  (capture clock, good to about 1 s), and the pair was `connected` at 16.1 s.
 - **Which side holds the 7.26rc1 rejoin, and hosts other than RouterOS.** These are still open,
   as in the 7.26rc1 section.
 
@@ -1050,11 +1059,13 @@ median (range):
   around the rebooting primary lost nothing on 7.26rc4 (3 of 3, both kinds of reboot), and the
   hosts' partner IDs survived a power loss (6 of 6 with it off, 0 of 6 with it on).
 - **It doesn't help two pairs.** mischa01101 found the same on 7.26rc1 (274744 #83).
-- **The slow rejoin remains.** The rebooted primary took 7.2–8.5 s from its first LACPDU to
+- **The late rejoin remains.** The rebooted primary took 7.2–8.5 s from its first LACPDU to
   Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8).
 - **Looped frames remain.** Two pairs with `--flood`: 44–117 of a host's own frames came back to
   it per run on 7.26rc4, 62–119 on 7.26rc2. MikroTik says this is still open (274744 #114).
-  It started between 7.26beta8 and 7.26rc1: [the next section](#looped-frames-since-726rc1).
+  On 7.26rc1 and 7.26rc4 an ordinary reboot usually shows it. Older builds loop 0–4 frames
+  then, and showed a large burst only when the session was kept down:
+  [the next section](#looped-frames-since-726rc1).
 - One 7.26rc2 run with fallback off lost 9.9 s on both streams in the primary's reboot. It was
   not looked into.
 - In the first three two-pair rounds the builds didn't always share the host's load, and the
@@ -1062,9 +1073,11 @@ median (range):
 
 ## Looped frames since 7.26rc1
 
-**7.26rc1 loops frames back to the hosts far more than 7.26beta8 does.** The changelogs list
-"packets looped back to a dual-connected bond" as fixed in 7.25.2 and 7.26beta7, and up to
-7.26beta8 that held but for a frame or two. No build between 7.26beta8 and 7.26rc1 was tested.
+**7.26rc1 loops more frames back to the hosts than 7.26beta8 does in this lab's reboots, and its
+pair spends longer without a session in them.** The loop itself is older: 7.25.3 and 7.26beta8 have it too
+([below](#does-the-loop-follow-the-session-or-the-build-469)). The changelogs list "packets looped back
+to a dual-connected bond" as fixed in 7.25.2 and 7.26beta7, and up to 7.26beta8 that seemed to hold but
+for a frame or two. No build between 7.26beta8 and 7.26rc1 was tested.
 
 | | |
 | --- | --- |
@@ -1106,10 +1119,22 @@ broadcasts, ARP and an occasional ping could loop there. Frames looped in 8 of 2
 (1–10 frames; 6 of the 7 with `--no-lacp-fallback`), against 0 of 26 on 7.26beta8, 0 of 15 on
 7.26beta7 and 0 of 20 on 7.25.2.
 
-**The cause isn't known.** Two things that changed in 7.26rc1 act in the same steps: the
-notice a rebooting switch sends its peer, and the rebooted switch's slower rejoin
-([7.26rc1](#726rc1-431)). These runs don't show that either is behind it. Hosts and switches ran
-the same build, so they don't show which side changed either.
+**What MikroTik says** (274744 #127, not measured here): before 7.26rc1 a heartbeat timeout only logged
+a warning, and since then it tears down the session, on purpose. Up to 7.26beta8 CHR pairs stayed
+"connected" through a reboot because a CHR's peer port is always running. Since 7.26rc1 the rebooting
+switch says goodbye and the peer falls back, so a CHR now behaves more like hardware.
+
+**The records of these 12 runs agree.** The surviving switch's `mlag-state`, read once a second:
+
+| Step | 7.26beta8, six runs | 7.26rc1, six runs |
+| --- | --- | --- |
+| Reboot of the secondary | `connected` throughout | `connecting`, 1.1–16.1 s |
+| Hung primary (20 s) | `connected` throughout | `connecting` from 11–14 s until 21 s |
+| Power back on the primary | left `connected` | left `connected` |
+
+So for a reboot that keeps carrier, or a hang, 7.26beta8 and 7.25.x are not a fair baseline: their
+survivor never noticed, so MLAG had nothing to fall back from. The next section compares the
+builds with the session lost on all of them.
 
 The new runs also give the two-pair reboots a same-day 7.26beta8 comparison. With the defaults, a
 reboot of the primary cost 13.1–17.9 s on 7.26rc1 and 6.6–8.1 s on 7.26beta8. With `--lacp-strict`
@@ -1121,6 +1146,99 @@ gh workflow run integration.yml --ref main -f platforms=linux-x86 \
   -f example-args="--two-pair --flood --capture {output}/pcap"
 python3 -I test/lab/mlag-sweep/loops.py --tsv <run dir>...   # a row per run; without --tsv, every event
 bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/loops/runs
+```
+
+### Does the loop follow the session or the build? (#469)
+
+**Every long time without a session came with the loop, on all four builds.** When the rebooted switch had
+its ports up without one for about 5 s or more, 24–51 frames came back to their sender in each of
+41 steps. With about 1.4 s or less it was 0–14, in 67 steps. These are the runs without `lacp-strict`. Every
+reboot of pair A's secondary in them, whatever the kind of step, by how long that was:
+
+| Without a session | Build | Steps | Back at sender, frames | Twice at a host, frames | Rejoin, s |
+| --- | --- | --- | --- | --- | --- |
+| **0.0–1.4 s** | 7.25.3 | 24 | 0–2 | 0–2 | 2.2–2.5 |
+| | 7.26beta8 | 25 | 0–4 | 0–3 | 2.2–2.4 |
+| | 7.26rc1 | 5 | 0–14 | 0–14 | 2.2–2.3 |
+| | 7.26rc4 | 13 | 0–10 | 0–8 | 2.2–2.4 |
+| **5.0–11.2 s** | 7.25.3 | 8 | **24–30** | **24–50** | 5.2–11.1 |
+| | 7.26beta8 | 7 | **24–29** | **27–52** | 5.2–11.2 |
+| | 7.26rc1 | 7 | **26–51** | **4–30** | 9.2–10.2 |
+| | 7.26rc4 | 19 | **25–46** | **11–61** | 7.2–10.5 |
+
+**What this doesn't show** is that the time alone is the cause, or that the build has no effect of
+its own. The steps were not matched for duration across builds, and 7.25.3 and 7.26beta8 only stayed without
+a session that long when a filter held it down, which also dropped peer data ("held" below).
+
+No step of these runs fell in between; the times are rounded. "Rejoin" is switch-a2's first LACPDU to host1 after the reboot until its first
+with Collecting and Distributing. Frames are counted from switch-a2's ports opening.
+
+**How each build gets there.** Four runs a build and fallback setting, eight steps a cell. 7.26rc1, with
+fallback on and three runs, behaved as 7.26rc4 does:
+
+| How switch-a2 went away | 7.25.3 | 7.26beta8 | 7.26rc4 |
+| --- | --- | --- | --- |
+| **Peer link only** drops, as on hardware | Survivor left `connected` 8 of 8. Session back within 1.3 s, 0–1 frames back | 8 of 8, within 1.4 s, 0–4 frames | 8 of 8. Session back 16.0–16.6 s after the request, 25–40 frames in 7 of 8 (the eighth booted slowly) |
+| **Carrier kept**, as a CHR reboots | Never left `connected`. New session within 0.7 s, 0 frames | Never, within 1.4 s, 0–2 | 8 of 8 left it. 16.0 s, 30–46 frames in 5 of 8 (the other three booted slowly) |
+| **Hard reset**, so no goodbye; peer link drops | 8 of 8, within 1.2 s, 0–2 | 8 of 8, within 1.2 s, 0–2 | 8 of 8, **within 1.3 s, 0–2** |
+| **Held**: as the first, and switch-a1 hears nothing on the peer link until 16 s | 8 of 8, 5.0–11.0 s without a session, **24–30 frames in 8 of 8** | 8 of 8, 5.0–11.2 s in 7 of 8, **24–29 in those 7** | 8 of 8, 7.0–10.3 s in 7 of 8, 25–28 in those 7 |
+
+- **Older builds loop too.** Kept without a session for as long, 7.25.3 and 7.26beta8 looped in all 15
+  steps, 24–30 frames each, where 7.26rc4 looped 25–28 in the same kind of step.
+- **Losing the session is not enough.** In the peer-only and hard-reset rows the older builds did lose
+  it, and looped 0–4 frames, because they had a new one about 1 s after the ports opened.
+- **What 7.26rc1 and 7.26rc4 add is a 15 s wait after the goodbye.** The survivor logs `peer rebooted`, and
+  `peer link up` exactly 15 s later, however soon the switch is back. Without the goodbye (hard reset)
+  it reconnects in about 1 s like the others, and loops 0–2 frames.
+- **Five 7.26rc4 steps lost their goodbye wait to a slow boot**, by chance, and say the same. switch-a2's
+  ports opened 15 s or more after the request, so the session was back within 1.2 s of that. They looped
+  0, 2, 2, 4 and 10 frames.
+- **Fallback made no difference** to the loop on 7.25.3, 7.26beta8 and 7.26rc4. 7.26rc1 ran with it on only.
+- **The secondary's late rejoin went with the session too.** switch-a2 took 2.2–2.5 s to rejoin when the session was quickly
+  back, on every build, and otherwise until 0.3–0.6 s after the session opened. 7.26beta8's 2.3 s in the
+  sections above is therefore not only an effect of a session that never dropped: it is as short in a
+  peer-only reboot, where it did drop. This is about a rebooted secondary. On 7.26rc1 a rebooted *primary* also rejoined
+  late, but before the session was back ([Open](#open-1)), so its cause is still open.
+
+**When it loops**, in the 41 steps with 5 s or more without a session:
+
+1. From about 1.0 s after switch-a2's ports open to 2.2–2.4 s (from 0.0–0.1 s in some carrier-kept reboots),
+   host1 gets its own flood pings back, through switch-a2. This ended 0.2–0.3 s before switch-a2's first
+   LACPDU to host1 with Synchronization. In some steps host2 got the same pings twice.
+2. From 8.7–8.8 s after the ports open until the session does, host2 gets flood pings twice.
+
+A session that opens within about 1 s comes before both. On 7.26rc1 and 7.26rc4 there is also a ping or two of each
+stream at the goodbye, 0.9–1.2 s after the request, which the hard reset doesn't show.
+
+**`lacp-strict=yes min-links=1` on every MLAG bond stops the first kind, not the second.** None of
+host1's frames came back at the rejoin in 28 steps of 1.6–10.4 s without a session (21 on 7.26rc4 with
+either fallback setting, 7 on 7.26rc1). host2 still got 0–32 frames twice. The runs of the section above
+did loop with `--lacp-strict`: with two pairs, `examples/mlag` sets it only on the bond between the pairs,
+not on the hosts' bonds, and it is host1's bond that the frames come back through.
+
+That fits a switch that sends frames out of a bond member before LACP has a partner on it: `lacp-strict`
+forbids that, and without it the first kind ends as LACP comes up. It is an inference; the captures
+show the frames, not the reason.
+
+**Against MikroTik's explanation:** it holds that 7.26rc1 behaves differently on purpose, and that a CHR
+pair used to stay connected through a reboot. It doesn't cover all of the difference. Dropping the peer
+link as hardware does made 7.25.3 and 7.26beta8 loop no more than 0–4 frames. On 7.26rc4 the large bursts
+came with the 15 s wait, and a hard reset, which skips it, looped 0–2 frames. Whether that wait is intended is a question for MikroTik.
+
+| | |
+| --- | --- |
+| Lab | [`session/session.ts`](session/session.ts): `examples/mlag`'s two pairs and flood streams, rebooting pair A's secondary four times a run. [`session/measure.ts`](session/measure.ts) reads the captures |
+| Session down | Peer link taken down at the guest's reset and brought back when RouterOS opens the port. The hard reset is QEMU's `system_reset`. "Held" drops what arrives at switch-a1's peer port with a QEMU filter |
+| Runs | 37 on 2026-12-28, all passed, on one Intel Mac (HVF, QEMU 11.1.1), three labs at a time, some beside other labs. 7.25.3, 7.26beta8 and 7.26rc4 four times with each fallback setting, the order of the steps rotated by round; 7.26rc1 three times with fallback on. With `lacp-strict`: 7.26rc4 with fallback off (4) and on (3), 7.26rc1 with it on (3) |
+| Records | `session/runs/<round>-<fallback>-<build>/mlag.json`, with `strict` for `lacp-strict`. Captures were not kept |
+
+"Without a session" is measured on the peer link: from the moment it is up at both ends with switch-a2's port
+open, until the pair's TCP handshake. In the "held" steps the filter also drops data that switch-a1
+should have had over the peer link, so their stream gaps mean nothing and aren't given.
+
+```sh
+bun run test/lab/mlag-sweep/session/session.ts --version 7.26rc4 --fallback no --out <dir>   # 5 min, six CHRs
+bun run test/lab/mlag-sweep/session/analyze.ts test/lab/mlag-sweep/session/runs
 ```
 
 ## The lab changes the sweep needed
@@ -1160,6 +1278,10 @@ that:
 - Two pairs' loop counts: the unknown-unicast flood stream ran in 12 of the 26 runs, the broadcast stream in all (finding 8 of [Two pairs](#two-pairs-345)). A run with
   fewer flooded frames has fewer chances to show a loop, so the counts are what was observed,
   not rates. Copies more than 50 ms apart are not matched.
+- Whether the loop follows the session (#469) was tested on one host, for a reboot of the secondary only, on
+  four builds and three or four runs a cell. The other steps that loop on 7.26rc1, a hung primary resuming and a
+  rebooted primary, were not repeated with the session held down. No capture shows a switch's own
+  forwarding decision, only what it sent.
 - Leg times are LACP's state read about once a second, and stream gaps are from 100 ms
   probes; neither is the switch's own forwarding table.
 

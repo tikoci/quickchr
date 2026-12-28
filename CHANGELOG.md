@@ -21,6 +21,12 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   answers a root access switch, its port ID no longer changes, and a primary reboot that drops
   its ports costs 0.0–1.5 s instead of 5.6–9.5 s. With fallback on and carrier kept, the access
   switch still takes root for 2–3 s. (#432)
+- `test/lab/mlag-sweep/session/`: when frames loop back to MLAG hosts. On 7.25.3, 7.26beta8,
+  7.26rc1 and 7.26rc4 without `lacp-strict`, 24–51 came back in every reboot that left the switch's
+  ports up for about 5 s or more without a peer session, and 0–14 in those with about 1.4 s or less. 7.25.3
+  and 7.26beta8 reconnect in about 1 s unless the session is held down; 7.26rc1 and 7.26rc4 wait 15 s
+  after a reboot notice. `mlag-storm/storm.ts --fallback yes|no` sets `mlag-lacp-fallback`: with it on,
+  the session reset that ends a storm changes the LACP system ID and costs the other hosts pings. (#469)
 - `examples/cmr/ --study selection`: what a multi-client `/cmr/device/run-script` does with
   a client it cannot use. A paired client that is offline gets a `skipped`, `disconnected`
   row. One that lost its pairing or was never approved is left out with no row and no

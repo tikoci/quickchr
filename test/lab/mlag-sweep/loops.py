@@ -8,9 +8,11 @@
 # dual-connected MLAG bond"). Each copy is traced to the switch that sent it and, where the
 # peer-link capture has it, to the peer-link crossing (VLAN 10 tagged, so compared untagged).
 #
-# Usage: python3 -I loops.py [--tsv] <run dir>...   (a dir with mlag.json and pcap/, as uploaded by CI)
+# Usage: python3 -I loops.py [--tsv | --json] <run dir>...   (a dir with mlag.json and pcap/, as uploaded by CI)
 # Prints one line per run and one per event, with the step the event fell in. --tsv prints one
 # row per run instead (loops.tsv), its last column "step: back at sender + twice at a host".
+# --json prints one document per run, for session/measure.ts: every event with its time on the
+# host's capture clock, and the flood streams' counts.
 import glob, json, os, re, struct, sys
 from datetime import datetime, timezone
 
@@ -200,6 +202,11 @@ def run(path):
 
 
 def main():
+    if "--json" in sys.argv[1:]:
+        for path in [a for a in sys.argv[1:] if a != "--json"]:
+            _, events, _, _, streams = run(path)
+            print(json.dumps({"events": [{k: v for k, v in e.items() if k != "frame"} for e in events], "streams": streams}))
+        return
     tsv = "--tsv" in sys.argv[1:]
     if tsv:
         print("run", "build", "options", "back at sender", "twice at a host", "broadcast pings", "unknown-unicast pings", "where", sep="\t")

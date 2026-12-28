@@ -1,0 +1,617 @@
+{
+	"schema": 1,
+	"example": "mlag-sweep/session",
+	"outcome": "passed",
+	"startedAt": "2026-12-28T21:07:32.378Z",
+	"host": "darwin/x64",
+	"routeros": "7.26rc1",
+	"options": {
+		"version": "7.26rc1",
+		"twoPair": true,
+		"flood": true,
+		"lacpStrict": false,
+		"lacpFallback": true,
+		"noLacpFallback": false,
+		"mlagInitDelaySeconds": null
+	},
+	"markers": [
+		{
+			"address": "10.0.10.201",
+			"at": 1798492127734
+		},
+		{
+			"address": "10.0.10.202",
+			"at": 1798492128762
+		},
+		{
+			"address": "10.0.10.203",
+			"at": 1798492129769
+		},
+		{
+			"address": "10.0.10.204",
+			"at": 1798492130773
+		},
+		{
+			"address": "10.0.10.205",
+			"at": 1798492131781
+		}
+	],
+	"steps": [
+		{
+			"name": "reboot of pair A's secondary, peer",
+			"kind": "peer",
+			"startedAt": "2026-12-28T21:09:15.819Z",
+			"windowMs": 36315,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1260,
+			"peerDownMs": 1270,
+			"peerUpMs": 6247,
+			"portsMs": {
+				"ether2": 6239,
+				"ether3": 6239,
+				"ether4": 6299
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 1012,
+						"value": "connecting"
+					},
+					{
+						"at": 16025,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2756,
+						"value": "unreadable"
+					},
+					{
+						"at": 8765,
+						"value": "connecting"
+					},
+					{
+						"at": 16041,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					16005
+				],
+				"noSessionMs": [
+					6247,
+					16005
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -28582,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						},
+						{
+							"ms": 1118,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "SCD"
+						},
+						{
+							"ms": 6548,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "---"
+						},
+						{
+							"ms": 8856,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "S--"
+						},
+						{
+							"ms": 16018,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "S--"
+						},
+						{
+							"ms": 16346,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -28893,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						},
+						{
+							"ms": 1136,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "---"
+						},
+						{
+							"ms": 16316,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [
+					{
+						"from": 1074,
+						"to": 1074,
+						"frames": 2,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 1074,
+						"to": 1074,
+						"frames": 2,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					},
+					{
+						"from": 7337,
+						"to": 8563,
+						"frames": 26,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 15060,
+						"to": 15962,
+						"frames": 20,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					}
+				],
+				"flood": {
+					"broadcast": 358,
+					"unknownUnicast": 357
+				},
+				"gaps": []
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, carrier",
+			"kind": "carrier",
+			"startedAt": "2026-12-28T21:09:55.385Z",
+			"windowMs": 36372,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1261,
+			"peerDownMs": null,
+			"peerUpMs": null,
+			"portsMs": {
+				"ether2": 7106,
+				"ether3": 7106,
+				"ether4": 7106
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 1257,
+						"value": "connecting"
+					},
+					{
+						"at": 16035,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2756,
+						"value": "unreadable"
+					},
+					{
+						"at": 8778,
+						"value": "connecting"
+					},
+					{
+						"at": 16049,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					16014
+				],
+				"noSessionMs": [
+					7106,
+					16014
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -23220,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						},
+						{
+							"ms": 7365,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "---"
+						},
+						{
+							"ms": 9695,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "S--"
+						},
+						{
+							"ms": 16255,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "S--"
+						},
+						{
+							"ms": 16585,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23250,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						},
+						{
+							"ms": 4140,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "S--"
+						},
+						{
+							"ms": 7481,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "---"
+						},
+						{
+							"ms": 16390,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [
+					{
+						"from": 1039,
+						"to": 1051,
+						"frames": 2,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 1040,
+						"to": 1052,
+						"frames": 2,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					},
+					{
+						"from": 7134,
+						"to": 9402,
+						"frames": 45,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 15878,
+						"to": 15996,
+						"frames": 4,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					}
+				],
+				"flood": {
+					"broadcast": 359,
+					"unknownUnicast": 359
+				},
+				"gaps": []
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, reset",
+			"kind": "reset",
+			"startedAt": "2026-12-28T21:10:34.957Z",
+			"windowMs": 28363,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 6,
+			"peerDownMs": 15,
+			"peerUpMs": 5503,
+			"portsMs": {
+				"ether2": 5496,
+				"ether3": 5496,
+				"ether4": 5496
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -3000,
+						"value": "connected"
+					},
+					{
+						"at": 755,
+						"value": "connecting"
+					},
+					{
+						"at": 1757,
+						"value": "peer port not running"
+					},
+					{
+						"at": 5762,
+						"value": "connecting"
+					},
+					{
+						"at": 6514,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -3000,
+						"value": "connected"
+					},
+					{
+						"at": 1505,
+						"value": "unreadable"
+					},
+					{
+						"at": 7515,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					6458
+				],
+				"noSessionMs": [
+					5503,
+					6458
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -22987,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						},
+						{
+							"ms": 5791,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "---"
+						},
+						{
+							"ms": 6690,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "---"
+						},
+						{
+							"ms": 8010,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23182,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						},
+						{
+							"ms": 2889,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "S--"
+						},
+						{
+							"ms": 5859,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "---"
+						},
+						{
+							"ms": 7179,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "S--"
+						},
+						{
+							"ms": 8168,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [],
+				"flood": {
+					"broadcast": 279,
+					"unknownUnicast": 279
+				},
+				"gaps": []
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, held",
+			"kind": "held",
+			"startedAt": "2026-12-28T21:11:06.606Z",
+			"windowMs": 36414,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1264,
+			"peerDownMs": 1272,
+			"peerUpMs": 6244,
+			"portsMs": {
+				"ether2": 6237,
+				"ether3": 6237,
+				"ether4": 6237
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -3092,
+						"value": "connected"
+					},
+					{
+						"at": 1257,
+						"value": "connecting"
+					},
+					{
+						"at": 16042,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -3092,
+						"value": "connected"
+					},
+					{
+						"at": 2757,
+						"value": "unreadable"
+					},
+					{
+						"at": 8765,
+						"value": "connecting"
+					},
+					{
+						"at": 16095,
+						"value": "connected"
+					}
+				]
+			},
+			"heldUntilMs": 16014,
+			"result": {
+				"sessionOpenMs": [
+					15925
+				],
+				"noSessionMs": [
+					6244,
+					15925
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -23639,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						},
+						{
+							"ms": 6420,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "---"
+						},
+						{
+							"ms": 8731,
+							"id": "02:d5:cd:2c:6e:f7",
+							"state": "S--"
+						},
+						{
+							"ms": 15964,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "S--"
+						},
+						{
+							"ms": 16290,
+							"id": "02:f0:b3:e3:f5:51",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23481,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						},
+						{
+							"ms": 3909,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "S--"
+						},
+						{
+							"ms": 6549,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "---"
+						},
+						{
+							"ms": 16119,
+							"id": "02:05:02:cf:8f:6b",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [
+					{
+						"from": 949,
+						"to": 949,
+						"frames": 2,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 949,
+						"to": 949,
+						"frames": 2,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					},
+					{
+						"from": 7126,
+						"to": 8487,
+						"frames": 31,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					},
+					{
+						"from": 7941,
+						"to": 7964,
+						"frames": 7,
+						"host": "host1",
+						"kind": "twice at a host",
+						"via": null
+					},
+					{
+						"from": 14913,
+						"to": 15924,
+						"frames": 21,
+						"host": "host2",
+						"kind": "twice at a host",
+						"via": null
+					}
+				],
+				"flood": {
+					"broadcast": 359,
+					"unknownUnicast": 359
+				},
+				"gaps": []
+			}
+		}
+	]
+}

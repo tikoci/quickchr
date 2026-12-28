@@ -131,6 +131,11 @@ export interface Result {
 	lateUpdates: Record<string, number>;
 	/** Pings per sender: in the 30 s before the burst, from its start to 1 s after its last frame, and from then to the watch's end. */
 	pings: Record<"host1" | "host2", { before: Loss; during: Loss; after: Loss }>;
+	/** The LACP system IDs each switch gave the hosts from the burst to the watch's end: the ones in use at the burst, then each
+	 *  change, s after the burst's first frame. Absent in records from before --fallback. */
+	systemIds?: Record<"switch1" | "switch2", { atS: number; host: number; id: string }[]>;
+	/** The longest time a sender got no reply from the burst's start to the watch's end, ms (0: none lost). Absent as above. */
+	longestGapMs?: Record<"host1" | "host2", number>;
 	/** Each time the peers opened their TCP session again before anything was tried, s after the burst's first frame. */
 	sessionResets: number[];
 	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
@@ -210,9 +215,43 @@ export function onStormAt(sync: Frame[], at: number, delay: number): boolean {
 /** At least a storm's rate in the second before `at`, on the capture's clock. */
 const activeAt = (sync: Frame[], at: number) => between(sync, at - 1000, at).length > STORM / 10;
 
+/** The system IDs in a switch's LACPDUs on one host cable: the one at `from`, then each change before `to`. LACPDUs from the host carry its own MAC. */
+export function systemIds(frames: Frame[], hostMac: string, from: number, to: number): { at: number; id: string }[] {
+	const seen: { at: number; id: string }[] = [];
+	for (const { at, data } of frames) {
+		if (at >= to || data.length < 60 || data.readUInt16BE(12) !== 0x8809 || data[14] !== 1) continue;
+		const id = macAt(data, 20);
+		if (id === hostMac || seen.at(-1)?.id === id) continue;
+		if (at < from) seen.length = 0;
+		seen.push({ at: Math.max(at, from), id });
+	}
+	return seen;
+}
+
 function loss(probes: PingProbe[], from: number, to: number): Loss {
 	const inside = probes.filter(p => p.sent >= from && p.sent < to);
 	return { sent: inside.length, lost: inside.filter(p => p.answered === null || p.answered - p.sent >= 1000).length };
+}
+
+/**
+ * The longest time without a reply that a lost or missing ping shows, ms, cut off at `to` or where the
+ * capture ended, at `captured`. A ping whose reply could still have come after that isn't lost.
+ */
+export function longestGap(probes: PingProbe[], from: number, to: number, captured: number): number {
+	const end = Math.min(to, captured);
+	const answer = (p: PingProbe) => p.answered !== null && p.answered - p.sent < 1000 ? p.answered : null;
+	// `last` is the last reply; `alive` also moves on with a ping still waiting for one.
+	let [last, alive, lost, longest] = [from, from, false, 0];
+	for (const p of probes.filter(p => p.sent >= from && p.sent < end)) {
+		const answered = answer(p);
+		const pending = p.answered === null && captured - p.sent < 1000;
+		lost ||= p.sent - alive > 1000 || (answered === null && !pending);
+		alive = answered ?? p.sent;
+		if (answered === null) continue;
+		if (lost) longest = Math.max(longest, Math.min(answered, end) - last);
+		[last, lost] = [answered, false];
+	}
+	return Math.round(lost || end - alive > 1000 ? Math.max(longest, end - last) : longest);
 }
 
 export function measure(captures: Captures, marks: Marks, control: boolean): Result {
@@ -235,7 +274,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const pingsOf = (host: 1 | 2) => {
 		const frames = [...cable("switch1", host), ...cable("switch2", host)].sort((a, b) => a.at - b.at);
 		const probes = icmpStreams(frames).find(s => s.stream === `10.0.10.${host}`)?.probes ?? [];
-		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), last: probes.findLast(p => p.sent < end)?.sent };
+		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), gapMs: longestGap(probes, t0, end, frames.at(-1)?.at ?? end), last: probes.findLast(p => p.sent < end)?.sent };
 	};
 	const [ping1, ping2] = [pingsOf(1), pingsOf(2)];
 
@@ -253,6 +292,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const seconds = (at: number) => Number(((at - t0) / 1000).toFixed(1));
 	const opened = openings(sync.filter(f => f.at >= t0));
 	const tried = marks.attempts[0] ? onWire(marks.attempts[0].at) : Number.POSITIVE_INFINITY;
+	const idsFrom = (role: "switch1" | "switch2") => ([1, 2, 3] as const).flatMap(host => systemIds(cable(role, host), `02:00:00:00:00:0${host}`, t0, end).map(({ at, id }) => ({ atS: Number(((at - t0) / 1000).toFixed(1)), host, id })));
 	return {
 		burst: { switch1: legs[0]?.length ?? 0, switch2: legs[1]?.length ?? 0, mac, seconds: Number(((last.at - t0) / 1000).toFixed(2)) },
 		interleaved: { changes: changes.length, closestMs: changes.length ? Number(Math.min(...changes).toFixed(1)) : null },
@@ -267,6 +307,8 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		lateFrames: { withMac: lateCarriers.length, bothIds: lateCarriers.filter(f => f.ids.size > 1).length },
 		lateUpdates,
 		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
+		systemIds: { switch1: idsFrom("switch1"), switch2: idsFrom("switch2") },
+		longestGapMs: { host1: ping1.gapMs, host2: ping2.gapMs },
 		sessionResets: opened.filter(at => at < tried).map(at => Math.round((at - t0) / 1000)),
 		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
 		attempts: marks.attempts.map(a => ({ name: a.name, onStorm: onStormAt(sync, onWire(a.at), a.name.startsWith("reboot") ? REBOOT_DELAY_S * 1000 : 0), seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
