@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// cspell:ignore sess
 /**
  * session — does the loop after a secondary's reboot follow the MLAG session, or the build?
  *

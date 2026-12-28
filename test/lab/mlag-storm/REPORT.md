@@ -30,10 +30,14 @@ carries 40–56.
 
 1. **7.26rc4 is not fixed.** It starts to storm about as readily as 7.25.3, whether the MAC goes
    silent or stays in use.
-2. **What changed on 7.26rc4 is that some storms end.** Counting every set below, 12 of its 34
-   storms ended during the watch. Each time a heartbeat timeout had made the peers open a new
-   session. None of 7.25.3's 31 storms ended, and there a heartbeat timeout did not reset the
-   session. Two 7.25.3 storms watched for 10 minutes were still running, with 2 and 16 timeouts logged.
+2. **On 7.26rc4 some storms end, because the session is reset.** Counting every set below but
+   `fallback`, 12 of its 34 storms ended during the watch. Each time a heartbeat timeout had made
+   the peers open a new session. None of 7.25.3's 31 storms ended, and there a heartbeat timeout did
+   not reset the session. Two 7.25.3 storms watched for 10 minutes were still running, with 2 and 16
+   timeouts logged. **The reset is deliberate, and not new in 7.26rc4:** MikroTik says a timeout only
+   logged a warning before 7.26rc1 and has torn the session down since (274744 #127). It is not a fix
+   for the storm. This lab ran only 7.24.8, 7.25.3 and 7.26rc4, so it doesn't show how 7.26beta or
+   7.26rc1 storms.
 3. **Rebooting one peer cleared every storm it was tried on**: 31 of 31 on 7.25.3, 18 of 18 on
    7.26rc4, the primary (6) as well as the secondary (43).
 4. **Bouncing a bond rarely did.** Disabling a bond on switch1 for 3 s, host1's and then host2's,
@@ -41,17 +45,45 @@ carries 40–56.
    ended at a session reset 2 s before the second bounce's 10 s reading was over. The reboot that
    followed found no storm and isn't counted. (The lab now reads again in such a case.)
 5. **RSTP makes no difference to whether it happens**, in a smaller set (three runs a cell).
-6. **On 7.24.8 the loop started in 6 of 6 runs but died within 13.1 s**, before the
+6. **With `mlag-lacp-fallback=yes` on 7.26rc4, the reset that ends a storm also costs the other
+   hosts.** In all 4 storms that a reset ended, switch2 changed its LACP system ID for about a second
+   and host2 lost pings. With `no`, neither happened in 5 of 5.
+   [The fallback setting](#the-fallback-setting-on-726rc4).
+7. **On 7.24.8 the loop started in 6 of 6 runs but died within 13.1 s**, before the
    14 s duplicate had ended. The hardware reports have it getting stuck.
 
 ### What it costs
 
 - **The MAC's own traffic.** In every storm where host1 kept using its MAC it kept losing pings
   after the duplicate had stopped: 0.4–18 %. host2, pinging from another MAC across the same
-  switches, lost none of 150,181 over all runs, controls included.
+  switches, lost none of 150,181 over all runs, controls included. (The `fallback` set isn't in that
+  count: there host2 [did lose a few](#the-fallback-setting-on-726rc4).)
 - **CPU.** In the `kvm` set, a run without a storm peaked at 0–3 %. In a storm the busier switch
   peaked at 10–100 %, with a median of 68 % on 7.25.3 (22 storms) and 60.5 % on 7.26rc4 (24).
   These are one-vCPU guests.
+
+### The fallback setting on 7.26rc4
+
+7.26rc4 defaults to `mlag-lacp-fallback=no`, so the runs above all had it off on that build. These 32
+set it by hand, with a 14 s duplicate and the rest of the lab as in the `kvm` set:
+
+| Fallback | Afterwards the MAC is | Stormed | Still at 60 s | Still at 90 s | Ended by itself, each at a session reset | Of those: LACP system ID changed | Of those: host2 lost pings |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| no | in use | 6 of 8 | 6 of 8 | 5 of 8 | 1 | 0 | 0 |
+| no | silent | 8 of 8 | 6 of 8 | 4 of 8 | 4 | 0 | 0 |
+| yes | in use | 7 of 8 | 6 of 8 | 5 of 8 | 2 | 2 | 2 |
+| yes | silent | 8 of 8 | 6 of 8 | 6 of 8 | 2 | 2 | 2 |
+
+- **When the reset comes with fallback on, switch2 (the secondary) gives the hosts an LACP system ID
+  of its own** in its LACPDUs, and goes back to the pair's about a second later. host2, whose MAC has
+  nothing to do with the storm, lost 1–5 pings each time, with a longest gap of 0.2–0.5 s.
+- **With fallback off, the ID never changed and host2 lost nothing during the watch**, in any of the 16 runs.
+- In runs without a reset during the watch, fallback on or off, the ID stayed and host2 lost nothing.
+  So here the setting mattered only when the session went. It makes no visible difference to whether a storm
+  starts or how long it lasts, though eight runs a cell would not show a small one.
+- The rows with `no` repeat two cells of the `kvm` set, where 8 of 8 (in use) and 5 of 5 (silent) stormed.
+- host2 has a one-second LACP rate and pings through a software bridge. What the ID change costs a real
+  host was not measured.
 
 ### What keeps it going
 
@@ -104,7 +136,7 @@ real loop. This lab can't say what the reason is.
 | Trigger | host2 sends a frame to host3 every 10 ms from a macvlan on its bond that has host1's MAC. In a control run the macvlan has a MAC of its own, and nothing else differs |
 | Quiet hosts | Fixed MACs and ARP entries, no discovery, no IPv6, so no host sends a stray frame from the shared MAC |
 | Timing | 60 s to settle after setup, 30 s as the "before", the burst, then a 90 s watch (600 s in `long-watch`). If it still storms: bounce host1's bond, bounce host2's, reboot a switch |
-| Settings | `lacp-rate=1sec`, spanning tree off unless said. `mlag-lacp-fallback` at the build's default: `yes` on 7.25.3, `no` on 7.26rc4 |
+| Settings | `lacp-rate=1sec`, spanning tree off unless said. `mlag-lacp-fallback` at the build's default: `yes` on 7.25.3, `no` on 7.26rc4, except in the `fallback` set |
 | Measured | From switch1's capture of the peer link, both directions, and both switches' captures of the host cables. Each switch's captures have a clock of their own; the frames both saw on the peer link line them up |
 
 **The trigger worked in every run.** All 100 or 1400 burst frames left host2 on its leg to switch1,
@@ -121,6 +153,7 @@ peaked at 72–108 in the 27 control runs, though `examples/mlag` has reached 31
 | Set | Runs | Where |
 | --- | --- | --- |
 | [`runs/kvm.jsonl`](runs/kvm.jsonl) | 98 | `lab.yml` on GitHub-hosted runners, one lab per runner, KVM: runs [52197850096](https://github.com/tikoci/quickchr/actions/runs/52197850096), [52197853568](https://github.com/tikoci/quickchr/actions/runs/52197853568), [52197856460](https://github.com/tikoci/quickchr/actions/runs/52197856460), [52201569735](https://github.com/tikoci/quickchr/actions/runs/52201569735), [52201692430](https://github.com/tikoci/quickchr/actions/runs/52201692430) |
+| [`runs/fallback.jsonl`](runs/fallback.jsonl) | 32 | The same as `kvm`, 7.26rc4 with `--fallback yes` and `no`: [52376548465](https://github.com/tikoci/quickchr/actions/runs/52376548465) |
 | [`runs/long-watch.jsonl`](runs/long-watch.jsonl) | 4 | The same, with a 600 s watch: [52201569538](https://github.com/tikoci/quickchr/actions/runs/52201569538) |
 | [`runs/emulated.jsonl`](runs/emulated.jsonl) | 30 | The same without KVM, because the job didn't enable it yet: [52196801027](https://github.com/tikoci/quickchr/actions/runs/52196801027). Slower guests, and more storms |
 | [`runs/macos.jsonl`](runs/macos.jsonl) | 4 | An Intel Mac, HVF, QEMU 11.1.1 |
@@ -183,7 +216,7 @@ burst began. The second had survived a reset at 218 s.
 - The bounces were on switch1 only, one bond after the other, so a reboot was never tried on a storm
   that hadn't been bounced first. Taking a bond down on both peers at once was not tried.
 - How long a 7.25.3 storm lasts beyond 10 minutes is unknown.
-- `mlag-lacp-fallback` differs between the builds, as their defaults do.
+- `mlag-lacp-fallback` differs between the builds, as their defaults do. It was set by hand only in the `fallback` set.
 
 ## Reproduce
 
@@ -191,6 +224,7 @@ burst began. The second had survived a reset at 218 s.
 bun run test/lab/mlag-storm/storm.ts --version 7.26rc4 --burst 14 --out <dir>                  # 6 min
 bun run test/lab/mlag-storm/storm.ts --version 7.25.3 --burst 14 --ending silent --out <dir>
 bun run test/lab/mlag-storm/storm.ts --version 7.25.3 --control --out <dir>
+bun run test/lab/mlag-storm/storm.ts --version 7.26rc4 --burst 14 --fallback yes --out <dir>
 bun run test/lab/mlag-storm/analyze.ts <parent of the dirs>
 
 # On GitHub, one runner per run (the defaults are the 1 s cells and their control, five runs each):
