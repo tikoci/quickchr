@@ -147,6 +147,10 @@ Worst gap, s. "stuck": the uplink still blocked when the step gave up, after 75�
 | primary-ports | 7.26rc2 | 1.4–2.3 | 1.9–2.3 | 1.8–2.0 |
 | | 7.26rc4 | 0.2–0.3 | 0.2–0.3 | 0.0–0.4 |
 
+On 7.26rc2 `cable-replug` and `primary-ports` start with traffic already down, in 9 of 9 runs each, because the
+step before left the uplink blocked. Their gaps count from the step's start, so they are the time until traffic
+came back, not an outage the step caused, and they don't compare with 7.26rc4's.
+
 ### Without MLAG, 7.26rc4
 
 `--lab plain`: the same machines, cables and VLANs, and no MLAG or bonds on the switches. switch1 is the root,
@@ -167,7 +171,7 @@ With carrier kept, the others can only tell from missing hellos, which take 6 s 
 | Configuration | Region `lab`, revision 1, VLAN 10 in MSTI 1 and VLAN 20 in MSTI 2. All three switches showed one region digest on the wire in every run. VLANs 10 and 20 are tagged on every cable, in the RSTP runs too, with two ping streams in each |
 | Runs | 66 on 2026-12-28, all completed. 7.26rc4: plain, and MLAG with the pair as root (both fallback settings) and with the access switch as root (fallback off). 7.26rc2: pair as root with fallback on, access switch as root with fallback off. Three runs for each protocol, and six more on 7.26rc4 with the access switch as root for RSTP and for MSTP with two MSTIs |
 | Host | One Intel Mac, HVF, QEMU 11.1.1, two to four labs at once. Compare with the RSTP cells of this section, not with the KVM runs below |
-| Records | `mstp-runs/<round>-<lab or root>-<fallback>-<protocol>-<build>/run.json` |
+| Records | With MLAG: `mstp-runs/<round>-<root>-<fallback>-<protocol>-<build>/run.json`. Without: `mstp-runs/<round>-plain-<protocol>-<build>/run.json` |
 
 Not run, as nothing above gave a reason to: MSTIs with roots on different switches, regions that don't match,
 `lacp-strict` and two pairs. So MSTP's load sharing between MSTIs is untested.
