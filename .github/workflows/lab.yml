@@ -934,6 +934,16 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             qemu-system-x86 qemu-utils ipxe-qemu
 
+      - name: Enable KVM
+        run: |
+          set -eo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          # Emulated guests time the burst differently, so don't fall back to them silently.
+          [ -w /dev/kvm ] || { echo "::error::no writable /dev/kvm"; exit 1; }
+
       - name: Run
         id: run
         timeout-minutes: 20

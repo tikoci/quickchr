@@ -114,11 +114,12 @@ function loss(probes: PingProbe[], from: number, to: number): Loss {
 
 export function measure(captures: Captures, marks: Marks, control: boolean): Result {
 	const { sync, cable } = captures;
-	const mac = control ? SPARE : HOST1;
-	const legs = [cable("switch1", 2), cable("switch2", 2)].map(frames => frames.filter(({ data }) => echoTo(data, "10.0.20.3") && macAt(data, 6) === mac));
+	const legs = [cable("switch1", 2), cable("switch2", 2)].map(frames => frames.filter(({ data }) => echoTo(data, "10.0.20.3")));
 	const sent = legs.flat().sort((a, b) => a.at - b.at);
 	const [first, last] = [sent[0], sent.at(-1)];
 	if (!first || !last) throw new Error("no burst frame left host2");
+	const mac = macAt(first.data, 6);
+	if ((mac === HOST1) === control) throw new Error(`the burst left with ${mac}`);
 	const t0 = first.at;
 	// The host's marks on the capture's clock. The offset includes the time RouterOS took to start the burst.
 	const onWire = (host: number) => host - marks.burst + t0;
