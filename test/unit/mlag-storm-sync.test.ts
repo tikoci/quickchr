@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { openings, verdictAt } from "../lab/mlag-storm/sync.ts";
+import { onStormAt, openings, verdictAt } from "../lab/mlag-storm/sync.ts";
 
 const A = "020000000101";
 const B = "020000000202";
@@ -46,6 +46,7 @@ describe("mlag-storm: when the peers opened a TCP session", () => {
 		expect(openings([...asked, frame(3, A, 999, 51, ACK), frame(4, A, 11, 40, ACK)])).toEqual([]);
 		expect(openings([...asked, frame(3, A, 11, 51, RST_ACK), frame(4, A, 11, 51, ACK)])).toEqual([]);
 		expect(openings([frame(1, A, 10, 0, SYN), frame(2, B, 0, 11, RST_ACK), frame(3, B, 50, 11, SYN_ACK), frame(4, A, 11, 51, ACK)])).toEqual([]);
+		expect(openings([...asked, frame(3, B, 51, 0, RST), frame(4, A, 11, 51, ACK)])).toEqual([]);
 	});
 	test("a reset of the old session leaves the new handshake alone", () => {
 		expect(openings([frame(1, A, 10, 0, SYN), frame(2, A, 7000, 0, RST), frame(3, B, 50, 11, SYN_ACK), frame(4, A, 11, 51, ACK)])).toEqual([4]);
@@ -71,5 +72,25 @@ describe("mlag-storm: whether a storm still runs", () => {
 	test("unclear when the peers opened a session inside the reading, however busy the link", () => {
 		expect(verdictAt([...storm(20_000, 3000), ...reopening(3000), ...storm(2990, 0)], now)).toBe("unclear");
 		expect(verdictAt([...storm(20_000, 15_000), ...reopening(15_000), ...storm(14_990, 0)], now)).toBe("running");
+	});
+	test("unclear from the reset on, though the new session opens only 1 s later", () => {
+		// As captured: the storm stops at the reset, and the last second read still holds its frames.
+		for (const ago of [0, 100, 900, 1500, 10_900]) {
+			const sync = [...storm(20_000, ago), frame(now - ago, A, 7000, 0, RST)];
+			expect([ago, verdictAt(sync, now)]).toEqual([ago, ago > 10_000 ? "quiet" : "unclear"]);
+			expect(verdictAt(sync, now + 10_000)).toBe("quiet");
+		}
+		expect(verdictAt([...storm(20_000, 900), frame(now - 900, A, 7000, 0, RST), ...storm(890, 0)], now)).toBe("unclear");
+		expect(verdictAt([...storm(20_000, 900), frame(now - 900, A, 7000, 0, RST), ...storm(890, -10_200)], now + 10_200)).toBe("running");
+	});
+	test("an attempt counts only on a storm whose session held until it could act", () => {
+		const reset = (ago: number) => [...storm(20_000, ago), frame(now - ago, A, 7000, 0, RST)];
+		expect(onStormAt(storm(20_000, 0), now, 0)).toBe(true);
+		expect(onStormAt(reset(900), now, 0)).toBe(false);
+		// A reboot acts 1 s after it is asked for. One that did clear the storm resets the session only seconds later.
+		expect(onStormAt(reset(-500), now, 1000)).toBe(false);
+		expect(onStormAt(reset(-5000), now, 1000)).toBe(true);
+		// Stopped without a reset.
+		expect(onStormAt(storm(20_000, 3000), now, 0)).toBe(false);
 	});
 });

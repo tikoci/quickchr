@@ -31,7 +31,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { detectAccel, QuickCHR, type ChrInstance } from "../../../src/index.ts";
 import { check, exampleMachineName } from "../../../examples/lib.ts";
-import { HOST1, SPARE, measure, rateAt, readCaptures, verdictAt, type Marks, type Result } from "./sync.ts";
+import { HOST1, REBOOT_DELAY_S, SPARE, measure, rateAt, readCaptures, verdictAt, type Marks, type Result } from "./sync.ts";
 
 const text = { type: "string" } as const;
 const flag = { type: "boolean", default: false } as const;
@@ -237,7 +237,7 @@ async function exercise(): Promise<void> {
 				await run(lab.switch1, `/interface/bonding/enable ${bond}`);
 			};
 			const reboot = async () => {
-				await run(lab[rebooted], ":execute {:delay 1s; /system/reboot}");
+				await run(lab[rebooted], `:execute {:delay ${REBOOT_DELAY_S}s; /system/reboot}`);
 				await Bun.sleep(5000);
 				await until("MLAG to reconnect", () => connected(lab), 180_000);
 			};

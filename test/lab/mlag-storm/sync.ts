@@ -20,6 +20,8 @@ export const SPARE = "02:00:00:00:00:11";
 /** Sync frames in 10 s, both directions, above which it is a storm (narrowin's limit). Judged only after the burst's last
  *  frame: the moves of a 14 s burst alone were up to 820 frames in 10 s, with no storm. */
 export const STORM = 300;
+/** How long the lab's reboot command waits before it reboots, s. */
+export const REBOOT_DELAY_S = 1;
 
 export interface Marks { burst: number; watchEnd: number; attempts: { name: string; at: number; done: number; end: number; cleared: boolean }[] }
 export interface Captures { sync: Frame[]; cable: (role: "switch1" | "switch2", host: 1 | 2 | 3) => Frame[] }
@@ -133,8 +135,8 @@ export interface Result {
 	sessionResets: number[];
 	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
 	lastBothS: number | null;
-	/** What was tried on a storm, whether it still ran just before (read 1 s early: `at` can be up to that late on the wire's
-	 *  clock), the sync frames in the last 10 s of each wait, and whether the session was reset in it. */
+	/** What was tried on a storm, whether it still ran just before (`onStormAt`), the sync frames in the last 10 s of each
+	 *  wait, and whether the session was reset in it. */
 	attempts: { name: string; onStorm: boolean; seconds: number; lastRate: number; cleared: boolean; sessionReset: boolean }[];
 }
 
@@ -173,7 +175,8 @@ export function openings(sync: Frame[]): number[] {
 		if (rst) {
 			// A reset ends the handshake it names, not one that follows a reset of the old session.
 			if (own?.next === seq) pending.delete(from);
-			if (acks && peer && theirs?.next === ack) pending.delete(peer);
+			// The peer's: it refuses the SYN, or takes back its own answer to it.
+			if (peer && ((acks && theirs?.next === ack) || theirs?.owes === seq)) pending.delete(peer);
 		} else if (syn && !acks) {
 			// The same SYN again changes nothing; another one starts over.
 			if (own?.next !== (seq + 1) >>> 0) pending.set(from, { next: (seq + 1) >>> 0, owes: null });
@@ -187,12 +190,22 @@ export function openings(sync: Frame[]): number[] {
 	return found;
 }
 
+/** Whether the peers' session ended or a new one opened in [from, to). A storm can end there, and the new session opens only
+ *  about 1 s after the reset, so the reset alone has to count. */
+function sessionBroke(sync: Frame[], from: number, to: number): boolean {
+	return between(sync, from, to).some(({ data }) => ((data[29] ?? 0) & 0x04) !== 0)
+		|| openings(between(sync, from - 10_000, to)).some(at => at >= from);
+}
 /** Whether a storm runs at `now`, on the host's clock. "unclear": the last 10 s hold a storm's frames, but it stopped in them
- *  or the peers opened a new session, so only a fresh reading tells whether it goes on. */
+ *  or the peers' session broke, so only a fresh reading tells whether it goes on. */
 export function verdictAt(sync: Frame[], now: number): "running" | "quiet" | "unclear" {
 	if (rateAt(sync, now) <= STORM) return "quiet";
-	const reopened = openings(sync.filter(f => f.at >= now - 21_000)).some(at => at >= now - 11_000);
-	return reopened || !activeAt(sync, now - 1000) ? "unclear" : "running";
+	return sessionBroke(sync, now - 11_000, Number.POSITIVE_INFINITY) || !activeAt(sync, now - 1000) ? "unclear" : "running";
+}
+/** Whether an attempt was made on a running storm: one that still ran just before it could act, on a session that had held for
+ *  10 s. `at` is its start on the capture's clock, up to 1 s late, so a storm is looked for 1 s earlier. */
+export function onStormAt(sync: Frame[], at: number, delay: number): boolean {
+	return activeAt(sync, at + delay - 1000) && !sessionBroke(sync, at - 10_000, at + delay);
 }
 /** At least a storm's rate in the second before `at`, on the capture's clock. */
 const activeAt = (sync: Frame[], at: number) => between(sync, at - 1000, at).length > STORM / 10;
@@ -255,6 +268,6 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
 		sessionResets: opened.filter(at => at < end).map(at => Math.round((at - t0) / 1000)),
 		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
-		attempts: marks.attempts.map(a => ({ name: a.name, onStorm: activeAt(sync, onWire(a.at) - 1000), seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
+		attempts: marks.attempts.map(a => ({ name: a.name, onStorm: onStormAt(sync, onWire(a.at), a.name.startsWith("reboot") ? REBOOT_DELAY_S * 1000 : 0), seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
 	};
 }
