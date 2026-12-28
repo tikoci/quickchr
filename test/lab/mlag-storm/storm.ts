@@ -193,7 +193,8 @@ async function exercise(): Promise<void> {
 		const { marks } = record;
 		marks.burst = Date.now();
 		await run(lab.host2, `/ping 10.0.20.3 src-address=10.0.20.2 interval=10ms count=${Math.round(burstSeconds * 100)}`, burstSeconds * 1000 + 30_000);
-		if (ending === "silent") await run(lab.host1, "/system/script/job/remove [find where type=command]");
+		// Without its address host1's ping has nothing to send from, so its MAC falls silent.
+		if (ending === "silent") await run(lab.host1, "/ip/address/disable [find interface=bond0]");
 		await Bun.sleep(watchSeconds * 1000);
 		marks.watchEnd = Date.now();
 		await saveLogs(lab, "end of the watch");

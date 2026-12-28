@@ -15,8 +15,8 @@ import { join } from "node:path";
 import { icmpStreams, readPcap, type Frame, type PingProbe } from "../mlag-stp/wire.ts";
 
 export const HOST1 = "02:00:00:00:00:01";
-/** The burst's own MAC in a control run. */
-export const SPARE = "02:00:00:00:00:12";
+/** The burst's own MAC in a control run. Odd like host1's, so host2's layer-2 hash picks the same leg. */
+export const SPARE = "02:00:00:00:00:11";
 /** Sync frames in 10 s, both directions, above which it is a storm (narrowin's limit). Only judged once the lab has settled. */
 export const STORM = 300;
 
