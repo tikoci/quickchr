@@ -17,6 +17,7 @@
 		"test/lab/mlag-sweep/two-pair/runs/**",
 		"test/lab/mlag-sweep/rc4/runs/**",
 		"test/lab/mlag-stp/runs/**",
+		"test/lab/mlag-storm/runs/**",
 		"test/lab/mlag-sweep/reboot-race/*.json",
 		"examples/*/evidence/**"
 	],

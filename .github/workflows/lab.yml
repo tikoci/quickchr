@@ -42,6 +42,7 @@ on:
           - tcp-pair-recovery
           - link-impairment
           - filter-dump-tz
+          - mlag-storm
       download-origin-budget-mb:
         description: "download-origin only: MB of full artifacts to hash per runner (both hosts count)"
         type: string
@@ -67,6 +68,18 @@ on:
           - pipe
           - tcp
           - unix
+      mlag-storm-versions:
+        description: "mlag-storm only: RouterOS builds, a JSON list"
+        type: string
+        default: '["7.25.3", "7.26rc4"]'
+      mlag-storm-cells:
+        description: "mlag-storm only: one set of storm.ts options per cell, a JSON list"
+        type: string
+        default: '["--control", "--ending use", "--ending silent"]'
+      mlag-storm-runs:
+        description: "mlag-storm only: run labels, a JSON list; each cell runs once per label, on its own runner"
+        type: string
+        default: '["1", "2", "3", "4", "5"]'
   push:
     paths:
       - ".github/workflows/lab.yml"
@@ -94,8 +107,9 @@ permissions:
 
 # Collapse redundant runs: rapid pushes to lab files (or repeated dispatches on
 # the same ref) supersede in-flight ones instead of stacking 3-OS legs each.
+# An mlag-storm dispatch is superseded only by one that asks for the same runs.
 concurrency:
-  group: lab-${{ github.ref }}-${{ github.event.inputs.lab || 'push' }}
+  group: lab-${{ github.ref }}-${{ github.event.inputs.lab || 'push' }}${{ inputs.lab == 'mlag-storm' && format('-{0}-{1}-{2}', inputs.mlag-storm-versions, inputs.mlag-storm-cells, inputs.mlag-storm-runs) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -891,3 +905,71 @@ jobs:
           name: link-impairment-${{ matrix.os }}
           path: lab-out
           if-no-files-found: warn
+
+  # test/lab/mlag-storm — does one MAC on two MLAG bonds start a sync storm (issue #466)?
+  # Five CHRs per run. The trigger is a matter of milliseconds, so each run gets a runner of
+  # its own. Dispatch only.
+  mlag-storm:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.lab == 'mlag-storm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.mlag-storm-versions || '[""]') }}
+        cell: ${{ fromJSON(inputs.mlag-storm-cells || '[""]') }}
+        run: ${{ fromJSON(inputs.mlag-storm-runs || '[""]') }}
+    name: mlag-storm ${{ matrix.version }} ${{ matrix.cell }} ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun action v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: Install QEMU
+        run: |
+          set -eo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ipxe-qemu
+
+      - name: Enable KVM
+        run: |
+          set -eo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=15
+          # Emulated guests time the burst differently, so don't fall back to them silently.
+          [ -w /dev/kvm ] || { echo "::error::no writable /dev/kvm"; exit 1; }
+
+      - name: Run
+        id: run
+        timeout-minutes: 20
+        env:
+          VERSION: ${{ matrix.version }}
+          CELL: ${{ matrix.cell }}
+          RUN: ${{ matrix.run }}
+        run: |
+          set -o pipefail
+          # Artifact names allow no spaces, so the cell's options become part of the name with dashes.
+          name="$VERSION$(printf '%s' " $CELL" | tr -s ' -' '-')-$RUN"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          read -ra options <<< "$CELL"
+          bun run test/lab/mlag-storm/storm.ts --version "$VERSION" "${options[@]}" --out "lab-out/$name" 2>&1 | tee run.log
+
+      - name: Reap QEMU
+        if: always()
+        run: |
+          # A leftover QEMU is a lab teardown bug, so it fails the job after the reap.
+          if pkill -f qemu-system; then echo "::error::QEMU outlived the lab; killed it"; exit 1; fi
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The index keeps two cells apart whose options read the same once dashed.
+          name: mlag-storm-${{ strategy.job-index }}-${{ steps.run.outputs.name }}
+          path: lab-out
+          if-no-files-found: error
