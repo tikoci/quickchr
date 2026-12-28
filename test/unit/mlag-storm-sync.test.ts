@@ -102,8 +102,14 @@ describe("mlag-storm: the longest time without a reply", () => {
 	test("it runs from the last reply to the next", () => expect(longestGap(every100(0, 5000, at => at === 2000 || at === 2100), 0, 5000, 9000)).toBe(300));
 	test("a loss at the end counts, up to the end", () => expect(longestGap(every100(0, 5000, at => at >= 4500), 0, 5000, 9000)).toBe(599));
 	test("so does a stream that stops being sent", () => expect(longestGap(every100(0, 2000, () => false), 0, 5000, 9000)).toBe(3099));
+	test("a stream that stops, then a ping still waiting, counts the stop", () => {
+		expect(longestGap([...every100(0, 1000, () => false), { sent: 3000, answered: null }], 0, 5000, 3100)).toBe(2199);
+	});
 	test("a ping still waiting for its reply when the capture ends is no loss", () => {
 		expect(longestGap(every100(0, 5000, at => at >= 4500), 0, 5000, 5000)).toBe(0);
 		expect(longestGap(every100(0, 5000, at => at >= 3500), 0, 5000, 5000)).toBe(1599);
+		// The same when the capture ends before the watch does.
+		for (const captured of [1800, 1850]) expect(longestGap(every100(0, 1900, at => at >= 900).filter(p => p.sent <= captured), 0, 2000, captured)).toBe(0);
+		expect(longestGap(every100(0, 1900, at => at >= 900), 0, 2000, 1950)).toBe(1149);
 	});
 });

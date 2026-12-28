@@ -233,19 +233,25 @@ function loss(probes: PingProbe[], from: number, to: number): Loss {
 	return { sent: inside.length, lost: inside.filter(p => p.answered === null || p.answered - p.sent >= 1000).length };
 }
 
-/** The longest time without a reply that a lost or missing ping shows, ms, cut off at `to`. One whose reply could still come when the capture ended, at `captured`, isn't lost. */
+/**
+ * The longest time without a reply that a lost or missing ping shows, ms, cut off at `to` or where the
+ * capture ended, at `captured`. A ping whose reply could still have come after that isn't lost.
+ */
 export function longestGap(probes: PingProbe[], from: number, to: number, captured: number): number {
+	const end = Math.min(to, captured);
 	const answer = (p: PingProbe) => p.answered !== null && p.answered - p.sent < 1000 ? p.answered : null;
-	let [last, lost, longest] = [from, false, 0];
-	for (const p of probes.filter(p => p.sent >= from && p.sent < to)) {
+	// `last` is the last reply; `alive` also moves on with a ping still waiting for one.
+	let [last, alive, lost, longest] = [from, from, false, 0];
+	for (const p of probes.filter(p => p.sent >= from && p.sent < end)) {
 		const answered = answer(p);
-		if (answered === null && p.answered === null && captured - p.sent < 1000) continue;
-		lost ||= answered === null || p.sent - last > 1000;
+		const pending = p.answered === null && captured - p.sent < 1000;
+		lost ||= p.sent - alive > 1000 || (answered === null && !pending);
+		alive = answered ?? p.sent;
 		if (answered === null) continue;
-		if (lost) longest = Math.max(longest, Math.min(answered, to) - last);
+		if (lost) longest = Math.max(longest, Math.min(answered, end) - last);
 		[last, lost] = [answered, false];
 	}
-	return Math.round(lost || to - last > 1000 ? Math.max(longest, to - last) : longest);
+	return Math.round(lost || end - alive > 1000 ? Math.max(longest, end - last) : longest);
 }
 
 export function measure(captures: Captures, marks: Marks, control: boolean): Result {
