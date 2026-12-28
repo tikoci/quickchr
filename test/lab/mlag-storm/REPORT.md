@@ -1,7 +1,7 @@
 # One MAC on two MLAG bonds: the sync storm on 7.24.8, 7.25.3 and 7.26rc4
 
 Issue: [#466](https://github.com/tikoci/quickchr/issues/466). Forum reports
-([274744 #118, #121–#123](https://forum.mikrotik.com/t/ros-mlag-use-cases-known-issues-and-fixes/274744/121))
+([274744 #118, #121–#123, #128](https://forum.mikrotik.com/t/ros-mlag-use-cases-known-issues-and-fixes/274744/121))
 and [narrowin's finding](https://github.com/narrowin/mikrotik-mlag-testsuite/blob/main/docs/findings/one-mac-on-two-mlag-bonds.md)
 say that when one MAC shows up on two MLAG bonds for a few seconds, the two peers can keep
 re-announcing it to each other on the peer link (ethertype `0x88B5`) after the cause is gone.
@@ -119,13 +119,16 @@ that sees it tells its peer, and the peer sends the same update back.
 | #121: it does not end by itself | **On 7.25.3, yes** (10 minutes). On 7.26rc4 a third ended within the watch |
 | #121: `heartbeat timeout` in 3 of 4 storms | Rare within 90 s on 7.25.3, in both 10-minute storms |
 | #122: 7.26rc4 recovers from a 5 s loop (0 of 6 stuck) | Not tested |
-| #122: 7.26rc4 recovers from a 14 s duplicate if the MAC stays in use (0 of 5 at 75 s) | **No**: 8 of 8 ran on at 60 s, 7 of 8 at 90 s |
-| #122: on 7.26rc4 it sticks when the MAC goes silent (3 of 5 at 75 s) | **Yes**: 4 of 5 at 60 s, 3 of 5 at 90 s |
+| #128: on 7.26rc4, 14 s of the duplicate storms only when both senders' frames enter the same switch (12 of 20 at 15 s, against 0 of 10 with one switch each) | **Fits, but only half tested**: both always entered switch1, the primary, and 42 of 45 stormed |
+| #128: there, both through the primary, MAC in use: 1 of 5 still storming at 75 s (#122 had 0 of 5, entry switch not recorded) | **It lasts far more often here**: 8 of 8 at 60 s and 7 of 8 at 90 s, and in the `fallback` set 12 of 16 and 10 of 16 |
+| #128: the same, MAC silent: 3 of 5 at 75 s (#122 too had 3 of 5) | **Yes**: 4 of 5 at 60 s and 3 of 5 at 90 s, and in the `fallback` set 12 of 16 and 10 of 16 |
 | #122: on 7.25.3 a bond bounce never clears it (0 of 5), a reboot of either peer does | **Yes**, both |
 | #122: 7.24.8 gets stuck too (11 of 14, after a 5 s loop) | **Not here**: 0 of 6 |
 
-The two that differ compare CHRs with CRS318 switches, and for 7.24.8 also a generated burst with a
-real loop. This lab can't say what the reason is.
+The two that differ, how long a storm lasts with the MAC in use and 7.24.8, compare CHRs with CRS318
+switches. The runs in #128 had RSTP on (here 2 of 3 such runs still stormed at 90 s), and for 7.24.8
+the trigger there was a real loop. The entry switch doesn't explain the first: the rows above compare
+the same case, both senders through the primary. This lab can't say what the reason is.
 
 ## Setup
 
@@ -211,8 +214,9 @@ burst began. The second had survived a reset at 218 s.
 - CHRs only: one vCPU, a software bridge, no switch chip. The rates and CPU load say nothing about a CRS.
 - Five to eight runs a cell, three with RSTP. Differences between the 1 s cells of the two builds are not
   significant, and "about as readily" is no more than that.
-- One pair, and both senders always hash to the same switch. Senders on different switches, two pairs, a real loop,
-  MSTP, `lacp-strict` and other builds were not tested.
+- One pair, and both senders always enter through switch1, the primary. By #128 that case storms on
+  hardware, so the rates here are for it, not for any duplicate MAC. Senders on different switches or
+  both on the secondary, two pairs, a real loop, MSTP, `lacp-strict` and other builds were not tested.
 - The bounces were on switch1 only, one bond after the other, so a reboot was never tried on a storm
   that hadn't been bounced first. Taking a bond down on both peers at once was not tried.
 - How long a 7.25.3 storm lasts beyond 10 minutes is unknown.
