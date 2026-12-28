@@ -24,16 +24,38 @@ export const STORM = 300;
 export interface Marks { burst: number; watchEnd: number; attempts: { name: string; at: number; done: number; end: number; cleared: boolean }[] }
 export interface Captures { sync: Frame[]; cable: (role: "switch1" | "switch2", host: 1 | 2 | 3) => Frame[] }
 
-/** Times are the capture's own, which run up to a second behind the host's clock (../mlag-stp/stp.ts, calibrate()). */
+/** How far switch2's clock is behind switch1's, ms: both record the peer link, so the same frame gives it. */
+function clockGap(sync1: Frame[], sync2: Frame[]): number {
+	const once = (frames: Frame[]) => {
+		const seen = new Map<string, number | null>();
+		for (const { at, data } of frames) { const key = data.toString("latin1"); seen.set(key, seen.has(key) ? null : at); }
+		return seen;
+	};
+	const there = once(sync2);
+	const gaps = [...once(sync1)].flatMap(([key, at]) => { const other = there.get(key); return at === null || other === undefined || other === null ? [] : [at - other]; }).sort((a, b) => a - b);
+	if (gaps.length < 10) throw new Error(`only ${gaps.length} peer-link frames are in both switches' captures`);
+	return gaps[gaps.length >> 1] as number;
+}
+
+/** Every time is on the clock of switch1's captures. Each QEMU's captures have a clock of their own, up to a second
+ *  behind the host's (../mlag-stp/stp.ts, calibrate()), so switch2's are moved to match. */
 export function readCaptures(dir: string): Captures {
 	const read = (role: string, ether: number) => {
 		const file = readdirSync(dir).find(f => f.includes(`-${role}-ether${ether}-`));
 		if (!file) throw new Error(`${dir}: no capture of ${role} ether${ether}`);
 		return readPcap(readFileSync(join(dir, file)));
 	};
+	const syncOf = (role: string) => read(role, 2).filter(({ data }) => data.length >= 36 && data.readUInt16BE(12) === 0x88b5);
+	const sync = syncOf("switch1");
+	let gap: number | undefined;
 	return {
-		sync: read("switch1", 2).filter(({ data }) => data.length >= 36 && data.readUInt16BE(12) === 0x88b5),
-		cable: (role, host) => read(role, host + 2),
+		sync,
+		cable: (role, host) => {
+			if (role === "switch1") return read(role, host + 2);
+			gap ??= clockGap(sync, syncOf("switch2"));
+			const ahead = gap;
+			return read(role, host + 2).map(({ at, data }) => ({ at: at + ahead, data }));
+		},
 	};
 }
 
@@ -107,7 +129,7 @@ export interface Result {
 	lateUpdates: Record<string, number>;
 	/** Pings per sender: in the 30 s before the burst, from its start to 1 s after its last frame, and from then to the watch's end. */
 	pings: Record<"host1" | "host2", { before: Loss; during: Loss; after: Loss }>;
-	/** Each time the peers opened their TCP session again (a SYN from either) before the watch's end, s after the burst's first frame. */
+	/** Each time the peers opened their TCP session again before the watch's end, s after the burst's first frame. */
 	sessionResets: number[];
 	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
 	lastBothS: number | null;
@@ -131,6 +153,22 @@ function firstOverlap(sync: Frame[], mac: string, t0: number): Result["overlap"]
 		answered.set(from, frame.data.readUInt32BE(24));
 	}
 	return null;
+}
+
+/** When the peers opened their TCP session. Both may send a SYN, and more than once, before one is answered: that is one opening. */
+function openings(sync: Frame[]): number[] {
+	const found: number[] = [];
+	let asked = false;
+	let answered = false;
+	for (const { at, data } of sync) {
+		const flags = data[29] ?? 0;
+		if (flags & 0x02) {
+			if (!asked) found.push(at);
+			asked = true;
+			if (flags & 0x10) answered = true;
+		} else if (answered) asked = answered = false;
+	}
+	return found;
 }
 
 function loss(probes: PingProbe[], from: number, to: number): Loss {
@@ -174,7 +212,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const lateCarriers = carriers(late);
 	const both = all.filter(f => f.ids.size > 1);
 	const seconds = (at: number) => Number(((at - t0) / 1000).toFixed(1));
-	const syns = sync.filter(f => f.at >= t0 && ((f.data[29] ?? 0) & 0x02)).map(f => f.at);
+	const opened = openings(sync.filter(f => f.at >= t0));
 	return {
 		burst: { switch1: legs[0]?.length ?? 0, switch2: legs[1]?.length ?? 0, mac, seconds: Number(((last.at - t0) / 1000).toFixed(2)) },
 		interleaved: { changes: changes.length, closestMs: changes.length ? Number(Math.min(...changes).toFixed(1)) : null },
@@ -189,8 +227,8 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		lateFrames: { withMac: lateCarriers.length, bothIds: lateCarriers.filter(f => f.ids.size > 1).length },
 		lateUpdates,
 		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
-		sessionResets: [...new Set(syns.filter(at => at < end).map(at => Math.round(seconds(at))))],
+		sessionResets: opened.filter(at => at < end).map(at => Math.round((at - t0) / 1000)),
 		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
-		attempts: marks.attempts.map(a => ({ name: a.name, seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: syns.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
+		attempts: marks.attempts.map(a => ({ name: a.name, seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: opened.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
 	};
 }

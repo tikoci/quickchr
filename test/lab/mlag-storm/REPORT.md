@@ -45,8 +45,8 @@ carries 40–56.
 ### What it costs
 
 - **The MAC's own traffic.** In every storm where host1 kept using its MAC it kept losing pings
-  after the duplicate had stopped: 0.4–28 %. host2, pinging from another MAC across the same
-  switches, lost 8 of 150,141 over all runs, controls included.
+  after the duplicate had stopped: 0.4–18 %. host2, pinging from another MAC across the same
+  switches, lost none of 150,181 over all runs, controls included.
 - **CPU.** In the `kvm` set, a run without a storm peaked at 0–3 %. In a storm the busier switch
   peaked at 10–100 %, with a median of 68 % on 7.25.3 (22 storms) and 60.5 % on 7.26rc4 (24).
   These are one-vCPU guests.
@@ -79,18 +79,19 @@ that sees it tells its peer, and the peer sends the same update back.
 
 | Claim | Here |
 | --- | --- |
-| #121: 96 frames in 1 s start a storm on 7.25.3 (7 of 9) | **Yes, less often**: 4 of 13 on KVM, 6 of 10 emulated, 1 of 1 on macOS |
-| #121: also on 7.26rc4 (1 of 3) | **Yes**: 3 of 13 on KVM, 7 of 10 emulated, 1 of 2 on macOS |
-| #121: it starts when both frames reach one switch within milliseconds | **Fits**, and it is sharper than that: the second move must overtake the peer's answer to the first |
+| #121: 96 frames in 1 s start a storm on 7.25.3 (4 of 5 there, 7 of 9 in the finding) | **Yes, less often**: 4 of 13 on KVM, 6 of 10 emulated, 1 of 1 on macOS |
+| The finding: also on 7.26rc4 (1 of 3) | **Yes**: 3 of 13 on KVM, 7 of 10 emulated, 1 of 2 on macOS |
+| #121: it starts when both frames reach one switch within milliseconds | **Fits.** In every storm here the second move overtook the peer's answer to the first. Ten runs had that and no storm |
 | #121: it does not end by itself | **On 7.25.3, yes** (10 minutes). On 7.26rc4 a third ended within the watch |
 | #121: `heartbeat timeout` in 3 of 4 storms | Rare within 90 s on 7.25.3, in both 10-minute storms |
-| #122: 7.26rc4 recovers from a loop (0 of 6 stuck), and with the MAC in use after 14 s (0 of 5) | **No**: with the MAC in use after 14 s, 8 of 8 ran on at 60 s |
+| #122: 7.26rc4 recovers from a 5 s loop (0 of 6 stuck) | Not tested |
+| #122: 7.26rc4 recovers from a 14 s duplicate if the MAC stays in use (0 of 5 at 75 s) | **No**: 8 of 8 ran on at 60 s, 7 of 8 at 90 s |
 | #122: on 7.26rc4 it sticks when the MAC goes silent (3 of 5 at 75 s) | **Yes**: 4 of 5 at 60 s, 3 of 5 at 90 s |
 | #122: on 7.25.3 a bond bounce never clears it (0 of 5), a reboot of either peer does | **Yes**, both |
-| #122: 7.24.8 gets stuck too (11 of 14) | **Not here**: 0 of 6 |
+| #122: 7.24.8 gets stuck too (11 of 14, after a 5 s loop) | **Not here**: 0 of 6 |
 
-The two that differ compare CHRs with CRS318 switches, and a generated burst with a real loop.
-This lab can't say which of those is the reason.
+The two that differ compare CHRs with CRS318 switches, and for 7.24.8 also a generated burst with a
+real loop. This lab can't say what the reason is.
 
 ## Setup
 
@@ -102,7 +103,7 @@ This lab can't say which of those is the reason.
 | Quiet hosts | Fixed MACs and ARP entries, no discovery, no IPv6, so no host sends a stray frame from the shared MAC |
 | Timing | 60 s to settle after setup, 30 s as the "before", the burst, then a 90 s watch (600 s in `long-watch`). If it still storms: bounce host1's bond, bounce host2's, reboot a switch |
 | Settings | `lacp-rate=1sec`, spanning tree off unless said. `mlag-lacp-fallback` at the build's default: `yes` on 7.25.3, `no` on 7.26rc4 |
-| Measured | From switch1's capture of the peer link, both directions, and both switches' captures of the host cables |
+| Measured | From switch1's capture of the peer link, both directions, and both switches' captures of the host cables. Each switch's captures have a clock of their own; the frames both saw on the peer link line them up |
 
 **The trigger worked in every run.** All 100 or 1400 burst frames left host2 on its leg to switch1,
 the leg host1's pings use. On host3's cable they came out interleaved with host1's frames,
