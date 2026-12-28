@@ -20,6 +20,7 @@
  *   --ending use|silent  afterwards host1 keeps using its MAC (default), or stops with the burst
  *   --burst <s>          how long host2 sends, a frame every 10 ms (default 1: about 100 frames)
  *   --stp none|rstp      spanning tree on the switches (default none)
+ *   --fallback yes|no    mlag-lacp-fallback on both switches (default: the build's own, no since 7.26rc4)
  *   --watch <s>          how long to watch after the burst (default 90, at least 70)
  *   --reboot <switch>    the switch rebooted last (default switch2, the MLAG secondary)
  *   --keep               leave the lab running, also when interrupted (otherwise Ctrl-C removes it)
@@ -38,7 +39,7 @@ const flag = { type: "boolean", default: false } as const;
 // Strict: an unknown option, or a value that looks like one, is an error.
 const { values: opt, tokens } = parseArgs({
 	tokens: true,
-	options: { version: text, out: text, ending: text, burst: text, stp: text, watch: text, reboot: text, control: flag, keep: flag },
+	options: { version: text, out: text, ending: text, burst: text, stp: text, fallback: text, watch: text, reboot: text, control: flag, keep: flag },
 });
 const names = tokens.flatMap(token => token.kind === "option" ? [token.name] : []);
 for (const name of names) check(names.indexOf(name) === names.lastIndexOf(name), `--${name} is given twice`);
@@ -50,6 +51,8 @@ const ending = opt.ending ?? "use";
 check(["use", "silent"].includes(ending), "--ending must be use or silent");
 const stp = opt.stp ?? "none";
 check(["none", "rstp"].includes(stp), "--stp must be none or rstp");
+const { fallback } = opt;
+check(fallback === undefined || ["yes", "no"].includes(fallback), "--fallback must be yes or no");
 const burstSeconds = Number(opt.burst ?? 1);
 const watchSeconds = Number(opt.watch ?? 90);
 // The reading "at 60 s" takes 10 s, and must end before the attempts to clear the storm begin.
@@ -74,7 +77,7 @@ function switchConfig(n: number): string[] {
 		`/system/identity/set name=switch${n}`,
 		"/system/logging/action/set [find name=memory] memory-lines=20000",
 		...[1, 2, 3].map(h => `/interface/bonding/add name=host${h} mode=802.3ad mlag-id=${h} slaves=ether${h + 2} lacp-rate=1sec`),
-		`/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=${stp} mlag-peer-port=ether2${n === 1 ? " mlag-priority=64" : ""}`,
+		`/interface/bridge/add name=bridge vlan-filtering=yes protocol-mode=${stp} mlag-peer-port=ether2${n === 1 ? " mlag-priority=64" : ""}${fallback ? ` mlag-lacp-fallback=${fallback}` : ""}`,
 		"/interface/bridge/port/add bridge=bridge interface=ether2",
 		...[1, 2, 3].map(h => `/interface/bridge/port/add bridge=bridge interface=host${h} pvid=10${edge}`),
 		"/interface/bridge/vlan/add bridge=bridge tagged=ether2 vlan-ids=10",
@@ -191,6 +194,7 @@ async function exercise(): Promise<void> {
 	check(record.routeros.split(" ")[0] === version, `expected ${version}, booted ${record.routeros}`);
 	await Promise.all(ROLES.map(async role => { for (const line of role.startsWith("switch") ? switchConfig(Number(role.at(-1))) : hostConfig(Number(role.at(-1)))) await run(lab[role], line); }));
 	record.fallback = rows(await lab.switch1.rest("/interface/bridge"))[0]?.["mlag-lacp-fallback"] ?? "not shown";
+	check(!fallback || record.fallback === (fallback === "yes" ? "true" : "false"), `mlag-lacp-fallback reads back ${record.fallback}`);
 	await until("MLAG to connect", () => connected(lab), 120_000);
 	await until("host1 and host2 to reach host3", async () => (await Promise.all([1, 2].map(n => run(lab[`host${n}` as Role], ":put [/ping 10.0.10.3 count=2]")))).every(o => /\b2\s*$/.test(o)), 90_000);
 	await Promise.all([ping(lab.host1, 1), ping(lab.host2, 2)]);
