@@ -233,12 +233,13 @@ function loss(probes: PingProbe[], from: number, to: number): Loss {
 	return { sent: inside.length, lost: inside.filter(p => p.answered === null || p.answered - p.sent >= 1000).length };
 }
 
-/** The longest time without a reply that a lost or missing ping shows, ms, cut off at `to`. */
-export function longestGap(probes: PingProbe[], from: number, to: number): number {
+/** The longest time without a reply that a lost or missing ping shows, ms, cut off at `to`. One whose reply could still come when the capture ended, at `captured`, isn't lost. */
+export function longestGap(probes: PingProbe[], from: number, to: number, captured: number): number {
 	const answer = (p: PingProbe) => p.answered !== null && p.answered - p.sent < 1000 ? p.answered : null;
 	let [last, lost, longest] = [from, false, 0];
 	for (const p of probes.filter(p => p.sent >= from && p.sent < to)) {
 		const answered = answer(p);
+		if (answered === null && p.answered === null && captured - p.sent < 1000) continue;
 		lost ||= answered === null || p.sent - last > 1000;
 		if (answered === null) continue;
 		if (lost) longest = Math.max(longest, Math.min(answered, to) - last);
@@ -267,7 +268,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const pingsOf = (host: 1 | 2) => {
 		const frames = [...cable("switch1", host), ...cable("switch2", host)].sort((a, b) => a.at - b.at);
 		const probes = icmpStreams(frames).find(s => s.stream === `10.0.10.${host}`)?.probes ?? [];
-		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), gapMs: longestGap(probes, t0, end), last: probes.findLast(p => p.sent < end)?.sent };
+		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), gapMs: longestGap(probes, t0, end, frames.at(-1)?.at ?? end), last: probes.findLast(p => p.sent < end)?.sent };
 	};
 	const [ping1, ping2] = [pingsOf(1), pingsOf(2)];
 

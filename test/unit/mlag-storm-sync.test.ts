@@ -98,8 +98,12 @@ describe("mlag-storm: whether a storm still runs", () => {
 describe("mlag-storm: the longest time without a reply", () => {
 	const every100 = (from: number, to: number, lost: (at: number) => boolean) =>
 		Array.from({ length: (to - from) / 100 }, (_, i) => from + i * 100).map(sent => ({ sent, answered: lost(sent) ? null : sent + 1 }));
-	test("nothing lost is no gap", () => expect(longestGap(every100(0, 5000, () => false), 0, 5000)).toBe(0));
-	test("it runs from the last reply to the next", () => expect(longestGap(every100(0, 5000, at => at === 2000 || at === 2100), 0, 5000)).toBe(300));
-	test("a loss at the end counts, up to the end", () => expect(longestGap(every100(0, 5000, at => at >= 4500), 0, 5000)).toBe(599));
-	test("so does a stream that stops being sent", () => expect(longestGap(every100(0, 2000, () => false), 0, 5000)).toBe(3099));
+	test("nothing lost is no gap", () => expect(longestGap(every100(0, 5000, () => false), 0, 5000, 9000)).toBe(0));
+	test("it runs from the last reply to the next", () => expect(longestGap(every100(0, 5000, at => at === 2000 || at === 2100), 0, 5000, 9000)).toBe(300));
+	test("a loss at the end counts, up to the end", () => expect(longestGap(every100(0, 5000, at => at >= 4500), 0, 5000, 9000)).toBe(599));
+	test("so does a stream that stops being sent", () => expect(longestGap(every100(0, 2000, () => false), 0, 5000, 9000)).toBe(3099));
+	test("a ping still waiting for its reply when the capture ends is no loss", () => {
+		expect(longestGap(every100(0, 5000, at => at >= 4500), 0, 5000, 5000)).toBe(0);
+		expect(longestGap(every100(0, 5000, at => at >= 3500), 0, 5000, 5000)).toBe(1599);
+	});
 });

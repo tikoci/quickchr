@@ -252,7 +252,6 @@ async function exercise(): Promise<void> {
 	await saveLogs(lab, "setup");
 	console.log(`✓ ${record.routeros}, mlag-lacp-fallback=${fallback}: both pairs connected, every bond whole`);
 	for (const kind of kinds) await step(lab, qmp, kind);
-	record.outcome = "passed";
 }
 
 let removal: Promise<void> | undefined;
@@ -284,6 +283,7 @@ try {
 if (record.steps.length > 0) {
 	try {
 		await addResults(out, record);
+		if (record.outcome === "running") record.outcome = "passed";
 		for (const s of record.steps) console.log(`  ${s.name}: ${JSON.stringify(s.result)}`);
 	} catch (error) {
 		record.outcome = "failed";
