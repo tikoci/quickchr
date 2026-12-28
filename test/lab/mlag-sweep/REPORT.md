@@ -84,10 +84,14 @@ records are in [`runs/`](runs/). Written for the forum threads
    reboot. [Two pairs](#two-pairs-345).
 8. **(#345) Looped-back frames:**
    - **7.24.7:** a reboot loops broadcasts back to the hosts (single pair) and floods (two pairs).
-   - **7.25.2 and later:** nothing looped in 44 single-pair runs, which had only the hosts'
+   - **7.25.2 to 7.26beta8:** nothing looped in 44 single-pair runs, which had only the hosts'
      discovery broadcasts every 30 s to loop. With a flood stream (two pairs), one to three
      frames came back on the other member as the faulted switch came back from a reboot or
      power cut, in 8 of 21 runs.
+   - **7.26rc1 and later: much worse.** With two pairs and the flood stream, 7.26rc1 looped
+     122–203 frames a run and 7.26beta8 0 or 1, six runs each on the same day and lab code.
+     Each time a rebooted secondary came back, the loop lasted 1.3–2.2 s.
+     [Looped frames since 7.26rc1](#looped-frames-since-726rc1).
 
    [Looped-back frames](#looped-back-frames-in-the-sweeps-captures-345).
 9. **(#345) host1 never reported a static `lacp-system-id` set on an MLAG bond**, on 7.24.7, 7.25.2
@@ -595,6 +599,7 @@ Runs).
    Events came in 7 of the 11 newer-build runs with both streams, and in 1 of the 10 where
    the unknown-unicast stream was missing or got out only 1–3 pings. So the 7.25.2/7.26beta7 fix holds, except for a
    frame or two during a peer's recovery, and the count depends on how much was flooding.
+   That is up to 7.26beta8: [7.26rc1 loops far more](#looped-frames-since-726rc1).
 
 ### Tables
 
@@ -1049,10 +1054,74 @@ median (range):
   Collecting and Distributing on 7.26rc4 (2.3 s on 7.26beta8).
 - **Looped frames remain.** Two pairs with `--flood`: 44–117 of a host's own frames came back to
   it per run on 7.26rc4, 62–119 on 7.26rc2. MikroTik says this is still open (274744 #114).
+  It started between 7.26beta8 and 7.26rc1: [the next section](#looped-frames-since-726rc1).
 - One 7.26rc2 run with fallback off lost 9.9 s on both streams in the primary's reboot. It was
   not looked into.
 - In the first three two-pair rounds the builds didn't always share the host's load, and the
   reboot gap depends on how fast the switch boots. Rounds 4 and 5 ran all four cells at once.
+
+## Looped frames since 7.26rc1
+
+**7.26rc1 loops frames back to the hosts far more than 7.26beta8 does.** The changelogs list
+"packets looped back to a dual-connected bond" as fixed in 7.25.2 and 7.26beta7, and up to
+7.26beta8 that held but for a frame or two. No build between 7.26beta8 and 7.26rc1 was tested.
+
+| | |
+| --- | --- |
+| Lab | `examples/mlag --two-pair --flood --capture` at `9501b85` (main), counted by `loops.py` |
+| Runs | 6 `integration.yml` dispatches on 2026-12-28, defaults and `--lacp-strict`, three rounds ([`loops/dispatches.tsv`](loops/dispatches.tsv)). Each ran 7.26beta8 and 7.26rc1: 12 legs, all passed. Fallback was on in all of them, the default on both builds |
+| Records | `loops/runs/<run-id>/<build>.json`, and [`loops/loops.tsv`](loops/loops.tsv): the counts per run and step, for these 12 runs and for the 116 earlier CI runs whose captures still existed. The artifacts expire: the earlier runs' from 2027-01-02 |
+
+Looped frames per run, two pairs with the flood stream. "Back at sender" and "twice at a host"
+are as [defined above](#looped-back-frames-in-the-sweeps-captures-345):
+
+| Build | Runs | Lab code | Back at sender | Twice at a host | Together |
+| --- | --- | --- | --- | --- | --- |
+| **7.26beta8** | 6 | `9501b85` | 0–1 | 0 | **0–1** |
+| **7.26rc1** | 6 | `9501b85` | 40–99 | 33–145 | **122–203** |
+| 7.25.2 | 8 | older, 2026-12-03 | 0–1 | 0 | 0–1 |
+| 7.26beta8 | 13 | older, 2026-12-03 | 0–4 | 0–3 | 0–6 |
+| 7.26rc1 | 6 | `85cb54a`, 2026-12-07 | 52–92 | 23–202 | 104–254 |
+| 7.26rc2 | 10 | 7.26rc4's section, another host | 62–119 | 107–236 | 196–355 |
+| 7.26rc4 | 10 | the same | 44–117 | 66–212 | 110–307 |
+
+Compare builds in the first two rows. The older 7.26beta8 runs had older lab code, and in 5 of
+the 13 the unknown-unicast stream was missing or got out 1–3 pings. The 8 that had both streams
+looped 0–4 frames. In the new runs both streams ran in full on both builds.
+
+**When it loops on 7.26rc1**, in all 12 runs, both sets:
+
+- **As a rebooted secondary came back:** host1 got its own flood pings back on its other cable for
+  1.3–2.2 s, starting 6.8–11.1 s into the step.
+- **As a rebooted primary came back:** the same for 1.4–2.1 s in 5 of the 6 `--lacp-strict` runs,
+  and in none of the 6 with the defaults.
+- **About when a reboot was requested:** a ping or two of each stream, in all 24 reboots.
+- **As a hung primary resumed:** host1 got 1–5 pings of each stream back, and host2 got 7–41 of
+  them twice, within about a second. That is more than the 10 a second sent, so some had been held up.
+
+7.26beta8 looped one ping in 2 of its 6 new runs, 1 frame each, as the primary came back.
+
+**A single pair without a flood stream shows it too, less often.** Only the hosts' discovery
+broadcasts, ARP and an occasional ping could loop there. Frames looped in 8 of 20 runs on 7.26rc1
+(1–10 frames; 6 of the 7 with `--no-lacp-fallback`), against 0 of 26 on 7.26beta8, 0 of 15 on
+7.26beta7 and 0 of 20 on 7.25.2.
+
+**The cause isn't known.** Two things that changed in 7.26rc1 act in the same steps: the
+notice a rebooting switch sends its peer, and the rebooted switch's slower rejoin
+([7.26rc1](#726rc1-431)). These runs don't show that either is behind it. Hosts and switches ran
+the same build, so they don't show which side changed either.
+
+The new runs also give the two-pair reboots a same-day 7.26beta8 comparison. With the defaults, a
+reboot of the primary cost 13.1–17.9 s on 7.26rc1 and 6.6–8.1 s on 7.26beta8. With `--lacp-strict`
+it cost 6.1–14.7 s against 3.0–3.2 s.
+
+```sh
+gh workflow run integration.yml --ref main -f platforms=linux-x86 \
+  -f run-integration=false -f example-filter=mlag -f routeros-targets=7.26beta8,7.26rc1 \
+  -f example-args="--two-pair --flood --capture {output}/pcap"
+python3 -I test/lab/mlag-sweep/loops.py --tsv <run dir>...   # a row per run; without --tsv, every event
+bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/loops/runs
+```
 
 ## The lab changes the sweep needed
 
