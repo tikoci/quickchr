@@ -1,0 +1,547 @@
+{
+	"version": "7.25.3",
+	"routeros": "7.25.3",
+	"control": true,
+	"ending": "use",
+	"stp": "none",
+	"burstSeconds": 1,
+	"watchSeconds": 90,
+	"startedAt": "2026-12-28T00:47:28.036Z",
+	"host": "linux/x64, tcg, GitHub run 52196801027",
+	"fallback": "true",
+	"marks": {
+		"burst": 1798419031836,
+		"watchEnd": 1798419123186,
+		"attempts": []
+	},
+	"health": [
+		{
+			"at": 1798418941866,
+			"role": "switch2",
+			"cpu": 21,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418941867,
+			"role": "switch1",
+			"cpu": 21,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418946897,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418946899,
+			"role": "switch1",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418951928,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418951928,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418956968,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418956968,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418961998,
+			"role": "switch2",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418961999,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418967028,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418967029,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418972066,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418972067,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418977096,
+			"role": "switch1",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418977098,
+			"role": "switch2",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418982125,
+			"role": "switch2",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418982125,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418987161,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418987162,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418992191,
+			"role": "switch1",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418992193,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418997222,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798418997222,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419002256,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419002259,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419007293,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419007295,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419012322,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419012323,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419017352,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419017352,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419022382,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419022384,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419027411,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419027412,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419032444,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419032448,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419037472,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419037474,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419042503,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419042504,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419047538,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419047538,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419052569,
+			"role": "switch1",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419052570,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419057599,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419057599,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419062632,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419062633,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419067665,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419067665,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419072701,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419072702,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419077731,
+			"role": "switch2",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419077731,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419082763,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419082764,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419087796,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419087796,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419092826,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419092826,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419097853,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419097854,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419102882,
+			"role": "switch2",
+			"cpu": 0,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419102884,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419107912,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419107913,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419112943,
+			"role": "switch2",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419112945,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419117973,
+			"role": "switch1",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419117974,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419123004,
+			"role": "switch1",
+			"cpu": 2,
+			"mlag": "connected"
+		},
+		{
+			"at": 1798419123007,
+			"role": "switch2",
+			"cpu": 1,
+			"mlag": "connected"
+		}
+	],
+	"warnings": [
+		{
+			"role": "switch1",
+			"line": "2026-12-28 00:48:55 bridge,info \"bridge\" peer link up"
+		},
+		{
+			"role": "switch2",
+			"line": "2026-12-28 00:48:55 bridge,info \"bridge\" peer link up"
+		}
+	],
+	"outcome": "complete",
+	"error": "",
+	"result": {
+		"burst": {
+			"switch1": 100,
+			"switch2": 0,
+			"mac": "02:00:00:00:00:11",
+			"seconds": 1.31
+		},
+		"interleaved": {
+			"changes": 28,
+			"closestMs": 0
+		},
+		"host1LastS": 90,
+		"before": 49,
+		"after": [
+			48,
+			46,
+			42,
+			48,
+			46,
+			44,
+			44,
+			44,
+			44
+		],
+		"at60": 44,
+		"atEnd": 46,
+		"stormed": false,
+		"frames": {
+			"withMac": 2,
+			"bothIds": 0,
+			"firstBothMs": null
+		},
+		"overlap": null,
+		"lateFrames": {
+			"withMac": 0,
+			"bothIds": 0
+		},
+		"lateUpdates": {},
+		"pings": {
+			"host1": {
+				"before": {
+					"sent": 298,
+					"lost": 0
+				},
+				"during": {
+					"sent": 23,
+					"lost": 0
+				},
+				"after": {
+					"sent": 883,
+					"lost": 0
+				}
+			},
+			"host2": {
+				"before": {
+					"sent": 298,
+					"lost": 0
+				},
+				"during": {
+					"sent": 23,
+					"lost": 0
+				},
+				"after": {
+					"sent": 884,
+					"lost": 0
+				}
+			}
+		},
+		"sessionResets": [],
+		"lastBothS": null,
+		"attempts": []
+	}
+}

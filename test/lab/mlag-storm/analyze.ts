@@ -1,0 +1,71 @@
+#!/usr/bin/env bun
+/**
+ * Tables from the mlag-storm lab's run records (#466): one row per run, then one per cell.
+ *
+ *   bun run test/lab/mlag-storm/analyze.ts <runs dir> [--remeasure]
+ *
+ * Reads every run.json below the directory. --remeasure reads the numbers from the pcaps next to
+ * each record again (and rewrites the record), after a change to sync.ts.
+ *
+ * - "overlapping moves": one switch sent the MAC's opposite move before the peer had acknowledged its last (sync.ts, overlap).
+ *   Every storm had one; a few runs had one and no storm.
+ * - "stormed": more than STORM sync frames in some 10 s after the burst's last frame.
+ * - "at 60 s": the 10 s that start 60 s after the burst's last frame, and "at end" the watch's last 10 s.
+ * - "both ids": of the frames with a complete update for the burst's MAC, those with it on two mlag-ids.
+ * - "CPU": the highest reading of switch1 / switch2 from the burst to the end of the watch, %.
+ */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { measure, readCaptures, STORM, type Loss, type Marks, type Result } from "./sync.ts";
+
+interface Run {
+	version: string; control: boolean; ending: string; stp: string; burstSeconds: number; host: string; marks: Marks;
+	health: { at: number; role: string; cpu: number | null; mlag: string | null }[]; warnings: { role: string; line: string }[];
+	result?: Result; outcome: string; error: string;
+}
+const dir = process.argv[2];
+if (!dir) throw new Error("usage: analyze.ts <runs dir> [--remeasure]");
+const runs = readdirSync(dir, { recursive: true }).map(String).filter(f => basename(f) === "run.json").sort().map(f => {
+	const path = join(dir, f);
+	const run = JSON.parse(readFileSync(path, "utf8")) as Run;
+	if (process.argv.includes("--remeasure") && run.outcome === "complete" && existsSync(join(dirname(path), "pcap"))) {
+		run.result = measure(readCaptures(join(dirname(path), "pcap")), run.marks, run.control);
+		writeFileSync(path, `${JSON.stringify(run, null, "\t")}\n`);
+	}
+	return { id: basename(dirname(path)), run };
+});
+
+const lost = (l: Loss) => `${l.lost}/${l.sent}`;
+/** Heartbeat timeouts from the burst to the watch's end. A CHR's clock is its host's, in UTC. */
+const heartbeats = (run: Run) => run.warnings.filter(w => {
+	const at = Date.parse(`${w.line.slice(0, 19).replace(" ", "T")}Z`);
+	return /heartbeat/i.test(w.line) && at >= run.marks.burst - 1000 && at <= run.marks.watchEnd;
+}).length;
+function cpu(run: Run, role: string): number {
+	return Math.max(0, ...run.health.filter(h => h.role === role && h.at >= run.marks.burst && h.at <= run.marks.watchEnd).map(h => h.cpu ?? 0));
+}
+const cells = new Map<string, { id: string; run: Run; result: Result }[]>();
+console.log("| Run | Burst frames (s1+s2), s | Closest to a host1 frame, ms | Before | Each 10 s from the burst | At 60 s | At end | First overlapping moves | Both ids / frames with the MAC | host1's last ping, s | Lost: host1 during, after the burst | Lost: host2 | CPU, % | Heartbeat timeouts | Peer session reset at, s | Last frame with both ids, s | Clearing |");
+console.log(`|${" --- |".repeat(17)}`);
+for (const { id, run } of runs) {
+	const r = run.result;
+	if (!r) { console.log(`| ${id} | ${run.outcome}: ${run.error} |${" |".repeat(15)}`); continue; }
+	const key = [run.version, run.stp, run.control ? "control" : `duplicate, then ${run.ending === "use" ? "in use" : "silent"}`, `${run.burstSeconds} s`].join(" | ");
+	cells.set(key, [...cells.get(key) ?? [], { id, run, result: r }]);
+	console.log(`| ${[id, `${r.burst.switch1}+${r.burst.switch2}, ${r.burst.seconds}`, r.interleaved.closestMs ?? "–", r.before, r.after.join(" "), r.at60, r.atEnd,
+		r.overlap ? `${r.overlap.atS} s, ${r.overlap.sameFrame ? "one frame" : `two frames ${r.overlap.gapMs} ms apart`}` : "none",
+		`${r.frames.bothIds}/${r.frames.withMac}`, r.host1LastS ?? "–", `${lost(r.pings.host1.during)}, ${lost(r.pings.host1.after)}`,
+		`${lost(r.pings.host2.during)}, ${lost(r.pings.host2.after)}`, `${cpu(run, "switch1")} / ${cpu(run, "switch2")}`, heartbeats(run), r.sessionResets.join(", ") || "–", r.lastBothS ?? "–",
+		r.attempts.map(a => `${a.name}: ${a.cleared ? "**cleared**" : "no"} (${a.lastRate}${a.sessionReset ? ", session reset" : ""})`).join("; ") || "–"].join(" | ")} |`);
+}
+console.log("\n| Build | STP | Case | Burst | Overlapping moves | Stormed | Still at 60 s | Still at end | Most in 10 s | Runs where host1 lost pings after the burst | Ended by itself, of them with a session reset | Runs with a heartbeat timeout | Bounce of host1's bond cleared it | Then of host2's | Then a reboot |");
+console.log(`|${" --- |".repeat(15)}`);
+for (const [key, list] of [...cells].sort(([a], [b]) => a.localeCompare(b))) {
+	const n = (test: (x: { run: Run; result: Result }) => boolean) => `${list.filter(test).length}/${list.length}`;
+	const cleared = (what: RegExp) => { const tried = list.flatMap(x => x.result.attempts.filter(a => what.test(a.name))); return tried.length ? `${tried.filter(a => a.cleared).length}/${tried.length}` : "–"; };
+	const ended = (results: Result[]) => { const over = results.filter(r => r.stormed && r.atEnd <= STORM); return over.length ? `${over.length}, ${over.filter(r => r.sessionResets.length > 0).length}` : "–"; };
+	const most = list.map(x => Math.max(...x.result.after));
+	console.log(`| ${[key, n(x => x.result.overlap !== null), n(x => x.result.stormed), n(x => x.result.at60 > STORM), n(x => x.result.atEnd > STORM), `${Math.min(...most)}–${Math.max(...most)}`,
+		n(x => x.result.pings.host1.after.lost > 0), ended(list.map(x => x.result)), n(x => heartbeats(x.run) > 0), cleared(/host1's/), cleared(/host2's/), cleared(/reboot/)].join(" | ")} |`);
+}
+console.log(`\n${runs.length} runs, ${runs.filter(r => r.run.result).length} measured.`);

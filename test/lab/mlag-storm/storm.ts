@@ -122,7 +122,7 @@ const connected = async (lab: Lab) => (await Promise.all([mlag(lab.switch1), mla
 const ping = (chr: ChrInstance, n: number) => run(chr, `:execute {/ping 10.0.10.3 src-address=10.0.10.${n} interval=100ms count=1000000}`);
 
 mkdirSync(join(out, "pcap"), { recursive: true });
-const prefix = exampleMachineName("mstorm");
+const prefix = exampleMachineName("storm");
 const booted: ChrInstance[] = [];
 async function boot(role: Role): Promise<ChrInstance> {
 	const capture = role.startsWith("switch") ? { capture: { start: "on" as const, dir: join(out, "pcap") } } : {};

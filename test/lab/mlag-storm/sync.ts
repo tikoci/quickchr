@@ -4,7 +4,7 @@
  *
  * What a sync frame is, read off the wire (unofficial): a TCP segment without an IP header.
  *   0  dst, src MAC, 88b5          14  length, incl. these 2 bytes    16  four zero bytes
- *   20 TCP seq, ack                28  data offset, flags, window, checksum, urgent       36  payload
+ *   20 TCP seq, ack                28  data offset, flags, window     32  four zero bytes    36  payload
  * An empty segment (length 20) is a TCP acknowledgement. The payload is a byte stream of messages,
  * each a 2-byte length and MikroTik's M2 encoding ("M2", then 3-byte key, type, value). Key 1 is the
  * message type: 6 is the heartbeat, 3 is a host-table update with the mlag-id (key 2), MAC (3),
@@ -17,7 +17,8 @@ import { icmpStreams, readPcap, type Frame, type PingProbe } from "../mlag-stp/w
 export const HOST1 = "02:00:00:00:00:01";
 /** The burst's own MAC in a control run. Odd like host1's, so host2's layer-2 hash picks the same leg. */
 export const SPARE = "02:00:00:00:00:11";
-/** Sync frames in 10 s, both directions, above which it is a storm (narrowin's limit). Only judged once the lab has settled. */
+/** Sync frames in 10 s, both directions, above which it is a storm (narrowin's limit). Judged only after the burst's last
+ *  frame: the moves of a 14 s burst alone were up to 820 frames in 10 s, with no storm. */
 export const STORM = 300;
 
 export interface Marks { burst: number; watchEnd: number; attempts: { name: string; at: number; done: number; end: number; cleared: boolean }[] }
@@ -95,16 +96,42 @@ export interface Result {
 	/** The 10 s that start 60 s after the burst's last frame, and the watch's last 10 s. */
 	at60: number;
 	atEnd: number;
+	/** Over STORM in some 10 s after the burst's last frame. */
 	stormed: boolean;
 	/** From the burst to the watch's end: frames with a complete update for the burst's MAC, and those that hold it on two mlag-ids. */
 	frames: { withMac: number; bothIds: number; firstBothMs: number | null };
+	/** The first time one switch sent the MAC's opposite move before the peer had acknowledged its last one: s after
+	 *  the burst's first frame, ms between the two, and whether they shared a frame. Null: every move was answered first. */
+	overlap: { atS: number; gapMs: number; sameFrame: boolean } | null;
 	/** The same in the watch's last 10 s, and the updates seen there per MAC and mlag-id. */
 	lateFrames: { withMac: number; bothIds: number };
 	lateUpdates: Record<string, number>;
-	/** Pings per sender: before the burst, within 10 s of its start, and from then to the watch's end. */
-	pings: Record<"host1" | "host2", { before: Loss; first10: Loss; rest: Loss }>;
-	/** What was tried on a storm, and the sync frames in the last 10 s of each wait. */
-	attempts: { name: string; seconds: number; lastRate: number; cleared: boolean }[];
+	/** Pings per sender: in the 30 s before the burst, from its start to 1 s after its last frame, and from then to the watch's end. */
+	pings: Record<"host1" | "host2", { before: Loss; during: Loss; after: Loss }>;
+	/** Each time the peers opened their TCP session again (a SYN from either) before the watch's end, s after the burst's first frame. */
+	sessionResets: number[];
+	/** The last sync frame that held the MAC on two mlag-ids before the watch's end, s after the burst's first frame. */
+	lastBothS: number | null;
+	/** What was tried on a storm, the sync frames in the last 10 s of each wait, and whether the session was reset in it. */
+	attempts: { name: string; seconds: number; lastRate: number; cleared: boolean; sessionReset: boolean }[];
+}
+
+function firstOverlap(sync: Frame[], mac: string, t0: number): Result["overlap"] {
+	const lastMove = new Map<string, { id: number; at: number; frame: Frame }>();
+	const answered = new Map<string, number>();
+	for (const frame of sync) {
+		const from = macAt(frame.data, 6);
+		for (const { mlagId } of updatesIn(frame.data).filter(u => u.mac === mac)) {
+			const last = lastMove.get(from);
+			const peerAck = [...answered].find(([sender]) => sender !== from)?.[1] ?? 0;
+			if (last && last.id !== mlagId && last.frame.data.readUInt32BE(20) >= peerAck) {
+				return { atS: Number(((frame.at - t0) / 1000).toFixed(2)), gapMs: Number((frame.at - last.at).toFixed(2)), sameFrame: last.frame === frame };
+			}
+			lastMove.set(from, { id: mlagId, at: frame.at, frame });
+		}
+		answered.set(from, frame.data.readUInt32BE(24));
+	}
+	return null;
 }
 
 function loss(probes: PingProbe[], from: number, to: number): Loss {
@@ -132,7 +159,7 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	const pingsOf = (host: 1 | 2) => {
 		const frames = [...cable("switch1", host), ...cable("switch2", host)].sort((a, b) => a.at - b.at);
 		const probes = icmpStreams(frames).find(s => s.stream === `10.0.10.${host}`)?.probes ?? [];
-		return { before: loss(probes, t0 - 30_000, t0), first10: loss(probes, t0, t0 + 10_000), rest: loss(probes, t0 + 10_000, end), last: probes.findLast(p => p.sent < end)?.sent };
+		return { before: loss(probes, t0 - 30_000, t0), during: loss(probes, t0, last.at + 1000), after: loss(probes, last.at + 1000, end), last: probes.findLast(p => p.sent < end)?.sent };
 	};
 	const [ping1, ping2] = [pingsOf(1), pingsOf(2)];
 
@@ -147,6 +174,8 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 	for (const u of late.flatMap(f => updatesIn(f.data))) { const key = `${u.mac} vlan ${u.vlan} mlag-id ${u.mlagId}`; lateUpdates[key] = (lateUpdates[key] ?? 0) + 1; }
 	const lateCarriers = carriers(late);
 	const both = all.filter(f => f.ids.size > 1);
+	const seconds = (at: number) => Number(((at - t0) / 1000).toFixed(1));
+	const syns = sync.filter(f => f.at >= t0 && ((f.data[29] ?? 0) & 0x02)).map(f => f.at);
 	return {
 		burst: { switch1: legs[0]?.length ?? 0, switch2: legs[1]?.length ?? 0, mac, seconds: Number(((last.at - t0) / 1000).toFixed(2)) },
 		interleaved: { changes: changes.length, closestMs: changes.length ? Number(Math.min(...changes).toFixed(1)) : null },
@@ -155,11 +184,14 @@ export function measure(captures: Captures, marks: Marks, control: boolean): Res
 		after: windows,
 		at60: between(sync, last.at + 60_000, last.at + 70_000).length,
 		atEnd: late.length,
-		stormed: peak(sync, t0, end) > STORM,
+		stormed: peak(sync, last.at, end) > STORM,
 		frames: { withMac: all.length, bothIds: both.length, firstBothMs: both[0] ? Number((both[0].at - t0).toFixed(1)) : null },
+		overlap: firstOverlap(after, mac, t0),
 		lateFrames: { withMac: lateCarriers.length, bothIds: lateCarriers.filter(f => f.ids.size > 1).length },
 		lateUpdates,
-		pings: { host1: { before: ping1.before, first10: ping1.first10, rest: ping1.rest }, host2: { before: ping2.before, first10: ping2.first10, rest: ping2.rest } },
-		attempts: marks.attempts.map(a => ({ name: a.name, seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared })),
+		pings: { host1: { before: ping1.before, during: ping1.during, after: ping1.after }, host2: { before: ping2.before, during: ping2.during, after: ping2.after } },
+		sessionResets: [...new Set(syns.filter(at => at < end).map(at => Math.round(seconds(at))))],
+		lastBothS: both.length ? seconds((both.at(-1) as { at: number }).at) : null,
+		attempts: marks.attempts.map(a => ({ name: a.name, seconds: Math.round((a.end - a.at) / 1000), lastRate: between(sync, onWire(a.end) - 10_000, onWire(a.end)).length, cleared: a.cleared, sessionReset: syns.some(at => at >= onWire(a.at) && at < onWire(a.end)) })),
 	};
 }
