@@ -386,8 +386,6 @@ nohup
 nolocaladdr
 noninteractive
 nopasswd
-noprofile
-norc
 notrunc
 nowait
 npk

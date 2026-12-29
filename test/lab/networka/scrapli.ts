@@ -6,6 +6,8 @@
  *
  * Runs scrapli_echo.py with the scrapli Networka pins and with the newest release. The Linux side
  * is an unprivileged sshd on a loopback port, with a key and a plain `bash` prompt of its own.
+ *
+ * cspell:ignore noprofile norc
  */
 import { chmodSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
