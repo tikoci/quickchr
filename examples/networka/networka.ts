@@ -65,7 +65,8 @@ if (import.meta.main) {
 	})());
 	/** After a signal, nothing new may start: it would outlive the cleanup. */
 	const goOn = () => check(!cleaning, "interrupted");
-	for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(130)));
+	// `on`, not `once`: a second Ctrl-C must not cut the cleanup short.
+	for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => void cleanUp().finally(() => process.exit(130)));
 
 	/**
 	 * Run `nw`, show what it printed, and return that with its exit code. The first call downloads

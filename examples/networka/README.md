@@ -34,7 +34,7 @@ Expected time: ~95 s with KVM, downloads included.
 You also need [`uv`](https://docs.astral.sh/uv/) and OpenSSH (`ssh-agent`, `ssh-add`). `uvx` installs the
 pinned Networka, and a Python if there is none, into the example's temporary directory. That directory
 and the ssh-agent are gone afterwards, also after Ctrl-C. During a boot, Ctrl-C first waits for that boot to
-end, up to a minute, and then removes the routers. Your own `~/.config/networka` is not read, and nothing
+end (about 45 s with KVM, longer without) and then removes the routers. Your own `~/.config/networka` is not read, and nothing
 is written to `~/.ssh`. OpenSSH still offers a key with a default name (`~/.ssh/id_ed25519`, …) to the two
 routers, because it finds that directory without `HOME`.
 

@@ -16,7 +16,8 @@ started=""
 # says so and fails the run, and the next one still runs. The link goes with its last machine.
 clean_up() {
 	status=$?
-	trap - EXIT INT TERM
+	trap - EXIT
+	trap '' INT TERM # a second Ctrl-C must not cut this short
 	for name in $started; do
 		qc remove "$name" >/dev/null || status=1
 	done
