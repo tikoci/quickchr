@@ -65,7 +65,12 @@ echo "→ booting two linked CHRs: $r1 and $r2"
 for name in "$r1" "$r2"; do
 	started="$started $name"
 	# Its summary shows the generated password, so keep it out of the output. Errors go to stderr.
-	qc start "$name" --channel stable --secure-login --add-network user --add-network "socket::$cable" >/dev/null
+	# It ignores Ctrl-C: interrupted just after QEMU starts, it would leave a router that `remove`
+	# does not know yet. The cleanup runs when the boot is done.
+	(
+		trap '' INT TERM
+		qc start "$name" --channel stable --secure-login --add-network user --add-network "socket::$cable" >/dev/null
+	)
 	echo "  $name is up"
 done
 qc exec "$r1" "/ip/address/add address=198.51.100.1/30 interface=ether2"
