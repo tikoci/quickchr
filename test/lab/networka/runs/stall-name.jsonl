@@ -1,0 +1,17 @@
+{"event":"prediction","characters":3991,"prompt lengths":"12-89","hangs":32,"of":78}
+{"event":"name","identity":"r","predicted":"hangs","exit":1,"seconds":17.2,"routes":0}
+{"event":"name","identity":"rr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrr","predicted":"hangs","exit":1,"seconds":15.9,"routes":0}
+{"event":"name","identity":"rrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrrr","predicted":"hangs","exit":1,"seconds":16,"routes":0}
+{"event":"name","identity":"rrrrrrrrr","predicted":"hangs","exit":1,"seconds":16,"routes":0}
+{"event":"name","identity":"rrrrrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrrrrrr","predicted":"works","exit":0,"seconds":1.1,"routes":30}
+{"event":"name","identity":"rrrrrrrrrrrr","predicted":"hangs","exit":1,"seconds":15.9,"routes":0}
+{"event":"name","identity":"rrrrrrrrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrrrrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrrrrrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}
+{"event":"name","identity":"rrrrrrrrrrrrrrrr","predicted":"works","exit":0,"seconds":1,"routes":30}

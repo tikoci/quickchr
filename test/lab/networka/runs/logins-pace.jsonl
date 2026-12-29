@@ -1,0 +1,27 @@
+{"event":"setup","version":"7.26rc4","routeros":"7.26rc4","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:I2H6GVIcRIO2BQRYtEGW3nAF4B03X4Q/p8XUTtUc9qo=","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.25.3","routeros":"7.25.3","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:kr3i0jWFddtpBSme6Fd4dkneK3z0e0dXZDrjxekzV0E=","host-key-size":"2048","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.24.8","routeros":"7.24.8 (long-term)","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-size":"2048","host-key-type":"rsa","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":10,"interval":1,"tries":12,"letInAfter":15.2}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":10,"interval":1,"tries":46,"letInAfter":58}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":6,"interval":2,"tries":26,"letInAfter":58.9}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":11,"interval":1,"tries":93,"letInAfter":null}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":6,"interval":2,"tries":15,"letInAfter":33.9}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":6,"interval":5,"tries":15,"letInAfter":79}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":6,"interval":5,"tries":15,"letInAfter":78.9}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":5,"interval":2,"tries":53,"letInAfter":null}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":5,"interval":5,"tries":7,"letInAfter":37.2}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":0.5,"silenceBefore":120,"marks":"...........XXXXXXXXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":0.5,"silenceBefore":120,"marks":"...........XXXXXXXXX"}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":0.5,"silenceBefore":120,"marks":"...........XXXXXXXXX"}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":1,"silenceBefore":120,"marks":"............XXXXXXXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":1,"silenceBefore":120,"marks":"............XXXXXXXX"}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":1,"silenceBefore":120,"marks":"............XXXXXXXX"}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":2,"silenceBefore":120,"marks":".................XXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":2,"silenceBefore":120,"marks":".................XXX"}
+{"event":"rest-after-pace","version":"7.25.3","each change":[{"at":0,"get":"500 {\"detail\":\"too many concurrent logins (6)\",\"error\":500,\"message\":\"Internal Server Error\"}","execute":"ok"},{"at":1.2,"get":"ok","execute":"ok"}]}
+{"event":"rest-after-pace","version":"7.26rc4","each change":[{"at":0,"get":"500 {\"detail\":\"too many concurrent logins (6)\",\"error\":500,\"message\":\"Internal Server Error\"}","execute":"ok"},{"at":1.2,"get":"ok","execute":"ok"}]}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":2,"silenceBefore":120,"marks":"................XXXX"}
+{"event":"log","version":"7.25.3","lines":[" 2026-12-29 16:47:11 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:47:41 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:48:11 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"rest-after-pace","version":"7.24.8","each change":[{"at":0,"get":"500 {\"detail\":\"too many concurrent logins (6)\",\"error\":500,\"message\":\"Internal Server Error\"}","execute":"ok"},{"at":1.2,"get":"ok","execute":"ok"}]}
+{"event":"log","version":"7.26rc4","lines":[" 2026-12-29 16:47:29 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:47:59 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:48:29 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"log","version":"7.24.8","lines":[" 2026-12-29 16:49:20 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:49:50 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:50:20 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}

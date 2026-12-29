@@ -1,0 +1,39 @@
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.26rc4","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.24.8","networka":"Networka (nw) version 0.10.1"}
+{"event":"output","version":"7.26rc4","label":"a 3,000-character value","exit":0,"seconds":1.2,"whole":true,"length":3000,"lines":1,"tail":"-123456789-123456789-123456789-123456789-123456789-123456789-123456789-123456789"}
+{"event":"output","version":"7.25.3","label":"a 3,000-character value","exit":0,"seconds":1.3,"whole":true,"length":3000,"lines":1,"tail":"-123456789-123456789-123456789-123456789-123456789-123456789-123456789-123456789"}
+{"event":"output","version":"7.24.8","label":"a 3,000-character value","exit":0,"seconds":1.4,"whole":true,"length":3000,"lines":1,"tail":"-123456789-123456789-123456789-123456789-123456789-123456789-123456789-123456789"}
+{"event":"output","version":"7.26rc4","label":"5,000 lines of :put","exit":0,"seconds":1.9,"whole":true,"length":23892,"lines":5000,"tail":"\n4985\n4986\n4987\n4988\n4989\n4990\n4991\n4992\n4993\n4994\n4995\n4996\n4997\n4998\n4999\n5000"}
+{"event":"output","version":"7.25.3","label":"5,000 lines of :put","exit":0,"seconds":2,"whole":true,"length":23892,"lines":5000,"tail":"\n4985\n4986\n4987\n4988\n4989\n4990\n4991\n4992\n4993\n4994\n4995\n4996\n4997\n4998\n4999\n5000"}
+{"event":"output","version":"7.24.8","label":"5,000 lines of :put","exit":0,"seconds":2.2,"whole":true,"length":23892,"lines":5000,"tail":"\n4985\n4986\n4987\n4988\n4989\n4990\n4991\n4992\n4993\n4994\n4995\n4996\n4997\n4998\n4999\n5000"}
+{"event":"rows","version":"7.26rc4","addressList":5000}
+{"event":"rows","version":"7.25.3","addressList":5000}
+{"event":"rows","version":"7.24.8","addressList":5000}
+{"event":"output","version":"7.26rc4","label":"print of 5,000 rows","exit":1,"seconds":11,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.25.3","label":"print of 5,000 rows","exit":1,"seconds":11.1,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.24.8","label":"print of 5,000 rows","exit":1,"seconds":11.3,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.26rc4","label":"print of 5,000 rows without-paging","exit":1,"seconds":11,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.25.3","label":"print of 5,000 rows without-paging","exit":1,"seconds":11,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.24.8","label":"print of 5,000 rows without-paging","exit":1,"seconds":11.1,"whole":false,"length":0,"lines":1,"tail":""}
+{"event":"output","version":"7.26rc4","label":"export of 5,000 rows","exit":0,"seconds":2.9,"whole":true,"length":160338,"lines":5004,"tail":"9.134 list=lab\nadd address=10.0.19.135 list=lab\nadd address=10.0.19.136 list=lab"}
+{"event":"output","version":"7.25.3","label":"export of 5,000 rows","exit":0,"seconds":2.9,"whole":true,"length":160337,"lines":5004,"tail":"9.134 list=lab\nadd address=10.0.19.135 list=lab\nadd address=10.0.19.136 list=lab"}
+{"event":"output","version":"7.24.8","label":"export of 5,000 rows","exit":0,"seconds":3.1,"whole":true,"length":160337,"lines":5004,"tail":"9.134 list=lab\nadd address=10.0.19.135 list=lab\nadd address=10.0.19.136 list=lab"}
+{"event":"output","version":"7.26rc4","label":"prompt look-alike in the reply","exit":0,"seconds":1.2,"whole":false,"length":4,"lines":1,"tail":"from"}
+{"event":"output","version":"7.25.3","label":"prompt look-alike in the reply","exit":0,"seconds":1.1,"whole":false,"length":4,"lines":1,"tail":"from"}
+{"event":"output","version":"7.26rc4","label":"prompt look-alike in a comment","exit":0,"seconds":1.1,"whole":false,"length":7,"lines":2,"tail":"a\nnote:"}
+{"event":"output","version":"7.25.3","label":"prompt look-alike in a comment","exit":0,"seconds":1.1,"whole":false,"length":7,"lines":2,"tail":"a\nnote:"}
+{"event":"sequence","version":"7.26rc4","name":"lookalike","exit":0,"seconds":1.2,"stdout":[{"event":"result","cmd":":put \"note: [ops@nms1] > done\"; :put \"b\"","output":"note:"},{"event":"result","cmd":":put second","output":"second"},{"event":"result","cmd":":put third","output":"third"},{"event":"summary"}]}
+{"event":"output","version":"7.24.8","label":"prompt look-alike in the reply","exit":0,"seconds":1.2,"whole":false,"length":4,"lines":1,"tail":"from"}
+{"event":"sequence","version":"7.25.3","name":"lookalike","exit":0,"seconds":1.2,"stdout":[{"event":"result","cmd":":put \"note: [ops@nms1] > done\"; :put \"b\"","output":"note:"},{"event":"result","cmd":":put second","output":"second"},{"event":"result","cmd":":put third","output":"third"},{"event":"summary"}]}
+{"event":"output","version":"7.24.8","label":"prompt look-alike in a comment","exit":0,"seconds":1.1,"whole":false,"length":7,"lines":2,"tail":"a\nnote:"}
+{"event":"sequence","version":"7.24.8","name":"lookalike","exit":0,"seconds":1.1,"stdout":[{"event":"result","cmd":":put \"note: [ops@nms1] > done\"; :put \"b\"","output":"note:"},{"event":"result","cmd":":put second","output":"second"},{"event":"result","cmd":":put third","output":"third"},{"event":"summary"}]}
+{"event":"sequence","version":"7.26rc4","name":"repeated","exit":0,"seconds":3.2,"stdout":[{"event":"result","cmd":":put [/system/clock/get time]","output":"03:30:24"},{"event":"result","cmd":":delay 2s","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.25.3","name":"repeated","exit":0,"seconds":3.1,"stdout":[{"event":"result","cmd":":put [/system/clock/get time]","output":"03:30:25"},{"event":"result","cmd":":delay 2s","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.26rc4","name":"short_menu","exit":0,"seconds":1.1,"stdout":[{"event":"result","cmd":"/ip/address","output":""},{"event":"result","cmd":"print count-only","output":"2"},{"event":"result","cmd":"/","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.25.3","name":"short_menu","exit":0,"seconds":1.1,"stdout":[{"event":"result","cmd":"/ip/address","output":""},{"event":"result","cmd":"print count-only","output":"2"},{"event":"result","cmd":"/","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.24.8","name":"repeated","exit":0,"seconds":3.2,"stdout":[{"event":"result","cmd":":put [/system/clock/get time]","output":"03:30:27"},{"event":"result","cmd":":delay 2s","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.24.8","name":"short_menu","exit":0,"seconds":1.1,"stdout":[{"event":"result","cmd":"/ip/address","output":""},{"event":"result","cmd":"print count-only","output":"2"},{"event":"result","cmd":"/","output":""},{"event":"summary"}]}
+{"event":"sequence","version":"7.26rc4","name":"long_menu","exit":1,"seconds":11,"stdout":[{"event":"error","error":"Device did not acknowledge the command"},{"event":"summary"}]}
+{"event":"sequence","version":"7.25.3","name":"long_menu","exit":1,"seconds":11,"stdout":[{"event":"error","error":"Device did not acknowledge the command"},{"event":"summary"}]}
+{"event":"sequence","version":"7.24.8","name":"long_menu","exit":1,"seconds":11.1,"stdout":[{"event":"error","error":"Device did not acknowledge the command"},{"event":"summary"}]}

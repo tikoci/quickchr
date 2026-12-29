@@ -33,6 +33,7 @@ Each subdirectory is a self-contained lab covering one subsystem:
 | `mlag-storm/` | One MAC on two MLAG bonds: does it start a sync storm on the peer link that outlives its cause, on 7.24.8, 7.25.3 and 7.26rc4, and what clears it (#466); 7.26rc4 with `mlag-lacp-fallback` on and off (#469); `lab.yml` job | runs (`analyze.ts`) | `REPORT.md` |
 | `tcp-pair-recovery/` | Can a TCP named pair survive either end restarting? `-netdev stream` + reconnect vs legacy `socket`, QEMU 8.2–11.1 (#337); `lab.yml` job | probe | `qemu.instructions.md` |
 | `link-impairment/` | Can QEMU's own netfilters (`filter-buffer`, `filter-redirector` loop, virtio-net `tx=timer`) delay, drop or rate-limit a quickchr link without root? LACP on an impaired member (#339); `lab.yml` job | probe | `qemu.instructions.md` |
+| `networka/` | [Networka](https://github.com/narrowin/networka) 0.10.1 against RouterOS 7.24.8–7.26rc4: setup, `nw run`, `nw intent`, backup, firmware, and the SSH password-login limit (#473) | scripts | `provisioning.instructions.md`, `REPORT.md` |
 
 Each directory contains:
 

@@ -46,6 +46,7 @@ bak
 basicauth
 bavail
 bcfg
+bfd
 bigints
 bigsnap
 binfmt
@@ -53,6 +54,7 @@ biome
 blackhole
 ble
 blksize
+blocklist
 blockquotes
 bodyless
 bootaa
@@ -70,9 +72,11 @@ brname
 btest
 btrfs
 bubbletea
+bubblewrap
 buildx
 bunfig
 bunx
+bwrap
 bypassable
 cacheowner
 calea
@@ -281,6 +285,7 @@ libfdt
 libglib
 libpcap
 libpixman
+libscrapli
 libsecret
 libslirp
 libuv
@@ -372,6 +377,7 @@ networksetup
 newc
 nic
 nlevel
+nms
 noauth
 nodefaults
 nodesep
@@ -497,6 +503,7 @@ rrq
 rsc
 rst
 rstp
+rstrip
 rta
 rtc
 rtt
@@ -507,6 +514,7 @@ sandboxed
 savevm
 scaleway
 scp
+scrapli
 screendump
 scriptable
 sdl
@@ -595,6 +603,7 @@ tlv
 tlvs
 tmpfs
 toctou
+toip
 tonistiigi
 totalmem
 tpm

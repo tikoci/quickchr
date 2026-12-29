@@ -1,0 +1,41 @@
+{"event":"one-space","version":"7.25.3","identity":"lab","column":508,"characters":600,"predicted":"works","exit":0,"seconds":2.1}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":509,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":510,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":511,"characters":600,"predicted":"hangs","exit":1,"seconds":6.9}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":512,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":513,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab","column":514,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":508,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":509,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":510,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":511,"characters":600,"predicted":"hangs","exit":1,"seconds":6.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":512,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":513,"characters":600,"predicted":"works","exit":0,"seconds":1}
+{"event":"one-space","version":"7.25.3","identity":"lab-1","column":514,"characters":600,"predicted":"works","exit":0,"seconds":0.9}
+{"event":"random","version":"7.25.3","works":{"exit0":23,"exit1":0},"hangs":{"exit0":0,"exit1":17}}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w4098h","label":"space at column 511","exit":1,"seconds":62.1,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct512w4098h","label":"space at column 511","exit":0,"seconds":0.9,"replyLines":1,"replyBytes":589}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w4098h","label":"space at column 511","exit":0,"seconds":0.9,"replyLines":1,"replyBytes":589}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w8000h","label":"space at column 511","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w8000h","label":"space at column 511","exit":0,"seconds":1.2,"replyLines":1,"replyBytes":589}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w4098h","label":"print of 4200 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct512w4098h","label":"print of 4200 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w4098h","label":"print of 4200 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w8000h","label":"print of 4200 rows","exit":0,"seconds":1.2,"replyLines":4204,"replyBytes":184952}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w8000h","label":"print of 4200 rows","exit":0,"seconds":1.6,"replyLines":4204,"replyBytes":184952}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w8000h","label":"print of 5000 rows","exit":0,"seconds":1.9,"replyLines":5004,"replyBytes":220152}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w8000h","label":"print of 5000 rows","exit":0,"seconds":2.1,"replyLines":5004,"replyBytes":220152}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w8000h","label":"print of 7900 rows","exit":0,"seconds":32.7,"replyLines":7902,"replyBytes":3878331}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w8000h","label":"print of 7900 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct511w8000h","label":"print of 8100 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"terminal","version":"7.25.3","suffix":"+ct4000w8000h","label":"print of 8100 rows","exit":1,"seconds":60.9,"replyLines":1,"replyBytes":0}
+{"event":"scrapli-stderr","scrapli":"2026.11.12","text":"session.Session readTimeout: operation timeout exceeded. 5000953987ns since start, 5000000000ns timeout\nsession.Session readTimeout: operation timeout exceeded. 5007537206ns since start, 5000000000ns timeout"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.11.12","handling":"fuzzy","predicted":"hangs","seconds":5,"error":"OperationException: TimeoutExceeded: session.Session readTimeout: operation timeout exceeded"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.11.12","handling":"exact","predicted":"hangs","seconds":5,"error":"OperationException: TimeoutExceeded: session.Session readTimeout: operation timeout exceeded"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.11.12","handling":"ignore","predicted":"hangs","seconds":0,"replyCharacters":1185}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.11.12","handling":"fuzzy","predicted":"works","seconds":0,"replyCharacters":589}
+{"event":"scrapli-stderr","scrapli":"2026.12.26","text":"session.Session readTimeout: operation timeout exceeded. 5014517578ns since start, 5000000000ns timeout\nsession.Session readTimeout: operation timeout exceeded. 5010004812ns since start, 5000000000ns timeout"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.12.26","handling":"fuzzy","predicted":"hangs","seconds":5,"error":"TimeoutException: operation failed: session.Session readTimeout: operation timeout exceeded"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.12.26","handling":"exact","predicted":"hangs","seconds":5,"error":"TimeoutException: operation failed: session.Session readTimeout: operation timeout exceeded"}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.12.26","handling":"ignore","predicted":"hangs","seconds":0,"replyCharacters":1185}
+{"event":"scrapli","version":"7.25.3","scrapli":"2026.12.26","handling":"fuzzy","predicted":"works","seconds":0,"replyCharacters":589}
