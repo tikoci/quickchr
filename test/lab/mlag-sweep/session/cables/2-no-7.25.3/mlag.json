@@ -1,0 +1,975 @@
+{
+	"schema": 1,
+	"example": "mlag-sweep/session",
+	"outcome": "passed",
+	"startedAt": "2026-12-29T12:28:49.348Z",
+	"host": "darwin/x64",
+	"routeros": "7.25.3",
+	"options": {
+		"version": "7.25.3",
+		"twoPair": true,
+		"flood": true,
+		"lacpStrict": false,
+		"lacpFallback": false,
+		"noLacpFallback": true,
+		"mlagInitDelaySeconds": null
+	},
+	"markers": [
+		{
+			"address": "10.0.10.201",
+			"at": 1798547377215
+		},
+		{
+			"address": "10.0.10.202",
+			"at": 1798547378229
+		},
+		{
+			"address": "10.0.10.203",
+			"at": 1798547379235
+		},
+		{
+			"address": "10.0.10.204",
+			"at": 1798547380239
+		},
+		{
+			"address": "10.0.10.205",
+			"at": 1798547381237
+		}
+	],
+	"steps": [
+		{
+			"name": "reboot of pair A's secondary, all-reset",
+			"kind": "all-reset",
+			"startedAt": "2026-12-29T12:30:05.267Z",
+			"windowMs": 27664,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 8,
+			"peerDownMs": 26,
+			"peerUpMs": 3737,
+			"portsMs": {
+				"ether2": 3724,
+				"ether3": 3724,
+				"ether4": 3724
+			},
+			"cablesUpMs": {
+				"ether2": 3737,
+				"ether3": 3737,
+				"ether4": 3737
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 257,
+						"value": "peer port not running"
+					},
+					{
+						"at": 4262,
+						"value": "connecting"
+					},
+					{
+						"at": 4761,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 1505,
+						"value": "unreadable"
+					},
+					{
+						"at": 6013,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					4711
+				],
+				"noSessionMs": [
+					3737,
+					4711
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -28410,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						},
+						{
+							"ms": 4944,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "---"
+						},
+						{
+							"ms": 7252,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -28703,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						},
+						{
+							"ms": 3949,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "---"
+						},
+						{
+							"ms": 6257,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "S--"
+						},
+						{
+							"ms": 7576,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [],
+				"flood": {
+					"broadcast": 272,
+					"unknownUnicast": 272
+				},
+				"streams": [
+					{
+						"source": "10.0.10.1",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 3710,
+								"to": 4815,
+								"ms": 1105
+							},
+							{
+								"from": 6056,
+								"to": 8122,
+								"ms": 2066
+							}
+						],
+						"lost": [
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 10,
+								"from": 3802,
+								"to": 4716
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 9,
+								"from": 6148,
+								"to": 6968
+							}
+						]
+					},
+					{
+						"source": "10.0.10.4",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					},
+					{
+						"source": "10.0.10.5",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 3710,
+								"to": 4815,
+								"ms": 1105
+							},
+							{
+								"from": 6056,
+								"to": 7378,
+								"ms": 1322
+							}
+						],
+						"lost": [
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 10,
+								"from": 3802,
+								"to": 4716
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 12,
+								"from": 6148,
+								"to": 7272
+							}
+						]
+					},
+					{
+						"source": "10.0.10.6",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					}
+				],
+				"gaps": [
+					{
+						"from": 3710,
+						"to": 4815,
+						"ms": 1105
+					},
+					{
+						"from": 6056,
+						"to": 8122,
+						"ms": 2066
+					}
+				]
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, all-late",
+			"kind": "all-late",
+			"startedAt": "2026-12-29T12:30:36.066Z",
+			"windowMs": 48138,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1254,
+			"peerDownMs": 1269,
+			"peerUpMs": 25017,
+			"portsMs": {
+				"ether2": 6031,
+				"ether3": 6031,
+				"ether4": 6082
+			},
+			"cablesUpMs": {
+				"ether2": 25017,
+				"ether3": 25017,
+				"ether4": 25017
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -3000,
+						"value": "connected"
+					},
+					{
+						"at": 1514,
+						"value": "peer port not running"
+					},
+					{
+						"at": 25543,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -3000,
+						"value": "connected"
+					},
+					{
+						"at": 2507,
+						"value": "unreadable"
+					},
+					{
+						"at": 8515,
+						"value": "peer port not running"
+					},
+					{
+						"at": 25044,
+						"value": "connecting"
+					},
+					{
+						"at": 25544,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					25432
+				],
+				"noSessionMs": [
+					25017,
+					25432
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -23547,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						},
+						{
+							"ms": 25665,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "---"
+						},
+						{
+							"ms": 27976,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23223,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						},
+						{
+							"ms": 25260,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "---"
+						},
+						{
+							"ms": 27570,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "S--"
+						},
+						{
+							"ms": 28229,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [],
+				"flood": {
+					"broadcast": 474,
+					"unknownUnicast": 474
+				},
+				"streams": [
+					{
+						"source": "10.0.10.1",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1021,
+								"to": 1336,
+								"ms": 315
+							},
+							{
+								"from": 24969,
+								"to": 25469,
+								"ms": 500
+							},
+							{
+								"from": 27412,
+								"to": 28028,
+								"ms": 616
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 2,
+								"from": 1124,
+								"to": 1228
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 25061,
+								"to": 25061
+							},
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 3,
+								"from": 25170,
+								"to": 25363
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 5,
+								"from": 27517,
+								"to": 27919
+							}
+						]
+					},
+					{
+						"source": "10.0.10.4",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					},
+					{
+						"source": "10.0.10.5",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1022,
+								"to": 1336,
+								"ms": 314
+							},
+							{
+								"from": 24969,
+								"to": 25470,
+								"ms": 500
+							},
+							{
+								"from": 27412,
+								"to": 28028,
+								"ms": 616
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 2,
+								"from": 1124,
+								"to": 1228
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 25061,
+								"to": 25061
+							},
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 3,
+								"from": 25170,
+								"to": 25363
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 5,
+								"from": 27517,
+								"to": 27919
+							}
+						]
+					},
+					{
+						"source": "10.0.10.6",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					}
+				],
+				"gaps": [
+					{
+						"from": 1021,
+						"to": 1336,
+						"ms": 315
+					},
+					{
+						"from": 24969,
+						"to": 25469,
+						"ms": 500
+					},
+					{
+						"from": 27412,
+						"to": 28028,
+						"ms": 616
+					}
+				]
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, peer",
+			"kind": "peer",
+			"startedAt": "2026-12-29T12:31:27.397Z",
+			"windowMs": 27868,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1254,
+			"peerDownMs": 1262,
+			"peerUpMs": 5099,
+			"portsMs": {
+				"ether2": 5091,
+				"ether3": 5091,
+				"ether4": 5091
+			},
+			"cablesUpMs": {
+				"ether2": 5099
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2260,
+						"value": "peer port not running"
+					},
+					{
+						"at": 5263,
+						"value": "connecting"
+					},
+					{
+						"at": 6266,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2759,
+						"value": "unreadable"
+					},
+					{
+						"at": 7268,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					6155
+				],
+				"noSessionMs": [
+					5099,
+					6155
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -23355,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						},
+						{
+							"ms": 5409,
+							"id": "02:ab:42:b4:7a:4c",
+							"state": "---"
+						},
+						{
+							"ms": 6388,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "---"
+						},
+						{
+							"ms": 7710,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23102,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						},
+						{
+							"ms": 3942,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "S--"
+						},
+						{
+							"ms": 5593,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "---"
+						},
+						{
+							"ms": 6910,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "S--"
+						},
+						{
+							"ms": 7901,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [
+					{
+						"from": 6152,
+						"to": 6152,
+						"frames": 2,
+						"host": "host1",
+						"kind": "back at sender",
+						"via": "switch-a2"
+					}
+				],
+				"flood": {
+					"broadcast": 273,
+					"unknownUnicast": 274
+				},
+				"streams": [
+					{
+						"source": "10.0.10.1",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1062,
+								"to": 7865,
+								"ms": 6803
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 28,
+								"from": 1159,
+								"to": 3916
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 38,
+								"from": 4019,
+								"to": 7765
+							}
+						]
+					},
+					{
+						"source": "10.0.10.4",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					},
+					{
+						"source": "10.0.10.5",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1062,
+								"to": 7864,
+								"ms": 6802
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 28,
+								"from": 1159,
+								"to": 3916
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 38,
+								"from": 4019,
+								"to": 7765
+							}
+						]
+					},
+					{
+						"source": "10.0.10.6",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					}
+				],
+				"gaps": [
+					{
+						"from": 1062,
+						"to": 7865,
+						"ms": 6803
+					}
+				]
+			}
+		},
+		{
+			"name": "reboot of pair A's secondary, all",
+			"kind": "all",
+			"startedAt": "2026-12-29T12:31:58.454Z",
+			"windowMs": 28686,
+			"settled": true,
+			"recovered": true,
+			"resetMs": 1252,
+			"peerDownMs": 1267,
+			"peerUpMs": 5072,
+			"portsMs": {
+				"ether2": 5058,
+				"ether3": 5058,
+				"ether4": 5058
+			},
+			"cablesUpMs": {
+				"ether2": 5072,
+				"ether3": 5072,
+				"ether4": 5072
+			},
+			"mlag": {
+				"switch-a1": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2261,
+						"value": "peer port not running"
+					},
+					{
+						"at": 6270,
+						"value": "connected"
+					}
+				],
+				"switch-a2": [
+					{
+						"at": -2999,
+						"value": "connected"
+					},
+					{
+						"at": 2504,
+						"value": "unreadable"
+					},
+					{
+						"at": 8512,
+						"value": "connected"
+					}
+				]
+			},
+			"result": {
+				"sessionOpenMs": [
+					6073
+				],
+				"noSessionMs": [
+					5072,
+					6073
+				],
+				"lacp": {
+					"switchA2": [
+						{
+							"ms": -23347,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						},
+						{
+							"ms": 6300,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "---"
+						},
+						{
+							"ms": 8608,
+							"id": "02:ba:8c:99:eb:b9",
+							"state": "SCD"
+						}
+					],
+					"host1": [
+						{
+							"ms": -23156,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						},
+						{
+							"ms": 5207,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "---"
+						},
+						{
+							"ms": 7516,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "S--"
+						},
+						{
+							"ms": 8835,
+							"id": "02:94:5c:4c:ed:7d",
+							"state": "SCD"
+						}
+					]
+				},
+				"loops": [],
+				"flood": {
+					"broadcast": 282,
+					"unknownUnicast": 282
+				},
+				"streams": [
+					{
+						"source": "10.0.10.1",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1071,
+								"to": 1372,
+								"ms": 301
+							},
+							{
+								"from": 5046,
+								"to": 6159,
+								"ms": 1113
+							},
+							{
+								"from": 7470,
+								"to": 8708,
+								"ms": 1238
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 1,
+								"from": 1169,
+								"to": 1169
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 1264,
+								"to": 1264
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 5142,
+								"to": 5142
+							},
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 9,
+								"from": 5249,
+								"to": 6051
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 11,
+								"from": 7573,
+								"to": 8598
+							}
+						]
+					},
+					{
+						"source": "10.0.10.4",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					},
+					{
+						"source": "10.0.10.5",
+						"requests": "h1-a2 ab2 h2-b2",
+						"replies": "h1-a2 ab2 h2-b2",
+						"crossesA2": true,
+						"gaps": [
+							{
+								"from": 1071,
+								"to": 1372,
+								"ms": 301
+							},
+							{
+								"from": 5045,
+								"to": 6159,
+								"ms": 1114
+							},
+							{
+								"from": 7470,
+								"to": 8708,
+								"ms": 1238
+							}
+						],
+						"lost": [
+							{
+								"what": "request",
+								"seenOn": "h1-a2",
+								"pings": 1,
+								"from": 1169,
+								"to": 1169
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 1263,
+								"to": 1263
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 1,
+								"from": 5142,
+								"to": 5142
+							},
+							{
+								"what": "reply",
+								"seenOn": "ab2 h2-b2",
+								"pings": 9,
+								"from": 5249,
+								"to": 6050
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 11,
+								"from": 7572,
+								"to": 8598
+							}
+						]
+					},
+					{
+						"source": "10.0.10.6",
+						"requests": "h1-a1 ab1 h2-b1",
+						"replies": "h1-a1 ab1 h2-b1",
+						"crossesA2": false,
+						"gaps": [],
+						"lost": []
+					}
+				],
+				"gaps": [
+					{
+						"from": 1071,
+						"to": 1372,
+						"ms": 301
+					},
+					{
+						"from": 5046,
+						"to": 6159,
+						"ms": 1113
+					},
+					{
+						"from": 7470,
+						"to": 8708,
+						"ms": 1238
+					}
+				]
+			}
+		}
+	]
+}

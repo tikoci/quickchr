@@ -20,12 +20,20 @@
  *               switch-a1 floods still reaches switch-a2: an older build then spends as long
  *               without a session as 7.26rc1 and later do. A bridge filter on ethertype 0x88B5
  *               can't do this: it never sees the pair's own frames (0 packets, 7.25.3 and 7.26beta8)
+ *   all         as peer, but all three cables of switch-a2 drop at both ends, and each comes back when
+ *               RouterOS opens its port: what EdPa asked for (274744 #130)
+ *   all-reset   as all, but a hard reset: no goodbye
+ *   all-late    as all, but the cables stay down until LATE_MS after the request, as if the switch
+ *               took longer to boot than its peer waits after the goodbye
  *
  * Run:  bun run test/lab/mlag-sweep/session/session.ts --version 7.26rc4 --fallback yes|no --out <dir>
  *                                                     [--steps peer,carrier,...] [--lacp-strict] [--keep]
  *   --fallback  mlag-lacp-fallback on all four switches, always set: its default changed in 7.26rc4
  *   --steps     the steps in order, a step may repeat (default peer,carrier,reset,held)
  *   --lacp-strict  lacp-strict=yes min-links=1 on every MLAG bond (7.26beta4 and later)
+ *
+ * host1 pings host2 from its bond and from three macvlans with MACs of their own. Every bond hashes on
+ * MACs, so some of the four streams cross switch-a2 and some don't; measure.ts says which.
  *
  * <dir> gets mlag.json (the form ../loops.py reads), the switches' bridge log and the pcaps, so it
  * takes one run. The numbers come from the captures (measure.ts).
@@ -37,7 +45,7 @@ import { parseArgs } from "node:util";
 import { QuickCHR, type ChrInstance } from "../../../../src/index.ts";
 import { check, exampleMachineName } from "../../../../examples/lib.ts";
 import { Qmp } from "../../mlag-stp/qmp.ts";
-import { addResults, MARKERS, type Change, type Record_, type Step } from "./measure.ts";
+import { addResults, MARKERS, SOURCES, type Change, type Record_, type Step } from "./measure.ts";
 
 const text = { type: "string" } as const;
 const { values: opt } = parseArgs({ options: { version: text, fallback: text, out: text, steps: text, "lacp-strict": { type: "boolean", default: false }, keep: { type: "boolean", default: false } } });
@@ -49,7 +57,9 @@ const strict = opt["lacp-strict"];
 const out = resolve(opt.out ?? "");
 /** When 7.26rc1 and later reconnect after a peer's goodbye: 15 s after it, and the goodbye comes 1 s after the request. */
 const HOLD_MS = 16_000;
-const KINDS = ["peer", "carrier", "reset", "held"] as const;
+/** all-late: well after the 15 s. */
+const LATE_MS = 25_000;
+const KINDS = ["peer", "carrier", "reset", "held", "all", "all-reset", "all-late"] as const;
 type Kind = typeof KINDS[number];
 const kinds = (opt.steps ?? "peer,carrier,reset,held").split(",") as Kind[];
 check(kinds.every(k => KINDS.includes(k)), `--steps takes a comma list of ${KINDS.join(", ")}`);
@@ -179,8 +189,14 @@ const record: Record_ = {
 };
 const save = () => writeFileSync(join(out, "mlag.json"), `${JSON.stringify(record, null, "\t")}\n`);
 
-async function peerLink(lab: Lab, state: "up" | "down"): Promise<void> {
-	await Promise.all([lab["switch-a1"].link({ ether2: state }), lab["switch-a2"].link({ ether2: state })]);
+/** The far end of each of switch-a2's cables. */
+const FAR_END = { ether2: ["switch-a1", "ether2"], ether3: ["switch-b2", "ether3"], ether4: ["host1", "ether3"] } as const;
+type Port = keyof typeof FAR_END;
+async function cables(lab: Lab, ports: Port[], state: "up" | "down"): Promise<void> {
+	await Promise.all([
+		lab["switch-a2"].link(Object.fromEntries(ports.map(port => [port, state]))),
+		...ports.map(port => lab[FAR_END[port][0]].link({ [FAR_END[port][1]]: state })),
+	]);
 }
 
 async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
@@ -188,28 +204,36 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 	await Bun.sleep(3000);
 	const reset = qmp.nextReset();
 	const requested = Date.now();
-	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: false, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, mlag: {} };
-	record.steps.push(s);
 	const since = () => Date.now() - requested;
+	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: false, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, cablesUpMs: {}, mlag: {} };
+	const cut: Port[] = kind === "carrier" ? [] : kind.startsWith("all") ? ["ether2", "ether3", "ether4"] : ["ether2"];
+	const raise = async (ports: Port[]) => {
+		if (ports.length === 0) return;
+		await cables(lab, ports, "up");
+		for (const port of ports) s.cablesUpMs[port] = since();
+		s.peerUpMs = s.cablesUpMs.ether2 ?? null;
+	};
+	record.steps.push(s);
 	try {
-		if (kind === "reset") await qmp.command("system_reset");
+		if (kind === "reset" || kind === "all-reset") await qmp.command("system_reset");
 		else await run(lab["switch-a2"], ":execute {:delay 1s; /system/reboot}");
 		check(await Promise.race([reset.then(() => true), Bun.sleep(30_000).then(() => false)]), "switch-a2 did not reset within 30 s");
 		s.resetMs = since();
 		logSeen.delete("switch-a2");
-		if (kind !== "carrier") {
-			await peerLink(lab, "down");
+		if (cut.length > 0) {
+			await cables(lab, cut, "down");
 			s.peerDownMs = since();
 		}
 		if (kind === "held") await lab["switch-a1"].fault("ether2", { drop: "ingress" });
 		await until("switch-a2's ports to open", async () => {
 			for (const port of await qmp.openPorts()) s.portsMs[port] ??= since();
-			if (kind !== "carrier" && s.portsMs.ether2 !== undefined && s.peerUpMs === null) {
-				await peerLink(lab, "up");
-				s.peerUpMs = since();
-			}
+			if (kind !== "all-late") await raise(cut.filter(port => s.portsMs[port] !== undefined && s.cablesUpMs[port] === undefined));
 			return Object.keys(s.portsMs).length === 3;
 		}, 90_000, 50);
+		if (kind === "all-late") {
+			await Bun.sleep(Math.max(0, LATE_MS - since()));
+			await raise(cut);
+		}
 		if (kind === "held") {
 			await Bun.sleep(Math.max(0, HOLD_MS - since()));
 			await lab["switch-a1"].fault("ether2", null);
@@ -224,7 +248,7 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 		save();
 	}
 	await saveLogs(lab, s.name);
-	console.log(`  ${s.name}: reset ${s.resetMs}, peer ${s.peerDownMs}–${s.peerUpMs}, ports ${JSON.stringify(s.portsMs)}; switch-a1 ${s.mlag["switch-a1"]?.map(c => `${(c.at / 1000).toFixed(1)} ${c.value}`).join(" → ")}`);
+	console.log(`  ${s.name}: reset ${s.resetMs}, cables down ${s.peerDownMs}, up ${JSON.stringify(s.cablesUpMs)}, ports ${JSON.stringify(s.portsMs)}; switch-a1 ${s.mlag["switch-a1"]?.map(c => `${(c.at / 1000).toFixed(1)} ${c.value}`).join(" → ")}`);
 }
 
 let qmp: Qmp | undefined;
@@ -240,6 +264,13 @@ async function exercise(): Promise<void> {
 	await Promise.all(ROLES.map(async role => { for (const line of configOf(role)) await run(lab[role], line); }));
 	const reads = rows(await lab["switch-a1"].rest("/interface/bridge"))[0]?.["mlag-lacp-fallback"];
 	check(reads === (fallback === "yes" ? "true" : "false") || reads === fallback, `mlag-lacp-fallback reads back ${reads}`);
+	const bondMac = rows(await lab.host1.rest("/interface/bonding"))[0]?.["mac-address"] ?? "";
+	check(/^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/i.test(bondMac), `host1's bond has no MAC: ${bondMac}`);
+	for (const [n, address] of SOURCES.slice(1).entries()) {
+		const own = `${bondMac.slice(0, 15)}${(Number.parseInt(bondMac.slice(15), 16) ^ (n + 1)).toString(16).padStart(2, "0")}`;
+		await run(lab.host1, `/interface/macvlan/add name=alt${n + 1} interface=bond0 mac-address=${own}`);
+		await run(lab.host1, `/ip/address/add address=${address}/24 interface=alt${n + 1}`);
+	}
 	await until("the lab to be whole", () => whole(lab), 180_000, 1000);
 	// Each asks for an address nobody has, so its first ARP request ties host1's captures to this clock.
 	for (const address of MARKERS) {
@@ -247,7 +278,8 @@ async function exercise(): Promise<void> {
 		await run(lab.host1, `/ping ${address} count=1`);
 	}
 	await run(lab.host1, "/ip/arp/add address=10.0.10.99 mac-address=02:00:00:00:10:99 interface=bond0");
-	for (const target of ["10.0.10.255", "10.0.10.99", "10.0.10.2"]) await run(lab.host1, `:execute {/ping ${target} interval=100ms count=1000000 src-address=10.0.10.1 interface=bond0}`);
+	for (const target of ["10.0.10.255", "10.0.10.99"]) await run(lab.host1, `:execute {/ping ${target} interval=100ms count=1000000 src-address=10.0.10.1 interface=bond0}`);
+	for (const [n, address] of SOURCES.entries()) await run(lab.host1, `:execute {/ping 10.0.10.2 interval=100ms count=1000000 src-address=${address} interface=${n === 0 ? "bond0" : `alt${n}`}}`);
 	await Bun.sleep(20_000);
 	await saveLogs(lab, "setup");
 	console.log(`✓ ${record.routeros}, mlag-lacp-fallback=${fallback}: both pairs connected, every bond whole`);
