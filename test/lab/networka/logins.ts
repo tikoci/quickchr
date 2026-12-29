@@ -24,7 +24,7 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getInstanceCredentials, type ChrInstance } from "../../../src/index.ts";
-import { argument, Lab, must, parts, reason, recorder, withRouters } from "./nw.ts";
+import { argument, Lab, must, parts, reason, recorder, refusedLogin, withRouters } from "./nw.ts";
 
 const record = recorder();
 const versions = argument("versions", "7.24.8,7.25.3,7.26rc4").split(",");
@@ -56,7 +56,7 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 		const ok = run.exit === 0 && run.stdout.includes("ok");
 		const text = run.stderr.trim();
 		// A timeout or a lost connection is not a refusal.
-		if (!ok && !text.includes("Permission denied")) throw new Error(`${way} login of ${user}: exit ${run.exit}, ${text || "no message"}`);
+		if (!ok && !refusedLogin(text)) throw new Error(`${way} login of ${user}: exit ${run.exit}, ${text || "no message"}`);
 		return { ok, text };
 	};
 	const burst = async (way: Way, user: string, most = 60) => {
@@ -107,10 +107,10 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 			const start = await refusal("password", "plain", "rest");
 			if (!start) continue;
 			// Refused SSH logins without a pause, with two REST requests after each: a menu and a command.
-			const during: { get: string; execute: string }[] = [];
+			const during: { ssh: "let in" | "refused"; get: string; execute: string }[] = [];
 			for (let i = 0; i < 15; i++) {
-				await login("password", "plain");
-				during.push(await ask());
+				const ssh = (await login("password", "plain")).ok ? "let in" : "refused";
+				during.push({ ssh, ...(await ask()) });
 			}
 			record("rest", { version, round, accepted: start.accepted, during, "after the last SSH try, each change": await watchRest() });
 		}

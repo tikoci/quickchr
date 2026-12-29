@@ -69,6 +69,7 @@ export class Lab {
 	#agent: Bun.Subprocess | undefined;
 	#secrets = new Set<string>();
 	#onClose: (() => void)[] = [];
+	#closing: Promise<void> | undefined;
 	readonly options: LabOptions;
 
 	private constructor(options: LabOptions) {
@@ -95,6 +96,7 @@ export class Lab {
 		const lab = new Lab(options);
 		try {
 			await lab.#install();
+			goOn();
 			lab.#agent = Bun.spawn(["ssh-agent", "-D", "-a", lab.env.SSH_AUTH_SOCK ?? ""], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 			const general = {
 				ssh_config_file: false,
@@ -221,12 +223,19 @@ export class Lab {
 		this.#onClose.push(stop);
 	}
 
-	async close(): Promise<void> {
-		openLabs.delete(this);
+	/** The same promise for every caller: on a signal, the script and the signal handler both close. */
+	close(): Promise<void> {
+		this.#closing ??= this.#close();
+		return this.#closing;
+	}
+
+	async #close(): Promise<void> {
 		for (const stop of this.#onClose.splice(0)) stop();
 		this.#agent?.kill();
 		await this.#agent?.exited;
 		rmSync(this.dir, { recursive: true, force: true });
+		// Last, so that the signal handler waits for a close that is under way.
+		openLabs.delete(this);
 	}
 }
 
@@ -354,6 +363,9 @@ export function events(run: Run): { list: { event: string; cmd?: string; output?
 		noise: lines.filter(l => !l.startsWith("{")).map(l => l.trim()).join(" "),
 	};
 }
+
+/** Did the SSH server refuse the login? `ssh: connect to host …: Permission denied` is a local failure. */
+export const refusedLogin = (stderr: string): boolean => /^\S+@\S+: Permission denied \([^)]*\)\.?\s*$/m.test(stderr);
 
 /** The part of `nw run` output that says what went wrong, without the banner lines. */
 export function reason(run: Run): string {

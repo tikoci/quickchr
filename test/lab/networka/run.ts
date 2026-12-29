@@ -221,8 +221,9 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 	const before = await logins();
 	const master = Bun.spawn(["ssh", "-M", "-N", ...options], { env: lab.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 	lab.onClose(() => master.kill());
+	// ssh asks the master first. Without one it would connect on its own, and this makes that fail.
+	const shared = ["ssh", "-o", "ProxyCommand=false", ...options];
 	try {
-		// Without a master, `ssh` quietly makes a connection of its own for each command.
 		let up = false;
 		for (let i = 0; i < 50 && !up; i++) {
 			up = (await lab.spawn(["ssh", "-O", "check", ...options])).exit === 0;
@@ -231,13 +232,14 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 		if (!up) throw new Error("the shared SSH connection did not come up");
 		const t = performance.now();
 		let good = 0;
-		for (let i = 0; i < 30; i++) good += (await lab.spawn(["ssh", ...options, `:put ${i}`])).stdout.trim() === String(i) ? 1 : 0;
+		for (let i = 0; i < 30; i++) good += (await lab.spawn([...shared, `:put ${i}`])).stdout.trim() === String(i) ? 1 : 0;
 		record("exec-shared", { version, commands: 30, good, seconds: Number(((performance.now() - t) / 1000).toFixed(1)), logins: (await logins()) - before });
 		const long = Array.from({ length: 200 }, (_, i) => `/ip/firewall/address-list/add list=lab address=10.9.${i}.1 comment="entry ${i}"`).join("; ");
 		for (const [label, command] of [["trailing space", "/system/identity/print "], ["tab inside", ":put\t\"tab\""], ["non-ASCII", ":put \"Zürich ☂\""], ["two lines", ":put one\n:put two"], ["prompt look-alike", ":put \"note: [ops@nms1] > done\"; :put b"], ["missing property", "/ip/address/add interface=ether1"], [`${long.length} characters`, long], ["5,000 lines", ":for i from=1 to=5000 do={ :put $i }"], ["reboot, no question asked", "/system/reboot"]] as const) {
-			const run = await lab.spawn(["ssh", ...options, command], { timeout: 30_000 });
+			const run = await lab.spawn([...shared, command], { timeout: 30_000 });
 			record("exec-shared", { version, label, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), lines: run.stdout.trim().split("\n").length, text: `${run.stdout}${run.stderr}`.trim().slice(-120) });
 		}
+		record("exec-shared", { version, label: "after the master is gone", exit: (await lab.spawn([...shared, ":put own"], { timeout: 30_000 })).exit });
 		await Bun.sleep(5000);
 		await chr.waitForBoot();
 		record("exec-shared", { version, label: "added by the long line", rows: (await chr.exec("/ip/firewall/address-list/print count-only")).output.trim() });

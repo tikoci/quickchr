@@ -6,7 +6,7 @@
 RouterOS routers when it is used on its own, without containerlab? What works, what does not, and
 whose job is each fix? Tracking issue: #473.
 
-**Environment:** `orca` (Arch Linux x86_64, KVM), quickchr 0.10.0 from this checkout, 2026-12-28.
+**Environment:** Arch Linux x86_64 with KVM, quickchr 0.10.0 from this checkout, 2026-12-28.
 
 | | Version |
 |---|---|
@@ -22,7 +22,7 @@ router that SSH can reach, and that is the part a quickchr user wants.
 ## Summary
 
 **Works well.** Setup with a password or a key, command output (5,000 lines, 3,000-character
-values), groups in parallel, `nw intent` (no false `pass` among 71 verdicts, faults included),
+values), groups in parallel, `nw intent` (faults included, no `pass` that the router contradicted),
 `nw backup`, and `nw firmware` (two group upgrades, one with a cable pulled just before the reboot).
 Whatever ran on all three RouterOS versions behaved the same on each.
 
@@ -56,11 +56,12 @@ How often it ran, with the same result every time unless the finding says otherw
 | 1, trailing white space | 3 on each of the three versions |
 | 2 and 6, the 46 commands | 3 on each of the three versions, not quite alike: see below |
 | 1, screen edge: a space at 7 columns for 2 router names, and 40 random texts | 1 on each of the three versions |
-| 1, the benchmark line | 2 logins on each of Networka 0.10.0 and 0.10.1, and 16 router names on 0.10.1, all on 7.25.3 |
-| 2, the exec channel; 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
+| 1, the benchmark line | 2 router names with a key and with a password, on each of Networka 0.10.0 and 0.10.1; 16 router names on 0.10.1; all on 7.25.3 |
+| 2, the exec channel | 2 on each of the three versions |
+| 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
 | 4 | per version: 15 bursts, at least 35 pauses, 9 series of retries, 6 of paced logins, 8 `nw run` after a refusal, 5 loops of 20 |
-| 5 | 7.25.3 only: 7 prints longer than the screen, all of which hung |
-| 7 | 7.25.3 only: 2 runs, 4 crashes in each |
+| 5 | 7 prints longer than the screen with several terminal sizes and row counts on 7.25.3, and one of 5,000 rows on each of the three versions; all 10 hung |
+| 7 | 7.25.3 only: 3 runs, 4 crashes in each |
 | `nw intent` | 3 runs, on 7.25.3 only |
 | `nw backup`, setup | 2 runs each, on 7.25.3 only |
 | `nw firmware` | 2 runs, 7.24.8 to 7.25.3 |
@@ -82,7 +83,7 @@ Run one at a time: two at once overloaded the host and gave false timeouts.
 | `setup.ts` | a fresh machine to a working `nw run`, with Networka's own defaults in an empty home directory | 6 min |
 | `trailing.ts` | commands that end in white space, other odd characters, the bytes, whether the command ran | 6 min |
 | `wrap.ts` | the screen-edge rule, other terminal sizes, scrapli alone | 5 min |
-| `stall.ts` | the benchmark line of 30 commands that "did nothing for a minute" | 15 min |
+| `stall.ts` | the benchmark line of 30 commands that "did nothing for a minute" | 10 min |
 | `scrapli.ts` | trailing white space with scrapli alone, on RouterOS and on a Linux sshd | 3 min |
 | `run.ts` | exit codes for 46 commands, the packaged sequences, long output, router names, sessions, plain `ssh` in comparison | 25 min |
 | `logins.ts` | the SSH login limit | 70 min |
@@ -139,9 +140,10 @@ screen row, and works if none does. The prompt counts, so the router's name deci
 
 **The benchmark line.** A line of 30 `/ip/route/add` commands had "done nothing for a minute" on 0.10.0 with a
 password, while 28 such commands ran on 0.10.1 with a key. We don't have the original, so the lab rebuilt one (3,991
-characters). It hangs on 0.10.0 and 0.10.1, with a key and with a password, for 61–62 s, and applies nothing. Then the
-same line ran for 16 router names, 1 to 16 letters long: 5 hung with no route added, 11 worked in 1 s with all 30, and
-the rule predicted all 16. So neither the password nor the version matters, only where the spaces fall. *Inferred:*
+characters). On a router with a name of 12 letters, for which the rule says "hangs", it hung on 0.10.0 and 0.10.1, with
+a key and with a password, for 61–63 s, and applied nothing. With a name of 10 letters, for which it says "works", all
+four added the 30 routes in 1 s. Then the same line ran for 16 names, 1 to 16 letters long: 5 hung, 11 worked, and the
+rule predicted all 16. So neither the password nor the version matters, only where the spaces fall. *Inferred:*
 the original hung for the same reason, and the 28 commands happened to fit. The rule gives 32 of 78 prompt lengths at
 which these 30 commands hang.
 
@@ -260,15 +262,15 @@ command meets RouterOS's limit on password logins. Measured with OpenSSH, the sa
 
 | `/ip/ssh password-authentication` | Password logins | Key logins |
 |---|---|---|
-| `yes-if-no-key` (default) | 10–11 in 2–3 s, then refused | 180 of 180 |
+| `yes-if-no-key` (default) | 10–11 in 2–3 s, then refused | 180 of 180, in bursts of 60 |
 | `yes` | 10–11, then refused | 10–11, then refused |
-| `no` | not possible | 180 of 180 |
+| `no` | not possible | 180 of 180, in bursts of 60 |
 
 - The refusal looks like a wrong password (`Permission denied`), and the log says `login failure for user …
   via ssh`. Other password users are refused too.
-- **REST keeps working, but its first answer can be an error.** REST requests between the refused logins all worked
-  (3 series per version). When a series of paced logins ended in refusals and nothing had used REST for minutes, the
-  first request got `500 … too many concurrent logins (6)` and the one 1 s later worked, on all three versions.
+- **REST keeps working, but its first answer can be an error.** With two REST requests after each of 135 logins, 133 of
+  them refused, all REST requests worked (3 series per version). When a series of paced logins ended in refusals and
+  nothing had used REST for minutes, the first request got `500 … too many concurrent logins (6)` and the one 1 s later worked, on all three versions.
   Why was not looked at. It also ended `runs/logins-recovery.jsonl` early on 7.25.3 and 7.26rc4.
 - **Silence ends it:** after 10 s without a try the next login always worked, after 4 s never. That is one
   login, not a full budget: after a pause of 30 s, 4–6 fitted before the next refusal, and after 60 s 10 or 11 again.
@@ -415,7 +417,9 @@ replayed in every phase. `nw intent replay` gave the same exit code each time.
 
 **No false `pass`.** In the second and third run quickchr read the same facts just before and just after each of
 the 11 phases with these checks, without Networka: five as REST menus, the two pings with a command over REST's
-`/rest/execute`. In neither run was one of the 71 verdicts `pass` while both readings said otherwise. One answer surprises at first and is documented: an empty
+`/rest/execute`. Each run gave 71
+verdicts. Of the 45 and 43 that were `pass`, 38 and 37 agreed with both readings. The other 7 and 6 agreed with one
+of the two, because the network was changing during the check. None went against both. One answer surprises at first and is documented: an empty
 table gives `error` and not `fail` (no OSPF neighbor left, `expected: 1`). One to know when writing a
 check: ours compared only the rule's `action`, so it still passed with the drop rule disabled. Adding
 `disabled: false` to `where` should catch that; the docs do it for WireGuard peers. Not tried here.

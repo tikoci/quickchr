@@ -10,13 +10,14 @@
  * login that RouterOS refuses because of the logins before it.
  *
  *   length   the length at which a line stops working, with a key login
- *   login    the line itself, with a key and a password, on both versions
+ *   login    the line itself, with a key and a password, on both versions, for one router name of
+ *            which that rule says that it hangs and one that it works
  *   name     the same line for router names of which the rule in wrap.ts says that it hangs or works
  *
  * --only length|login|name picks a part.
  */
 import type { ChrInstance } from "../../../src/index.ts";
-import { argument, Lab, parts, promptLength, reason, recorder, spacesAtTheEdge, withRouters } from "./nw.ts";
+import { argument, Lab, parts, promptLength, reason, recorder, refusedLogin, spacesAtTheEdge, withRouters } from "./nw.ts";
 
 const record = recorder();
 const version = argument("version", "7.25.3");
@@ -24,55 +25,68 @@ const route = (i: number) => `/ip/route/add dst-address=203.0.113.${i}/32 gatewa
 const wants = parts(["length", "login", "name"]);
 const LINE = Array.from({ length: 30 }, (_, i) => route(i + 1)).join("; ");
 
-await withRouters([{ role: "stall", version }], async ([chr]) => {
-	if (!chr) throw new Error("one router expected");
-	const routes = async (c: ChrInstance) => Number((await c.exec("/ip/route/print count-only where static")).output.trim());
+/** Two names for which the rule in wrap.ts says the same for both users: hangs, and works. */
+const NAMES = ["r".repeat(12), "r".repeat(10)] as const;
+const routes = async (c: ChrInstance) => Number((await c.exec("/ip/route/print count-only where static")).output.trim());
+
+// `login` has a router for each version, so that the two can run side by side.
+await withRouters(["stall", ...(wants("login") ? ["stall2"] : [])].map(role => ({ role, version })), async chrs => {
+	const [chr] = chrs;
+	if (!chr) throw new Error("no router");
 	if (wants("length")) await length(chr);
-	if (wants("name")) await names(chr, routes);
-	if (!wants("login")) return;
-	const password = crypto.randomUUID();
-	await chr.exec(`/user/add name=plain group=full password="${password}"`);
-	for (const networka of ["0.10.0", "0.10.1"]) {
-		// Networka's own default timeouts: this is about how long a failure takes.
-		const lab = await Lab.open({ networka, commandTimeout: 60 });
-		try {
-			lab.secret(password);
-			for (const auth of ["key", "password"] as const) {
-				await lab.inventory([{ name: "r1", chr, auth, ...(auth === "password" ? { user: "plain", password } : {}) }]);
-				const one = async (label: string, mode: string) => {
-					const run = await lab.nw(["run", "r1", LINE, "-o", mode]);
-					record("line", { networka, auth, label, mode, characters: LINE.length, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr), stdout: run.stdout.trim().slice(0, 200), stderr: run.stderr.trim().slice(0, 300), reason: reason(run) });
-					await chr.exec("/ip/route/remove [find static]");
-				};
-				await one("first login", "raw");
-				// Use up the logins, the way a script with one `nw run` per command does.
-				let marks = "";
-				for (let i = 0; i < 14 && !marks.endsWith("X"); i++) marks += (await lab.nw(["run", "r1", "/system/identity/print", "-o", "raw"])).exit === 0 ? "." : "X";
-				record("loop", { networka, auth, marks });
-				if (auth === "password") {
-					// Refused now: how long does nw try, and what does it say?
-					for (const mode of ["raw", "default"]) {
-						let refused = false;
-						for (let n = 0; n < 14 && !refused; n++) refused = (await lab.spawn(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-p", String(chr.ports.ssh), "plain@127.0.0.1", ":put ok"], { env: { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: await askpass(lab), LAB_PASSWORD: password } })).stderr.includes("Permission denied");
-						if (!refused) throw new Error("14 password logins and none refused: nothing to measure after the limit");
-						await one("after the limit", mode);
-					}
-				}
-				await Bun.sleep(120_000);
-			}
-		} finally {
-			await lab.close();
-		}
-	}
+	if (wants("name")) await names(chr);
+	if (wants("login")) await Promise.all(chrs.map((c, i) => login(c, i === 0 ? "0.10.0" : "0.10.1")));
 });
 
+async function login(chr: ChrInstance, networka: string): Promise<void> {
+	const password = crypto.randomUUID();
+	await chr.exec(`/user/add name=plain group=full password="${password}"`);
+	// Networka's own default timeouts: this is about how long a failure takes.
+	const lab = await Lab.open({ networka, commandTimeout: 60 });
+	try {
+		lab.secret(password);
+		// Keys first: they do not use up the budget for password logins (logins.ts, `mixed`).
+		for (const auth of ["key", "password"] as const) {
+			await lab.inventory([{ name: "r1", chr, auth, ...(auth === "password" ? { user: "plain", password } : {}) }]);
+			const { ssh } = (await chr.descriptor()).services;
+			if (!ssh.available) throw new Error("no SSH service");
+			const user = auth === "password" ? "plain" : ssh.auth.username;
+			const one = async (label: string, mode: string, identity: string) => {
+				// After refused logins the first REST request can get a 500 (logins.ts, `pace`).
+				await chr.rest("/system/identity").catch(() => {});
+				const run = await lab.nw(["run", "r1", LINE, "-o", mode]);
+				await chr.rest("/system/identity").catch(() => {});
+				const prompt = promptLength(user, identity);
+				record("line", { networka, auth, label, mode, identity, prompt, predicted: spacesAtTheEdge(LINE, prompt).length ? "hangs" : "works", characters: LINE.length, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr), stdout: run.stdout.trim().slice(0, 200), stderr: run.stderr.trim().slice(0, 300), reason: reason(run) });
+				await chr.exec("/ip/route/remove [find static]");
+			};
+			for (const identity of NAMES) {
+				await chr.exec(`/system/identity/set name=${identity}`);
+				await one("first login", "raw", identity);
+			}
+			// Use up the logins, the way a script with one `nw run` per command does.
+			let marks = "";
+			for (let i = 0; i < 14 && !marks.endsWith("X"); i++) marks += (await lab.nw(["run", "r1", "/system/identity/print", "-o", "raw"])).exit === 0 ? "." : "X";
+			record("loop", { networka, auth, marks });
+			if (auth === "key") continue;
+			// Refused now: how long does nw try, and what does it say?
+			for (const mode of ["raw", "default"]) {
+				let refused = false;
+				for (let n = 0; n < 14 && !refused; n++) refused = refusedLogin((await lab.spawn(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-p", String(ssh.port), `plain@${ssh.host}`, ":put ok"], { env: { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: await askpass(lab), LAB_PASSWORD: password } })).stderr);
+				if (!refused) throw new Error("14 password logins and none refused: nothing to measure after the limit");
+				await one("after the limit", mode, NAMES[1]);
+			}
+		}
+	} finally {
+		await lab.close();
+	}
+}
+
 /** If the screen edge is the cause, a longer or shorter router name alone decides what happens. */
-async function names(chr: ChrInstance, routes: (c: ChrInstance) => Promise<number>): Promise<void> {
+async function names(chr: ChrInstance): Promise<void> {
 	const prompts = Array.from({ length: 78 }, (_, i) => i + 12);
 	record("prediction", { characters: LINE.length, "prompt lengths": `${prompts[0]}-${prompts.at(-1)}`, hangs: prompts.filter(p => spacesAtTheEdge(LINE, p).length).length, of: prompts.length });
 	const lab = await Lab.open({ commandTimeout: 15 });
-	// `login` runs after this one, and the length of the name decides what it sees.
-	const { name: original } = (await chr.rest("/system/identity")) as { name: string };
 	try {
 		await lab.inventory([{ name: "r1", chr, auth: "key" }]);
 		const { ssh } = (await chr.descriptor()).services;
@@ -87,7 +101,6 @@ async function names(chr: ChrInstance, routes: (c: ChrInstance) => Promise<numbe
 		}
 	} finally {
 		await chr.exec("/ip/route/remove [find static]");
-		await chr.exec(`/system/identity/set name="${original}"`);
 		await lab.close();
 	}
 }
