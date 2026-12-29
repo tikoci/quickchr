@@ -8,11 +8,25 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { firstArpFor, gapsOf, icmpStreams, readPcap, type Frame } from "../../mlag-stp/wire.ts";
+import { firstArpFor, gapsOf, icmpStreams, readPcap, untag, type Frame, type PingProbe } from "../../mlag-stp/wire.ts";
 import { openings } from "../../mlag-storm/sync.ts";
 
 /** Addresses nobody has. */
 export const MARKERS = [201, 202, 203, 204, 205].map(n => `10.0.10.${n}`);
+/** host1's addresses that ping host2: its bond's, then the macvlans'. ../loops.py knows them too. */
+export const SOURCES = ["10.0.10.1", "10.0.10.4", "10.0.10.5", "10.0.10.6"];
+/** One of host1's ping streams to host2. */
+export interface Stream {
+	source: string;
+	/** The cables its pings and their replies took in the 3 s before the request, in CABLES' order. */
+	requests: string; replies: string;
+	/** Whether either crossed switch-a2. */
+	crossesA2: boolean;
+	gaps: { from: number; to: number | null; ms: number }[];
+	/** Lost pings by which message went missing and every cable it was seen on. `from` and `to` are when the pings were sent;
+	 *  a group ends at allBackMs(), so each is wholly before or after that. */
+	lost: { what: "request" | "reply"; seenOn: string; pings: number; from: number; to: number }[];
+}
 export interface Change { at: number; value: string }
 /** Looped frames of one kind, none more than FOLD_MS after the last: `via` is the switch that sent the copy back to its sender. */
 export interface Loop { from: number; to: number; frames: number; host: string; kind: "back at sender" | "twice at a host"; via: string | null }
@@ -30,13 +44,17 @@ export interface Result {
 	loops: Loop[];
 	/** Of each flood stream, the pings that reached the wire in the step. */
 	flood: { broadcast: number; unknownUnicast: number };
-	/** host1's pings to host2: every stretch without a reply. */
+	/** Every ping stream from host1 to host2. Absent before the macvlans were added. */
+	streams?: Stream[];
+	/** host1's pings to host2 from its bond: every stretch without a reply. */
 	gaps: { from: number; to: number | null; ms: number }[];
 }
 export interface Step {
 	name: string; kind: string; startedAt: string; windowMs: number; settled: boolean; recovered: boolean;
 	/** From the request: the guest's reset, the peer link's cut and return, and each port's opening by RouterOS. */
 	resetMs: number | null; peerDownMs: number | null; peerUpMs: number | null; portsMs: Record<string, number>;
+	/** When each cable that was cut came back, by switch-a2's port. Absent in the first records, which had one ping stream. */
+	cablesUpMs?: Record<string, number>;
 	/** held: when switch-a1 could hear its peer again. */
 	heldUntilMs?: number;
 	/** mlag-state, read every 250 ms. */
@@ -85,6 +103,24 @@ function fold(loops: Loop[]): Loop[] {
 	return folded;
 }
 
+/** When switch-a2 had all its ports open and every cut cable back, or null. `noSessionMs` starts at the peer link's alone. */
+export const allBackMs = (s: Step): number | null => Object.keys(s.portsMs).length < 3 ? null : Math.max(...Object.values(s.portsMs), ...Object.values(s.cablesUpMs ?? {}));
+/** Where each cable is captured, in the order a ping from host1 meets them. */
+const CABLES = [["h1-a1", "host1", 2], ["h1-a2", "host1", 3], ["peer-a", "switch-a1", 2], ["ab1", "switch-b1", 3], ["ab2", "switch-b2", 3], ["peer-b", "switch-b1", 2], ["h2-b1", "host2", 2], ["h2-b2", "host2", 3]] as const;
+const isLost = (p: PingProbe) => p.answered === null || p.answered - p.sent >= 1000;
+/** Every cable each ping between host1 and host2 was seen on, by source address, ICMP type and ICMP tag. */
+function sightings(read: (role: string, ether: number) => Frame[]): (source: string, type: 0 | 8, tag: number) => string[] {
+	const seen = new Map<string, Set<string>>();
+	for (const [cable, role, ether] of CABLES) for (const { data: raw } of read(role, ether)) {
+		const data = untag(raw);
+		if (!isPing(data) || (data[33] !== 2 && data[29] !== 2)) continue;
+		const type = data[34] as number;
+		const key = `10.0.10.${type === 8 ? data[29] : data[33]} ${type} ${data.readUInt32BE(38)}`;
+		seen.set(key, (seen.get(key) ?? new Set()).add(cable));
+	}
+	return (source, type, tag) => [...seen.get(`${source} ${type} ${tag}`) ?? []];
+}
+
 interface LoopEvents { events: { t: number; host: "host1" | "host2"; kind: Loop["kind"]; what: string; returnedVia: string | null }[] }
 
 async function measure(dir: string, record: Record_): Promise<Result[]> {
@@ -127,7 +163,27 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 	};
 	const [broadcast, unknown] = [flooded(255), flooded(99)];
 	// icmpStreams() groups by source only, so it gets the frames to and from host2 alone.
-	const host2Pings = icmpStreams(both.filter(({ data }) => isPing(data) && (data[33] === 2 || data[29] === 2))).find(p => p.stream === "10.0.10.1")?.probes ?? [];
+	const pings = icmpStreams(both.filter(({ data }) => isPing(data) && (data[33] === 2 || data[29] === 2)));
+	const probesOf = (source: string) => pings.find(p => p.stream === source)?.probes ?? [];
+	const seen = sightings(read);
+	const tags = new Map(both.filter(({ data }) => isPing(data) && data[34] === 8 && data[33] === 2).map(({ at, data }) => [`10.0.10.${data[29]} ${at}`, data.readUInt32BE(38)]));
+	const seenOn = (source: string, type: 0 | 8, p: PingProbe) => seen(source, type, tags.get(`${source} ${p.sent}`) as number);
+	const streamOf = (source: string, t0: number, end: number, up: number | null): Stream => {
+		const probes = probesOf(source);
+		const before = probes.filter(p => p.sent >= t0 - 3000 && p.sent < t0 - 100 && !isLost(p));
+		if (before.length < 20) throw new Error(`${source}: only ${before.length} answered pings in the 3 s before a step`);
+		const path = (type: 0 | 8) => [...new Set(before.map(p => seenOn(source, type, p).join(" ")))].join(" or ");
+		const [requests, replies] = [path(8), path(0)];
+		const lost: Stream["lost"] = [];
+		for (const p of probes.filter(p => p.sent >= t0 && p.sent < end - 1000 && isLost(p))) {
+			const reply = seenOn(source, 0, p);
+			const [what, where] = reply.length > 0 ? ["reply" as const, reply.join(" ")] : ["request" as const, seenOn(source, 8, p).join(" ")];
+			const at = Math.round(p.sent - t0);
+			const same = lost.findLast(l => l.what === what && l.seenOn === where);
+			if (same && at - same.to < 1000 && (up === null || same.from >= up || at < up)) { same.pings++; same.to = at; } else lost.push({ what, seenOn: where, pings: 1, from: at, to: at });
+		}
+		return { source, requests, replies, crossesA2: /h1-a2|ab2/.test(`${requests} ${replies}`), gaps: gapsOf(probes, t0, end).gaps, lost };
+	};
 
 	return record.steps.map(s => {
 		const t0 = Date.parse(s.startedAt);
@@ -145,7 +201,8 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 			lacp: { switchA2: during(fromA2), host1: during(fromHost1) },
 			loops: fold(looped.filter(l => inside(l.at)).map(({ at, e }) => ({ from: ms(at), to: ms(at), frames: 1, host: e.host, kind: e.kind, via: e.returnedVia }))),
 			flood: { broadcast: broadcast.filter(f => inside(f.at)).length, unknownUnicast: unknown.filter(f => inside(f.at)).length },
-			gaps: gapsOf(host2Pings, t0, end).gaps,
+			...(s.cablesUpMs ? { streams: SOURCES.map(source => streamOf(source, t0, end, allBackMs(s))) } : {}),
+			gaps: gapsOf(probesOf("10.0.10.1"), t0, end).gaps,
 		};
 	});
 }
@@ -155,7 +212,7 @@ export async function addResults(dir: string, record: Record_): Promise<void> {
 	for (const [i, result] of (await measure(dir, record)).entries()) {
 		const step = record.steps[i] as Step;
 		step.result = result;
-		step.recovered = result.gaps.every(g => g.to !== null);
+		step.recovered = (result.streams ?? [result]).every(s => s.gaps.every(g => g.to !== null));
 	}
 }
 
