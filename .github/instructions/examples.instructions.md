@@ -14,7 +14,7 @@ against a CHR, showing both the **CLI and the library API**.
 |---|---|---|
 | `<name>.ts` | **Primary** — runnable Bun script, library API. `#!/usr/bin/env bun`; `if (import.meta.main) main()`; `try…finally` teardown; `process.exitCode = 1` on failure. | always (except `grounding`) |
 | `<name>.sh` | CLI version — POSIX `sh`, sources `../common.sh`. | most |
-| `<name>.ps1` | PowerShell CLI mirror. Sets `$ErrorActionPreference = 'Stop'` **before** dot-sourcing `../common.ps1` (see "Exit 0 is not evidence"). | **all new** examples; existing where the CLI flow is simple |
+| `<name>.ps1` | PowerShell CLI mirror. Sets `$ErrorActionPreference = 'Stop'` **before** dot-sourcing `../common.ps1` (see "Exit 0 is not evidence"). | **all new** examples, unless the tool it drives has no native Windows build (`networka`; the README says why); existing where the CLI flow is simple |
 | `<name>.py` | Python CLI driver, run with `uv run` (stdlib only). | where a non-TS audience adds value |
 | `<name>.test.ts` | `bun:test` — only when assertions ARE the documentation. | `grounding` only |
 | `README.md` | from `_template/README.md`. | always |

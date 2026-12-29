@@ -33,7 +33,9 @@ Expected time: ~95 s with KVM, downloads included.
 
 You also need [`uv`](https://docs.astral.sh/uv/) and OpenSSH (`ssh-agent`, `ssh-add`). `uvx` installs the
 pinned Networka, and a Python if there is none, into the example's temporary directory. That directory
-and the ssh-agent are gone afterwards. The real `~/.config/networka` and `~/.ssh` are not touched.
+and the ssh-agent are gone afterwards, also after Ctrl-C. Your own `~/.config/networka` is not read, and nothing
+is written to `~/.ssh`. OpenSSH still offers a key with a default name (`~/.ssh/id_ed25519`, …) to the two
+routers, because it finds that directory without `HOME`.
 
 **There is no `networka.ps1`:** Networka has no native Windows build, because its SSH driver has none.
 Intel Macs are left out for the same reason. See Networka's
@@ -42,7 +44,8 @@ Intel Macs are left out for the same reason. See Networka's
 ## Reading the result
 
 `nw intent run` ends with 0 if every check passes, 1 if one fails, and 2 if it could not read
-something. The example insists on 1 with the cable out: a 2 would only show that the check did not run.
+something. With the cable out, the example insists on 1 and on the line `Intent verdict: fail`: a 2 only shows that
+the check did not run, and `uvx` ends with 1 as well when it can't install Networka.
 
 Before you use `nw run` in a script, know that Networka 0.10.1 exits 0 for some RouterOS errors, such as
 `invalid value for argument address`. The lab in `test/lab/networka/` has the list, and the other things
@@ -66,6 +69,9 @@ that a RouterOS user meets.
 - **Two settings, or OpenSSH uses your own files.** `ssh_config_file: false` and
   `ssh_strict_host_key_checking: false`: changing `HOME` does not move `~/.ssh` for OpenSSH, and each new
   CHR has a new host key.
+
+- **`quickchr start` prints the generated password.** With `--secure-login`, its summary has it in the `Login:` line
+  and in the REST address. The shell script drops that output, so that the password stays out of CI logs.
 
 ## See also
 

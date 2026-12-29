@@ -215,8 +215,8 @@ const RUNNABLE: Runnable[] = [
 		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
 		optIn: true,
 		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
-		// "OK [r2]" and the verdicts are Networka's own words; the last line needs all three.
-		expect: ["OK [r2] Success", "Intent verdict: pass", "Intent verdict: fail", "✓ Networka saw the link work, break and come back"],
+		// "OK [r1]" is Networka's own line. The script prints each ✓ only after Networka's verdict.
+		expect: ["OK [r1] Success", "OK [r2] Success", "✓ the check passes on a working link", "✓ the same check fails with the cable out", "✓ cable back: the check passes again"],
 		removesLinks: "examples-networka-link-",
 	},
 	{
@@ -227,7 +227,7 @@ const RUNNABLE: Runnable[] = [
 		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
 		optIn: true,
 		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
-		expect: ["OK [r2] Success", "Intent verdict: pass", "Intent verdict: fail", "✓ Networka saw the link work, break and come back"],
+		expect: ["OK [r1] Success", "OK [r2] Success", "✓ the check passes on a working link", "✓ the same check fails with the cable out", "✓ cable back: the check passes again"],
 		removesLinks: "examples-networka-link-",
 	},
 	// Four CHRs and ~4 min under KVM: opt-in only. Most of the time is the power-back step,
