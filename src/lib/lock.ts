@@ -49,7 +49,7 @@
 
 import { closeSync, fchmodSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { QuickCHRError } from "./types.ts";
+import { type MachineState, QuickCHRError } from "./types.ts";
 import { getDataDir, getMachinesDir } from "./state.ts";
 import { pidLiveness } from "./pid.ts";
 
@@ -519,6 +519,12 @@ export function currentHolder(lockPath: string): LockRecord | undefined {
 		if (top === "vanished") continue;
 		return top?.seen.state === "live" ? top.seen.record : undefined;
 	}
+}
+
+/** Whether a start is still checking the QEMU this record names (#480), and may yet stop
+ *  it. False once its launcher is gone: that QEMU is then simply the running one. */
+export function launchInProgress(state: MachineState): boolean {
+	return state.launching === true && currentHolder(machineLockPath(state.machineDir)) !== undefined;
 }
 
 /** Machines whose creation is in flight, with the port block and MACs each has

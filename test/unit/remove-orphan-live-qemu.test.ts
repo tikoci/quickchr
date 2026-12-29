@@ -19,8 +19,8 @@ let root: string;
 const pids: number[] = [];
 const children: Array<ReturnType<typeof Bun.spawn>> = [];
 
-/** A live stand-in for QEMU with `args` on its command line, as QEMU carries its disk
- *  and channel paths. Bun itself, so it exists on every platform. */
+/** A live process with `args` on its command line. Bun itself, so it exists on every
+ *  platform; not a QEMU by name, see `spawnQemuNamed()`. */
 function spawnIdle(...args: string[]) {
 	const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(60_000)", ...args], { stdout: "ignore", stderr: "ignore" });
 	children.push(child);
@@ -40,7 +40,27 @@ function waitForArgv(pid: number): void {
 	while (!read().includes("Bun.sleep(60_000)") && Date.now() < deadline) Bun.sleepSync(10);
 }
 
-/** A QEMU-shaped disk argument for a file in `dir`. */
+/** A stand-in for this machine's QEMU: `qemu-system-*` by name (Bun under a symlink), with
+ *  `args` on its command line. Plain Bun on Windows, which can't read it anyway. */
+function spawnQemuNamed(...args: string[]) {
+	if (isWindows) return spawnIdle(...args);
+	const bin = join(root, "bin", "qemu-system-x86_64");
+	if (!existsSync(bin)) {
+		mkdirSync(join(root, "bin"), { recursive: true });
+		symlinkSync(process.execPath, bin);
+	}
+	const child = Bun.spawn([bin, "-e", "await Bun.sleep(60_000)", ...args], { stdout: "ignore", stderr: "ignore" });
+	children.push(child);
+	waitForArgv(child.pid);
+	return child;
+}
+
+/** The monitor argument every quickchr QEMU has for its own directory `dir`. */
+function monitorArg(dir: string): string {
+	return `socket,id=monitor0,path=${join(dir, "monitor.sock")},server=on,wait=off`;
+}
+
+/** A disk argument for a file in `dir`, which another process may have too. */
 function diskArg(dir: string): string {
 	return `file=${join(dir, "boot.qcow2")},format=qcow2,if=virtio`;
 }
@@ -91,7 +111,7 @@ afterEach(async () => {
 describe("removeOrphan with a live QEMU (#294)", () => {
 	test("refuses with MACHINE_RUNNING and the pid, and deletes nothing", () => {
 		const dir = getMachineDir("half-made");
-		const child = spawnIdle(diskArg(dir));
+		const child = spawnQemuNamed(monitorArg(dir));
 		orphanWithPid("half-made", child.pid);
 
 		const error = errorOf(() => QuickCHR.removeOrphan("half-made"));
@@ -136,6 +156,19 @@ describe("removeOrphan with a live QEMU (#294)", () => {
 			expect(existsSync(dir)).toBe(false);
 		});
 
+		test("a process that only names a file here refuses, without a kill hint", () => {
+			// A reused pid: something tailing this machine's log, or a QEMU using its disk.
+			const dir = getMachineDir("only-a-file");
+			for (const other of [spawnIdle(join(dir, "qemu.log")), spawnIdle(monitorArg(dir)), spawnQemuNamed(diskArg(dir))]) {
+				orphanWithPid("only-a-file", other.pid);
+				expect(liveQemuFor(dir)).toEqual({ pid: other.pid, verified: false });
+				const error = errorOf(() => QuickCHR.removeOrphan("only-a-file"));
+				expect(error.code).toBe("MACHINE_RUNNING");
+				expect(error.installHint).not.toContain("kill");
+				expect(existsSync(dir)).toBe(true);
+			}
+		});
+
 		test("a sibling machine whose name extends this one's is not a match", () => {
 			const other = spawnIdle(diskArg(getMachineDir("lab-other")));
 			const dir = orphanWithPid("lab", other.pid);
@@ -163,26 +196,12 @@ describe("removeOrphan with a live QEMU (#294)", () => {
 			expect(existsSync(join(real, "machines", "two"))).toBe(true);
 		});
 
-		/** A stand-in whose command line starts with a `qemu-system-*` program, as the
-		 *  process scan for a directory with no pidfile requires. */
-		function spawnQemuNamed(...args: string[]) {
-			const bin = join(root, "bin", "qemu-system-x86_64");
-			if (!existsSync(bin)) {
-				mkdirSync(join(root, "bin"), { recursive: true });
-				symlinkSync(process.execPath, bin);
-			}
-			const child = Bun.spawn([bin, "-e", "await Bun.sleep(60_000)", ...args], { stdout: "ignore", stderr: "ignore" });
-			children.push(child);
-			waitForArgv(child.pid);
-			return child;
-		}
-
 		test("with no qemu.pid, a QEMU whose files are in the directory still refuses", () => {
 			// Releases before #294 wrote qemu.pid only after the startup check, and a
 			// kill or failed write can still lose it.
 			const dir = getMachineDir("no-pid-live");
 			mkdirSync(dir, { recursive: true });
-			const qemu = spawnQemuNamed(diskArg(dir));
+			const qemu = spawnQemuNamed(monitorArg(dir));
 			expect(liveQemuFor(dir)).toEqual({ pid: qemu.pid, verified: true });
 
 			const error = errorOf(() => QuickCHR.removeOrphan("no-pid-live"));
@@ -195,7 +214,7 @@ describe("removeOrphan with a live QEMU (#294)", () => {
 			const dir = getMachineDir("no-pid-other");
 			mkdirSync(dir, { recursive: true });
 			spawnIdle(diskArg(dir)); // not QEMU, e.g. something tailing a log in it
-			spawnQemuNamed(diskArg(getMachineDir("no-pid-other-sibling"))); // QEMU, elsewhere
+			spawnQemuNamed(monitorArg(getMachineDir("no-pid-other-sibling"))); // QEMU, elsewhere
 			expect(liveQemuFor(dir)).toBeUndefined();
 			expect(QuickCHR.removeOrphan("no-pid-other")).toBe(true);
 		});
@@ -207,25 +226,25 @@ describe("removeOrphan with a live QEMU (#294)", () => {
 			gone.kill();
 			await goneExited;
 			orphanWithPid("dead-pid-live", gone.pid);
-			const qemu = spawnQemuNamed(diskArg(dir));
+			const qemu = spawnQemuNamed(monitorArg(dir));
 			expect(liveQemuFor(dir)).toEqual({ pid: qemu.pid, verified: true });
 			expect(errorOf(() => QuickCHR.removeOrphan("dead-pid-live")).code).toBe("MACHINE_RUNNING");
 			expect(existsSync(dir)).toBe(true);
 		});
 
 		test("with no qemu.pid, a data dir whose path has a space still matches", () => {
-			// macOS ps joins argv with spaces; the scan must not depend on splitting it.
+			// macOS ps joins argv with spaces, so there the QEMU is found but not verified.
 			process.env.QUICKCHR_DATA_DIR = join(root, "CHR labs");
 			const dir = getMachineDir("spaced");
 			mkdirSync(dir, { recursive: true });
-			const qemu = spawnQemuNamed(diskArg(dir));
-			expect(liveQemuFor(dir)).toEqual({ pid: qemu.pid, verified: true });
+			const qemu = spawnQemuNamed(monitorArg(dir));
+			expect(liveQemuFor(dir)).toEqual({ pid: qemu.pid, verified: process.platform === "linux" });
 			expect(errorOf(() => QuickCHR.removeOrphan("spaced")).code).toBe("MACHINE_RUNNING");
 		});
 
 		test("the hint quotes a legacy name the shell would split", () => {
 			const dir = getMachineDir("old lab");
-			const qemu = spawnIdle(diskArg(dir));
+			const qemu = spawnQemuNamed(monitorArg(dir));
 			orphanWithPid("old lab", qemu.pid);
 			expect(errorOf(() => QuickCHR.removeOrphan("old lab")).installHint).toContain("quickchr remove 'old lab'");
 		});

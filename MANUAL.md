@@ -1209,9 +1209,10 @@ machine (use `get(name)?.remove()` for those) and for a name that does not exist
 throws `INVALID_NAME` for a name that is not a usable path segment. It throws
 `MACHINE_RUNNING` and deletes nothing when the directory's QEMU may still be running:
 its `qemu.pid` names a live process whose command line names a file in that directory
-(by canonical path). Where the command line cannot be read (Windows, another user's
-process on macOS), any live pid there counts, and the error says so instead of
-suggesting a kill (#294).
+(by canonical path). It suggests a kill only for a `qemu-system-*` process that is bound
+to that directory's monitor socket. Where the command line cannot be read (Windows,
+another user's process on macOS), any live pid there counts, and the error says so
+instead (#294).
 
 ### `ChrInstance`
 

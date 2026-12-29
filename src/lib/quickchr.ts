@@ -136,7 +136,7 @@ import { toChrPorts } from "./network.ts";
 import { admitStorage, estimateMachineCreation, formatQuickchrUsage, getQuickchrStorageReport } from "./storage.ts";
 import { pinCacheEntries } from "./storage-lease.ts";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { acquireLock, acquireLockNow, allocationLockPath, legacyMachineLockPath, listReservations, machineLockPath, type HeldLock, type LockOperation } from "./lock.ts";
+import { acquireLock, acquireLockNow, allocationLockPath, launchInProgress, legacyMachineLockPath, listReservations, machineLockPath, type HeldLock, type LockOperation } from "./lock.ts";
 import { dirname, join } from "node:path";
 
 // --- Architecture-aware defaults ---
@@ -739,14 +739,14 @@ function exitedStreamListenersFailure(networks: NetworkConfig[], spawned: Spawne
 	return streamListenerExitFailure(networks, exit, logTail);
 }
 
-/** The machine's record while a new QEMU is still in its startup check (#480).
+/** The machine's record from the moment a new QEMU exists until its caller's own save
+ *  (#480). That save comes after the 1.5 s startup check, and a start interrupted before it
+ *  left a VM that `stop` and `remove` did not know: they reported success and it kept running.
  *
- *  `record` saves the machine as running with this pid the moment QEMU exists. The
- *  caller's own save comes 1.5 s later, and a start interrupted before that left a VM
- *  that `stop` and `remove` did not know: they reported success and it kept running.
- *  `undo` puts the previous record and login back when that QEMU did not stay, so the
- *  caller's failure path sees what it saw before the spawn (no `machine.json` for a new
- *  machine). Both are best effort: the caller's save reports a record it can't write. */
+ *  `record` saves the machine as running with this pid, marked `launching`. `undo` puts the
+ *  previous record and login back when that QEMU did not stay or the caller's save failed, so
+ *  the failure path sees what it saw before the spawn (no `machine.json` for a new machine).
+ *  A record that can't be saved is left to the caller's save to report. */
 function recordEarly(state: MachineState, accel: string | undefined): { record: (pid: number) => void; undo: () => void } {
 	let undo: (() => void) | undefined;
 	return {
@@ -755,17 +755,24 @@ function recordEarly(state: MachineState, accel: string | undefined): { record: 
 				const before = loadMachine(state.name);
 				const restoreCredentials = snapshotInstanceCredentials(state.name);
 				undo = () => {
-					if (before) saveMachine(before);
-					else rmSync(join(state.machineDir, "machine.json"), { force: true });
-					restoreCredentials();
+					try {
+						if (before) saveMachine(before);
+						else rmSync(join(state.machineDir, "machine.json"), { force: true });
+					} catch (error) {
+						const next = !before ? ` Run 'quickchr remove ${shellQuote(state.name)}' before starting it again.`
+							: isProvisioningWindowOpen(before) ? ` Run 'quickchr clean ${shellQuote(state.name)}' before starting it again, or its first-boot setup is skipped.` : "";
+						createLogger().warn(`Machine "${state.name}" keeps the record of a start that failed (${error instanceof Error ? error.message : String(error)}).${next}`);
+					} finally {
+						restoreCredentials();
+					}
 				};
-				const next: MachineState = { ...state, pid, status: "running", lastStartedAt: new Date().toISOString() };
+				const next: MachineState = { ...state, pid, status: "running", launching: true, lastStartedAt: new Date().toISOString() };
 				if (accel) recordLaunchAccel(next, accel);
 				saveMachine(next);
 			} catch { /* the caller's save follows */ }
 		},
 		undo: () => {
-			try { undo?.(); } catch { /* the spawn error says what failed */ }
+			try { undo?.(); } catch { /* the start's own error says what failed */ }
 			undo = undefined;
 		},
 	};
@@ -787,7 +794,7 @@ async function spawnCheckedQemu(
 	qemuArgs: string[],
 	background: boolean,
 	accel?: string,
-): Promise<{ pid: number }> {
+): Promise<{ pid: number; undoRecord: () => void }> {
 	assertStreamListenPortsFree(networks);
 	const logPath = join(state.machineDir, "qemu.log");
 	const logOffset = fileSize(logPath);
@@ -808,9 +815,9 @@ async function spawnCheckedQemu(
 		}
 		throw error;
 	}
-	if (!background) return spawned;
+	if (!background) return { ...spawned, undoRecord: early.undo };
 	const failure = await streamListenersFailure(state, networks, { ...spawned, logPath, logOffset });
-	if (!failure) return spawned;
+	if (!failure) return { ...spawned, undoRecord: early.undo };
 	try { await stopQemu(spawned.pid); } catch { /* judged by the exit wait below */ }
 	if (await waitForPidExit(spawned.pid, 5000)) {
 		early.undo();
@@ -835,14 +842,15 @@ async function spawnCheckedQemu(
  *  files — the first launch, the hardware-accel boot retry and the device-mode power
  *  cycle — because QEMU opens a capture with `O_TRUNC`, and reusing a path would erase
  *  the previous attempt's capture. `config.networks` is replaced with the reserved
- *  copies, and the paths are recorded on `state.networks` for the caller's save. On any
- *  failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
-export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[] }> {
+ *  copies, and the paths are recorded on `state.networks` for the caller's save, which
+ *  takes `undoRecord` in case it fails ({@link saveSpawnedState}). On any failure, files QEMU never opened are deleted and forgotten. Exported for tests. */
+export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchConfig): Promise<{ pid: number; qemuArgs: string[]; undoRecord: () => void }> {
 	// The run markers describe one QEMU process. A new one is never paused and is
 	// frozen only when launched so; set them before any path can record its pid
 	// (the still-running spawn failure saves it) or save the record (foreground exit).
 	state.paused = undefined;
 	state.frozen = config.frozen ? true : undefined;
+	state.launching = undefined;
 	// The previous launch's paths: a reservation rolled back below restores them, so the
 	// last capture that exists stays discoverable.
 	const prior = state.networks.map((n) => n.captureFile);
@@ -852,8 +860,8 @@ export async function buildAndSpawnQemu(state: MachineState, config: QemuLaunchC
 	if (!config.background) publishCaptureFiles(state);
 	try {
 		const qemuArgs = await buildQemuArgs(config);
-		const { pid } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background, config.accel);
-		return { pid, qemuArgs };
+		const { pid, undoRecord } = await spawnCheckedQemu(state, config.networks, qemuArgs, config.background, config.accel);
+		return { pid, qemuArgs, undoRecord };
 	} catch (e) {
 		// A QEMU that won't exit may still be writing; leave its files alone.
 		if (!(e instanceof SpawnedQemuStillRunning)) {
@@ -1969,6 +1977,8 @@ async function cleanUnderLock(state: MachineState): Promise<void> {
 	if (state.pid && isMachineRunning(state)) {
 		await stopQemu(state.pid);
 	}
+	// A pid left here can be reused, and Windows can't tell such a process from this QEMU.
+	clearStalePidfile(state.machineDir);
 	// Same invariant as stop()/remove(): a machine that is not running holds no
 	// endpoint. clean() stops QEMU directly rather than through stop(), so without
 	// this a cleaned machine keeps a pair link occupied and blocks its removal.
@@ -3345,9 +3355,10 @@ async function hardRebootMachine(
 		background: true,
 	};
 	let pid: number;
+	let undoRecord: () => void;
 	try {
 		await assertSocketVmnetReachable(restartConfig.networks);
-		({ pid } = await buildAndSpawnQemu(state, restartConfig));
+		({ pid, undoRecord } = await buildAndSpawnQemu(state, restartConfig));
 	} catch (err) {
 		// The old QEMU has exited; a failed replacement must not retain its PID, unless that
 		// replacement is itself still running (then spawnCheckedQemu recorded it).
@@ -3364,7 +3375,7 @@ async function hardRebootMachine(
 	// Only now: if the old QEMU would not die, it is still the one running and its
 	// accelerator and boot time still describe it.
 	recordLaunchAccel(state, accel);
-	await saveSpawnedState(state, pid);
+	await saveSpawnedState(state, pid, undoRecord);
 
 	return method;
 }
@@ -3478,8 +3489,9 @@ function recordPowerCycleBootMs(state: MachineState): void {
 /** The first save after a spawn. If it fails — `saveMachine()` refuses with
  *  `STATE_ERROR` when Windows keeps the old file locked — the record does not name this
  *  QEMU, and the caller's error path releases the lock and claims. Stop the process
- *  first so no VM is left running that nothing tracks (#303 review). Exported for tests. */
-export async function saveSpawnedState(state: MachineState, pid: number): Promise<void> {
+ *  first so no VM is left running that nothing tracks (#303 review), then `undoRecord` the
+ *  one made at the spawn (#480). Exported for tests. */
+export async function saveSpawnedState(state: MachineState, pid: number, undoRecord?: () => void): Promise<void> {
 	try {
 		saveMachine(state);
 	} catch (err) {
@@ -3489,8 +3501,11 @@ export async function saveSpawnedState(state: MachineState, pid: number): Promis
 			// Still running and untracked: say so, so the caller keeps its claims and does
 			// not clean the directory up as an orphan under a live QEMU (#145).
 			const failure = err instanceof QuickCHRError ? err : new QuickCHRError("STATE_ERROR", String(err));
-			throw new SpawnedQemuStillRunning(pid, failure, state.name, false);
+			let recorded = false;
+			try { recorded = loadMachine(state.name)?.pid === pid; } catch { /* unreadable: not recorded */ }
+			throw new SpawnedQemuStillRunning(pid, failure, state.name, recorded);
 		}
+		undoRecord?.();
 		throw err;
 	}
 }
@@ -4597,7 +4612,9 @@ export class QuickCHR {
 					refuseLaunch(current);
 				});
 			}
-			if (isMachineRunning(existing)) {
+			// One still in its startup check may be stopped by the start that launched it, so
+			// go on to the lock: it refuses while that start runs (#480).
+			if (isMachineRunning(existing) && !launchInProgress(existing)) {
 				return createInstance(existing);
 			}
 			// First boot of add()-created machine: apply pending provisioning from stored state
@@ -4793,7 +4810,7 @@ export class QuickCHR {
 
 		await assertSocketVmnetReachable(launchConfig.networks);
 		const bootStart = Date.now();
-		let { pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig);
+		let { pid, qemuArgs, undoRecord } = await buildAndSpawnQemu(state, launchConfig);
 
 		// Foreground (no provisioning): spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -4819,7 +4836,7 @@ export class QuickCHR {
 		// device-mode window read it for the VM that is running now (#421 review).
 		recordLaunchAccel(state, accel);
 
-		await saveSpawnedState(state, pid);
+		await saveSpawnedState(state, pid, undoRecord);
 		unpersistedSocketClaim = undefined;
 		storageLease.release();
 
@@ -4859,7 +4876,7 @@ export class QuickCHR {
 			try {
 				await assertSocketVmnetReachable(launchConfig.networks);
 				// New capture files: reusing the first attempt's paths would truncate them.
-				({ pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig));
+				({ pid, qemuArgs, undoRecord } = await buildAndSpawnQemu(state, launchConfig));
 			} catch (err) {
 				// A retry QEMU that won't exit stays recorded as running; rolling back would
 				// try to stop and remove what still holds the disk.
@@ -4868,7 +4885,7 @@ export class QuickCHR {
 				throw await failProvisioning(err, instance, undefined);
 			}
 			state.pid = pid;
-			await saveSpawnedState(state, pid);
+			await saveSpawnedState(state, pid, undoRecord);
 			booted = await instance.waitForBoot(bootTimeout, probe);
 		}
 
@@ -5314,7 +5331,7 @@ export class QuickCHR {
 
 		await assertSocketVmnetReachable(launchConfig.networks);
 		const bootStart = Date.now();
-		const { pid, qemuArgs } = await buildAndSpawnQemu(state, launchConfig);
+		const { pid, qemuArgs, undoRecord } = await buildAndSpawnQemu(state, launchConfig);
 
 		// Foreground without provisioning: spawnQemu blocks until QEMU exits
 		if (!background && !hasProvisioning) {
@@ -5340,7 +5357,7 @@ export class QuickCHR {
 		// Frozen and no-wait launches return before the post-boot recording below;
 		// record the running QEMU's accelerator with its pid (#421 review).
 		recordLaunchAccel(state, accel);
-		await saveSpawnedState(state, pid);
+		await saveSpawnedState(state, pid, undoRecord);
 		unpersistedSocketClaim = undefined;
 
 		const instance = createInstance(state);

@@ -734,13 +734,15 @@ function readPidfile(machineDir: string): number | undefined {
  *  milliseconds since #480; it was the whole startup check before.
  *
  *  A live pid alone is not proof: a pidfile left by a crash can name a reused pid.
- *  Where the command line can be read (Linux `/proc`, macOS `ps`), the process counts
- *  when one of its file arguments (disk, channel socket) lives in this directory,
- *  compared by canonical path so a symlinked data dir on either side still matches.
- *  It is returned unverified when the command line cannot be read (Windows, another
- *  user's process on macOS) or only names a `machines/<name>/` path that does not
- *  resolve here: refusing a removal is recoverable, deleting under a running VM is
- *  not. A command line that clearly belongs to something else is not this QEMU.
+ *  Where the command line can be read (Linux `/proc`, macOS `ps`), it is verified when it
+ *  is a `qemu-system-*` whose monitor socket is this directory's, compared by canonical
+ *  path so a symlinked data dir on either side still matches. `stop` and `remove` signal
+ *  a verified process (#480), so nothing less counts: a `tail` of `qemu.log` names a file
+ *  here too. It is returned unverified when it only names a file here or a
+ *  `machines/<name>/` path that does not resolve here, or when the command line cannot be
+ *  read (Windows, another user's process on macOS): refusing a removal is recoverable,
+ *  deleting under a running VM is not. A command line that clearly belongs to something
+ *  else is not this QEMU.
  *
  *  With no usable `qemu.pid`, see {@link scanForQemu}. */
 export function liveQemuFor(machineDir: string): LiveQemu | undefined {
@@ -751,8 +753,8 @@ export function liveQemuFor(machineDir: string): LiveQemu | undefined {
 			// ps also fails for a process that exited between the checks.
 			if (pidLiveness(pid) !== "dead") return { pid, verified: false };
 		} else {
-			const target = canonicalPath(machineDir);
-			if (argvPaths(argv).some((path) => canonicalPath(dirname(path)) === target)) return { pid, verified: true };
+			const match = matchArgv(argv, canonicalPath(machineDir));
+			if (match) return { pid, verified: match === "own" };
 			const segment = `${sep}machines${sep}${basename(machineDir)}${sep}`;
 			if (argv.some((arg) => arg.includes(segment))) return { pid, verified: false };
 		}
@@ -777,15 +779,31 @@ function scanForQemu(machineDir: string): LiveQemu | undefined {
 	// back out; the joined text still contains the directory itself.
 	const prefixes = [...new Set([target, resolve(machineDir)])].map((dir) => `${dir}${sep}`);
 	for (const [pid, argv] of qemuProcesses()) {
-		if (argvPaths(argv).some((path) => canonicalPath(dirname(path)) === target)) return { pid, verified: true };
-		if (argv.some((arg) => prefixes.some((prefix) => arg.includes(prefix)))) return { pid, verified: true };
+		const match = matchArgv(argv, target);
+		if (match) return { pid, verified: match === "own" };
+		if (argv.some((arg) => prefixes.some((prefix) => arg.includes(prefix)))) return { pid, verified: false };
 	}
 	return undefined;
 }
 
+/** How a command line relates to the machine directory `target` (canonical): `own` for a
+ *  QEMU bound to its `monitor.sock`, which every quickchr QEMU here has; `file` for any
+ *  process with a file argument in it. */
+function matchArgv(argv: string[], target: string): "own" | "file" | undefined {
+	const here = argvPaths(argv).filter((path) => canonicalPath(dirname(path)) === target);
+	if (here.length === 0) return undefined;
+	return isQemuArgv(argv) && here.some((path) => basename(path) === "monitor.sock") ? "own" : "file";
+}
+
+/** Whether a {@link processArgv} runs `qemu-system-*`. On macOS its first element is the
+ *  whole command line. */
+function isQemuArgv(argv: string[]): boolean {
+	const program = process.platform === "darwin" ? argv[1] : argv[0];
+	return program !== undefined && basename(program).startsWith("qemu-system");
+}
+
 /** Every readable `qemu-system-*` process with its argv, on Linux and macOS. */
 function qemuProcesses(): Array<[number, string[]]> {
-	const isQemu = (argv0: string | undefined) => argv0 !== undefined && basename(argv0).startsWith("qemu-system");
 	const found: Array<[number, string[]]> = [];
 	if (process.platform === "linux") {
 		let entries: string[];
@@ -797,7 +815,7 @@ function qemuProcesses(): Array<[number, string[]]> {
 		for (const entry of entries) {
 			if (!/^\d+$/.test(entry)) continue;
 			const argv = processArgv(Number(entry));
-			if (argv && isQemu(argv[0])) found.push([Number(entry), argv]);
+			if (argv && isQemuArgv(argv)) found.push([Number(entry), argv]);
 		}
 	} else if (process.platform === "darwin") {
 		try {
@@ -806,8 +824,8 @@ function qemuProcesses(): Array<[number, string[]]> {
 			for (const line of r.stdout.toString().split("\n")) {
 				const m = /^\s*(\d+)\s+(.+)$/.exec(line);
 				if (!m) continue;
-				const words = (m[2] as string).split(/\s+/);
-				if (isQemu(words[0])) found.push([Number(m[1]), [m[2] as string, ...words]]);
+				const argv = [m[2] as string, ...(m[2] as string).split(/\s+/)];
+				if (isQemuArgv(argv)) found.push([Number(m[1]), argv]);
 			}
 		} catch { /* no ps: nothing found */ }
 	}

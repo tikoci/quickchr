@@ -30,46 +30,64 @@ function imageArgs(): string[] {
 
 const pidfile = () => join(getMachineDir(NAME), "qemu.pid");
 
-/** `quickchr start`, killed as soon as its QEMU exists. Returns that QEMU's pid. */
+/** `quickchr start`, killed inside its 1.5 s startup check. Returns the pid its QEMU has. */
 async function interruptedStart(): Promise<number> {
 	const start = Bun.spawn([process.execPath, "run", CLI, "start", NAME, ...(QuickCHR.get(NAME) ? [] : imageArgs())], {
 		env: { ...process.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: START_TIMEOUT_MS,
 	});
 	while (!existsSync(pidfile()) && start.exitCode === null) await Bun.sleep(2);
-	// Well inside the 1.5 s startup check, and past the write of the file itself.
 	await Bun.sleep(300);
 	start.kill("SIGINT");
 	await start.exited;
-	return Number(readFileSync(pidfile(), "utf8"));
+	const pid = Number(readFileSync(pidfile(), "utf8"));
+	pids.add(pid);
+	return pid;
 }
 
-describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("start interrupted just after QEMU launches (#480)", () => {
-	let pid: number | undefined;
-	afterEach(async () => {
+/** {@link interruptedStart}, again if this process was held up past the check: the caller's
+ *  own save drops the `launching` marker, and such a try would pass without the fix. A
+ *  missing record is no late try: that is the bug. */
+async function interruptInCheck(prepare: () => void): Promise<number> {
+	for (let attempt = 1; ; attempt++) {
+		prepare();
+		const pid = await interruptedStart();
+		const record = QuickCHR.get(NAME)?.state;
+		if (record?.status !== "running" || record.launching || attempt === 4) {
+			expect(record).toMatchObject({ status: "running", pid, launching: true });
+			return pid;
+		}
 		await QuickCHR.get(NAME)?.remove();
-		// Only a regression leaves it: the machine is gone and its QEMU is not.
-		if (pid !== undefined && pidLiveness(pid) !== "dead") process.kill(pid, "SIGKILL");
-		pid = undefined;
-		QuickCHR.removeOrphan(NAME);
+	}
+}
+
+const pids = new Set<number>();
+
+describe.skipIf(!process.env.QUICKCHR_INTEGRATION)("start interrupted just after QEMU launches (#480)", () => {
+	afterEach(async () => {
+		try {
+			await QuickCHR.get(NAME)?.remove();
+		} finally {
+			// Only a regression leaves one: the machine is gone, or can't be removed, and its QEMU runs.
+			for (const pid of pids) if (pidLiveness(pid) !== "dead") process.kill(pid, "SIGKILL");
+			pids.clear();
+			QuickCHR.removeOrphan(NAME);
+		}
 	});
 
 	for (const kind of ["new", "added"] as const) {
-		test(`${kind} machine: listed as running, stop and remove end its QEMU`, async () => {
-			if (kind === "added") expect(cli("add", NAME, ...imageArgs()).exit).toBe(0);
+		for (const op of ["stop", "remove"] as const) {
+			test(`${kind} machine: listed as running, and ${op} ends its QEMU`, async () => {
+				const pid = await interruptInCheck(() => {
+					if (kind === "added") expect(cli("add", NAME, ...imageArgs()).exit).toBe(0);
+				});
+				expect(pidLiveness(pid)).toBe("alive");
+				expect(QuickCHR.list().find((m) => m.name === NAME)).toMatchObject({ status: "running", pid });
 
-			pid = await interruptedStart();
-			expect(pidLiveness(pid)).toBe("alive");
-			expect(QuickCHR.get(NAME)?.state).toMatchObject({ status: "running", pid });
-			const stop = cli("stop", NAME);
-			expect(stop.exit, stop.out).toBe(0);
-			expect(pidLiveness(pid)).toBe("dead");
-
-			pid = await interruptedStart();
-			expect(pidLiveness(pid)).toBe("alive");
-			const remove = cli("remove", NAME);
-			expect(remove.exit, remove.out).toBe(0);
-			expect(pidLiveness(pid)).toBe("dead");
-			expect(existsSync(getMachineDir(NAME))).toBe(false);
-		}, TEST_BODY_HEADROOM_MS + START_TIMEOUT_MS);
+				const result = cli(op, NAME);
+				expect(result.exit, result.out).toBe(0);
+				expect(pidLiveness(pid)).toBe("dead");
+				expect(existsSync(getMachineDir(NAME))).toBe(op === "stop");
+			}, TEST_BODY_HEADROOM_MS + START_TIMEOUT_MS);
+		}
 	}
 });
