@@ -19,7 +19,11 @@ clean_up() {
 	trap - EXIT
 	trap '' INT TERM # a second Ctrl-C must not cut this short
 	for name in $started; do
-		qc remove "$name" >/dev/null || status=1
+		# A start that failed has already removed its machine.
+		out="$(qc remove "$name" 2>&1)" || case "$out" in
+		*"\"$name\" not found."*) ;;
+		*) echo "$out" >&2 && status=1 ;;
+		esac
 	done
 	[ -z "${agent_pid:-}" ] || kill "$agent_pid" || status=1
 	rm -rf "$dir" || status=1

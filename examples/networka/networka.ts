@@ -47,20 +47,14 @@ if (import.meta.main) {
 			process.exitCode = 1;
 		}
 	};
-	// By name, because a machine already runs while QuickCHR.start() waits for it to boot. The
-	// link between them goes with the last one.
-	const removeMachines = async () => {
-		for (const name of Object.values(names)) await attempt(name, () => QuickCHR.get(name)?.remove());
-	};
 	let cleaning: Promise<void> | undefined;
 	const cleanUp = () => (cleaning ??= (async () => {
 		child?.kill();
 		await child?.exited; // or uv would go on writing into the directory removed below
 		agent?.kill();
-		await removeMachines();
-		// A boot that was interrupted ends now. Remove what it still left.
+		// A boot can't be stopped halfway. The link between the routers goes with the last one.
 		await booting.catch(() => {});
-		await removeMachines();
+		for (const name of Object.values(names)) await attempt(name, () => QuickCHR.get(name)?.remove());
 		await attempt(dir, () => rmSync(dir, { recursive: true, force: true }));
 	})());
 	/** After a signal, nothing new may start: it would outlive the cleanup. */

@@ -396,6 +396,7 @@ describe.skipIf(SKIP)("examples smoke", () => {
 			`${r.name} (${r.lang}) runs clean`,
 			async () => {
 				const linksBefore = new Set(listNamedSockets().map((l) => l.name));
+				const machinesBefore = new Set(QuickCHR.list().map((m) => m.name));
 				const { code, out, errOut } = await run(commandOf(r), r.env, r.name);
 				// Replay both streams only when they were NOT already streamed —
 				// under STREAM (i.e. in CI) drain() has printed every line as it
@@ -425,6 +426,11 @@ describe.skipIf(SKIP)("examples smoke", () => {
 						expect(step.inconclusive).toBeNull();
 					}
 				}
+				// Here too, not only after a full run: a filtered run skips that test below.
+				const machinesLeft = QuickCHR.list()
+					.map((m) => m.name)
+					.filter((n) => n.startsWith("examples-") && !machinesBefore.has(n));
+				expect(machinesLeft).toEqual([]);
 				if (r.removesLinks) {
 					const prefix = r.removesLinks;
 					const left = listNamedSockets()
