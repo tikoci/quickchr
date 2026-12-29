@@ -239,9 +239,15 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 			const run = await lab.spawn([...shared, command], { timeout: 30_000 });
 			record("exec-shared", { version, label, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), lines: run.stdout.trim().split("\n").length, text: `${run.stdout}${run.stderr}`.trim().slice(-120) });
 		}
-		record("exec-shared", { version, label: "after the master is gone", exit: (await lab.spawn([...shared, ":put own"], { timeout: 30_000 })).exit });
 		await Bun.sleep(5000);
 		await chr.waitForBoot();
+		// The router is back and takes a new login, the master is gone: `shared` must fail now, or
+		// the commands above could have logged in on their own.
+		const own = await lab.spawn(["ssh", "-o", "ControlPath=none", ...options, ":put own"], { timeout: 30_000 });
+		const check = await lab.spawn(["ssh", "-O", "check", ...options]);
+		const without = await lab.spawn([...shared, ":put own"], { timeout: 30_000 });
+		record("exec-shared", { version, label: "after the master is gone", ownLogin: own.stdout.trim(), masterCheck: check.exit, exit: without.exit });
+		if (own.stdout.trim() !== "own" || check.exit === 0 || without.exit === 0) throw new Error("the shared connection was not the only way in");
 		record("exec-shared", { version, label: "added by the long line", rows: (await chr.exec("/ip/firewall/address-list/print count-only")).output.trim() });
 	} finally {
 		master.kill();

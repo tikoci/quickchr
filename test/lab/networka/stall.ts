@@ -35,7 +35,11 @@ await withRouters(["stall", ...(wants("login") ? ["stall2"] : [])].map(role => (
 	if (!chr) throw new Error("no router");
 	if (wants("length")) await length(chr);
 	if (wants("name")) await names(chr);
-	if (wants("login")) await Promise.all(chrs.map((c, i) => login(c, i === 0 ? "0.10.0" : "0.10.1")));
+	if (!wants("login")) return;
+	// Both must end before the routers go, also when one fails.
+	const ended = await Promise.allSettled(chrs.map((c, i) => login(c, i === 0 ? "0.10.0" : "0.10.1")));
+	const errors = ended.flatMap(e => e.status === "rejected" ? [e.reason] : []);
+	if (errors.length) throw new AggregateError(errors, errors.map(e => e instanceof Error ? e.message : String(e)).join("; "));
 });
 
 async function login(chr: ChrInstance, networka: string): Promise<void> {
@@ -52,9 +56,9 @@ async function login(chr: ChrInstance, networka: string): Promise<void> {
 			if (!ssh.available) throw new Error("no SSH service");
 			const user = auth === "password" ? "plain" : ssh.auth.username;
 			const one = async (label: string, mode: string, identity: string) => {
-				// After refused logins the first REST request can get a 500 (logins.ts, `pace`).
-				await chr.rest("/system/identity").catch(() => {});
+				// Nothing before `nw`: a slow request would give RouterOS time to accept logins again.
 				const run = await lab.nw(["run", "r1", LINE, "-o", mode]);
+				// After refused logins the first REST request can get a 500 (logins.ts, `pace`).
 				await chr.rest("/system/identity").catch(() => {});
 				const prompt = promptLength(user, identity);
 				record("line", { networka, auth, label, mode, identity, prompt, predicted: spacesAtTheEdge(LINE, prompt).length ? "hangs" : "works", characters: LINE.length, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr), stdout: run.stdout.trim().slice(0, 200), stderr: run.stderr.trim().slice(0, 300), reason: reason(run) });
