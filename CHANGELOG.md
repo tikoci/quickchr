@@ -34,6 +34,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   a client it cannot use. A paired client that is offline gets a `skipped`, `disconnected`
   row. One that lost its pairing or was never approved is left out with no row and no
   error, even when named with `numbers=`. (#464)
+- `examples/networka/`: quickchr's `descriptor()` as the inventory of
+  [Networka](https://github.com/narrowin/networka), a fleet tool. One `nw run` on two linked CHRs, and one
+  `nw intent` check that passes, fails after the example takes the cable out, and passes again. Linux and
+  Apple Silicon only; opt-in smoke test. (#473)
 
 ### Changed
 

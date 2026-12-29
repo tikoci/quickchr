@@ -205,6 +205,31 @@ const RUNNABLE: Runnable[] = [
 		os: ["win32"],
 		expect: ["starting examples-quickstart-", "connection descriptor", INSPECT_MARKER],
 	},
+	// Opt-in: it downloads a third-party tool from PyPI, so an outage there must not turn the
+	// default run red. The tool's SSH driver has wheels for Linux and Apple Silicon only
+	// (examples/networka/README.md), so it can't run on an Intel Mac or Windows.
+	{
+		name: "networka",
+		lang: "ts",
+		cmd: ["bun", "run", "examples/networka/networka.ts"],
+		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
+		optIn: true,
+		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
+		// "OK [r2]" and the verdicts are Networka's own words; the last line needs all three.
+		expect: ["OK [r2] Success", "Intent verdict: pass", "Intent verdict: fail", "✓ Networka saw the link work, break and come back"],
+		removesLinks: "examples-networka-link-",
+	},
+	{
+		name: "networka-sh",
+		lang: "sh",
+		cmd: ["sh", "examples/networka/networka.sh"],
+		env: QUICKCHR_ENV,
+		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
+		optIn: true,
+		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
+		expect: ["OK [r2] Success", "Intent verdict: pass", "Intent verdict: fail", "✓ Networka saw the link work, break and come back"],
+		removesLinks: "examples-networka-link-",
+	},
 	// Four CHRs and ~4 min under KVM: opt-in only. Most of the time is the power-back step,
 	// which probes until MLAG rejoins and 75 s past that, plus the fault steps; the boots and
 	// MLAG convergence scale with the accelerator.
