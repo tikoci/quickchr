@@ -9,9 +9,10 @@
 #
 # The indented lines are about what is still lost after the session is back, in seconds from it. "In sync"
 # and "passing" are the first LACPDUs with Synchronization, and with Collecting and Distributing too. Then,
-# for each stream that crosses switch-a2: the gaps that end after the session, the pings lost in one that
-# starts after it and how many were replies last seen on host2's cable to switch-b2, and if host1 stopped
-# pinging, when it resumed and when switch-a2 passed it answers to its ARP requests.
+# for each stream that crosses switch-a2: the record's gaps that end more than 0.4 s after the session, the
+# pings in its groups of lost ones that start more than 0.4 s after it, and how many of those were replies
+# seen only on host2's cable to switch-b2. The 0.4 s leaves out the gap that the session ends. If host1
+# stopped pinging: when it resumed, and when answers to its ARP requests were on its cable from switch-a2.
 import glob, json, re, statistics, struct, sys
 from datetime import datetime
 
