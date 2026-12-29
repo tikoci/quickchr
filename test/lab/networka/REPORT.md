@@ -1,6 +1,6 @@
 # Lab: Networka against RouterOS
 
-<!-- cspell:ignore Zrich parameterisation licence prnt -->
+<!-- cspell:ignore addres adress Zrich parameterisation licence prnt -->
 
 **Question:** how does [Networka](https://github.com/narrowin/networka) (`nw`) behave against real
 RouterOS routers when it is used on its own, without containerlab? What works, what does not, and
