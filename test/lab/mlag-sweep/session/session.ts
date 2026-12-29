@@ -205,13 +205,15 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 	const reset = qmp.nextReset();
 	const requested = Date.now();
 	const since = () => Date.now() - requested;
-	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: false, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, cablesUpMs: {}, mlag: {} };
+	const s: Step = { name: `reboot of pair A's secondary, ${kind}`, kind, startedAt: new Date(requested).toISOString(), windowMs: 0, settled: false, recovered: false, resetMs: null, peerDownMs: null, peerUpMs: null, portsMs: {}, mlag: {} };
 	const cut: Port[] = kind === "carrier" ? [] : kind.startsWith("all") ? ["ether2", "ether3", "ether4"] : ["ether2"];
+	const cablesUpMs: Record<string, number> = {};
+	s.cablesUpMs = cablesUpMs;
 	const raise = async (ports: Port[]) => {
 		if (ports.length === 0) return;
 		await cables(lab, ports, "up");
-		for (const port of ports) s.cablesUpMs[port] = since();
-		s.peerUpMs = s.cablesUpMs.ether2 ?? null;
+		for (const port of ports) cablesUpMs[port] = since();
+		s.peerUpMs = cablesUpMs.ether2 ?? null;
 	};
 	record.steps.push(s);
 	try {
@@ -227,7 +229,7 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 		if (kind === "held") await lab["switch-a1"].fault("ether2", { drop: "ingress" });
 		await until("switch-a2's ports to open", async () => {
 			for (const port of await qmp.openPorts()) s.portsMs[port] ??= since();
-			if (kind !== "all-late") await raise(cut.filter(port => s.portsMs[port] !== undefined && s.cablesUpMs[port] === undefined));
+			if (kind !== "all-late") await raise(cut.filter(port => s.portsMs[port] !== undefined && cablesUpMs[port] === undefined));
 			return Object.keys(s.portsMs).length === 3;
 		}, 90_000, 50);
 		if (kind === "all-late") {
@@ -248,7 +250,7 @@ async function step(lab: Lab, qmp: Qmp, kind: Kind): Promise<void> {
 		save();
 	}
 	await saveLogs(lab, s.name);
-	console.log(`  ${s.name}: reset ${s.resetMs}, cables down ${s.peerDownMs}, up ${JSON.stringify(s.cablesUpMs)}, ports ${JSON.stringify(s.portsMs)}; switch-a1 ${s.mlag["switch-a1"]?.map(c => `${(c.at / 1000).toFixed(1)} ${c.value}`).join(" → ")}`);
+	console.log(`  ${s.name}: reset ${s.resetMs}, cables down ${s.peerDownMs}, up ${JSON.stringify(cablesUpMs)}, ports ${JSON.stringify(s.portsMs)}; switch-a1 ${s.mlag["switch-a1"]?.map(c => `${(c.at / 1000).toFixed(1)} ${c.value}`).join(" → ")}`);
 }
 
 let qmp: Qmp | undefined;

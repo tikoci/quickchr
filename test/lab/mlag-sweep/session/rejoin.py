@@ -3,7 +3,7 @@
 #
 #   python3 -I rejoin.py <run dir>...
 #
-# "LACP" is switch-a2's first LACPDU on the inter-pair cable after its cables came back, against the
+# "LACP" is switch-a2's first LACPDU on the inter-pair cable after its last cable came back, against the
 # moment the pair's session opened. "Replies" are host2's, seen between the cables' return and the
 # session: on the cable at switch-b2, at switch-a2's port, and leaving switch-a2 to host1 or its peer.
 import glob, json, re, statistics, struct, sys
@@ -66,7 +66,8 @@ for run in sys.argv[1:]:
     for step in record["steps"]:
         if not step["kind"].startswith("all"):
             continue
-        back, session = (ms / 1000 + start[id(step)] for ms in step["result"]["noSessionMs"])
+        back = max(*step["portsMs"].values(), *step["cablesUpMs"].values()) / 1000 + start[id(step)]
+        session = step["result"]["noSessionMs"][1] / 1000 + start[id(step)]
         first = min(t for t, f in b2 if is_lacp(f) and f[6:12] != b2_port and t >= back - 0.1)
         sent = {ping(f) for t, f in b2 if back <= t < session and ping(f) and f[34] == 0 and f[29] == 2}
         reached = {ping(f) for t, f in a2[3] if back <= t + offset < session + 0.1}

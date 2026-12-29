@@ -949,15 +949,15 @@
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 10,
+								"pings": 11,
 								"from": 4124,
-								"to": 5054
+								"to": 5160
 							},
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 26,
-								"from": 5160,
+								"pings": 25,
+								"from": 5256,
 								"to": 7712
 							},
 							{
@@ -1007,15 +1007,15 @@
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 10,
+								"pings": 11,
 								"from": 4124,
-								"to": 5020
+								"to": 5115
 							},
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 26,
-								"from": 5115,
+								"pings": 25,
+								"from": 5222,
 								"to": 7666
 							},
 							{

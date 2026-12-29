@@ -17,7 +17,7 @@
 2-no-strict-7.26rc4  all-late  cables back 25.0, session 25.6, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
 2-no-strict-7.26rc4  all       cables back  5.1, session 16.0, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
 3-no-7.25.3          all-late  cables back 25.0, session 25.4, LACP +0.22 s from the session; replies sent to switch-a2   4, reached it   4, left it 0
-3-no-7.25.3          all       cables back  5.1, session  6.1, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+3-no-7.25.3          all       cables back  5.2, session  6.1, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
 3-no-7.25.3          all-reset cables back  3.9, session  4.9, LACP +0.23 s from the session; replies sent to switch-a2  16, reached it  16, left it 0
 3-no-7.26rc4         all-late  cables back 25.0, session 25.5, LACP +0.01 s from the session; replies sent to switch-a2   7, reached it   7, left it 0
 3-no-7.26rc4         all       cables back  5.2, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2 174, reached it 174, left it 0

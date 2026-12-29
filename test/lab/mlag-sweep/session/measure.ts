@@ -24,7 +24,7 @@ export interface Stream {
 	crossesA2: boolean;
 	gaps: { from: number; to: number | null; ms: number }[];
 	/** Lost pings by which message went missing and every cable it was seen on. `from` and `to` are when the pings were sent;
-	 *  a group ends where the ports are open and the cables back, so each is wholly before or after that. */
+	 *  a group ends at allBackMs(), so each is wholly before or after that. */
 	lost: { what: "request" | "reply"; seenOn: string; pings: number; from: number; to: number }[];
 }
 export interface Change { at: number; value: string }
@@ -53,8 +53,8 @@ export interface Step {
 	name: string; kind: string; startedAt: string; windowMs: number; settled: boolean; recovered: boolean;
 	/** From the request: the guest's reset, the peer link's cut and return, and each port's opening by RouterOS. */
 	resetMs: number | null; peerDownMs: number | null; peerUpMs: number | null; portsMs: Record<string, number>;
-	/** When each cable that was cut came back, by switch-a2's port. Absent in the first records. */
-	cablesUpMs: Record<string, number>;
+	/** When each cable that was cut came back, by switch-a2's port. Absent in the first records, which had one ping stream. */
+	cablesUpMs?: Record<string, number>;
 	/** held: when switch-a1 could hear its peer again. */
 	heldUntilMs?: number;
 	/** mlag-state, read every 250 ms. */
@@ -103,6 +103,8 @@ function fold(loops: Loop[]): Loop[] {
 	return folded;
 }
 
+/** When switch-a2 had all its ports open and every cut cable back, or null. `noSessionMs` starts at the peer link's alone. */
+export const allBackMs = (s: Step): number | null => Object.keys(s.portsMs).length < 3 ? null : Math.max(...Object.values(s.portsMs), ...Object.values(s.cablesUpMs ?? {}));
 /** Where each cable is captured, in the order a ping from host1 meets them. */
 const CABLES = [["h1-a1", "host1", 2], ["h1-a2", "host1", 3], ["peer-a", "switch-a1", 2], ["ab1", "switch-b1", 3], ["ab2", "switch-b2", 3], ["peer-b", "switch-b1", 2], ["h2-b1", "host2", 2], ["h2-b2", "host2", 3]] as const;
 const isLost = (p: PingProbe) => p.answered === null || p.answered - p.sent >= 1000;
@@ -199,7 +201,7 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 			lacp: { switchA2: during(fromA2), host1: during(fromHost1) },
 			loops: fold(looped.filter(l => inside(l.at)).map(({ at, e }) => ({ from: ms(at), to: ms(at), frames: 1, host: e.host, kind: e.kind, via: e.returnedVia }))),
 			flood: { broadcast: broadcast.filter(f => inside(f.at)).length, unknownUnicast: unknown.filter(f => inside(f.at)).length },
-			streams: SOURCES.map(source => streamOf(source, t0, end, up)),
+			...(s.cablesUpMs ? { streams: SOURCES.map(source => streamOf(source, t0, end, allBackMs(s))) } : {}),
 			gaps: gapsOf(probesOf("10.0.10.1"), t0, end).gaps,
 		};
 	});

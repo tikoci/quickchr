@@ -90,8 +90,11 @@ records are in [`runs/`](runs/). Written for the forum threads
      power cut, in 8 of 21 runs.
    - **7.26rc1 and later: more frames, from an older fault.** With two pairs and the flood stream,
      7.26rc1 looped 122–203 frames a run and 7.26beta8 0 or 1, six runs each on the same day and
-     lab code. Frames loop while the rebooted switch has its ports up and no MLAG session: 0–14 came
-     back in steps where that lasted up to 1.4 s, 24–51 where it lasted 5 s or more. 7.25.3 and
+     lab code. Frames loop while the rebooted switch has its ports up and no MLAG session. In runs
+     that dropped the peer link at most, 0–14 came back in steps where that lasted up to 1.4 s, 24–51
+     where it lasted 5 s or more. With all three of its cables dropped, none came back at the rejoin in
+     four reboots of 7.26rc4 with 10.5–10.8 s of it
+     ([all cables down](#all-cables-down-at-the-reboot)). 7.25.3 and
      7.26beta8 loop just as much when the session is held off that long, but by themselves they
      reconnect in about 1 s. Since 7.26rc1 a peer that was told of a
      reboot reconnects only 15 s later. [Session or build?](#does-the-loop-follow-the-session-or-the-build-469)
@@ -1255,7 +1258,7 @@ Streams from host1 to host2 that cross switch-a2, two in each step, so eight a r
 | --- | --- | --- | --- | --- | --- | --- |
 | **Reboot** | 7.26rc4 | no | 5.2–5.5 | **16.0** | 0.3 | **10.8–13.9** |
 | | 7.26rc4 | yes | 5.1–5.4 | **16.0** | 0.3–0.4 | 0.0–0.2 |
-| | 7.25.3 | – | 5.1–15.1 | 6.1–16.1 | 0.3 | 2.3–2.4 |
+| | 7.25.3 | – | 5.1–15.1 | 6.1–16.1 | 0.3–0.4 | 2.3–2.4 |
 | **Hard reset**, so no goodbye | 7.26rc4 | no | 4.0–5.3 | 5.0–6.2 | 0.0–0.2 | 2.2–2.3 |
 | | 7.26rc4 | yes | 3.8–5.1 | 4.8–6.0 | 0.0–0.1 | 0.0–0.3 |
 | | 7.25.3 | – | 3.7–3.9 | 4.7–4.9 | 0.0–0.1 | 2.3–3.3 |
@@ -1274,6 +1277,9 @@ Streams from host1 to host2 that cross switch-a2, two in each step, so eight a r
   of hardware lost as a primary rejoined (#81), with RSTP on.
 - **The streams through the primaries lost nothing** at the rejoin in the reboot and hard-reset rows, and at
   most 0.4 s in the held one.
+- **The cut at the reboot isn't always 0.3 s.** One more reboot on 7.26rc4, run afterwards to check the lab and not in
+  the table, lost 1.2 s on all four streams: switch-a1 passed on nothing from host1 for about 1.1 s after the goodbye.
+  Its second cut was 10.4 s, as above.
 
 **Where the traffic goes.** The captures show two things, each reasonable alone, that overlap until the session is back:
 
