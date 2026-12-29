@@ -69,7 +69,6 @@ that a RouterOS user meets.
 - **Two settings, or OpenSSH uses your own files.** `ssh_config_file: false` and
   `ssh_strict_host_key_checking: false`: changing `HOME` does not move `~/.ssh` for OpenSSH, and each new
   CHR has a new host key.
-
 - **`quickchr start` prints the generated password.** With `--secure-login`, its summary has it in the `Login:` line
   and in the REST address. The shell script drops that output, so that the password stays out of CI logs.
 

@@ -67,10 +67,13 @@ if (import.meta.main) {
 	const goOn = () => check(!cleaning, "interrupted");
 	for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(130)));
 
-	/** Run `nw`, show what it printed, and return that with its exit code. */
+	/**
+	 * Run `nw`, show what it printed, and return that with its exit code. The first call downloads
+	 * it. Five minutes is plenty for that, and a stuck one must not keep the routers running.
+	 */
 	const nw = async (...args: string[]) => {
 		goOn();
-		const nw = Bun.spawn(["uvx", "-q", "--python", ">=3.12", "--from", NETWORKA, "nw", ...args, "--config", dir], { env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+		const nw = Bun.spawn(["uvx", "-q", "--python", ">=3.12", "--from", NETWORKA, "nw", ...args, "--config", dir], { env, stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: 300_000 });
 		child = nw;
 		const out = await new Response(nw.stdout).text();
 		process.stdout.write(out.replace(/^(?=.)/gm, "    "));
