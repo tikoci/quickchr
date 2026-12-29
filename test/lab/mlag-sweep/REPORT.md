@@ -1228,7 +1228,8 @@ show the frames, not the reason.
 **Against MikroTik's explanation:** it holds that 7.26rc1 behaves differently on purpose, and that a CHR
 pair used to stay connected through a reboot. It doesn't cover all of the difference. Dropping the peer
 link as hardware does made 7.25.3 and 7.26beta8 loop no more than 0–4 frames. On 7.26rc4 the large bursts
-came with the 15 s wait, and a hard reset, which skips it, looped 0–2 frames. Whether that wait is intended is a question for MikroTik.
+came with the 15 s wait, and a hard reset, which skips it, looped 0–2 frames. MikroTik has since called what follows from
+the wait [not expected](#all-cables-down-at-the-reboot).
 
 | | |
 | --- | --- |
@@ -1251,6 +1252,9 @@ bun run test/lab/mlag-sweep/session/analyze.ts test/lab/mlag-sweep/session/runs
 **On 7.26rc4 a rebooted secondary cuts traffic a second time, for 10.8–13.9 s, from the moment its cables
 come back.** That is with every cable dropped at both ends when the guest resets, which MikroTik asked for to
 rule out boot time and carrier (274744 #130). narrowin measured the same: 9.5–10.2 s in two runs (#131).
+MikroTik's answer (#133): it is "not expected behavior and introduced since 7.26rc1", but "should only affect RouterOS
+installs that boots quicker than 15s, basically CHR only". That fits the long cut. Without the wait a shorter one is left, 0.9–3.3 s in
+all, and 7.25.3 has it too.
 
 Streams from host1 to host2 that cross switch-a2, two in each step, so eight a row:
 
@@ -1295,8 +1299,30 @@ each reboot step on 7.26rc4 ([`session/cables/rejoin.txt`](session/cables/rejoin
 on the switches' MLAG bonds, switch-b2 sent none, and the second cut was gone. host1 has a second member with
 a partner, and kept to it: its requests were not lost this way.
 
-In six of the eight streams of the first row the cut outlasted the session, to 18.6–19.2 s. host1 had stopped pinging before the
-end in most of them, which RouterOS does once it can't resolve the address, so part of that is the ping and not the path.
+**The short cut is two gaps.** This is about the 20 steps without `lacp-strict` that had no 15 s wait to sit out: all three kinds on
+7.25.3, and on 7.26rc4 the hard resets and the reboots with cables held down. Two streams in each. A gap runs from the last good reply to the next:
+
+1. **From the cables' return to the session**, as above. The 15 s wait stretches this one.
+2. **From 1.3–2.0 s after the session, usually to 2.5–2.7 s.** Replies pass for a while first, still over the cable between
+   the pairs. Then 364 of the 383 pings lost here are replies that reach switch-b2, which puts them on no cable at all:
+   neither that one nor its peer link.
+
+The second gap goes with LACP on the cable between switch-a2 and switch-b2. The last good reply is 2.3–2.5 s after the *cables* are back,
+and up to 0.3 s before switch-b2's first LACPDU with Synchronization there. The first ping without a reply was sent on either
+side of that LACPDU. In 37 of the 40 streams replies resume within about 0.2 s of both ends saying Collecting and Distributing. That is timing, not a cause:
+
+- Synchronization alone doesn't do it. In the four long reboots switch-b2 said it 8 s before the session,
+  still without a partner, and kept sending into the cable throughout. The two streams that came back with the session
+  then lost one more ping each, as LACP came up.
+- With `lacp-strict` the same LACP exchange takes as long, but switch-b2 sends the replies over its peer link while the session is
+  down, and moves back to the direct cable as LACP comes up. What is left is 0–0.3 s.
+
+**Some cuts end with an ARP reply.** Six of the eight streams in the first row stayed down until 2.5–3.2 s after the session. In all six
+host1 had stopped pinging and was asking for host2's address again. Two or three answers were on its cable from switch-a2 from
+0.1 s after the session on, and it kept asking. It resumed with one that came at 2.5–3.2 s, about when LACP came up on that cable or up to 0.8 s later.
+The captures don't show how it handled the earlier ones. Three streams on 7.25.3 after a hard reset got their next replies
+3.4–3.7 s after the session. In one, host1 resumed pinging after an ARP reply. The other two kept pinging: one got its first
+reply during an ARP exchange that host1 started, the other just after one that host2 started.
 
 **The long bursts of looped frames were gone with all three cables dropped.** In the four reboots with everything down, 7.26rc4 spent
 10.5–10.8 s without a session and no frame came back at the rejoin. In the same runs, dropping only the peer
@@ -1317,7 +1343,7 @@ narrowin saw 16 of each stream with the cables up and 1–2 with them down.
 ```sh
 bun run test/lab/mlag-sweep/session/session.ts --version 7.26rc4 --fallback no --steps all,all-reset,all-late,peer --out <dir>
 bun run test/lab/mlag-sweep/session/analyze.ts test/lab/mlag-sweep/session/cables
-python3 -I test/lab/mlag-sweep/session/rejoin.py <dir>   # needs the captures
+python3 -I test/lab/mlag-sweep/session/rejoin.py <dir>   # needs the captures; prints what rejoin.txt has
 ```
 
 ## The lab changes the sweep needed
