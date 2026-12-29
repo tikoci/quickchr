@@ -448,8 +448,15 @@
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 45,
+								"pings": 20,
 								"from": 4058,
+								"to": 6004
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 25,
+								"from": 6109,
 								"to": 8549
 							}
 						]
@@ -492,8 +499,15 @@
 							{
 								"what": "reply",
 								"seenOn": "h2-b2",
-								"pings": 45,
+								"pings": 20,
 								"from": 4057,
+								"to": 6004
+							},
+							{
+								"what": "reply",
+								"seenOn": "h2-b2",
+								"pings": 25,
+								"from": 6109,
 								"to": 8549
 							}
 						]

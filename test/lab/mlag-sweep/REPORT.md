@@ -1150,8 +1150,8 @@ bun run test/lab/mlag-sweep/two-pair/analyze.ts test/lab/mlag-sweep/loops/runs
 
 ### Does the loop follow the session or the build? (#469)
 
-**Every long time without a session came with the loop, on all four builds, while the hosts' cables stayed
-up.** With all of the rebooted switch's cables down, as on hardware, it doesn't
+**Every long time without a session came with the loop, on all four builds.** These runs dropped the peer link at
+most. With all three of the rebooted switch's cables dropped, 7.26rc4 looped nothing at the rejoin
 ([below](#all-cables-down-at-the-reboot)). When the rebooted switch had
 its ports up without one for about 5 s or more, 24–51 frames came back to their sender in each of
 41 steps. With about 1.4 s or less it was 0–14, in 67 steps. These are the runs without `lacp-strict`. Every
@@ -1266,9 +1266,11 @@ Streams from host1 to host2 that cross switch-a2, two in each step, so eight a r
 - **It isn't boot time.** The ports were open at 5.2–5.5 s and the session came at 16.0 s, 15 s after the goodbye.
   Without the goodbye the same switch on the same build had it back 0.9–1.0 s after its cables, and so did
   7.25.3 either way.
-- **A switch that boots for longer than the 15 s doesn't pay for them.** With the cables down until 25 s the
-  session opened 0.3–0.9 s after they came back. sirbryan's CRS318s had theirs back 58–66 s after the
-  reboot (#76), so this predicts a short second cut there. It doesn't explain the 21–29 s that two pairs
+- **Cables that come back after the 15 s don't pay for them.** Held down until 25 s, with switch-a2 itself booted
+  long before, the session opened 0.3–0.9 s after they came back. A boot that really takes that long wasn't
+  tested here for traffic; in the five slow boots of the section above the session was back within 1.2 s of the ports.
+  sirbryan's CRS318s had theirs back 58–66 s after the reboot (#76). That their second cut is then short is a
+  prediction, not a measurement, and it doesn't explain the 21–29 s that two pairs
   of hardware lost as a primary rejoined (#81), with RSTP on.
 - **The streams through the primaries lost nothing** at the rejoin in the reboot and hard-reset rows, and at
   most 0.4 s in the held one.
@@ -1290,9 +1292,10 @@ a partner, and kept to it: its requests were not lost this way.
 In six of the eight streams of the first row the cut outlasted the session, to 18.6–19.2 s. host1 had stopped pinging before the
 end in most of them, which RouterOS does once it can't resolve the address, so part of that is the ping and not the path.
 
-**The long bursts of looped frames need the hosts' cables up.** In the four reboots with everything down, 7.26rc4 spent
+**The long bursts of looped frames were gone with all three cables dropped.** In the four reboots with everything down, 7.26rc4 spent
 10.5–10.8 s without a session and no frame came back at the rejoin. In the same runs, dropping only the peer
-link looped 28–29 (#469's kind of step). The two at the goodbye, before any cable drops, are still there.
+link looped 28–29 (#469's kind of step). Which of the other two cables makes the difference wasn't tested. The two at the goodbye, before any cable
+drops, are still there.
 narrowin saw 16 of each stream with the cables up and 1–2 with them down.
 
 **One outlier, with only the peer link down:** in one of four such reboots with `lacp-strict`, all four streams stayed dead for

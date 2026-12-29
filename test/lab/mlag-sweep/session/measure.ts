@@ -23,7 +23,8 @@ export interface Stream {
 	/** Whether either crossed switch-a2. */
 	crossesA2: boolean;
 	gaps: { from: number; to: number | null; ms: number }[];
-	/** Lost pings by which message went missing and every cable it was seen on. `from` and `to` are when the pings were sent. */
+	/** Lost pings by which message went missing and every cable it was seen on. `from` and `to` are when the pings were sent;
+	 *  a group ends where the ports are open and the cables back, so each is wholly before or after that. */
 	lost: { what: "request" | "reply"; seenOn: string; pings: number; from: number; to: number }[];
 }
 export interface Change { at: number; value: string }
@@ -165,7 +166,7 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 	const seen = sightings(read);
 	const tags = new Map(both.filter(({ data }) => isPing(data) && data[34] === 8 && data[33] === 2).map(({ at, data }) => [`10.0.10.${data[29]} ${at}`, data.readUInt32BE(38)]));
 	const seenOn = (source: string, type: 0 | 8, p: PingProbe) => seen(source, type, tags.get(`${source} ${p.sent}`) as number);
-	const streamOf = (source: string, t0: number, end: number): Stream => {
+	const streamOf = (source: string, t0: number, end: number, up: number | null): Stream => {
 		const probes = probesOf(source);
 		const before = probes.filter(p => p.sent >= t0 - 3000 && p.sent < t0 - 100 && !isLost(p));
 		if (before.length < 20) throw new Error(`${source}: only ${before.length} answered pings in the 3 s before a step`);
@@ -177,7 +178,7 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 			const [what, where] = reply.length > 0 ? ["reply" as const, reply.join(" ")] : ["request" as const, seenOn(source, 8, p).join(" ")];
 			const at = Math.round(p.sent - t0);
 			const same = lost.findLast(l => l.what === what && l.seenOn === where);
-			if (same && at - same.to < 1000) { same.pings++; same.to = at; } else lost.push({ what, seenOn: where, pings: 1, from: at, to: at });
+			if (same && at - same.to < 1000 && (up === null || same.from >= up || at < up)) { same.pings++; same.to = at; } else lost.push({ what, seenOn: where, pings: 1, from: at, to: at });
 		}
 		return { source, requests, replies, crossesA2: /h1-a2|ab2/.test(`${requests} ${replies}`), gaps: gapsOf(probes, t0, end).gaps, lost };
 	};
@@ -198,7 +199,7 @@ async function measure(dir: string, record: Record_): Promise<Result[]> {
 			lacp: { switchA2: during(fromA2), host1: during(fromHost1) },
 			loops: fold(looped.filter(l => inside(l.at)).map(({ at, e }) => ({ from: ms(at), to: ms(at), frames: 1, host: e.host, kind: e.kind, via: e.returnedVia }))),
 			flood: { broadcast: broadcast.filter(f => inside(f.at)).length, unknownUnicast: unknown.filter(f => inside(f.at)).length },
-			streams: SOURCES.map(source => streamOf(source, t0, end)),
+			streams: SOURCES.map(source => streamOf(source, t0, end, up)),
 			gaps: gapsOf(probesOf("10.0.10.1"), t0, end).gaps,
 		};
 	});
