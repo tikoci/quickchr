@@ -205,6 +205,31 @@ const RUNNABLE: Runnable[] = [
 		os: ["win32"],
 		expect: ["starting examples-quickstart-", "connection descriptor", INSPECT_MARKER],
 	},
+	// Opt-in: it downloads a third-party tool from PyPI, so an outage there must not turn the
+	// default run red. The tool's SSH driver has wheels for Linux and Apple Silicon only
+	// (examples/networka/README.md), so it can't run on an Intel Mac or Windows.
+	{
+		name: "networka",
+		lang: "ts",
+		cmd: ["bun", "run", "examples/networka/networka.ts"],
+		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
+		optIn: true,
+		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
+		// "OK [r1]" is Networka's own line. The script prints each ✓ only after Networka's verdict.
+		expect: ["OK [r1] Success", "OK [r2] Success", "✓ the check passes on a working link", "✓ the same check fails with the cable out", "✓ cable back: the check passes again"],
+		removesLinks: "examples-networka-link-",
+	},
+	{
+		name: "networka-sh",
+		lang: "sh",
+		cmd: ["sh", "examples/networka/networka.sh"],
+		env: QUICKCHR_ENV,
+		os: process.arch === "arm64" ? ["linux", "darwin"] : ["linux"],
+		optIn: true,
+		timeoutMs: bootTestTimeout({ boots: 2, extraMs: 180_000 }),
+		expect: ["OK [r1] Success", "OK [r2] Success", "✓ the check passes on a working link", "✓ the same check fails with the cable out", "✓ cable back: the check passes again"],
+		removesLinks: "examples-networka-link-",
+	},
 	// Four CHRs and ~4 min under KVM: opt-in only. Most of the time is the power-back step,
 	// which probes until MLAG rejoins and 75 s past that, plus the fault steps; the boots and
 	// MLAG convergence scale with the accelerator.
@@ -371,6 +396,7 @@ describe.skipIf(SKIP)("examples smoke", () => {
 			`${r.name} (${r.lang}) runs clean`,
 			async () => {
 				const linksBefore = new Set(listNamedSockets().map((l) => l.name));
+				const machinesBefore = new Set(QuickCHR.list().map((m) => m.name));
 				const { code, out, errOut } = await run(commandOf(r), r.env, r.name);
 				// Replay both streams only when they were NOT already streamed —
 				// under STREAM (i.e. in CI) drain() has printed every line as it
@@ -400,6 +426,11 @@ describe.skipIf(SKIP)("examples smoke", () => {
 						expect(step.inconclusive).toBeNull();
 					}
 				}
+				// Here too, not only after a full run: a filtered run skips that test below.
+				const machinesLeft = QuickCHR.list()
+					.map((m) => m.name)
+					.filter((n) => n.startsWith("examples-") && !machinesBefore.has(n));
+				expect(machinesLeft).toEqual([]);
 				if (r.removesLinks) {
 					const prefix = r.removesLinks;
 					const left = listNamedSockets()

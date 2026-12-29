@@ -43,6 +43,7 @@ machine down on success *or* failure via `runExample()`.
 | [`mlag/`](./mlag/) | an MLAG switch pair and two LACP-bonded hosts on socket links; cable pulls, a silent member and a power cut, timed with 100 ms pings |
 | [`dude/`](./dude/) | install a package (`installPackage`), enable + read it back (x86 **and** arm64) |
 | [`harness/`](./harness/) | drive an external tool via `subprocessEnv()` / `descriptor()` |
+| [`networka/`](./networka/) | an inventory from `descriptor()` for [Networka](https://github.com/narrowin/networka); its `nw intent` check passes, fails with the cable out (`link()`), and passes again. Linux and Apple Silicon only |
 | [`rollback/`](./rollback/) | snapshot → change → restore (`snapshot.save/load/list`) |
 | [`service-forward/`](./service-forward/) | pin a guest service to a host port (`--forward` / `extraPorts`) |
 | [`file-transfer/`](./file-transfer/) | `upload()` / `download()` round-trip |
