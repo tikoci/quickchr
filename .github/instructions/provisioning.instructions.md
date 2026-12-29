@@ -552,6 +552,25 @@ arm64/TCG reproduced a 5s timeout followed by a 200 response containing the exac
 each request use the full remaining budget. Do not restore a shorter per-request cap:
 repeatedly aborting the cold request recreates the false install failure.
 
+## RouterOS limits SSH password logins
+
+After about 10 password logins in a few seconds, RouterOS answers the next ones with `Permission
+denied`, as if the password were wrong. Measured on 7.24.8, 7.25.3 and 7.26rc4 (`test/lab/networka/`,
+finding 4):
+
+- With the default `password-authentication=yes-if-no-key`, key logins are not limited (180 of 180).
+  With `yes`, they are limited too.
+- 10 s without a try ends it. Trying again every 5 s keeps it going for a minute or more, because
+  refused tries seem to count.
+- REST is not affected.
+
+So a harness that logs in once per command needs a key (`secureLogin`), one shared connection
+(OpenSSH `ControlMaster`), or 10 s between tries. Don't read `Permission denied` after a burst of logins
+as a provisioning failure.
+
+`ssh router 'command'` returns exit status 1 for a failed one-line command, on the same three
+versions. Of several lines, only the last one counts.
+
 ## `createUser()` resolves on authentication, not on visibility
 
 `createUser()` waits for two separate facts, in order:

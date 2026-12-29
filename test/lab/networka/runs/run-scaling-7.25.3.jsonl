@@ -1,0 +1,31 @@
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"scaling","version":"7.25.3","rows":100,"command":"/ip/firewall/address-list/print","exit":0,"seconds":2.2,"sentByRouter":0,"replyLines":103,"replyBytes":4173}
+{"event":"scaling","version":"7.25.3","rows":100,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":1,"sentByRouter":0,"replyLines":103,"replyBytes":4173}
+{"event":"scaling","version":"7.25.3","rows":100,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":1,"sentByRouter":0,"replyLines":101,"replyBytes":7492}
+{"event":"scaling","version":"7.25.3","rows":100,"command":"/ip/firewall/address-list/export","exit":0,"seconds":1,"sentByRouter":0.1,"replyLines":105,"replyBytes":3187}
+{"event":"scaling","version":"7.25.3","rows":100,"command":":for i from=1 to=100 do={ :put $i }","exit":0,"seconds":1,"sentByRouter":0,"replyLines":101,"replyBytes":292}
+{"event":"scaling","version":"7.25.3","rows":2000,"command":"/ip/firewall/address-list/print","exit":0,"seconds":1.2,"sentByRouter":0.2,"replyLines":2003,"replyBytes":86075}
+{"event":"scaling","version":"7.25.3","rows":2000,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":1.6,"sentByRouter":0.2,"replyLines":2003,"replyBytes":86075}
+{"event":"scaling","version":"7.25.3","rows":2000,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":1.3,"sentByRouter":0.3,"replyLines":2001,"replyBytes":155122}
+{"event":"scaling","version":"7.25.3","rows":2000,"command":"/ip/firewall/address-list/export","exit":0,"seconds":1.3,"sentByRouter":0.3,"replyLines":2005,"replyBytes":63217}
+{"event":"scaling","version":"7.25.3","rows":2000,"command":":for i from=1 to=2000 do={ :put $i }","exit":0,"seconds":1.1,"sentByRouter":0.2,"replyLines":2001,"replyBytes":8893}
+{"event":"scaling","version":"7.25.3","rows":4000,"command":"/ip/firewall/address-list/print","exit":0,"seconds":1.7,"sentByRouter":0.7,"replyLines":4005,"replyBytes":176152}
+{"event":"scaling","version":"7.25.3","rows":4000,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":1.6,"sentByRouter":0.7,"replyLines":4005,"replyBytes":176152}
+{"event":"scaling","version":"7.25.3","rows":4000,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":2.7,"sentByRouter":1.8,"replyLines":4001,"replyBytes":311683}
+{"event":"scaling","version":"7.25.3","rows":4000,"command":"/ip/firewall/address-list/export","exit":0,"seconds":2.4,"sentByRouter":1.4,"replyLines":4005,"replyBytes":127778}
+{"event":"scaling","version":"7.25.3","rows":4000,"command":":for i from=1 to=4000 do={ :put $i }","exit":0,"seconds":1.8,"sentByRouter":0.9,"replyLines":4001,"replyBytes":18893}
+{"event":"scaling","version":"7.25.3","rows":4090,"command":"/ip/firewall/address-list/print","exit":0,"seconds":1.7,"sentByRouter":0.7,"replyLines":4095,"replyBytes":180112}
+{"event":"scaling","version":"7.25.3","rows":4090,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":1.7,"sentByRouter":0.7,"replyLines":4095,"replyBytes":180112}
+{"event":"scaling","version":"7.25.3","rows":4090,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":2.8,"sentByRouter":1.9,"replyLines":4091,"replyBytes":318793}
+{"event":"scaling","version":"7.25.3","rows":4090,"command":"/ip/firewall/address-list/export","exit":0,"seconds":2.5,"sentByRouter":1.4,"replyLines":4095,"replyBytes":130748}
+{"event":"scaling","version":"7.25.3","rows":4090,"command":":for i from=1 to=4090 do={ :put $i }","exit":0,"seconds":1.9,"sentByRouter":0.9,"replyLines":4091,"replyBytes":19343}
+{"event":"scaling","version":"7.25.3","rows":4100,"command":"/ip/firewall/address-list/print","exit":1,"seconds":31,"sentByRouter":1.1,"replyLines":1,"replyBytes":0,"routerWaitsAt":["0.0.15.156  2026-12-29 04:53:50\r\n\r3996 lab   10.0.15…(2560)…2026-12-29 04:54:00\r\n\r4046 lab   10.0.15.207  2026-12-29 04:54:00\r\n\r4047 lab   10.0.15.208  2026-12-","0\r\n\r4051 lab   10.0.15.212  2026-12-29 04:54:00\r\n\r40…(2107)….15.252  2026-12-29 04:54:11\r\n\r4092 lab   10.0.15.253  2026-12-29 04:54:11\r\n-- [Q quit|D dump|down]\r"]}
+{"event":"scaling","version":"7.25.3","rows":4100,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":1.5,"sentByRouter":0.6,"replyLines":4105,"replyBytes":180552}
+{"event":"scaling","version":"7.25.3","rows":4100,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":2.8,"sentByRouter":1.8,"replyLines":4101,"replyBytes":319573}
+{"event":"scaling","version":"7.25.3","rows":4100,"command":"/ip/firewall/address-list/export","exit":0,"seconds":2.4,"sentByRouter":1.5,"replyLines":4105,"replyBytes":131068}
+{"event":"scaling","version":"7.25.3","rows":4100,"command":":for i from=1 to=4100 do={ :put $i }","exit":0,"seconds":1.8,"sentByRouter":0.9,"replyLines":4101,"replyBytes":19393}
+{"event":"scaling","version":"7.25.3","rows":5000,"command":"/ip/firewall/address-list/print","exit":1,"seconds":31,"sentByRouter":1.1,"replyLines":1,"replyBytes":0,"routerWaitsAt":["0\r\n\r4051 lab   10.0.15.212  2026-12-29 04:54:00\r\n\r40…(1280)…15.234  2026-12-29 04:54:00\r\n\r4074 lab   10.0.15.235  2026-12-29 04:54:00\r\n\r4075 lab   10.0.15.236  ","9 04:54:00\r\n\r4079 lab   10.0.15.240  2026-12-29 04:54…(827)….15.252  2026-12-29 04:54:11\r\n\r4092 lab   10.0.15.253  2026-12-29 04:54:11\r\n-- [Q quit|D dump|down]\r"]}
+{"event":"scaling","version":"7.25.3","rows":5000,"command":"/ip/firewall/address-list/print without-paging","exit":0,"seconds":20.5,"sentByRouter":19.5,"replyLines":5003,"replyBytes":2454431}
+{"event":"scaling","version":"7.25.3","rows":5000,"command":"/ip/firewall/address-list/print terse","exit":0,"seconds":3.4,"sentByRouter":2.4,"replyLines":5001,"replyBytes":390243}
+{"event":"scaling","version":"7.25.3","rows":5000,"command":"/ip/firewall/address-list/export","exit":0,"seconds":2.9,"sentByRouter":1.9,"replyLines":5005,"replyBytes":160338}
+{"event":"scaling","version":"7.25.3","rows":5000,"command":":for i from=1 to=5000 do={ :put $i }","exit":0,"seconds":2.3,"sentByRouter":1.3,"replyLines":5001,"replyBytes":23893}

@@ -1,0 +1,104 @@
+#!/usr/bin/env bun
+/**
+ * stall — the benchmark line that "did nothing for about a minute" on Networka 0.10.0.
+ *
+ *   bun run test/lab/networka/stall.ts [--version 7.25.3] [--out file.jsonl]
+ *
+ * What was seen once: a line of 30 commands, about 3,500 characters, sent with a password login,
+ * ended after about a minute with nothing applied and nothing printed (`-o raw`). Candidates, each
+ * tried on its own, on 0.10.0 and 0.10.1: the length of the line, a password login, and a password
+ * login that RouterOS refuses because of the logins before it.
+ *
+ * `--only length` looks for the length at which a line stops working, with a key login.
+ */
+import type { ChrInstance } from "../../../src/index.ts";
+import { argument, Lab, reason, recorder, withRouters } from "./nw.ts";
+
+const record = recorder();
+const version = argument("version", "7.25.3");
+const route = (i: number) => `/ip/route/add dst-address=203.0.113.${i}/32 gateway=192.0.2.1 distance=${i} scope=10 target-scope=10 comment="probe number ${i} via ISP 1"`;
+const LINE = Array.from({ length: 30 }, (_, i) => route(i + 1)).join("; ");
+
+await withRouters([{ role: "stall", version }], async ([chr]) => {
+	if (!chr) throw new Error("one router expected");
+	const routes = async (c: ChrInstance) => Number((await c.exec("/ip/route/print count-only where static")).output.trim());
+	if (argument("only", "") !== "login") await length(chr);
+	if (argument("only", "") === "length") return;
+	const password = crypto.randomUUID();
+	await chr.exec(`/user/add name=plain group=full password="${password}"`);
+	for (const networka of ["0.10.0", "0.10.1"]) {
+		// Networka's own default timeouts: this is about how long a failure takes.
+		const lab = await Lab.open({ networka, commandTimeout: 60 });
+		try {
+			lab.secret(password);
+			for (const auth of ["key", "password"] as const) {
+				await lab.inventory([{ name: "r1", chr, auth, ...(auth === "password" ? { user: "plain", password } : {}) }]);
+				const one = async (label: string, mode: string) => {
+					const run = await lab.nw(["run", "r1", LINE, "-o", mode]);
+					record("line", { networka, auth, label, mode, characters: LINE.length, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr), stdout: run.stdout.trim().slice(0, 200), stderr: run.stderr.trim().slice(0, 300), reason: reason(run) });
+					await chr.exec("/ip/route/remove [find static]");
+				};
+				await one("first login", "raw");
+				// Use up the logins, the way a script with one `nw run` per command does.
+				let marks = "";
+				for (let i = 0; i < 14 && !marks.endsWith("X"); i++) marks += (await lab.nw(["run", "r1", "/system/identity/print", "-o", "raw"])).exit === 0 ? "." : "X";
+				record("loop", { networka, auth, marks });
+				if (auth === "password") {
+					// Refused now: how long does nw try, and what does it say?
+					for (const mode of ["raw", "default"]) {
+						let n = 0;
+						while (n++ < 14 && (await lab.spawn(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-p", String(chr.ports.ssh), "plain@127.0.0.1", ":put ok"], { env: { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: await askpass(lab), LAB_PASSWORD: password } })).exit === 0);
+						await one("after the limit", mode);
+					}
+				}
+				await Bun.sleep(120_000);
+			}
+		} finally {
+			await lab.close();
+		}
+	}
+});
+
+/** Lines of growing length: the longest that works, and what passes when one does not. */
+async function length(chr: ChrInstance): Promise<void> {
+	const lab = await Lab.open({ commandTimeout: 8 });
+	try {
+		await lab.inventory([{ name: "r1", chr, auth: "key" }]);
+		const works = async (kind: string, command: string) => {
+			const { run, bytes, sent, received } = await lab.tapped(["run", "r1", command, "-o", "raw"], command.slice(0, 5));
+			const last = bytes.filter(([, way]) => way === "received").at(-1)?.[2] ?? "";
+			record("length", { kind, characters: command.length, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), sent, received, returnSent: bytes.some(([, way, data]) => way === "sent" && data.endsWith("\r")), ...(run.exit ? { lastFromRouter: last.slice(-120) } : {}) });
+			return run.exit === 0;
+		};
+		const kinds: [string, (n: number) => string][] = [
+			["one long word", n => `:put "${"x".repeat(n - 7)}"`],
+			["words", n => `:put "${"word ".repeat(Math.ceil(n / 5)).slice(0, n - 8)}."`],
+			["many short commands", n => { let s = ":put 1"; while (s.length + 8 <= n) s += "; :put 1"; return s.padEnd(n, ";"); }],
+		];
+		for (const [kind, make] of kinds) {
+			let good = 500;
+			let bad = 8000;
+			if (!(await works(kind, make(good))) || await works(kind, make(bad))) continue;
+			while (bad - good > 1) {
+				const middle = Math.floor((good + bad) / 2);
+				if (await works(kind, make(middle))) good = middle;
+				else bad = middle;
+			}
+			record("threshold", { kind, longestThatWorks: good, shortestThatHangs: bad });
+			// The same line without Networka, on a terminal of the same size and without one.
+			const { ssh } = (await chr.descriptor()).services;
+			if (!ssh.available) throw new Error("no SSH service");
+			const plain = await lab.spawn(["ssh", "-F", "none", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-p", String(ssh.port), `${ssh.auth.username}@${ssh.host}`, make(bad)], { timeout: 15_000 });
+			record("plain-ssh", { kind, characters: bad, exit: plain.exit, seconds: Number(plain.seconds.toFixed(1)), replyCharacters: plain.stdout.trim().length });
+		}
+	} finally {
+		await lab.close();
+	}
+}
+
+async function askpass(lab: Lab): Promise<string> {
+	const file = `${lab.dir}/askpass`;
+	await Bun.write(file, `#!/bin/sh\nprintf '%s\\n' "$LAB_PASSWORD"\n`);
+	await Bun.$`chmod 700 ${file}`.quiet();
+	return file;
+}
