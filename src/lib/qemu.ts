@@ -488,11 +488,14 @@ export class QemuEarlyExitError extends QuickCHRError {
 	}
 }
 
-/** Spawn QEMU process. Returns the process or PID. */
+/** Spawn QEMU process. Returns the process or PID. `onSpawn` runs for a background QEMU
+ *  as soon as it exists, before the startup check: a caller killed during that check has
+ *  then already recorded it (#480). */
 export async function spawnQemu(
 	qemuArgs: string[],
 	machineDir: string,
 	background: boolean,
+	onSpawn?: (pid: number) => void,
 ): Promise<QemuSpawn> {
 	ensureDir(machineDir);
 
@@ -570,6 +573,7 @@ export async function spawnQemu(
 		// launcher killed during the check below would otherwise leave a running VM
 		// with no record at all, and `remove` would delete its directory (#294).
 		writeFileSync(pidPath, String(spawnedPid));
+		onSpawn?.(spawnedPid);
 
 		// Give QEMU 1.5 s to fully initialise — if it exits immediately the
 		// arguments were bad (e.g. port already in use). Detect this early so
@@ -725,8 +729,9 @@ function readPidfile(machineDir: string): number | undefined {
  *  {@link spawnQemu} writes right after spawning, or `undefined` when there is none.
  *
  *  For a directory whose `machine.json` is missing or unreadable, this is the only
- *  record of the VM: `start()` saves state only after spawning, so a run killed in
- *  that window leaves a live QEMU behind an orphan directory (#294).
+ *  record of the VM: a run killed between the spawn and the first save, or whose save
+ *  failed, leaves a live QEMU behind an orphan directory (#294). That gap is a few
+ *  milliseconds since #480; it was the whole startup check before.
  *
  *  A live pid alone is not proof: a pidfile left by a crash can name a reused pid.
  *  Where the command line can be read (Linux `/proc`, macOS `ps`), the process counts

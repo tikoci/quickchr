@@ -1520,8 +1520,8 @@ afterAll(async () => { await chr?.remove(); });
   `quickchr remove <name>` (or `QuickCHR.get(name)?.remove()`) stops and removes it.
   A run killed earlier, while the machine was still being created, can leave a
   directory with no readable `machine.json` instead, which `QuickCHR.listOrphans()`
-  names. `start()` writes `machine.json` only after spawning QEMU, so that QEMU may
-  still be running. `QuickCHR.removeOrphan(name)` then refuses with `MACHINE_RUNNING`,
+  names. `start()` writes `machine.json` right after spawning QEMU (#480), so in rare
+  cases that QEMU may still be running. `QuickCHR.removeOrphan(name)` then refuses with `MACHINE_RUNNING`,
   naming the pid from `qemu.pid`, and deletes nothing (#294). If its message says the
   process is this machine's QEMU, stop it and call again. If it says quickchr could not
   confirm that, check the pid first: stop it only if it is this machine's QEMU, and

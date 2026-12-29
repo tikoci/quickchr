@@ -739,6 +739,38 @@ function exitedStreamListenersFailure(networks: NetworkConfig[], spawned: Spawne
 	return streamListenerExitFailure(networks, exit, logTail);
 }
 
+/** The machine's record while a new QEMU is still in its startup check (#480).
+ *
+ *  `record` saves the machine as running with this pid the moment QEMU exists. The
+ *  caller's own save comes 1.5 s later, and a start interrupted before that left a VM
+ *  that `stop` and `remove` did not know: they reported success and it kept running.
+ *  `undo` puts the previous record and login back when that QEMU did not stay, so the
+ *  caller's failure path sees what it saw before the spawn (no `machine.json` for a new
+ *  machine). Both are best effort: the caller's save reports a record it can't write. */
+function recordEarly(state: MachineState, accel: string | undefined): { record: (pid: number) => void; undo: () => void } {
+	let undo: (() => void) | undefined;
+	return {
+		record: (pid) => {
+			try {
+				const before = loadMachine(state.name);
+				const restoreCredentials = snapshotInstanceCredentials(state.name);
+				undo = () => {
+					if (before) saveMachine(before);
+					else rmSync(join(state.machineDir, "machine.json"), { force: true });
+					restoreCredentials();
+				};
+				const next: MachineState = { ...state, pid, status: "running", lastStartedAt: new Date().toISOString() };
+				if (accel) recordLaunchAccel(next, accel);
+				saveMachine(next);
+			} catch { /* the caller's save follows */ }
+		},
+		undo: () => {
+			try { undo?.(); } catch { /* the spawn error says what failed */ }
+			undo = undefined;
+		},
+	};
+}
+
 /** Every QEMU spawn of a machine goes through here: the first launch, the hardware-accel
  *  boot retry, and the device-mode power cycle. A `listen-connect` stream listener's port
  *  is checked before the spawn and, for a background spawn, confirmed bound after it
@@ -759,10 +791,12 @@ async function spawnCheckedQemu(
 	assertStreamListenPortsFree(networks);
 	const logPath = join(state.machineDir, "qemu.log");
 	const logOffset = fileSize(logPath);
+	const early = recordEarly(state, accel);
 	let spawned: QemuSpawn;
 	try {
-		spawned = await spawnQemu(qemuArgs, state.machineDir, background);
+		spawned = await spawnQemu(qemuArgs, state.machineDir, background, early.record);
 	} catch (error) {
+		early.undo();
 		if (error instanceof QemuEarlyExitError && networks.some((n) => n.resolved?.streamListen)) {
 			const failure = exitedStreamListenersFailure(networks, { ...error.spawned, logPath, logOffset });
 			// A free listener port is no evidence of a bind failure. Keep the original
@@ -779,6 +813,7 @@ async function spawnCheckedQemu(
 	if (!failure) return spawned;
 	try { await stopQemu(spawned.pid); } catch { /* judged by the exit wait below */ }
 	if (await waitForPidExit(spawned.pid, 5000)) {
+		early.undo();
 		finalizeStoppedState(state);
 		throw failure;
 	}
@@ -1156,6 +1191,26 @@ function lifecycleLockWaitMs(state: MachineState): number {
 	return defaultBootTimeout(state.arch, withPackages, state.lastAccel);
 }
 
+/** A QEMU that runs for this machine although its record says stopped: its launcher died
+ *  before recording it (#480). Put it into `state`, so that the caller stops it instead of
+ *  reporting success, or deleting its disk, under a live VM. A process whose identity can't
+ *  be confirmed is not signalled: refuse, as `removeOrphan()` does (#294). Caller holds the
+ *  machine lock, so no start is in flight. */
+function adoptUnrecordedQemu(state: MachineState, op: string): void {
+	if (isMachineRunning(state)) return;
+	const live = liveQemuFor(state.machineDir);
+	if (!live) return;
+	if (!live.verified) {
+		throw new QuickCHRError(
+			"MACHINE_RUNNING",
+			`Machine "${state.name}" is recorded as stopped, but process ${live.pid} from its qemu.pid is still running; quickchr could not confirm whether it is this machine's QEMU. Nothing was changed.`,
+			`If PID ${live.pid} is this machine's QEMU, stop it; if it is not, delete ${shellQuote(join(state.machineDir, "qemu.pid"))}. Then run 'quickchr ${op} ${shellQuote(state.name)}' again.`,
+		);
+	}
+	state.status = "running";
+	state.pid = live.pid;
+}
+
 /** Run a lifecycle operation under the machine's lock, waiting for a current holder.
  *  State is re-read once the lock is held: a handle's snapshot predates whatever the
  *  holder just did, and `state.pid` read from it may name a process that has exited or
@@ -1166,7 +1221,8 @@ async function withMachineLock<T>(
 	fn: () => Promise<T>,
 	onReleaseError?: (message: string) => void,
 ): Promise<T> {
-	if (op === "stop" || op === "shutdown" || op === "remove" || op === "clean") preflightOwnQemu(state, op);
+	const endsQemu = op === "stop" || op === "shutdown" || op === "remove" || op === "clean";
+	if (endsQemu) preflightOwnQemu(state, op);
 	const lock = await acquireLock(machineLockPath(state.machineDir), op, {
 		...machineLockOptions(state.name, state.machineDir),
 		waitMs: lifecycleLockWaitMs(state),
@@ -1178,6 +1234,7 @@ async function withMachineLock<T>(
 	try {
 		assertSameMachine(state);
 		refreshMachineState(state);
+		if (endsQemu) adoptUnrecordedQemu(state, op);
 		const result = await fn();
 		done = true;
 		return result;
@@ -5428,7 +5485,7 @@ export class QuickCHR {
 		if (!isOrphanMachineDir(name)) return false;
 
 		// A create still in flight is indistinguishable from an orphan by directory
-		// contents alone — add()/start() write machine.json last, so the window between
+		// contents alone — add() writes machine.json last and start() at the spawn, so the window between
 		// ensureDir() and saveMachine() looks exactly like a half-made machine. The
 		// machine lock is what tells them apart, so take it: it throws MACHINE_LOCKED
 		// while a live creator holds it, and takes over one whose owner is gone — which

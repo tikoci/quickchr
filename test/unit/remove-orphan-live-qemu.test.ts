@@ -1,8 +1,8 @@
 /**
  * #294: removeOrphan() must not delete a machine directory whose QEMU is still
- * running. `start()` saves machine.json only after spawning, so a run killed in that
- * window leaves a live VM behind a directory that looks half-created. The directory's
- * `qemu.pid` is the only record of it.
+ * running. A run killed between the spawn and the first save of machine.json (the whole
+ * 1.5 s startup check before #480) leaves a live VM behind a directory that looks
+ * half-created. The directory's `qemu.pid` is the only record of it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
