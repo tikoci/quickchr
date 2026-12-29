@@ -204,14 +204,34 @@ The other way round, `:put "failure: only text"`, `:put "no such item in stock"`
 **Cause (seen).** `send_command` in `transport/scrapli_sync.py` calls a reply a failure if scrapli does, if it
 starts with one of seven phrases (`_ROUTEROS_ERROR_PREFIXES`), or if the whole reply is
 `value of … out of range (…)`. The docs say so ("Exit status" in `running-commands.md`), so the rule is
-documented. What it misses is not. A longer list would help with the first group. It cannot
-help when there is output before the error, or tell an error from a reply that reads like one.
+documented. What it misses is not.
 
-**A better source exists.** RouterOS returns an exit status when a command runs without a terminal:
-`ssh router 'command'` ended with 1 for every one-line error above, on all three versions, and names the
-place (`no such item (/ip/address/remove; line 1)`). The one miss is the two-line command: the status is
-the last line's. That channel was tried further, 30 commands over one shared connection
-(OpenSSH `ControlMaster`):
+**How far a longer list gets,** counted from the replies in `runs/run-matrix-3.jsonl`, the same on all three versions:
+
+| Change | Catches, of the 14 |
+|---|---|
+| also `invalid value for argument`, `invalid value of`, `invalid time value for argument`, `Script Error:`, `Cannot open import file`, `division by zero` | 6 |
+| and test the last line of the reply too, not only its start | 5 more: the `fetch`, and four of the `:put before; …` |
+| no phrase can | 3: `:error` gives only the script's own words (2), and `nw run` drops the first reply of the two-line command |
+
+`not enough permissions` belongs on that list too, for the read-only user. None of this flagged another good command
+in the set, but a list still cannot tell an error from a reply that reads like one.
+
+**A better source exists.** When a command runs without a terminal, RouterOS adds the place to a runtime error,
+`no such item (/ip/address/remove; line 1)`, and returns an exit status. In this lab
+`ssh router 'command'` ended with 1 for every one-line error above, on all three versions. The one miss is the
+command of two lines separated by a line feed: both replies arrive, but the status is the last line's.
+
+**Don't rely on the exit status alone before 7.26beta3.** RouterOS there sometimes sends 0 for a failed command, typically when it is
+the first to use certain menus after boot or after they sat idle. This lab did not run into it. centrs measured it on 7.24.8,
+7.25.3 and 7.26beta1 ([centrs#741](https://github.com/tikoci/centrs/issues/741)), and MikroTik fixed it in 7.26beta3. The text
+still shows the error. centrs' rules for REST output
+([`routeros-errors.ts`](https://github.com/tikoci/centrs/blob/06aae0cd/src/core/routeros-errors.ts)), applied to the saved `ssh`
+replies, recognize 13 of the 14 on each version; the two-line command is again the miss. They also flag one good command,
+`:put "failure: only text"`. For SSH itself centrs also looks at how the raw output ends: RouterOS closes an error with a bare
+line feed, and other output with CRLF. The lab trimmed that before saving, so it is not tested here.
+
+That channel was tried further, 30 commands over one shared connection (OpenSSH `ControlMaster`):
 
 - 0.2 to 0.7 s for all 30, one login in the router's log.
 - No echo and no prompt to wait for, so findings 1, 3 and 5 cannot happen. A trailing space, a tab, a prompt
@@ -518,8 +538,8 @@ Draft before the lab: "on RouterOS, `nw run` never finishes if the command ends 
 
 ## Contributions to Networka, ranked
 
-1. **Bug report: errors reported as success** (finding 2), with the table and the exec-channel result. It is the
-   one that can hurt someone.
+1. **Bug report: errors reported as success** (finding 2), with the missing phrases, the exec-channel result and its
+   limit before 7.26beta3. It is the one that can hurt someone.
 2. **Three small fixes:** `rstrip()` and a wider terminal, `+ct4000w4098h` (finding 1), and escaping in
    `_print_report` (finding 7). Each is a line or two, and this lab can test it.
 3. **Bug reports to scrapli** (findings 1 and 3), linked from Networka.
@@ -537,8 +557,9 @@ Nothing was sent to either project.
 Not in our docs or skills before:
 
 - The password-login limit (finding 4). Recorded in `provisioning.instructions.md`.
-- `ssh router 'command'` returns exit status 1 for a failed one-line command, with the place of the error,
-  on 7.24.8–7.26rc4. With several lines, the last one decides.
+- `ssh router 'command'` names the place of a runtime error and returned exit status 1 for every failed one-line command here,
+  on 7.24.8–7.26rc4. If line feeds separate several commands, the last one decides. Before 7.26beta3 the status is sometimes 0
+  all the same ([centrs#741](https://github.com/tikoci/centrs/issues/741)).
 - A login name with `+ct<W>w<H>h` sets the terminal size, and `print` pages at `H` lines.
 - The console drops non-ASCII input silently, with and without a terminal: `:put "Zürich"` prints `Zrich`. REST does not.
 - A binary backup on a CHR with other MAC addresses leaves its first NIC unmatched, and the router off the
