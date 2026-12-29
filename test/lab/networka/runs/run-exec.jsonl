@@ -37,3 +37,81 @@
 {"event":"exec-shared","version":"7.26rc4","label":"added by the long line","rows":"200"}
 {"event":"exec-shared","version":"7.25.3","label":"added by the long line","rows":"200"}
 {"event":"exec-shared","version":"7.24.8","label":"added by the long line","rows":"200"}
+{"event":"setup","version":"7.26rc4","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.24.8","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"exec-shared","version":"7.26rc4","commands":30,"good":30,"seconds":0.3,"logins":1}
+{"event":"exec-shared","version":"7.24.8","commands":30,"good":30,"seconds":0.3,"logins":1}
+{"event":"exec-shared","version":"7.25.3","commands":30,"good":30,"seconds":0.3,"logins":1}
+{"event":"exec-shared","version":"7.26rc4","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab-networka-run-7-26rc4-463429"}
+{"event":"exec-shared","version":"7.24.8","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab-networka-run-7-24-8-463429"}
+{"event":"exec-shared","version":"7.25.3","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab-networka-run-7-25-3-463429"}
+{"event":"exec-shared","version":"7.26rc4","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.24.8","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.25.3","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.26rc4","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.24.8","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.25.3","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.26rc4","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.24.8","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.25.3","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.26rc4","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.24.8","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.25.3","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.26rc4","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.24.8","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.25.3","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.25.3","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.26rc4","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.24.8","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.25.3","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.26rc4","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.26rc4","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.24.8","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.24.8","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"after the master is gone","ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.25.3","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.26rc4","label":"after the master is gone","ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.26rc4","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.24.8","label":"after the master is gone","ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.24.8","label":"added by the long line","rows":"200"}
+{"event":"setup","version":"7.26rc4","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.24.8","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"exec-shared","version":"7.26rc4","commands":30,"good":30,"seconds":0.4,"logins":1}
+{"event":"exec-shared","version":"7.26rc4","label":"trailing space","exit":0,"seconds":0.1,"lines":1,"text":"name: lab-networka-run-7-26rc4-566257"}
+{"event":"exec-shared","version":"7.26rc4","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.26rc4","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.26rc4","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.26rc4","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.26rc4","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.25.3","commands":30,"good":30,"seconds":0.7,"logins":1}
+{"event":"exec-shared","version":"7.26rc4","label":"15578 characters","exit":0,"seconds":0.3,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab-networka-run-7-25-3-566257"}
+{"event":"exec-shared","version":"7.25.3","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.24.8","commands":30,"good":30,"seconds":0.6,"logins":1}
+{"event":"exec-shared","version":"7.25.3","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.25.3","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.24.8","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab-networka-run-7-24-8-566257"}
+{"event":"exec-shared","version":"7.25.3","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.24.8","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.25.3","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.24.8","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.24.8","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.24.8","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.24.8","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.26rc4","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.26rc4","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"15578 characters","exit":0,"seconds":0.3,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.24.8","label":"15578 characters","exit":0,"seconds":0.2,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.25.3","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.24.8","label":"5,000 lines","exit":0,"seconds":0.4,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.24.8","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.26rc4","label":"after the master is gone","startMovedBy":49,"ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.26rc4","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.25.3","label":"after the master is gone","startMovedBy":94,"ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.25.3","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.24.8","label":"after the master is gone","startMovedBy":137,"ownLogin":"own","masterCheck":255,"exit":255}
+{"event":"exec-shared","version":"7.24.8","label":"added by the long line","rows":"200"}

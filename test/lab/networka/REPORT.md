@@ -22,8 +22,8 @@ router that SSH can reach, and that is the part a quickchr user wants.
 ## Summary
 
 **Works well.** Setup with a password or a key, command output (5,000 lines, 3,000-character
-values), groups in parallel, `nw intent` (faults included, no `pass` that the router contradicted),
-`nw backup`, and `nw firmware` (two group upgrades, one with a cable pulled just before the reboot).
+values), groups in parallel, `nw intent` (faults included; no `pass` that went against both of quickchr's own readings, just before and just after),
+`nw backup`, and `nw firmware` (two group upgrades, one with a cable pulled during `apply`, so that the link was down across the reboot).
 Whatever ran on all three RouterOS versions behaved the same on each.
 
 **The drafted bug report holds, but it is wider than it said and belongs to libscrapli.** A command
@@ -56,8 +56,8 @@ How often it ran, with the same result every time unless the finding says otherw
 | 1, trailing white space | 3 on each of the three versions |
 | 2 and 6, the 46 commands | 3 on each of the three versions, not quite alike: see below |
 | 1, screen edge: a space at 7 columns for 2 router names, and 40 random texts | 1 on each of the three versions |
-| 1, the benchmark line | 2 router names with a key and with a password, on each of Networka 0.10.0 and 0.10.1; 16 router names on 0.10.1; all on 7.25.3 |
-| 2, the exec channel | 2 on each of the three versions |
+| 1, the benchmark line | twice: 2 router names with a key and with a password, on each of Networka 0.10.0 and 0.10.1; once: 16 router names on 0.10.1; all on 7.25.3 |
+| 2, the exec channel | 4 on each of the three versions |
 | 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
 | 4 | per version: 15 bursts, at least 35 pauses, 9 series of retries, 6 of paced logins, 8 `nw run` after a refusal, 5 loops of 20 |
 | 5 | 7 prints longer than the screen with several terminal sizes and row counts on 7.25.3, and one of 5,000 rows on each of the three versions; all 10 hung |
@@ -142,8 +142,8 @@ screen row, and works if none does. The prompt counts, so the router's name deci
 password, while 28 such commands ran on 0.10.1 with a key. We don't have the original, so the lab rebuilt one (3,991
 characters). On a router with a name of 12 letters, for which the rule says "hangs", it hung on 0.10.0 and 0.10.1, with
 a key and with a password, for 61–63 s, and applied nothing. With a name of 10 letters, for which it says "works", all
-four added the 30 routes in 1 s. Then the same line ran for 16 names, 1 to 16 letters long: 5 hung, 11 worked, and the
-rule predicted all 16. So neither the password nor the version matters, only where the spaces fall. *Inferred:*
+eight runs added the 30 routes, in 1 to 1.4 s. Then the same line ran for 16 names, 1 to 16 letters long: 5 hung, 11 worked, and the
+rule predicted all 16. So once the login works, neither the password nor the version matters, only where the spaces fall. *Inferred:*
 the original hung for the same reason, and the 28 commands happened to fit. The rule gives 32 of 78 prompt lengths at
 which these 30 commands hang.
 
@@ -213,7 +213,7 @@ place (`no such item (/ip/address/remove; line 1)`). The one miss is the two-lin
 the last line's. That channel was tried further, 30 commands over one shared connection
 (OpenSSH `ControlMaster`):
 
-- 0.2 s for all 30, one login in the router's log.
+- 0.2 to 0.7 s for all 30, one login in the router's log.
 - No echo and no prompt to wait for, so findings 1, 3 and 5 cannot happen. A trailing space, a tab, a prompt
   look-alike, 5,000 lines and a 15,578-character command of 200 `add`s all worked. Non-ASCII characters
   no longer hang, but the router still drops them (`Zürich` becomes `Zrich`).
@@ -285,7 +285,9 @@ command meets RouterOS's limit on password logins. Measured with OpenSSH, the sa
   looked at.
 
 **Networka's `retry_delay` default of 5 s sits in the bad range.** After a refusal, `nw run` with a password
-got in on 1 of 12 runs with 5 s and on 12 of 12 with 10 s. In a loop of 20 `nw run`, 10 s lost none, and 5 s
+got in on 1 of 12 runs with 5 s and on 12 of 12 with 10 s. The benchmark line,
+sent right after a refusal with 5 s, ran and added its routes in 1 of 4 tries. (An earlier 4 tries, all without
+success, had a REST request in between, so they don't count here.) In a loop of 20 `nw run`, 10 s lost none, and 5 s
 lost 4–6. ADR 0015 already mentions the refusal. What a user can do: use a key, put the commands into one
 sequence, or set `connection_retries: 3` and `retry_delay: 10`.
 
