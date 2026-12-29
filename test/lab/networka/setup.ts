@@ -84,13 +84,14 @@ await withRouters([{ role: "setup", version, secureLogin: false }], async ([chr]
 		if (!ssh.available || !ssh.auth.privateKeyPath) throw new Error("no managed key");
 		copyFileSync(ssh.auth.privateKeyPath, join(home, ".ssh/lab_key"));
 		chmodSync(join(home, ".ssh/lab_key"), 0o600);
-		writeFileSync(join(config, "devices/router1.yml"), `devices:\n  router1:\n    host: router1\n    device_type: mikrotik_routeros\n    user: ${ssh.auth.username}\n`);
+		writeFileSync(join(config, "devices/router1.yml"), `devices:\n  router1:\n    host: router1.invalid\n    device_type: mikrotik_routeros\n    user: ${ssh.auth.username}\n`);
+		// `.invalid` never resolves (RFC 6761), so this can't reach somebody's real router1.
 		await step("key: a name OpenSSH does not know", ["run", "router1", "/system/identity/print"]);
-		writeFileSync(join(home, ".ssh/config"), `Host router1\n  HostName 127.0.0.1\n  Port ${port}\n  User ${ssh.auth.username}\n  IdentityFile ~/.ssh/lab_key\n`, { mode: 0o600 });
+		writeFileSync(join(home, ".ssh/config"), `Host router1.invalid\n  HostName 127.0.0.1\n  Port ${port}\n  User ${ssh.auth.username}\n  IdentityFile ~/.ssh/lab_key\n`, { mode: 0o600 });
 		await step("key: named in ~/.ssh/config", ["run", "router1", "/system/identity/print"]);
 		writeFileSync(join(config, ".env"), "");
 		await step("key: ~/.ssh/config and no password anywhere", ["run", "router1", "/system/identity/print"]);
-		writeFileSync(join(config, "devices/router1.yml"), "devices:\n  router1:\n    host: router1\n    device_type: mikrotik_routeros\n");
+		writeFileSync(join(config, "devices/router1.yml"), "devices:\n  router1:\n    host: router1.invalid\n    device_type: mikrotik_routeros\n");
 		await step("key: the user only in ~/.ssh/config", ["run", "router1", "/system/identity/print"]);
 		record("router", { log: (await chr.exec(`/log/print where message~"ssh"`)).output.trim().split("\n").slice(-6) });
 	} finally {

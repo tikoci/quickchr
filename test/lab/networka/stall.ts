@@ -9,21 +9,27 @@
  * tried on its own, on 0.10.0 and 0.10.1: the length of the line, a password login, and a password
  * login that RouterOS refuses because of the logins before it.
  *
- * `--only length` looks for the length at which a line stops working, with a key login.
+ *   length   the length at which a line stops working, with a key login
+ *   login    the line itself, with a key and a password, on both versions
+ *   name     the same line for router names of which the rule in wrap.ts says that it hangs or works
+ *
+ * --only length|login|name picks a part.
  */
 import type { ChrInstance } from "../../../src/index.ts";
-import { argument, Lab, reason, recorder, withRouters } from "./nw.ts";
+import { argument, Lab, parts, promptLength, reason, recorder, spacesAtTheEdge, withRouters } from "./nw.ts";
 
 const record = recorder();
 const version = argument("version", "7.25.3");
 const route = (i: number) => `/ip/route/add dst-address=203.0.113.${i}/32 gateway=192.0.2.1 distance=${i} scope=10 target-scope=10 comment="probe number ${i} via ISP 1"`;
+const wants = parts(["length", "login", "name"]);
 const LINE = Array.from({ length: 30 }, (_, i) => route(i + 1)).join("; ");
 
 await withRouters([{ role: "stall", version }], async ([chr]) => {
 	if (!chr) throw new Error("one router expected");
 	const routes = async (c: ChrInstance) => Number((await c.exec("/ip/route/print count-only where static")).output.trim());
-	if (argument("only", "") !== "login") await length(chr);
-	if (argument("only", "") === "length") return;
+	if (wants("length")) await length(chr);
+	if (wants("name")) await names(chr, routes);
+	if (!wants("login")) return;
 	const password = crypto.randomUUID();
 	await chr.exec(`/user/add name=plain group=full password="${password}"`);
 	for (const networka of ["0.10.0", "0.10.1"]) {
@@ -58,6 +64,29 @@ await withRouters([{ role: "stall", version }], async ([chr]) => {
 		}
 	}
 });
+
+/** If the screen edge is the cause, a longer or shorter router name alone decides what happens. */
+async function names(chr: ChrInstance, routes: (c: ChrInstance) => Promise<number>): Promise<void> {
+	const prompts = Array.from({ length: 78 }, (_, i) => i + 12);
+	record("prediction", { characters: LINE.length, "prompt lengths": `${prompts[0]}-${prompts.at(-1)}`, hangs: prompts.filter(p => spacesAtTheEdge(LINE, p).length).length, of: prompts.length });
+	const lab = await Lab.open({ commandTimeout: 15 });
+	try {
+		await lab.inventory([{ name: "r1", chr, auth: "key" }]);
+		const { ssh } = (await chr.descriptor()).services;
+		if (!ssh.available) throw new Error("no SSH service");
+		for (let n = 1; n <= 16; n++) {
+			const identity = "r".repeat(n);
+			await chr.exec(`/system/identity/set name=${identity}`);
+			await chr.exec("/ip/route/remove [find static]");
+			const predicted = spacesAtTheEdge(LINE, promptLength(ssh.auth.username, identity)).length ? "hangs" : "works";
+			const run = await lab.nw(["run", "r1", LINE, "-o", "raw"]);
+			record("name", { identity, predicted, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr) });
+		}
+		await chr.exec("/ip/route/remove [find static]");
+	} finally {
+		await lab.close();
+	}
+}
 
 /** Lines of growing length: the longest that works, and what passes when one does not. */
 async function length(chr: ChrInstance): Promise<void> {

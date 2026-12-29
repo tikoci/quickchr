@@ -11,20 +11,11 @@
  * before a line break and then waits for an echo with that space in it.
  */
 import { join } from "node:path";
-import { argument, Lab, recorder, withRouters } from "./nw.ts";
+import { argument, Lab, parts, promptLength, recorder, spacesAtTheEdge, withRouters } from "./nw.ts";
 
 const record = recorder();
 const version = argument("version", "7.25.3");
-const COLUMNS = 511;
-const only = argument("only", "");
-const wants = (section: string) => !only || only.split(",").includes(section);
-
-/** The spaces after which the router breaks the line: their positions in the command. */
-function spacesAtTheEdge(command: string, prompt: number): number[] {
-	const at: number[] = [];
-	for (let i = COLUMNS - prompt - 1; i < command.length - 1; i += COLUMNS) if (command[i] === " ") at.push(i);
-	return at;
-}
+const wants = parts(["rule", "terminal", "scrapli"]);
 
 await withRouters([{ role: "wrap", version }], async ([chr]) => {
 	if (!chr) throw new Error("one router expected");
@@ -33,19 +24,19 @@ await withRouters([{ role: "wrap", version }], async ([chr]) => {
 		await lab.inventory([{ name: "r1", chr, auth: "key" }]);
 		const { ssh } = (await chr.descriptor()).services;
 		if (!ssh.available) throw new Error("no SSH service");
-		const promptOf = (identity: string) => `[${ssh.auth.username}@${identity}] > `.length;
+		const promptOf = (identity: string) => promptLength(ssh.auth.username, identity);
 		const run = (command: string) => lab.nw(["run", "r1", command, "-o", "raw"]);
 
 		if (wants("rule")) {
 			// One space in 600 characters, moved past the edge one column at a time, for two identities.
 			for (const identity of ["lab", "lab-1"]) {
 				await chr.exec(`/system/identity/set name=${identity}`);
-				const edge = COLUMNS - promptOf(identity) - 1;
+				const edge = 510 - promptOf(identity);
 				for (let shift = -3; shift <= 3; shift++) {
 					const body = "x".repeat(edge + shift - 6);
 					const command = `:put "${body} ${"y".repeat(600 - body.length - 8)}"`;
 					const result = await run(command);
-					record("one-space", { version, identity, column: COLUMNS + shift, characters: command.length, predicted: spacesAtTheEdge(command, promptOf(identity)).length ? "hangs" : "works", exit: result.exit, seconds: Number(result.seconds.toFixed(1)) });
+					record("one-space", { version, identity, column: 511 + shift, characters: command.length, predicted: spacesAtTheEdge(command, promptOf(identity)).length ? "hangs" : "works", exit: result.exit, seconds: Number(result.seconds.toFixed(1)) });
 				}
 			}
 
@@ -67,22 +58,31 @@ await withRouters([{ role: "wrap", version }], async ([chr]) => {
 			record("random", { version, ...tally });
 		}
 
-		// The same hanging command and a long print with other terminal sizes, patched into Networka.
+		// The same hanging command, and prints of several lengths, with other terminal sizes.
 		await chr.exec("/system/identity/set name=lab");
-		const edge = COLUMNS - promptOf("lab") - 1;
+		const edge = 510 - promptOf("lab");
 		const hanging = `:put "${"x".repeat(edge - 6)} ${"y".repeat(100)}"`;
-		if (wants("terminal")) await chr.exec(":for i from=1 to=4200 do={ /ip/firewall/address-list/add list=lab address=(10.0.0.0 + $i) }", { timeout: 120_000 });
-		const patient = await Lab.open({ commandTimeout: 30 });
-		await patient.inventory([{ name: "r1", chr, auth: "key" }]);
-		for (const suffix of wants("terminal") ? ["+ct511w4098h", "+ct512w4098h", "+ct4000w4098h", "+ct511w8000h", "+ct4000w8000h"] : []) {
-			const code = `import sys\nfrom network_toolkit.transport import scrapli_sync as t\nt._ROUTEROS_SUFFIX = ${JSON.stringify(suffix)}\nfrom network_toolkit.cli import app\nsys.argv[0] = "nw"\nsys.exit(app())`;
-			for (const [label, command] of [["space at column 511", hanging], ["print of 4,200 rows", "/ip/firewall/address-list/print"]] as const) {
-				const result = await patient.spawn([patient.python, "-c", code, "run", "r1", command, "-o", "raw", "--config", patient.config]);
-				record("terminal", { version, suffix, label, exit: result.exit, seconds: Number(result.seconds.toFixed(1)), replyLines: result.stdout.trim().split("\n").length });
+		if (wants("terminal")) {
+			const patient = await Lab.open({ commandTimeout: 60 });
+			try {
+				await patient.inventory([{ name: "r1", chr, auth: "key" }]);
+				const patched = async (suffix: string, label: string, command: string) => {
+					const code = `import sys\nfrom network_toolkit.transport import scrapli_sync as t\nt._ROUTEROS_SUFFIX = ${JSON.stringify(suffix)}\nfrom network_toolkit.cli import app\nsys.argv[0] = "nw"\nsys.exit(app())`;
+					const result = await patient.spawn([patient.python, "-c", code, "run", "r1", command, "-o", "raw", "--config", patient.config]);
+					record("terminal", { version, suffix, label, exit: result.exit, seconds: Number(result.seconds.toFixed(1)), replyLines: result.stdout.trim().split("\n").length, replyBytes: result.stdout.length });
+				};
+				const SIZES = ["+ct511w4098h", "+ct512w4098h", "+ct4000w4098h", "+ct511w8000h", "+ct4000w8000h"];
+				for (const suffix of SIZES) await patched(suffix, "space at column 511", hanging);
+				let rows = 0;
+				for (const count of [4200, 5000, 7900, 8100]) {
+					await chr.exec(`:for i from=${rows + 1} to=${count} do={ /ip/firewall/address-list/add list=lab address=(10.0.0.0 + $i) }`, { timeout: 120_000 });
+					rows = count;
+					for (const suffix of SIZES) if (suffix.endsWith("w8000h") || count === 4200) await patched(suffix, `print of ${count} rows`, "/ip/firewall/address-list/print");
+				}
+			} finally {
+				await patient.close();
 			}
 		}
-
-		await patient.close();
 
 		// scrapli without Networka.
 		for (const scrapli of wants("scrapli") ? ["2026.11.12", "2026.12.26"] : []) {

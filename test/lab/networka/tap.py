@@ -14,11 +14,11 @@ import time
 
 REAL = os.environ.get("TAP_SSH", "/usr/bin/ssh")
 START = time.monotonic()
-LOG = open(os.environ["TAP_LOG"], "a", buffering=1)
 
 
 def note(direction, data):
-    LOG.write(json.dumps([round(time.monotonic() - START, 3), direction, data.decode("latin-1")]) + "\n")
+    with open(os.environ["TAP_LOG"], "a") as log:
+        log.write(json.dumps([round(time.monotonic() - START, 3), direction, data.decode("latin-1")]) + "\n")
 
 
 def received(fd):

@@ -1,6 +1,6 @@
 # Lab: Networka against RouterOS
 
-<!-- cspell:ignore Zrich parameterisation licence -->
+<!-- cspell:ignore Zrich parameterisation licence prnt -->
 
 **Question:** how does [Networka](https://github.com/narrowin/networka) (`nw`) behave against real
 RouterOS routers when it is used on its own, without containerlab? What works, what does not, and
@@ -22,8 +22,8 @@ router that SSH can reach, and that is the part a quickchr user wants.
 ## Summary
 
 **Works well.** Setup with a password or a key, command output (5,000 lines, 3,000-character
-values), groups in parallel, `nw intent` (no false `pass` in 17 phases, faults included),
-`nw backup`, and `nw firmware` (two group upgrades, one with a cable pulled during the reboot).
+values), groups in parallel, `nw intent` (no false `pass` among 71 verdicts, faults included),
+`nw backup`, and `nw firmware` (two group upgrades, one with a cable pulled just before the reboot).
 Whatever ran on all three RouterOS versions behaved the same on each.
 
 **The drafted bug report holds, but it is wider than it said and belongs to libscrapli.** A command
@@ -39,7 +39,7 @@ real `/import` that stopped half-way.
 | [1](#1-a-space-at-the-end-or-at-the-edge-of-the-screen-hangs) | A command hangs if a space ends it, or ends a screen row | libscrapli | seen |
 | [2](#2-errors-reported-as-success) | RouterOS errors reported as success | Networka | seen |
 | [3](#3-router-names-and-menus-that-the-prompt-pattern-does-not-know) | Routers named like `R1 (core)` cannot be reached; long menus hang; replies cut short | scrapli's definitions | seen |
-| [4](#4-the-ssh-login-limit-and-networkas-retry-delay) | RouterOS refuses the 11th quick password login; the default retry delay does not get past it | RouterOS, and a Networka default | seen, model inferred |
+| [4](#4-the-ssh-login-limit-and-networkas-retry-delay) | RouterOS refuses password logins after 10 or 11 quick ones; the default retry delay rarely gets past that | RouterOS, and a Networka default | seen, model inferred |
 | [5](#5-a-print-longer-than-4098-lines-hangs) | A `print` of more than 4,098 lines hangs | Networka | seen |
 | [6](#6-questions-from-the-router-look-like-a-dead-session) | Questions from the router (`address:`, `[y/N]`) end in a misleading timeout | Networka | seen |
 | [7](#7-an-intent-check-whose-error-contains-a-bracket-crashes-the-report) | `nw intent` crashes while printing an `error` verdict | Networka | seen |
@@ -54,12 +54,14 @@ How often it ran, with the same result every time unless the finding says otherw
 | Finding | Runs |
 |---|---|
 | 1, trailing white space; 2 and 6, the 46 commands | 3 on each of the three versions |
-| 1, screen edge: 14 lengths and 40 random texts; 3, router names; 2, the exec channel; 9, own and packaged sequences | 1 on each of the three versions |
-| 1, the benchmark line | 2 logins on each of Networka 0.10.0 and 0.10.1, 7.25.3 |
+| 1, screen edge: a space at 7 columns for 2 router names, and 40 random texts | 1 on each of the three versions |
+| 1, the benchmark line | 2 logins on each of Networka 0.10.0 and 0.10.1, and 16 router names on 0.10.1, all on 7.25.3 |
+| 2, the exec channel; 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
 | 4 | per version: 15 bursts, 15 pauses, 8 `nw run` after a refusal, 5 loops of 20 |
-| 5, 7 | 7.25.3 only; 6 and 2 runs |
-| backup, firmware | 2 runs each, backup on 7.25.3 only |
-| setup | 1 complete run on 7.25.3. Earlier runs had a fault of the lab in the password steps; the other steps gave the same results |
+| 5 | 7.25.3 only: 7 prints longer than the screen, all of which hung |
+| 7 | 7.25.3 only: 2 runs, 4 crashes in each |
+| `nw intent`, `nw backup`, setup | 2 runs each, on 7.25.3 only |
+| `nw firmware` | 2 runs, 7.24.8 to 7.25.3 |
 
 ## Running it
 
@@ -116,8 +118,8 @@ a command nothing follows, so the space never arrives.
 
 **The same rule hits long commands.** Networka asks RouterOS for a 511-column screen. The router
 breaks the echo of a longer command after column 511, and a space just before that break is dropped
-as well. So a command hangs if, and only if, a space lands on the last column of a screen row. The
-prompt counts, so the router's name decides which commands hang:
+as well. So a command without white space at its end hangs if a space lands on the last column of a
+screen row, and works if none does. The prompt counts, so the router's name decides which commands hang:
 
 - One space moved past the edge a column at a time, 600 characters: hangs at column 511 and works at
   508–510 and 512–514. A name two characters longer moves the hanging command by two.
@@ -125,10 +127,13 @@ prompt counts, so the router's name decides which commands hang:
   all three versions.
 - An 8,000-character word works. 500 characters of `:put 1; :put 1; …` hang.
 
-**That settles the benchmark line.** The line of 30 `/ip/route/add` commands (3,991 characters here)
-hangs on 0.10.0 and 0.10.1, with a key and with a password, for 61–62 s, and applies nothing. The
-rule predicts it for both logins. The password had nothing to do with it. The same 30 commands hang
-for 32 of 78 prompt lengths, which explains why 28 of them ran on another router.
+**The benchmark line.** A line of 30 `/ip/route/add` commands had "done nothing for a minute" on 0.10.0 with a
+password, while 28 such commands ran on 0.10.1 with a key. We don't have the original, so the lab rebuilt one (3,991
+characters). It hangs on 0.10.0 and 0.10.1, with a key and with a password, for 61–62 s, and applies nothing. Then the
+same line ran for 16 router names, 1 to 16 letters long: 5 hung with no route added, 11 worked in 1 s with all 30, and
+the rule predicted all 16. So neither the password nor the version matters, only where the spaces fall. *Inferred:*
+the original hung for the same reason, and the 28 commands happened to fit. The rule gives 32 of 78 prompt lengths at
+which these 30 commands hang.
 
 **What it does to the rest.** The next command of a sequence is never sent, and the replies so far are
 kept. Devices run in parallel, each in its own session: two that hung took 9 s together with a 9 s
@@ -142,12 +147,15 @@ unchanged on libscrapli `main` (`5bb8fdb`). No issue about it was found in their
 
 **What helps meanwhile,** tried by patching Networka 0.10.1:
 
-- `command.rstrip()` before `send_input` in `transport/scrapli_sync.py`: all trailing forms work, and
-  the reply to a command that ends in a newline is back.
-- `_ROUTEROS_SUFFIX = "+ct4000w8000h"` instead of `+ct511w4098h`: moves the edge to column 4,000, with no
-  added delay. (Don't go to `65535h`: some logins then took 17–77 s.)
-- `InputHandling.IGNORE` is not a fix: the echo stays in the reply, for every command. The echo removal in
-  `send_command` does not catch it, because the first line starts with a space.
+- `command.rstrip()` before `send_input` in `transport/scrapli_sync.py`: a command that ends in a space,
+  `;` and a space, a tab or a newline works, and the newline form gets its reply back.
+- A wider terminal, `_ROUTEROS_SUFFIX = "+ct4000w4098h"` instead of `+ct511w4098h`: the command that hung at column 511
+  works, with no added delay. It should move the edge to column 4,000 (not tried there), so it makes the hang rare, not
+  impossible. It has a price for very long prints, see [finding 5](#5-a-print-longer-than-4098-lines-hangs).
+  (Don't go to `65535h`: some logins then took 17–77 s.)
+- `InputHandling.IGNORE` is only half a fix. Nothing hangs, but a command that ends in white space gets its
+  echo back as the first line of the reply. `send_command` removes a first line that equals the command, and
+  it compares the stripped line with the unstripped command. A plain command's reply is clean.
 
 ## 2. Errors reported as success
 
@@ -169,7 +177,7 @@ Reported as success (exit 0):
 /import file-name=nope.rsc                              Cannot open import file, file does not exist
 /import file-name=lab-bad.rsc                           Script Error: expected end of command (line 2 column 4)
 /tool/fetch url="http://127.0.0.1:9/x" output=none      … failure: Connection refused
-:put before; <any failing command>                      before / no such item   (4 forms)
+:put before; <failing command>   (5 different ones)     before / bad command name prnt, before / no such item, …
 <failing command>, newline, :put after                  after   (the first reply is lost, finding 1)
 /system/identity/set name=x   as a read-only user       not enough permissions (9)
 ```
@@ -181,9 +189,10 @@ left the router half configured, and exited 0.
 The other way round, `:put "failure: only text"`, `:put "no such item in stock"` and
 `:put "bad parameterisation"` exit 1.
 
-**Cause (seen).** `_ROUTEROS_ERROR_PREFIXES` in `transport/scrapli_sync.py` knows seven phrases, and only
-looks for them at the start of the reply. The docs say so ("Exit status" in `running-commands.md`), so the
-rule is documented. What it misses is not. A longer list would help with the first group. It cannot
+**Cause (seen).** `send_command` in `transport/scrapli_sync.py` calls a reply a failure if scrapli does, if it
+starts with one of seven phrases (`_ROUTEROS_ERROR_PREFIXES`), or if the whole reply is
+`value of … out of range (…)`. The docs say so ("Exit status" in `running-commands.md`), so the rule is
+documented. What it misses is not. A longer list would help with the first group. It cannot
 help when there is output before the error, or tell an error from a reply that reads like one.
 
 **A better source exists.** RouterOS returns an exit status when a command runs without a terminal:
@@ -193,8 +202,9 @@ the last line's. That channel was tried further, 30 commands over one shared con
 (OpenSSH `ControlMaster`):
 
 - 0.2 s for all 30, one login in the router's log.
-- No echo and no prompt, so findings 1, 3 and 5 cannot happen. A trailing space, a tab, a prompt
-  look-alike, 5,000 lines and a 15,578-character command of 200 `add`s all worked.
+- No echo and no prompt to wait for, so findings 1, 3 and 5 cannot happen. A trailing space, a tab, a prompt
+  look-alike, 5,000 lines and a 15,578-character command of 200 `add`s all worked. Non-ASCII characters
+  no longer hang, but the router still drops them (`Zürich` becomes `Zrich`).
 - A missing property is an error at once, not a question (finding 6).
 - **`/system/reboot` does not ask.** Whoever switches loses that safety net.
 
@@ -211,8 +221,10 @@ scrapli's RouterOS definition finds the prompt with
 - **A router with another character in its name cannot be reached at all.** `R1 (core)`, `R1/core`,
   `R1:edge`, `R#1`, `R1, Zürich`, `Zürich`, `it's R1`, `R&D`, `[R1]`, `R1 >`: 10 of 14 names tried.
   `R1`, `core-sw1.example`, `R1 Zurich` and 64 letters work. The login succeeds,
-  the prompt is never recognized, and after 101 s (three tries) Networka says
+  the prompt is never recognized, and Networka says
   `TimeoutExceeded: session.Session authenticate: operation timeout exceeded`. Nothing points at the name.
+  It took 11 s with the lab's one try and 10 s limit. With Networka's defaults, expect about 100 s: that is what the
+  same error took in [Setup](#setup).
 - **A long menu path hangs a sequence.** `/ip/firewall/filter`, then `print`: after `]` there are more than
   16 characters. `/ip/address` works.
 - **A reply with prompt-like text is cut there, with exit 0.**
@@ -226,7 +238,7 @@ scrapli's RouterOS definition finds the prompt with
 prompt_pattern: '^\[[^\r\n]{1,64}@[^\r\n]{1,64}\] [^>\r\n]{0,64}> ?$'
 ```
 
-All 14 names, the long menu and the look-alike in a comment then work. A line that is exactly a prompt
+All 14 names, the long menu and the look-alike then work. A line that is exactly a prompt
 (`:put "[admin@core] >"`) still fools it, which is hard to avoid with any pattern.
 
 The pattern belongs to `scrapli/scrapli_definitions`; its `main` has the old one.
@@ -238,7 +250,7 @@ command meets RouterOS's limit on password logins. Measured with OpenSSH, the sa
 
 | `/ip/ssh password-authentication` | Password logins | Key logins |
 |---|---|---|
-| `yes-if-no-key` (default) | 10–11 in 2 s, then refused | 180 of 180 |
+| `yes-if-no-key` (default) | 10–11 in 2–3 s, then refused | 180 of 180 |
 | `yes` | 10–11, then refused | 10–11, then refused |
 | `no` | not possible | 180 of 180 |
 
@@ -251,8 +263,9 @@ command meets RouterOS's limit on password logins. Measured with OpenSSH, the sa
 - A steady pace of one login per 2 s runs into it after 9.
 - *Inferred:* a budget of about 10 logins that refills at about one per 6 s, and refused tries count too.
   All logins came from one address, so whether the budget is per source or for the whole router is open.
-- Not settled: while passwords are refused, keys usually still get in. In the first round on each
-  router they were refused too.
+- **Keys during a refusal** (default setting): a user whose key had logged in before got in, 9 of 9 times. A user
+  whose key had not was refused as well, 6 of 6. *Inferred* from that pattern; what RouterOS keeps was not
+  looked at.
 
 **Networka's `retry_delay` default of 5 s sits in the bad range.** After a refusal, `nw run` with a password
 got in on 1 of 12 runs with 5 s and on 12 of 12 with 10 s. In a loop of 20 `nw run`, 10 s lost none, and 5 s
@@ -275,11 +288,18 @@ rows the reply is there in 1.7 s. At 4,100 rows the router waits, and so does Ne
 ```
 
 `print without-paging`, `print terse`, `export` and scripts are not paged. An address list from a blocklist
-reaches this size. The screen of `+ct4000w8000h` from finding 1 moves the limit to 8,000. Adding
-`without-paging` in the docs is the other way.
+reaches this size. A higher screen moves the limit, but long prints then get slow, because the router starts to pad each
+row to the screen width:
 
-`print without-paging` took 1.5 s for 4,100 rows, but 20 s for 5,000: there the router pads each row to the
-screen width and sends 2.5 MB. `terse` took 3 s.
+| Terminal | 4,200 rows | 5,000 rows | 7,900 rows | 8,100 rows |
+|---|---|---|---|---|
+| `511w4098h` (now) | hangs | hangs | | |
+| `511w8000h` | 1.2 s | 1.9 s | 33 s, 3.9 MB | hangs |
+| `4000w8000h` | 1.6 s | 2.1 s | not done after 60 s | hangs |
+
+So the terminal size is no real fix here. `print without-paging` took 1.5 s for 4,100 rows and 20 s for 5,000 (2.5 MB,
+padded too), and failed with the lab's 10 s limit on all three versions; Networka's default is 60 s. `print terse` took
+3 s for 5,000 rows and is the one to recommend in the docs.
 
 ## 6. Questions from the router look like a dead session
 
@@ -373,19 +393,20 @@ replayed in every phase. `nw intent replay` gave the same exit code each time.
 | all well | 7 pass, exit 0 |
 | cable out (`link("ether2", "down")`) | carrier, ping and route fail; the check behind the ping gives `error` through `control` |
 | cable back, `--until-pass 60 --consecutive 3` | exit 0 after 9 s, once OSPF was back |
-| one-way loss (`fault({ drop: "egress" })`), carrier up | carrier passes, ping fails. The route still passes until OSPF notices, as it should |
+| one-way loss (`fault({ drop: "egress" })`), carrier up | carrier passes, ping fails. The route fails as soon as OSPF has noticed |
 | drop rule changed to accept / removed | `fail` / `error` (no row matches) |
 | drop rule disabled | still `pass`: the check asks only for the action |
 | router paused, stopped, login refused | `error` for everything on it, after 101 s, 11 s, 11 s |
 
-No phase gave a `pass` that REST contradicted. One answer surprises at first and is documented: an empty
+**No false `pass`.** In the second run REST read the same facts just before and just after each of the 11 phases with
+these checks. Of 71 verdicts, none was `pass` while both readings said otherwise. One answer surprises at first and is documented: an empty
 table gives `error` and not `fail` (no OSPF neighbor left, `expected: 1`). One to know when writing a
 check: ours compared only the rule's `action`, so it still passed with the drop rule disabled. Adding
 `disabled: false` to `where` should catch that; the docs do it for WireGuard peers. Not tried here.
 
 ### `nw backup`
 
-The binary backup and the export arrive, in a directory with mode 0700. `--delete-remote` leaves nothing
+The binary backup and the export arrive. `--delete-remote` leaves nothing
 on the router; without it both files stay there. The backup is not encrypted and holds passwords in clear text; the
 export leaves them out (RouterOS's default).
 
@@ -415,7 +436,8 @@ Two runs:
 - A plan with a wrong hash is refused before anything is uploaded.
 - `stage` took 175 s for both routers (21 MB each over a user-mode NIC). `apply` rebooted both at the same
   second, and both ran the new version 20 s later. Addresses and VRFs kept, no scheduler entry or package left.
-- **Run 2, with `ether2` of one router pulled after the reboot:** `apply` exits 1 and names the cause:
+- **Run 2, with `ether2` of one router pulled 45 s into `apply`:** Networka had read the ports by then, and the reboot
+  came later. `apply` exits 1 and names the cause:
   `r1 FAIL Port state differs from before the reboot: ether2 status "link-ok" -> "no-link"`. Both routers do run
   7.25.3, and the output says that too. It waited for the whole recovery deadline first.
 - Staging the installed release again is refused, exit 2.
@@ -476,15 +498,15 @@ Draft before the lab: "on RouterOS, `nw run` never finishes if the command ends 
 
 1. **Bug report: errors reported as success** (finding 2), with the table and the exec-channel result. It is the
    one that can hurt someone.
-2. **Two small fixes:** `rstrip()` and `+ct4000w8000h` (findings 1 and 5), and escaping in `_print_report`
-   (finding 7). Each is a line or two, with a test in this lab.
+2. **Three small fixes:** `rstrip()` and a wider terminal, `+ct4000w4098h` (finding 1), and escaping in
+   `_print_report` (finding 7). Each is a line or two, and this lab can test it.
 3. **Bug reports to scrapli** (findings 1 and 3), linked from Networka.
-4. **Docs for RouterOS:** `retry_delay: 10` and why, `print without-paging`, the restore that worked, and
+4. **Docs for RouterOS:** `retry_delay: 10` and why, `print terse` for long lists, the restore that worked, and
    which characters a router name can have until scrapli's pattern changes.
 5. **stderr for `-o raw` failures and for logs under `-o json`** (finding 8).
 6. **Two packaged sequences** (finding 9): `/routing/bgp/session/print` for RouterOS 7, and `system_info`
    without the routerboard line, or one that goes on after an error.
-7. **RouterOS results they do not have:** the restore, and the upgrade with a cable pulled.
+7. **RouterOS results they do not have:** the restore, and the upgrade with a cable pulled before the reboot.
 
 Nothing was sent to either project.
 
@@ -506,4 +528,4 @@ Not in our docs or skills before:
   downgrade` and `bios`.
 - arm64 CHR, physical RouterBOARDs, IPv6, the `ssh2` transport, telnet.
 - Networka with scrapli 2026.12.26 (it pins 2026.11.12).
-- The limit per source address (finding 4), and why keys were refused only in the first round.
+- Whether the login limit is per source address (finding 4).

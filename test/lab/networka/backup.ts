@@ -18,12 +18,13 @@ const record = recorder();
 const version = argument("version", "7.25.3");
 const files = async (chr: ChrInstance) => ((await chr.rest("/file")) as { name: string; size?: string }[]).map(f => f.name).filter(n => !["skins", "flash"].includes(n));
 
+const PPP = crypto.randomUUID();
 const CONFIG = [
 	"/system/identity/set name=backed-up",
 	"/interface/bridge/add name=lan comment=\"made by the lab\"",
 	"/ip/address/add address=192.0.2.1/24 interface=lan",
 	"/ip/firewall/address-list/add list=lab address=198.51.100.7",
-	"/ppp/secret/add name=tunnel password=lab-secret-1",
+	`/ppp/secret/add name=tunnel password=${PPP}`,
 	"/system/script/add name=hello source=\":put hello\"",
 ];
 const state = async (chr: ChrInstance) => ({
@@ -31,7 +32,7 @@ const state = async (chr: ChrInstance) => ({
 	bridge: ((await chr.rest("/interface/bridge")) as { name: string; comment?: string }[]).map(b => `${b.name}: ${b.comment}`),
 	address: ((await chr.rest("/ip/address")) as { address: string; dynamic?: string }[]).filter(a => a.dynamic !== "true").map(a => a.address),
 	list: ((await chr.rest("/ip/firewall/address-list")) as { address: string }[]).map(a => a.address),
-	secret: ((await chr.rest("/ppp/secret")) as { name: string; password?: string }[]).map(s => `${s.name}/${s.password ?? "(no password)"}`),
+	secret: ((await chr.rest("/ppp/secret")) as { name: string; password?: string }[]).map(s => ({ name: s.name, passwordKept: s.password === PPP })),
 	scripts: ((await chr.rest("/system/script")) as { name: string }[]).map(s => s.name),
 });
 
@@ -39,6 +40,7 @@ await withRouters([{ role: "one", version }, { role: "two", version }, { role: "
 	if (!one || !two || !three) throw new Error("three routers expected");
 	const lab = await Lab.open();
 	try {
+		lab.secret(PPP);
 		await lab.inventory([{ name: "r1", chr: one, auth: "key" }, { name: "r2", chr: two, auth: "key" }, { name: "r3", chr: three, auth: "key" }]);
 		for (const line of CONFIG) await one.exec(line);
 		record("before", { version, state: await state(one), files: await files(one) });
@@ -49,7 +51,7 @@ await withRouters([{ role: "one", version }, { role: "two", version }, { role: "
 		record("backup", { options: "(none)", exit: kept.exit, seconds: Number(kept.seconds.toFixed(1)), stdout: kept.stdout.trim().split("\n"), stderr: kept.stderr.trim(), files: show(saved().at(-1) ?? ""), onRouter: await files(one) });
 		const first = saved().at(-1) ?? "";
 		const rsc = readFileSync(join(first, "nw-export.rsc"), "utf8");
-		record("export", { secretInExport: rsc.includes("lab-secret-1"), hasBridge: rsc.includes("made by the lab"), head: rsc.split("\n").slice(0, 4), backupMagic: readFileSync(join(first, "nw-backup.backup")).subarray(0, 4).toString("hex"), secretInBackup: readFileSync(join(first, "nw-backup.backup")).includes("lab-secret-1") });
+		record("export", { secretInExport: rsc.includes(PPP), hasBridge: rsc.includes("made by the lab"), head: rsc.split("\n").slice(0, 4), backupMagic: readFileSync(join(first, "nw-backup.backup")).subarray(0, 4).toString("hex"), secretInBackup: readFileSync(join(first, "nw-backup.backup")).includes(PPP) });
 
 		const cleaned = await lab.nw(["backup", "config", "r1", "--delete-remote"]);
 		record("backup", { options: "--delete-remote", exit: cleaned.exit, files: show(saved().at(-1) ?? ""), onRouter: await files(one) });

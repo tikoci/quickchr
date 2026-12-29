@@ -17,7 +17,7 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   7.25.3 and 7.26rc4, without containerlab. `nw intent`, `nw backup` and `nw firmware` do what they say.
   `nw run` hangs on a command that ends in a space or wraps right after one (libscrapli), and exits 0 for
   many RouterOS errors. RouterOS itself refuses password logins for a while after about ten quick ones;
-  key logins are not limited by default. (#473)
+  180 key logins in a row were fine with its default settings. (#473)
 - `examples/mlag --lacp-fallback` sets `mlag-lacp-fallback=yes`, next to the existing
   `--no-lacp-fallback`. RouterOS 7.26rc4 changed the default to `no` for new bridges, so a run
   with neither option no longer measures the same setting on every build. (#432)

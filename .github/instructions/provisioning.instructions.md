@@ -558,8 +558,9 @@ After about 10 password logins in a few seconds, RouterOS answers the next ones 
 denied`, as if the password were wrong. Measured on 7.24.8, 7.25.3 and 7.26rc4 (`test/lab/networka/`,
 finding 4):
 
-- With the default `password-authentication=yes-if-no-key`, key logins are not limited (180 of 180).
-  With `yes`, they are limited too.
+- With the default `password-authentication=yes-if-no-key`, key logins alone don't run into it (180 of
+  180). But while passwords are being refused, a user whose key has never logged in is refused too (6 of
+  6); one whose key has is let in (9 of 9). With `yes`, key logins are limited like passwords.
 - 10 s without a try ends it. Trying again every 5 s keeps it going for a minute or more, because
   refused tries seem to count.
 - REST is not affected.

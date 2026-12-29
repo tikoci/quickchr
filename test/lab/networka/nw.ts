@@ -2,8 +2,8 @@
  * Shared harness for the Networka lab: a private Networka install and configuration, the
  * routers it runs against, and a way to run `nw` and keep what it said.
  *
- * Nothing here touches the real `~/.config/networka` or `~/.ssh`. Everything lives in one
- * temporary directory, removed by `close()`:
+ * Nothing here touches the real `~/.config/networka`, and nothing writes to `~/.ssh`. Everything
+ * lives in one temporary directory, removed by `close()`:
  *
  *   venv/      Networka, installed with uv at the version asked for
  *   config/    config.yml, devices/, groups/, sequences/ (passed with --config)
@@ -13,12 +13,14 @@
  * OpenSSH takes the home directory from the password database, not from $HOME, so changing HOME
  * does not hide the real `~/.ssh/config` and `known_hosts`. `ssh_config_file: false` and
  * `ssh_strict_host_key_checking: false` do. Keys come from the private agent for the same
- * reason. Passwords go through NW_PASSWORD_<DEVICE>, never through devices.yml.
+ * reason. One thing stays: if you have a key with a default name (`~/.ssh/id_ed25519`, …), OpenSSH
+ * offers it to the lab's routers too. Passwords go through NW_PASSWORD_<DEVICE>, never through
+ * devices.yml, and NW_* variables from outside are dropped.
  */
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { getInstanceCredentials, QuickCHR, type ChrInstance, type StartOptions } from "../../../src/index.ts";
+import { getInstanceCredentials, QuickCHR, removeNamedSocket, type ChrInstance, type StartOptions } from "../../../src/index.ts";
 
 export const NETWORKA = "0.10.1";
 
@@ -49,6 +51,16 @@ export interface LabOptions {
 }
 
 const openLabs = new Set<Lab>();
+const children = new Set<Bun.Subprocess>();
+/** Set by Ctrl-C or SIGTERM. Nothing new starts after it, or it would outlive the cleanup. */
+let interrupted = false;
+const goOn = () => { if (interrupted) throw new Error("interrupted"); };
+/** Remember a child until it ends, so that a signal can end it. */
+const tracked = <T extends Bun.Subprocess>(child: T): T => {
+	children.add(child);
+	void child.exited.then(() => children.delete(child));
+	return child;
+};
 
 export class Lab {
 	readonly dir = mkdtempSync(join(tmpdir(), "networka-lab-"));
@@ -56,6 +68,7 @@ export class Lab {
 	readonly env: Record<string, string>;
 	#agent: Bun.Subprocess | undefined;
 	#secrets = new Set<string>();
+	#onClose: (() => void)[] = [];
 	readonly options: LabOptions;
 
 	private constructor(options: LabOptions) {
@@ -63,7 +76,8 @@ export class Lab {
 		openLabs.add(this);
 		const home = join(this.dir, "home");
 		for (const d of ["bin", "home", "config/devices", "config/groups", "config/sequences"]) mkdirSync(join(this.dir, d), { recursive: true, mode: 0o700 });
-		const { NW_CONFIG_DIR: _config, SSH_AUTH_SOCK: _agent, ...inherited } = process.env as Record<string, string>;
+		// No NW_* from outside: NW_PASSWORD_DEFAULT, say, would give a key-only device a password.
+		const inherited = Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([name]) => !name.startsWith("NW_")));
 		this.env = {
 			...inherited,
 			HOME: home,
@@ -160,7 +174,8 @@ export class Lab {
 
 	async spawn(argv: string[], { env = {}, timeout = 300_000, cwd }: { env?: Record<string, string>; timeout?: number; cwd?: string } = {}): Promise<Run> {
 		const t = performance.now();
-		const p = Bun.spawn(argv, { cwd: cwd ?? this.dir, env: { ...this.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout });
+		goOn();
+		const p = tracked(Bun.spawn(argv, { cwd: cwd ?? this.dir, env: { ...this.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout }));
 		const [stdout, stderr, exit] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 		return { exit, seconds: (performance.now() - t) / 1000, stdout: this.redact(stdout), stderr: this.redact(stderr) };
 	}
@@ -192,8 +207,14 @@ export class Lab {
 		}
 	}
 
+	/** Something else to stop with this lab, also on Ctrl-C. */
+	onClose(stop: () => void): void {
+		this.#onClose.push(stop);
+	}
+
 	async close(): Promise<void> {
 		openLabs.delete(this);
+		for (const stop of this.#onClose.splice(0)) stop();
 		this.#agent?.kill();
 		await this.#agent?.exited;
 		rmSync(this.dir, { recursive: true, force: true });
@@ -201,38 +222,84 @@ export class Lab {
 }
 
 export async function must(argv: string[], env?: Record<string, string>): Promise<string> {
-	const p = Bun.spawn(argv, { env: env ?? process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+	goOn();
+	const p = tracked(Bun.spawn(argv, { env: env ?? process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" }));
 	const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 	if (code !== 0) throw new Error(`${argv.slice(0, 3).join(" ")} exited ${code}: ${(err || out).trim().slice(-600)}`);
 	return out.trim();
 }
 
 /**
- * Start routers, run the body, and remove them whatever happened, also on Ctrl-C.
- * LAB_KEEP=1 leaves them running, for looking around after a run.
+ * Start routers, run the body, and remove everything whatever happened, also on Ctrl-C: the
+ * machines, the named links between them, and every lab still open.
+ * LAB_KEEP=1 leaves the machines running, for looking around after a run.
  */
 export async function withRouters<T>(specs: (Omit<StartOptions, "name"> & { role: string })[], body: (chrs: ChrInstance[]) => Promise<T>): Promise<T> {
-	const started: ChrInstance[] = [];
-	const cleanUp = async () => {
-		for (const chr of started.splice(0)) {
-			if (process.env.LAB_KEEP) console.error(`kept ${chr.name}`);
-			else await chr.remove().catch((e: unknown) => console.error(`could not remove ${chr.name}: ${e}`));
+	// By name, because a machine runs before QuickCHR.start() returns its handle.
+	const names: string[] = [];
+	const links = new Set(specs.flatMap(s => s.networks ?? []).flatMap(n => (typeof n === "object" && n.type === "socket" && "name" in n ? [n.name] : [])));
+	let starting: Promise<unknown> = Promise.resolve();
+	const removeMachines = async () => {
+		for (const name of names) {
+			if (process.env.LAB_KEEP) console.error(`kept ${name}`);
+			else await QuickCHR.get(name)?.remove().catch((e: unknown) => console.error(`could not remove ${name}: ${e}`));
 		}
 	};
-	const onSignal = () => void Promise.allSettled([cleanUp(), ...[...openLabs].map(lab => lab.close())]).finally(() => process.exit(130));
+	const cleanUp = async () => {
+		await Promise.allSettled([...openLabs].map(lab => lab.close()));
+		await removeMachines();
+		if (!process.env.LAB_KEEP) for (const link of links) removeNamedSocket(link);
+	};
+	const onSignal = () => void (async () => {
+		interrupted = true;
+		// First, because uv or nw would write into a directory that is being removed.
+		for (const child of children) child.kill();
+		await Promise.all([...children].map(child => child.exited));
+		await removeMachines();
+		// A start that was under way fails now. What it left behind goes in the second round.
+		await starting.catch(() => {});
+		await cleanUp();
+	})().catch((e: unknown) => console.error(String(e))).finally(() => process.exit(130));
 	process.once("SIGINT", onSignal);
 	process.once("SIGTERM", onSignal);
 	try {
+		const started: ChrInstance[] = [];
 		// One after the other: parallel first boots slow each other down and time out.
 		for (const { role, ...options } of specs) {
-			started.push(await QuickCHR.start({ secureLogin: true, background: true, ...options, name: `lab-networka-${role}-${process.pid}` }));
+			const name = `lab-networka-${role}-${process.pid}`;
+			goOn();
+			names.push(name);
+			const start = QuickCHR.start({ secureLogin: true, background: true, ...options, name });
+			starting = start;
+			started.push(await start);
 		}
-		return await body([...started]);
+		return await body(started);
 	} finally {
+		await cleanUp();
 		process.off("SIGINT", onSignal);
 		process.off("SIGTERM", onSignal);
-		await cleanUp();
 	}
+}
+
+/** `--only a,b`: the parts of a script to run. A part that does not exist is an error. */
+export function parts(all: string[]): (part: string) => boolean {
+	const only = argument("only", all.join(",")).split(",");
+	const unknown = only.filter(part => !all.includes(part));
+	if (unknown.length) throw new Error(`--only ${unknown.join(",")}: there is ${all.join(", ")}`);
+	return part => only.includes(part);
+}
+
+/** The width of the terminal that Networka asks RouterOS for. */
+const COLUMNS = 511;
+
+/** The length of RouterOS's prompt, which is part of the first screen row. */
+export const promptLength = (user: string, identity: string): number => `[${user}@${identity}] > `.length;
+
+/** The spaces after which the router breaks the echo of a command: their positions in it. */
+export function spacesAtTheEdge(command: string, prompt: number): number[] {
+	const at: number[] = [];
+	for (let i = COLUMNS - prompt - 1; i < command.length - 1; i += COLUMNS) if (command[i] === " ") at.push(i);
+	return at;
 }
 
 /** Print a result, and append it to `--out <file>` as one JSON line. */

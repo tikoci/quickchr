@@ -22,10 +22,11 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChrInstance } from "../../../src/index.ts";
-import { argument, Lab, must, reason, recorder, withRouters } from "./nw.ts";
+import { argument, Lab, must, parts, reason, recorder, withRouters } from "./nw.ts";
 
 const record = recorder();
 const versions = argument("versions", "7.24.8,7.25.3,7.26rc4").split(",");
+const wants = parts(["cases", "mixed", "nw", "both"]);
 /** Longer than any silence that was needed to be let in again. */
 const COOL_MS = 30_000;
 type Way = "key" | "password";
@@ -61,8 +62,7 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 	const seconds = (n: number) => Number(n.toFixed(1));
 	record("setup", { version, routeros: ((await chr.rest("/system/resource")) as { version: string }).version, ssh: await chr.rest("/ip/ssh") });
 
-	const only = argument("only", "cases,mixed,nw,both").split(",");
-	if (only.includes("mixed")) {
+	if (wants("mixed")) {
 		await chr.exec("/ip/ssh/set password-authentication=yes-if-no-key");
 		for (let round = 1; round <= 3; round++) {
 			await Bun.sleep(2 * COOL_MS);
@@ -79,7 +79,7 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 			record("mixed", { version, round, accepted, "after the refusal (k p: let in, K P: refused)": marks, "then keys only": keys, "passwords after 40 key logins": (await burst("password", "plain")).accepted });
 		}
 	}
-	if (only.includes("nw")) {
+	if (wants("nw")) {
 		for (const delay of [5, 10]) {
 			const nw = await Lab.open({ general: { retry_delay: delay } });
 			nw.secret(password);
@@ -106,7 +106,7 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 			}
 		}
 	}
-	if (only.includes("both")) {
+	if (wants("both")) {
 		await chr.exec("/ip/ssh/set password-authentication=yes-if-no-key");
 		const failures = async () => Number((await chr.exec(`:put [:len [/log/find where message~"login failure"]]`)).output.trim());
 		for (const [label, configured] of [["none", ""], ["wrong", "your_password_here"], ["right", password]] as const) {
@@ -132,7 +132,7 @@ async function measure(chr: ChrInstance, version: string, lab: Lab): Promise<voi
 			}
 		}
 	}
-	if (!only.includes("cases")) return;
+	if (!wants("cases")) return;
 	const CASES: [setting: string, way: Way, user: string][] = [
 		["yes-if-no-key", "password", "plain"],
 		["yes-if-no-key", "key", "keyed"],

@@ -16,7 +16,7 @@ import { argument, Lab, must, recorder, withRouters } from "./nw.ts";
 const record = recorder();
 type Case = [command: string, handling: "fuzzy" | "exact" | "ignore", retain: boolean, close: "force" | "clean"];
 
-async function sshd(lab: Lab): Promise<{ port: number; process: Bun.Subprocess }> {
+async function sshd(lab: Lab): Promise<number> {
 	const port = await freePort();
 	const at = (f: string) => join(lab.dir, f);
 	await must(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", at("sshd_host")]);
@@ -28,17 +28,18 @@ async function sshd(lab: Lab): Promise<{ port: number; process: Bun.Subprocess }
 		`Port ${port}`, "ListenAddress 127.0.0.1", `HostKey ${at("sshd_host")}`, `AuthorizedKeysFile ${at("sshd_user")}.pub`,
 		"PidFile none", "StrictModes no", "UsePAM no", "PasswordAuthentication no", `ForceCommand ${at("shell")}`, "",
 	].join("\n"));
-	const process = Bun.spawn(["/usr/bin/sshd", "-D", "-f", at("sshd_config")], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+	const server = Bun.spawn(["/usr/bin/sshd", "-D", "-f", at("sshd_config")], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+	lab.onClose(() => server.kill());
 	await Bun.sleep(500);
-	return { port, process };
+	return port;
 }
 
 await withRouters([{ role: "scrapli", version: argument("version", "7.25.3") }], async ([chr]) => {
 	if (!chr) throw new Error("one router expected");
 	for (const scrapli of ["2026.11.12", "2026.12.26"]) {
 		const lab = await Lab.open({ scrapli });
-		const server = await sshd(lab);
 		try {
+			const port = await sshd(lab);
 			await lab.inventory([{ name: "r1", chr, auth: "key" }]);
 			const { ssh } = (await chr.descriptor()).services;
 			if (!ssh.available) throw new Error("no ssh");
@@ -61,9 +62,8 @@ await withRouters([{ role: "scrapli", version: argument("version", "7.25.3") }],
 				await Bun.sleep(1000);
 				record("clean-close", { scrapli, command, identity: ((await chr.rest("/system/identity")) as { name: string }).name });
 			}
-			await run(["127.0.0.1", server.port, userInfo().username, "none"], [["echo hello", "fuzzy", false, "clean"], ["echo hello ", "fuzzy", false, "force"], ["echo hello ", "exact", false, "force"], ["echo hello ", "ignore", false, "force"], ["echo Zürich", "fuzzy", false, "clean"]]);
+			await run(["127.0.0.1", port, userInfo().username, "none"], [["echo hello", "fuzzy", false, "clean"], ["echo hello ", "fuzzy", false, "force"], ["echo hello ", "exact", false, "force"], ["echo hello ", "ignore", false, "force"], ["echo Zürich", "fuzzy", false, "clean"]]);
 		} finally {
-			server.process.kill();
 			await lab.close();
 		}
 	}

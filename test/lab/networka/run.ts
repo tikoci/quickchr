@@ -13,12 +13,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChrInstance } from "../../../src/index.ts";
-import { argument, events, Lab, recorder, withRouters, type Run } from "./nw.ts";
+import { argument, events, Lab, parts, recorder, withRouters, type Run } from "./nw.ts";
 
 const record = recorder();
 const versions = argument("versions", "7.24.8,7.25.3,7.26rc4").split(",");
-const only = argument("only", "");
-const wants = (section: string) => !only || only.split(",").includes(section);
+const wants = parts(["matrix", "output", "identities", "packaged", "scaling", "patched", "sessions", "bytes", "exec"]);
 
 /** The first reply or error of a run. */
 const first = (run: Run) => { const { list: [event], noise } = events(run); return (event?.error ?? event?.output ?? noise).slice(0, 240); };
@@ -320,7 +319,9 @@ await withRouters(versions.map(version => ({ role: `run-${version.replaceAll("."
 			if (wants("bytes")) await bytes(lab, version);
 			if (wants("exec")) await execChannel(lab, chr, version);
 		} catch (error) {
+			// The other versions go on, but the run as a whole has failed.
 			record("error", { version, error: String(error) });
+			process.exitCode = 1;
 		} finally {
 			await lab.close();
 		}
