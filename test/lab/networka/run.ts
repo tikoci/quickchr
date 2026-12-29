@@ -233,7 +233,10 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 		const t = performance.now();
 		let good = 0;
 		for (let i = 0; i < 30; i++) good += (await lab.spawn([...shared, `:put ${i}`])).stdout.trim() === String(i) ? 1 : 0;
-		record("exec-shared", { version, commands: 30, good, seconds: Number(((performance.now() - t) / 1000).toFixed(1)), logins: (await logins()) - before });
+		const seconds = Number(((performance.now() - t) / 1000).toFixed(1));
+		const used = (await logins()) - before;
+		record("exec-shared", { version, commands: 30, good, seconds, logins: used });
+		if (good !== 30 || used !== 1) throw new Error(`${good} of 30 commands worked, with ${used} logins`);
 		const long = Array.from({ length: 200 }, (_, i) => `/ip/firewall/address-list/add list=lab address=10.9.${i}.1 comment="entry ${i}"`).join("; ");
 		for (const [label, command] of [["trailing space", "/system/identity/print "], ["tab inside", ":put\t\"tab\""], ["non-ASCII", ":put \"Zürich ☂\""], ["two lines", ":put one\n:put two"], ["prompt look-alike", ":put \"note: [ops@nms1] > done\"; :put b"], ["missing property", "/ip/address/add interface=ether1"], [`${long.length} characters`, long], ["5,000 lines", ":for i from=1 to=5000 do={ :put $i }"], ["reboot, no question asked", "/system/reboot"]] as const) {
 			const run = await lab.spawn([...shared, command], { timeout: 30_000 });
