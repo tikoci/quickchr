@@ -570,8 +570,10 @@ So a harness that logs in once per command needs a key (`secureLogin`), one shar
 (OpenSSH `ControlMaster`), or 10 s between tries. `Permission denied` after a
 burst of logins can be this limit or a wrong password: wait 10 s and try once more before you decide.
 
-`ssh router 'command'` returns exit status 1 for a failed one-line command, on the same three
-versions. Of several lines, only the last one counts.
+`ssh router 'command'` returned exit status 1 for every failed one-line command in that lab, on the
+same three versions. Of several lines, only the last one counts. Don't rely on the status alone before
+7.26beta3: RouterOS there sometimes sends 0 for a failed command, when it is the first to use some
+menus since boot or after a pause (tikoci/centrs#741). The output still ends with the error.
 
 ## `createUser()` resolves on authentication, not on visibility
 
