@@ -21,7 +21,7 @@ export function readPcap(file: Buffer, offset = 0): Frame[] {
 }
 
 /** A frame without its 802.1Q tag. */
-const untag = (data: Buffer) => data.length >= 18 && data.readUInt16BE(12) === 0x8100 ? Buffer.concat([data.subarray(0, 12), data.subarray(16)]) : data;
+export const untag = (data: Buffer) => data.length >= 18 && data.readUInt16BE(12) === 0x8100 ? Buffer.concat([data.subarray(0, 12), data.subarray(16)]) : data;
 
 /** When the first ARP request for `address` was seen, or null. */
 export function firstArpFor(frames: Frame[], address: string): number | null {

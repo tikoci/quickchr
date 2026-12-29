@@ -18,9 +18,11 @@
 		"test/lab/mlag-sweep/rc4/runs/**",
 		"test/lab/mlag-sweep/loops/runs/**",
 		"test/lab/mlag-sweep/session/runs/**",
+		"test/lab/mlag-sweep/session/cables/**",
 		"test/lab/mlag-stp/runs/**",
 		"test/lab/mlag-stp/mstp-runs/**",
 		"test/lab/mlag-storm/runs/**",
+		"test/lab/networka/runs/**",
 		"test/lab/mlag-sweep/reboot-race/*.json",
 		"examples/*/evidence/**"
 	],

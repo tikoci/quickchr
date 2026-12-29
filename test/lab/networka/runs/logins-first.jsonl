@@ -1,0 +1,14 @@
+{"event":"setup","version":"7.26rc4","routeros":"7.26rc4","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:3lfWSj2bWdV0mYrRjjpIGW7NUCM8qxAJErGmD1JGWlU=","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.25.3","routeros":"7.25.3","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:F3Fue7zRMFDDgaexfb3KcpiUIR7dfhUkBlEQhAjkDDk=","host-key-size":"2048","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.24.8","routeros":"7.24.8 (long-term)","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-size":"2048","host-key-type":"rsa","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"key","accepted":60,"seconds":4.3,"refused":null,"recoveredAfter":null}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"key","accepted":60,"seconds":4.3,"refused":null,"recoveredAfter":null}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"key","accepted":60,"seconds":7.2,"refused":null,"recoveredAfter":null}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":11,"seconds":2.2,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"key":true,"password":false,"rest":true,"sessions":0},"recoveredAfter":18.4}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":10,"seconds":1.9,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"key":true,"password":false,"rest":true,"sessions":0},"recoveredAfter":81.8}
+{"event":"quiet","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":10,"silence":10,"thenOk":true}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":10,"seconds":2.6,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"key":true,"password":false,"rest":true,"sessions":0},"recoveredAfter":null}
+{"event":"quiet","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":10,"silence":10,"thenOk":true}
+{"event":"quiet","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":11,"silence":10,"thenOk":true}
+{"event":"quiet","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":10,"silence":20,"thenOk":true}
+{"event":"quiet","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":10,"silence":20,"thenOk":true}

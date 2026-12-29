@@ -1,0 +1,144 @@
+1-no-7.25.3          all       cables back 15.1, session 16.1, LACP +0.23 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.72, passing 2.71, switch-a2 passing 2.54; host1 passing 2.76
+  10.0.10.1 gaps 1.41 to 2.61; lost 11, replies to switch-b2 11
+  10.0.10.5 gaps 1.41 to 2.61; lost 11, replies to switch-b2 11
+1-no-7.25.3          all-reset cables back  3.7, session  4.7, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.62, passing 2.61, switch-a2 passing 2.53; host1 passing 2.66
+  10.0.10.1 gaps 1.35 to 2.67; lost 12, replies to switch-b2 11
+  10.0.10.5 gaps 1.35 to 2.67; lost 12, replies to switch-b2 11
+1-no-7.25.3          all-late  cables back 25.0, session 25.6, LACP +0.11 s from the session; replies sent to switch-a2   8, reached it   8, left it 0
+  switch-b2 in sync 1.95, passing 2.61, switch-a2 passing 2.42; host1 passing 2.66
+  10.0.10.1 gaps 1.78 to 2.61; lost 7, replies to switch-b2 6
+  10.0.10.5 gaps 1.78 to 2.61; lost 7, replies to switch-b2 6
+1-no-7.26rc4         all       cables back  5.5, session 16.0, LACP +0.22 s from the session; replies sent to switch-a2 147, reached it 147, left it 0
+  switch-b2 in sync -8.15, passing 2.74, switch-a2 passing 2.53; host1 passing 2.80
+  10.0.10.4 gaps -10.53 to 2.59; host1 resumed at 2.59, ARP answers at 0.52, 1.55, 2.59
+  10.0.10.6 gaps 2.23 to 2.43; lost 1, replies to switch-b2 0
+1-no-7.26rc4         all-reset cables back  4.1, session  5.1, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.65, passing 2.64, switch-a2 passing 2.53; host1 passing 2.70
+  10.0.10.4 gaps 1.39 to 2.72; lost 12, replies to switch-b2 11
+  10.0.10.6 gaps 1.39 to 2.72; lost 12, replies to switch-b2 11
+1-no-7.26rc4         all-late  cables back 25.0, session 25.8, LACP +0.22 s from the session; replies sent to switch-a2  14, reached it  14, left it 0
+  switch-b2 in sync 1.55, passing 2.54, switch-a2 passing 2.53; host1 passing 2.62
+  10.0.10.4 gaps 1.54 to 2.57; lost 9, replies to switch-b2 9
+  10.0.10.6 gaps 1.54 to 2.57; lost 9, replies to switch-b2 9
+1-no-strict-7.26rc4  all       cables back  5.4, session 16.0, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync -7.93, passing 2.63, switch-a2 passing 2.53; host1 passing 2.67
+  10.0.10.4 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+1-no-strict-7.26rc4  all-reset cables back  4.1, session  5.1, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 1.41, passing 2.73, switch-a2 passing 2.53; host1 passing 2.44
+  10.0.10.4 gaps 2.33 to 2.63; lost 2, replies to switch-b2 0
+  10.0.10.6 gaps 2.33 to 2.63; lost 2, replies to switch-b2 0
+1-no-strict-7.26rc4  all-late  cables back 25.0, session 25.5, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 2.15, passing 2.48, switch-a2 passing 2.65; host1 passing 2.55
+  10.0.10.4 gaps 2.32 to 2.52; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.30 to 2.51; lost 1, replies to switch-b2 0
+2-no-7.25.3          all-reset cables back  3.7, session  4.7, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.50, passing 2.82, switch-a2 passing 2.53; host1 passing 2.87
+  10.0.10.1 gaps 1.34 to 3.41; lost 9, replies to switch-b2 9; host1 resumed at 3.41, ARP answers at 3.41
+  10.0.10.5 gaps 1.34 to 2.67; lost 12, replies to switch-b2 12
+2-no-7.25.3          all-late  cables back 25.0, session 25.4, LACP +0.22 s from the session; replies sent to switch-a2   6, reached it   6, left it 0
+  switch-b2 in sync 2.14, passing 2.80, switch-a2 passing 2.53; host1 passing 2.80
+  10.0.10.1 gaps 1.98 to 2.60; lost 5, replies to switch-b2 5
+  10.0.10.5 gaps 1.98 to 2.60; lost 5, replies to switch-b2 5
+2-no-7.25.3          all       cables back  5.1, session  6.1, LACP +0.23 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.44, passing 2.76, switch-a2 passing 2.54; host1 passing 2.76
+  10.0.10.1 gaps 1.40 to 2.63; lost 11, replies to switch-b2 11
+  10.0.10.5 gaps 1.40 to 2.63; lost 11, replies to switch-b2 11
+2-no-7.26rc4         all-reset cables back  5.3, session  6.2, LACP +0.22 s from the session; replies sent to switch-a2  16, reached it  16, left it 0
+  switch-b2 in sync 1.66, passing 2.65, switch-a2 passing 2.53; host1 passing 2.69
+  10.0.10.1 gaps 1.36 to 2.57; lost 11, replies to switch-b2 11
+  10.0.10.5 gaps 1.36 to 2.57; lost 11, replies to switch-b2 11
+2-no-7.26rc4         all-late  cables back 25.0, session 26.0, LACP +0.11 s from the session; replies sent to switch-a2  16, reached it  16, left it 0
+  switch-b2 in sync 1.76, passing 2.75, switch-a2 passing 2.42; host1 passing 2.46
+  10.0.10.1 gaps 1.54 to 2.57; lost 9, replies to switch-b2 8
+  10.0.10.5 gaps 1.53 to 2.57; lost 9, replies to switch-b2 8
+2-no-7.26rc4         all       cables back  5.3, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2  72, reached it  72, left it 0
+  switch-b2 in sync -8.40, passing 2.48, switch-a2 passing 2.65; host1 passing 2.52
+  10.0.10.1 gaps -10.78 to 2.54; host1 resumed at 2.54, ARP answers at 0.44, 1.48, 2.54
+  10.0.10.5 gaps -10.78 to 2.57; host1 resumed at 2.57, ARP answers at 0.44, 1.48, 2.57
+2-no-strict-7.26rc4  all-reset cables back  3.8, session  4.8, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 1.75, passing 2.74, switch-a2 passing 2.53; host1 passing 2.76
+  10.0.10.1 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+  10.0.10.5 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+2-no-strict-7.26rc4  all-late  cables back 25.0, session 25.6, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 1.94, passing 2.60, switch-a2 passing 2.64; host1 passing 2.59
+  10.0.10.1 gaps 2.29 to 2.49; lost 1, replies to switch-b2 0
+  10.0.10.5 gaps 2.29 to 2.49; lost 1, replies to switch-b2 0
+2-no-strict-7.26rc4  all       cables back  5.1, session 16.0, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync -8.20, passing 2.67, switch-a2 passing 2.53; host1 passing 2.70
+  10.0.10.1 gaps none
+  10.0.10.5 gaps none
+3-no-7.25.3          all-late  cables back 25.0, session 25.4, LACP +0.22 s from the session; replies sent to switch-a2   4, reached it   4, left it 0
+  switch-b2 in sync 2.33, passing 2.66, switch-a2 passing 2.53; host1 passing 2.69
+  10.0.10.1 gaps 2.01 to 2.64; lost 5, replies to switch-b2 5
+  10.0.10.5 gaps 2.01 to 2.64; lost 5, replies to switch-b2 5
+3-no-7.25.3          all       cables back  5.2, session  6.1, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.57, passing 2.56, switch-a2 passing 2.53; host1 passing 2.60
+  10.0.10.1 gaps 1.34 to 2.58; lost 11, replies to switch-b2 11
+  10.0.10.5 gaps 1.34 to 2.58; lost 11, replies to switch-b2 11
+3-no-7.25.3          all-reset cables back  3.9, session  4.9, LACP +0.23 s from the session; replies sent to switch-a2  16, reached it  16, left it 0
+  switch-b2 in sync 1.68, passing 2.67, switch-a2 passing 2.54; host1 passing 2.71
+  10.0.10.1 gaps 1.36 to 3.50; lost 11, replies to switch-b2 11
+  10.0.10.5 gaps 1.36 to 3.66; lost 12, replies to switch-b2 11
+3-no-7.26rc4         all-late  cables back 25.0, session 25.5, LACP +0.01 s from the session; replies sent to switch-a2   7, reached it   7, left it 0
+  switch-b2 in sync 2.21, passing 2.54, switch-a2 passing 2.64; host1 passing 2.57
+  10.0.10.1 gaps 1.92 to 2.52; lost 5, replies to switch-b2 4
+  10.0.10.5 gaps 1.97 to 2.47; lost 4, replies to switch-b2 3
+3-no-7.26rc4         all       cables back  5.2, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2 174, reached it 174, left it 0
+  switch-b2 in sync -8.18, passing 2.38, switch-a2 passing 2.64; host1 passing 2.41
+  10.0.10.1 gaps -10.80 to 2.58; host1 resumed at 2.58, ARP answers at 0.40, 1.44, 2.58
+  10.0.10.5 gaps 2.27 to 2.47; lost 1, replies to switch-b2 0
+3-no-7.26rc4         all-reset cables back  4.0, session  5.0, LACP +0.22 s from the session; replies sent to switch-a2  15, reached it  15, left it 0
+  switch-b2 in sync 1.63, passing 2.62, switch-a2 passing 2.53; host1 passing 2.32
+  10.0.10.1 gaps 1.47 to 2.67; lost 11, replies to switch-b2 8
+  10.0.10.5 gaps 1.44 to 2.67; lost 11, replies to switch-b2 8
+3-no-strict-7.26rc4  all-late  cables back 25.0, session 25.6, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 2.10, passing 2.43, switch-a2 passing 2.64; host1 passing 2.48
+  10.0.10.4 gaps 2.26 to 2.46; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.26 to 2.46; lost 1, replies to switch-b2 0
+3-no-strict-7.26rc4  all       cables back  5.2, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync -8.26, passing 2.63, switch-a2 passing 2.65; host1 passing 2.35
+  10.0.10.4 gaps 2.29 to 2.48; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.29 to 2.48; lost 1, replies to switch-b2 0
+3-no-strict-7.26rc4  all-reset cables back  4.0, session  5.0, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 1.53, passing 2.85, switch-a2 passing 2.53; host1 passing 2.56
+  10.0.10.4 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.49 to 2.69; lost 1, replies to switch-b2 0
+4-no-7.25.3          all       cables back  5.1, session  6.1, LACP +0.22 s from the session; replies sent to switch-a2  20, reached it  20, left it 0
+  switch-b2 in sync 1.48, passing 2.80, switch-a2 passing 2.53; host1 passing 2.87
+  10.0.10.4 gaps 1.28 to 2.62; lost 12, replies to switch-b2 12
+  10.0.10.6 gaps 1.28 to 2.62; lost 12, replies to switch-b2 12
+4-no-7.25.3          all-reset cables back  3.9, session  4.8, LACP +0.23 s from the session; replies sent to switch-a2  20, reached it  20, left it 0
+  switch-b2 in sync 1.37, passing 2.69, switch-a2 passing 2.54; host1 passing 2.75
+  10.0.10.4 gaps 1.31 to 2.66; lost 12, replies to switch-b2 12
+  10.0.10.6 gaps 1.31 to 2.66; lost 12, replies to switch-b2 12
+4-no-7.25.3          all-late  cables back 25.0, session 25.9, LACP +0.11 s from the session; replies sent to switch-a2  16, reached it  16, left it 0
+  switch-b2 in sync 1.52, passing 2.51, switch-a2 passing 2.42; host1 passing 2.58
+  10.0.10.4 gaps 1.33 to 2.54; lost 11, replies to switch-b2 11
+  10.0.10.6 gaps 1.36 to 2.56; lost 11, replies to switch-b2 11
+4-no-7.26rc4         all       cables back  5.2, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2 157, reached it 157, left it 0
+  switch-b2 in sync -8.18, passing 2.38, switch-a2 passing 2.64; host1 passing 2.43
+  10.0.10.4 gaps -10.74 to 3.17; host1 resumed at 3.17, ARP answers at 1.03, 2.07, 3.17
+  10.0.10.6 gaps -10.74 to 3.19; host1 resumed at 3.19, ARP answers at 0.07, 1.14, 2.15, 3.19
+4-no-7.26rc4         all-reset cables back  5.1, session  6.1, LACP +0.22 s from the session; replies sent to switch-a2  18, reached it  18, left it 0
+  switch-b2 in sync 1.51, passing 2.83, switch-a2 passing 2.53; host1 passing 2.56
+  10.0.10.4 gaps 1.30 to 2.64; lost 12, replies to switch-b2 12
+  10.0.10.6 gaps 1.30 to 2.64; lost 12, replies to switch-b2 12
+4-no-7.26rc4         all-late  cables back 25.0, session 25.3, LACP +0.01 s from the session; replies sent to switch-a2   4, reached it   4, left it 0
+  switch-b2 in sync 2.01, passing 2.34, switch-a2 passing 2.65; host1 passing 2.41
+  10.0.10.4 gaps 1.97 to 2.48; lost 4, replies to switch-b2 3
+  10.0.10.6 gaps 1.97 to 2.48; lost 4, replies to switch-b2 3
+4-no-strict-7.26rc4  all       cables back  5.3, session 16.0, LACP +0.01 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync -8.17, passing 2.39, switch-a2 passing 2.64; host1 passing 2.50
+  10.0.10.4 gaps 2.33 to 2.53; lost 1, replies to switch-b2 0
+  10.0.10.6 gaps 2.33 to 2.53; lost 1, replies to switch-b2 0
+4-no-strict-7.26rc4  all-reset cables back  5.1, session  6.0, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 1.60, passing 2.59, switch-a2 passing 2.53; host1 passing 2.70
+  10.0.10.4 gaps none
+  10.0.10.6 gaps 2.48 to 2.70; lost 1, replies to switch-b2 0
+4-no-strict-7.26rc4  all-late  cables back 25.0, session 25.6, LACP +0.22 s from the session; replies sent to switch-a2   0, reached it   0, left it 0
+  switch-b2 in sync 2.05, passing 2.71, switch-a2 passing 2.53; host1 passing 2.82
+  10.0.10.4 gaps none
+  10.0.10.6 gaps none

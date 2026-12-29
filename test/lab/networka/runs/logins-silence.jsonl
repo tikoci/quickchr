@@ -1,0 +1,51 @@
+{"event":"setup","version":"7.26rc4","routeros":"7.26rc4","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:duR+FvFslkZL1BQlH8QReq5/heXKYO4BnjcuLdhCy7E=","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.25.3","routeros":"7.25.3","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:AE7H/9Q2d0nS9I0mtxpIvN+FotLlepLwaLg1g86lIYQ=","host-key-size":"2048","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.24.8","routeros":"7.24.8 (long-term)","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-size":"2048","host-key-type":"rsa","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":9,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":9,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":10,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":5,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":5,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":6,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","accepted":11,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","accepted":11,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","accepted":11,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","accepted":6,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","accepted":6,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","accepted":5,"silence":6,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","accepted":6,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","accepted":6,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","accepted":10,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","accepted":10,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","accepted":11,"silence":2,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","accepted":5,"silence":4,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","accepted":5,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","accepted":5,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","accepted":6,"silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","accepted":6,"silence":8,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","accepted":5,"silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","accepted":5,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","accepted":6,"silence":10,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","accepted":6,"silence":10,"thenOk":true}
+{"event":"log","version":"7.26rc4","lines":[" 2026-12-29 16:24:04 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:27:42 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:31:20 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"log","version":"7.25.3","lines":[" 2026-12-29 16:24:05 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:27:43 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:31:20 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"log","version":"7.24.8","lines":[" 2026-12-29 16:24:11 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:27:51 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 16:31:31 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}

@@ -1,0 +1,20 @@
+{"event":"length","kind":"one long word","characters":500,"exit":0,"seconds":2.6,"sent":506,"received":1049,"returnSent":true}
+{"event":"length","kind":"one long word","characters":8000,"exit":0,"seconds":1,"sent":8001,"received":16077,"returnSent":true}
+{"event":"length","kind":"words","characters":500,"exit":0,"seconds":1,"sent":506,"received":1049,"returnSent":true}
+{"event":"length","kind":"words","characters":8000,"exit":1,"seconds":9,"sent":8000,"received":8030,"returnSent":false,"lastFromRouter":"word word word word word word word word word word word word word word word wo.\""}
+{"event":"length","kind":"words","characters":4250,"exit":1,"seconds":9,"sent":4250,"received":4266,"returnSent":false,"lastFromRouter":" word word word word word word word word word word word word word word word word word word word word word word word wo.\""}
+{"event":"length","kind":"words","characters":2375,"exit":0,"seconds":1.4,"sent":2381,"received":4805,"returnSent":true}
+{"event":"length","kind":"words","characters":3312,"exit":1,"seconds":8.9,"sent":3312,"received":3324,"returnSent":false,"lastFromRouter":"ord word word word word word word word word word word word word word word word word word word word word word word word.\""}
+{"event":"length","kind":"words","characters":2843,"exit":1,"seconds":9,"sent":2843,"received":2853,"returnSent":false,"lastFromRouter":"word word word word word word word .\""}
+{"event":"length","kind":"words","characters":2609,"exit":1,"seconds":9,"sent":2609,"received":2619,"returnSent":false,"lastFromRouter":" word word word word word word word word word word word w.\""}
+{"event":"length","kind":"words","characters":2492,"exit":0,"seconds":1,"sent":2498,"received":5039,"returnSent":true}
+{"event":"length","kind":"words","characters":2550,"exit":1,"seconds":8.9,"sent":2550,"received":2560,"returnSent":false,"lastFromRouter":"ord word word word word word word word word word word word word word word word word \r\nword word word word word word wo.\""}
+{"event":"length","kind":"words","characters":2521,"exit":1,"seconds":8.9,"sent":2521,"received":2531,"returnSent":false,"lastFromRouter":"rd word word word word word word word word word word word word word word word word word word word word word word \r\nwor.\""}
+{"event":"length","kind":"words","characters":2506,"exit":0,"seconds":0.9,"sent":2512,"received":5067,"returnSent":true}
+{"event":"length","kind":"words","characters":2513,"exit":0,"seconds":0.9,"sent":2514,"received":5081,"returnSent":true}
+{"event":"length","kind":"words","characters":2517,"exit":0,"seconds":1,"sent":2523,"received":5091,"returnSent":true}
+{"event":"length","kind":"words","characters":2519,"exit":1,"seconds":8.9,"sent":2519,"received":2529,"returnSent":false,"lastFromRouter":"word word word word word word word word word word word word word word word word word word word word word word word \r\nw.\""}
+{"event":"length","kind":"words","characters":2518,"exit":1,"seconds":8.9,"sent":2518,"received":2528,"returnSent":false,"lastFromRouter":" word word word word word word word word word word word word word word word word word word word word word word word \r\n.\""}
+{"event":"threshold","kind":"words","longestThatWorks":2517,"shortestThatHangs":2518}
+{"event":"plain-ssh","kind":"words","characters":2518,"exit":0,"seconds":0.1,"replyCharacters":2511}
+{"event":"length","kind":"many short commands","characters":500,"exit":1,"seconds":9.3,"sent":500,"received":502,"returnSent":false,"lastFromRouter":"; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; :put 1; \r\n:put 1; :put 1; :put 1;;;;;;"}

@@ -1,0 +1,219 @@
+{"event":"setup","version":"7.26rc4","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.24.8","networka":"Networka (nw) version 0.10.1"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1","exit":0,"seconds":2.5,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1","exit":0,"seconds":2.5,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1","exit":0,"seconds":2.5,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1 Zurich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1 Zurich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1 Zurich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1 (core)","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:47:57] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1 (core)","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:47:58] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1 (core)","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:47:58] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1/core","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:08] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1/core","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:08] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1/core","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:09] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1:edge","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:19] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1:edge","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:19] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1:edge","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:20] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R#1","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:30] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R#1","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:30] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R#1","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:31] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1, Zürich","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:41] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1, Zürich","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:41] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1, Zürich","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:42] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"Zürich","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:52] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"Zürich","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:52] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"Zürich","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:48:52] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"it's R1","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:03] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"it's R1","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:03] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"it's R1","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:03] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R&D","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:14] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R&D","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:14] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R&D","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:14] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"AAAAA… (64)","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"[R1]","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:27] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"[R1]","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:27] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"[R1]","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:28] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"scrapli's","name":"R1 >","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:38] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.25.3","definition":"scrapli's","name":"R1 >","exit":1,"seconds":11,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:38] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.24.8","definition":"scrapli's","name":"R1 >","exit":1,"seconds":10.9,"error":"Error: Connection failed for r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded","noise":"[20:49:39] ERROR    Failed to connect to r1: TimeoutExceeded: session.Session authenticate: operation timeout exceeded                                                                     device.py:178"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"core-sw1.example","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1 Zurich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1 Zurich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1 Zurich","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1 (core)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1 (core)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1 (core)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1/core","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1/core","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1/core","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1:edge","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1:edge","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1:edge","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R#1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R#1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R#1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1, Zürich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1, Zürich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1, Zürich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"Zürich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"Zürich","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"Zürich","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"it's R1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"it's R1","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"it's R1","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R&D","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R&D","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R&D","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.2,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"AAAAA… (64)","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"[R1]","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"[R1]","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"[R1]","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.26rc4","definition":"ours","name":"R1 >","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"identity","version":"7.25.3","definition":"ours","name":"R1 >","exit":0,"seconds":1.1,"output":"ok"}
+{"event":"our-definition","version":"7.26rc4","command":":put \"note: [ops@nms1] > done\"; :put \"b\"","exit":0,"seconds":1.3,"replies":["note: [ops@nms1] > done\nb"]}
+{"event":"identity","version":"7.24.8","definition":"ours","name":"R1 >","exit":0,"seconds":1.4,"output":"ok"}
+{"event":"our-definition","version":"7.25.3","command":":put \"note: [ops@nms1] > done\"; :put \"b\"","exit":0,"seconds":1.5,"replies":["note: [ops@nms1] > done\nb"]}
+{"event":"our-definition","version":"7.26rc4","command":":put \"[admin@core] >\"; :put tail","exit":0,"seconds":1.2,"replies":[""]}
+{"event":"our-definition","version":"7.24.8","command":":put \"note: [ops@nms1] > done\"; :put \"b\"","exit":0,"seconds":1.3,"replies":["note: [ops@nms1] > done\nb"]}
+{"event":"our-definition","version":"7.25.3","command":":put \"[admin@core] >\"; :put tail","exit":0,"seconds":1.1,"replies":[""]}
+{"event":"our-definition","version":"7.26rc4","command":"long_menu","exit":0,"seconds":1.2,"replies":["","0",""]}
+{"event":"our-definition","version":"7.24.8","command":":put \"[admin@core] >\"; :put tail","exit":0,"seconds":1.1,"replies":[""]}
+{"event":"our-definition","version":"7.25.3","command":"long_menu","exit":0,"seconds":1.2,"replies":["","0",""]}
+{"event":"our-definition","version":"7.24.8","command":"long_menu","exit":0,"seconds":1.2,"replies":["","0",""]}
+{"event":"our-definition","version":"7.26rc4","command":"/system/identity/print ","exit":1,"seconds":11,"replies":["Error: Device did not acknowledge the command"]}
+{"event":"our-definition","version":"7.25.3","command":"/system/identity/print ","exit":1,"seconds":11,"replies":["Error: Device did not acknowledge the command"]}
+{"event":"our-definition","version":"7.26rc4","command":"/ip/address/print","exit":0,"seconds":1,"replies":["Flags: D - DYNAMIC\nColumns: ADDRESS, NETWORK, INTERFACE, VRF\n#   ADDRESS       NETWORK   INTERFACE  VRF\n0 D 10.0.2.15/24  10.0.2.0  ether1     main"]}
+{"event":"our-definition","version":"7.24.8","command":"/system/identity/print ","exit":1,"seconds":11,"replies":["Error: Device did not acknowledge the command"]}
+{"event":"our-definition","version":"7.25.3","command":"/ip/address/print","exit":0,"seconds":1.1,"replies":["Flags: D - DYNAMIC\nColumns: ADDRESS, NETWORK, INTERFACE, VRF\n#   ADDRESS       NETWORK   INTERFACE  VRF\n0 D 10.0.2.15/24  10.0.2.0  ether1     main"]}
+{"event":"our-definition","version":"7.26rc4","command":":put \"a>\"","exit":0,"seconds":1.1,"replies":["a>"]}
+{"event":"our-definition","version":"7.24.8","command":"/ip/address/print","exit":0,"seconds":1.1,"replies":["Flags: D - DYNAMIC\nColumns: ADDRESS, NETWORK, INTERFACE, VRF\n#   ADDRESS       NETWORK   INTERFACE  VRF\n0 D 10.0.2.15/24  10.0.2.0  ether1     main"]}
+{"event":"our-definition","version":"7.25.3","command":":put \"a>\"","exit":0,"seconds":1.1,"replies":["a>"]}
+{"event":"patched","version":"7.26rc4","variant":"IGNORE","command":"/system/identity/print","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"our-definition","version":"7.24.8","command":":put \"a>\"","exit":0,"seconds":1.2,"replies":["a>"]}
+{"event":"patched","version":"7.25.3","variant":"IGNORE","command":"/system/identity/print","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"IGNORE","command":"/system/identity/print ","exit":0,"seconds":1.1,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"IGNORE","command":"/system/identity/print","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"IGNORE","command":"/system/identity/print ","exit":0,"seconds":1.1,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"IGNORE","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":" /system/identity/print;\n  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"IGNORE","command":"/system/identity/print ","exit":0,"seconds":1.1,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"IGNORE","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":" /system/identity/print;\n  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"IGNORE","command":"/system/identity/print\t","exit":0,"seconds":1.1,"stdout":" /system/identity/print as-value     file     interval     oid     without-paging"}
+{"event":"patched","version":"7.25.3","variant":"IGNORE","command":"/system/identity/print\t","exit":0,"seconds":1.1,"stdout":" /system/identity/print as-value     file     interval     oid     without-paging"}
+{"event":"patched","version":"7.24.8","variant":"IGNORE","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":" /system/identity/print;\n  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"IGNORE","command":"/system/identity/print\n","exit":0,"seconds":1.1,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"IGNORE","command":"/system/identity/print\n","exit":0,"seconds":1.1,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"IGNORE","command":"/system/identity/print\t","exit":0,"seconds":1.1,"stdout":" /system/identity/print as-value     file     interval     oid     without-paging"}
+{"event":"patched","version":"7.26rc4","variant":"rstrip in Networka","command":"/system/identity/print","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"rstrip in Networka","command":"/system/identity/print","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"IGNORE","command":"/system/identity/print\n","exit":0,"seconds":1.3,"stdout":" /system/identity/print\n  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"rstrip in Networka","command":"/system/identity/print ","exit":0,"seconds":1.3,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"rstrip in Networka","command":"/system/identity/print ","exit":0,"seconds":1.4,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"rstrip in Networka","command":"/system/identity/print","exit":0,"seconds":1.3,"stdout":"  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"rstrip in Networka","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"rstrip in Networka","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"rstrip in Networka","command":"/system/identity/print ","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"rstrip in Networka","command":"/system/identity/print\t","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"rstrip in Networka","command":"/system/identity/print\t","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"rstrip in Networka","command":"/system/identity/print; ","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.26rc4","variant":"rstrip in Networka","command":"/system/identity/print\n","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.25.3","variant":"rstrip in Networka","command":"/system/identity/print\n","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"rstrip in Networka","command":"/system/identity/print\t","exit":0,"seconds":1.2,"stdout":"  name: lab"}
+{"event":"patched","version":"7.24.8","variant":"rstrip in Networka","command":"/system/identity/print\n","exit":0,"seconds":1.1,"stdout":"  name: lab"}
+{"event":"read-only-user","version":"7.26rc4","command":"/system/identity/print","exit":0,"text":"  name: lab"}
+{"event":"read-only-user","version":"7.25.3","command":"/system/identity/print","exit":0,"text":"  name: lab"}
+{"event":"read-only-user","version":"7.26rc4","command":"/system/identity/set name=hacked","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.25.3","command":"/system/identity/set name=hacked","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.24.8","command":"/system/identity/print","exit":0,"text":"  name: lab"}
+{"event":"read-only-user","version":"7.26rc4","command":"/ip/address/add address=192.0.2.9/24 interface=ether1","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.25.3","command":"/ip/address/add address=192.0.2.9/24 interface=ether1","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.24.8","command":"/system/identity/set name=hacked","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.26rc4","command":"/export","exit":0,"text":"# 2026-12-29 04:50:29 by RouterOS 7.26rc4\n# system id = …\n#\n/interface ethernet\nset [ find default-name=ether1 ] disable-running-check=no\n/ip dhcp-client\nadd interface=ether1 name=client1\n/system identity\nset name=lab\n/user ssh-ke"}
+{"event":"read-only-user-after","version":"7.26rc4","identity":"lab"}
+{"event":"read-only-user","version":"7.25.3","command":"/export","exit":0,"text":"# 2026-12-29 04:50:30 by RouterOS 7.25.3\n# system id = …\n#\n/interface ethernet\nset [ find default-name=ether1 ] disable-running-check=no\n/ip dhcp-client\nadd interface=ether1 name=client1\n/system identity\nset name=lab\n/user ssh-key"}
+{"event":"read-only-user-after","version":"7.25.3","identity":"lab"}
+{"event":"read-only-user","version":"7.24.8","command":"/ip/address/add address=192.0.2.9/24 interface=ether1","exit":0,"text":"not enough permissions (9)"}
+{"event":"read-only-user","version":"7.24.8","command":"/export","exit":0,"text":"# 2026-12-29 04:50:31 by RouterOS 7.24.8\n# system id = …\n#\n/interface ethernet\nset [ find default-name=ether1 ] disable-running-check=no\n/ip dhcp-client\nadd interface=ether1 name=client1\n/system identity\nset name=lab"}
+{"event":"read-only-user-after","version":"7.24.8","identity":"lab"}
+{"event":"ends-session","version":"7.26rc4","command":"/quit","exit":1,"seconds":1.1,"text":"Error: Device did not acknowledge the command","uptimeBefore":"3m27s","uptimeAfter":"3m39s"}
+{"event":"ends-session","version":"7.25.3","command":"/quit","exit":1,"seconds":1.1,"text":"Error: Device did not acknowledge the command","uptimeBefore":"4m10s","uptimeAfter":"4m22s"}
+{"event":"ends-session","version":"7.24.8","command":"/quit","exit":1,"seconds":1,"text":"Error: Device did not acknowledge the command","uptimeBefore":"4m55s","uptimeAfter":"5m6s"}
+{"event":"ends-session","version":"7.26rc4","command":"/system/reboot","exit":1,"seconds":11.3,"text":"Error: Device did not acknowledge the command","uptimeBefore":"3m39s","uptimeAfter":"4m"}
+{"event":"ends-session","version":"7.25.3","command":"/system/reboot","exit":1,"seconds":11.3,"text":"Error: Device did not acknowledge the command","uptimeBefore":"4m22s","uptimeAfter":"4m43s"}
+{"event":"ends-session","version":"7.24.8","command":"/system/reboot","exit":1,"seconds":11,"text":"Error: Device did not acknowledge the command","uptimeBefore":"5m6s","uptimeAfter":"5m27s"}
+{"event":"ends-session","version":"7.26rc4","command":":execute script=\"/system/reboot\"","exit":0,"seconds":1,"text":"","uptimeBefore":"4m","uptimeAfter":"7s"}
+{"event":"ends-session","version":"7.25.3","command":":execute script=\"/system/reboot\"","exit":0,"seconds":1.1,"text":"","uptimeBefore":"4m43s","uptimeAfter":"7s"}
+{"event":"ends-session","version":"7.24.8","command":":execute script=\"/system/reboot\"","exit":0,"seconds":1.7,"text":"","uptimeBefore":"5m27s","uptimeAfter":"17s"}
+{"event":"ends-session","version":"7.26rc4","command":":do { /system/reboot }","exit":1,"seconds":10.9,"text":"Error: Device did not acknowledge the command","uptimeBefore":"7s","uptimeAfter":"28s"}
+{"event":"ends-session","version":"7.25.3","command":":do { /system/reboot }","exit":1,"seconds":11,"text":"Error: Device did not acknowledge the command","uptimeBefore":"7s","uptimeAfter":"28s"}
+{"event":"bytes","version":"7.26rc4","command":"}","exit":0,"text":"","bytes":[[0.101,"sent","}"],[0.117,"received","}"],[0.123,"sent","\r"],[0.136,"received","\r\n"],[0.136,"received","\r\r\r\r\u001b[9999B[quickchr@lab] > "],[0.145,"sent","quit\r"]]}
+{"event":"bytes","version":"7.25.3","command":"}","exit":0,"text":"","bytes":[[0.101,"sent","}"],[0.118,"received","}"],[0.123,"sent","\r"],[0.137,"received","\r\n"],[0.137,"received","\r\r\r\r\u001b[9999B[quickchr@lab] > "],[0.145,"sent","quit\r"]]}
+{"event":"bytes","version":"7.26rc4","command":"$nope","exit":0,"text":"","bytes":[[0.096,"sent","$nope"],[0.116,"received","$nope"],[0.118,"sent","\r"],[0.135,"received","\r\n"],[0.136,"received","\r\r\r\r\u001b[9999B[quickchr@lab] > "],[0.14,"sent","quit\r"]]}
+{"event":"bytes","version":"7.25.3","command":"$nope","exit":0,"text":"","bytes":[[0.103,"sent","$nope"],[0.119,"received","$nope"],[0.125,"sent","\r"],[0.138,"received","\r\n"],[0.139,"received","\r"],[0.139,"received","\r\r\r\u001b[9999B[quickchr@lab] > "],[0.147,"sent","quit\r"]]}
+{"event":"ends-session","version":"7.24.8","command":":do { /system/reboot }","exit":1,"seconds":11,"text":"Error: Device did not acknowledge the command","uptimeBefore":"17s","uptimeAfter":"38s"}
+{"event":"bytes","version":"7.26rc4","command":"/ip/address/add interface=ether1","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.096,"sent","/ip/address/add interface=ether1"],[0.115,"received","/ip/address/add interface=ether1"],[0.117,"sent","\r"],[0.135,"received","\r\n"],[0.138,"received","\r\r\r\r\u001b[9999Baddress: "]]}
+{"event":"bytes","version":"7.24.8","command":"}","exit":0,"text":"","bytes":[[0.14,"sent","}"],[0.156,"received","}"],[0.161,"sent","\r"],[0.175,"received","\r\n"],[0.175,"received","\r"],[0.175,"received","\r\r\r\u001b[9999B[quickchr@lab] > "],[0.183,"sent","quit\r"]]}
+{"event":"bytes","version":"7.25.3","command":"/ip/address/add interface=ether1","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.098,"sent","/ip/address/add interface=ether1"],[0.118,"received","/ip/address/add interface=ether1"],[0.12,"sent","\r"],[0.139,"received","\r\n"],[0.141,"received","\r\r\r\r\u001b[9999Baddress: "]]}
+{"event":"bytes","version":"7.24.8","command":"$nope","exit":0,"text":"","bytes":[[0.14,"sent","$nope"],[0.158,"received","$nope"],[0.162,"sent","\r"],[0.178,"received","\r\n"],[0.178,"received","\r\r\r\r\u001b[9999B[quickchr@lab] > "],[0.184,"sent","quit\r"]]}
+{"event":"bytes","version":"7.26rc4","command":":put [/system/identity/get name","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.095,"sent",":put [/system/identity/get name"],[0.11,"received",":put [/system/identity/get name"],[0.117,"sent","\r"],[0.129,"received","\r\n"],[0.129,"received","\r"],[0.13,"received","\r\r\r\u001b[9999B[... "]]}
+{"event":"bytes","version":"7.25.3","command":":put [/system/identity/get name","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.101,"sent",":put [/system/identity/get name"],[0.12,"received",":put [/system/identity/get name"],[0.123,"sent","\r"],[0.141,"received","\r\n"],[0.141,"received","\r"],[0.142,"received","\r\r\r\u001b[9999B[... "]]}
+{"event":"bytes","version":"7.24.8","command":"/ip/address/add interface=ether1","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.138,"sent","/ip/address/add interface=ether1"],[0.156,"received","/ip/address/add interface=ether1"],[0.16,"sent","\r"],[0.177,"received","\r\n"],[0.18,"received","\r\r\r\r\u001b[9999Baddress: "]]}
+{"event":"bytes","version":"7.26rc4","command":":put \"never closed","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.095,"sent",":put \"never closed"],[0.112,"received",":put \"never closed"],[0.116,"sent","\r"],[0.131,"received","\r\n"],[0.132,"received","\r"],[0.132,"received","\r\r\r\u001b[9999B\"... "]]}
+{"event":"bytes","version":"7.25.3","command":":put \"never closed","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.101,"sent",":put \"never closed"],[0.118,"received",":put \"never closed"],[0.123,"sent","\r"],[0.139,"received","\r\n"],[0.139,"received","\r"],[0.14,"received","\r\r\r\u001b[9999B\"... "]]}
+{"event":"bytes","version":"7.24.8","command":":put [/system/identity/get name","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.137,"sent",":put [/system/identity/get name"],[0.154,"received",":put [/system/identity/get name"],[0.159,"sent","\r"],[0.174,"received","\r\n"],[0.175,"received","\r"],[0.175,"received","\r\r\r\u001b[9999B[... "]]}
+{"event":"bytes","version":"7.26rc4","command":"/system/reboot","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.101,"sent","/system/reboot"],[0.118,"received","/system/reboot"],[0.123,"sent","\r"],[0.138,"received","\r\n"],[0.139,"received","\rReboot, yes? [y/N]: \r\n"]]}
+{"event":"bytes","version":"7.25.3","command":"/system/reboot","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.102,"sent","/system/reboot"],[0.118,"received","/system/reboot"],[0.124,"sent","\r"],[0.138,"received","\r\n"],[0.138,"received","\rReboot, yes? [y/N]: \r\n"]]}
+{"event":"bytes","version":"7.24.8","command":":put \"never closed","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.139,"sent",":put \"never closed"],[0.154,"received",":put \"never closed"],[0.161,"sent","\r"],[0.173,"received","\r\n"],[0.174,"received","\r"],[0.174,"received","\r\r\r\u001b[9999B\"... "]]}
+{"event":"exec-shared","version":"7.26rc4","commands":30,"good":30,"seconds":0.2,"logins":1}
+{"event":"exec-shared","version":"7.26rc4","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab"}
+{"event":"exec-shared","version":"7.26rc4","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.26rc4","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.26rc4","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.26rc4","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.26rc4","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.26rc4","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.26rc4","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.26rc4","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","commands":30,"good":30,"seconds":0.2,"logins":1}
+{"event":"exec-shared","version":"7.25.3","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab"}
+{"event":"exec-shared","version":"7.25.3","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.25.3","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.25.3","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.25.3","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.25.3","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.25.3","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.25.3","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.25.3","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"bytes","version":"7.24.8","command":"/system/reboot","exit":1,"text":"Error: Device did not acknowledge the command","bytes":[[0.138,"sent","/system/reboot"],[0.156,"received","/system/reboot"],[0.159,"sent","\r"],[0.177,"received","\r\n"],[0.178,"received","\rReboot, yes? [y/N]: \r\n"]]}
+{"event":"exec-shared","version":"7.24.8","commands":30,"good":30,"seconds":0.2,"logins":1}
+{"event":"exec-shared","version":"7.24.8","label":"trailing space","exit":0,"seconds":0,"lines":1,"text":"name: lab"}
+{"event":"exec-shared","version":"7.24.8","label":"tab inside","exit":0,"seconds":0,"lines":1,"text":"tab"}
+{"event":"exec-shared","version":"7.24.8","label":"non-ASCII","exit":0,"seconds":0,"lines":1,"text":"Zrich"}
+{"event":"exec-shared","version":"7.24.8","label":"two lines","exit":0,"seconds":0,"lines":2,"text":"one\r\ntwo"}
+{"event":"exec-shared","version":"7.24.8","label":"prompt look-alike","exit":0,"seconds":0,"lines":2,"text":"note: [ops@nms1] > done\r\nb"}
+{"event":"exec-shared","version":"7.24.8","label":"missing property","exit":1,"seconds":0,"lines":1,"text":"Script Error: missing value(s) of argument(s) address (/ip/address/add; line 1)"}
+{"event":"exec-shared","version":"7.24.8","label":"15578 characters","exit":0,"seconds":0.1,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.24.8","label":"5,000 lines","exit":0,"seconds":0.2,"lines":5000,"text":"\r\n4981\r\n4982\r\n4983\r\n4984\r\n4985\r\n4986\r\n4987\r\n4988\r\n4989\r\n4990\r\n4991\r\n4992\r\n4993\r\n4994\r\n4995\r\n4996\r\n4997\r\n4998\r\n4999\r\n5000"}
+{"event":"exec-shared","version":"7.24.8","label":"reboot, no question asked","exit":0,"seconds":0,"lines":1,"text":""}
+{"event":"exec-shared","version":"7.26rc4","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.25.3","label":"added by the long line","rows":"200"}
+{"event":"exec-shared","version":"7.24.8","label":"added by the long line","rows":"200"}

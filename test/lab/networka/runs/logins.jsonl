@@ -1,0 +1,114 @@
+{"event":"setup","version":"7.26rc4","routeros":"7.26rc4","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:5QDutq5QwG6XCj1L6y2nbFIwEqiO0keYtUOyGmG7ATw=","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.25.3","routeros":"7.25.3","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-fingerprint":"SHA256:S0g8xx8ExrI+1YkeKKyi9bJYYKjdSDzHhCarcAtGxp4=","host-key-size":"2048","host-key-type":"ed25519","known-hosts-trusted-subnets":"","known-hosts-validation":"true","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"setup","version":"7.24.8","routeros":"7.24.8 (long-term)","ssh":{"ciphers":"auto","forwarding-enabled":"no","host-key-size":"2048","host-key-type":"rsa","password-authentication":"yes-if-no-key","publickey-authentication-options":"none","strong-crypto":"false"}}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"password","round":1,"accepted":10,"seconds":1.9,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"password","round":1,"accepted":11,"seconds":2.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"password","round":1,"accepted":10,"seconds":2.5,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"password","round":2,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"password","round":2,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"password","round":2,"accepted":5,"seconds":1.4,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"password","round":3,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"password","round":3,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"password","round":3,"accepted":6,"seconds":1.7,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","silence":2,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","silence":2,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","silence":4,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","silence":4,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","silence":6,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","silence":6,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","silence":8,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","silence":8,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes-if-no-key","way":"password","silence":10,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes-if-no-key","way":"password","silence":10,"thenOk":true}
+{"event":"silence","version":"7.24.8","setting":"yes-if-no-key","way":"password","silence":10,"thenOk":true}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":1,"tries":22,"letInAfter":28.7}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":2,"tries":8,"letInAfter":18.4}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":1,"tries":82,"letInAfter":103.6}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":1,"tries":96,"letInAfter":null}
+{"event":"retry","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":5,"tries":12,"letInAfter":63.7}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":2,"tries":26,"letInAfter":58.9}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":2,"tries":20,"letInAfter":45.3}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":0.5,"marks":"......XXXXXXXXXXXXXX"}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":1,"marks":".......XXXXXXXXXXXXX"}
+{"event":"retry","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":5,"tries":15,"letInAfter":79}
+{"event":"retry","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":5,"tries":15,"letInAfter":78.9}
+{"event":"pace","version":"7.24.8","setting":"yes-if-no-key","way":"password","interval":2,"marks":".........XXXXXXXXXXX"}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":0.5,"marks":"......XXXXXXXXXXXXXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":0.5,"marks":"......XXXXXXXXXXXXXX"}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":1,"marks":".......XXXXXXXXXXXXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":1,"marks":".......XXXXXXXXXXXXX"}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"key","round":1,"accepted":60,"seconds":6.5,"refused":null}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"key","round":2,"accepted":60,"seconds":6.7,"refused":null}
+{"event":"pace","version":"7.25.3","setting":"yes-if-no-key","way":"password","interval":2,"marks":".........XXXXXXXXXXX"}
+{"event":"pace","version":"7.26rc4","setting":"yes-if-no-key","way":"password","interval":2,"marks":".........XXXXXXXXXXX"}
+{"event":"burst","version":"7.24.8","setting":"yes-if-no-key","way":"key","round":3,"accepted":60,"seconds":6.4,"refused":null}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"key","round":1,"accepted":60,"seconds":4.1,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"key","round":1,"accepted":60,"seconds":4,"refused":null}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"password","round":1,"accepted":11,"seconds":2.7,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"key","round":2,"accepted":60,"seconds":3.9,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"key","round":2,"accepted":60,"seconds":3.7,"refused":null}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"password","round":2,"accepted":4,"seconds":1.2,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.25.3","setting":"yes-if-no-key","way":"key","round":3,"accepted":60,"seconds":4.2,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"yes-if-no-key","way":"key","round":3,"accepted":60,"seconds":4.3,"refused":null}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"password","round":3,"accepted":6,"seconds":1.6,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","silence":2,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"password","round":1,"accepted":10,"seconds":1.9,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"password","round":1,"accepted":10,"seconds":1.9,"refused":"plain@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","silence":4,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"password","round":2,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"password","round":2,"accepted":5,"seconds":1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","silence":6,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"password","round":3,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"password","round":3,"accepted":5,"seconds":1.1,"refused":"plain@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","silence":8,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","silence":2,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"password","silence":10,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","silence":4,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","silence":6,"thenOk":false}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"key","round":1,"accepted":11,"seconds":2.9,"refused":"keyed@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","silence":8,"thenOk":true}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"key","round":2,"accepted":5,"seconds":1.4,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"password","silence":10,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"password","silence":10,"thenOk":true}
+{"event":"burst","version":"7.24.8","setting":"yes","way":"key","round":3,"accepted":6,"seconds":1.7,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","silence":2,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"key","round":1,"accepted":11,"seconds":2.1,"refused":"keyed@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"key","round":1,"accepted":10,"seconds":1.9,"refused":"keyed@127.0.0.1: Permission denied (publickey,password).","whileRefused":{"other password user":false,"key user":false,"rest":true,"sshSessions":0}}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","silence":4,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"key","round":2,"accepted":5,"seconds":1.1,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"key","round":2,"accepted":5,"seconds":1,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","silence":6,"thenOk":false}
+{"event":"burst","version":"7.25.3","setting":"yes","way":"key","round":3,"accepted":5,"seconds":1.1,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"burst","version":"7.26rc4","setting":"yes","way":"key","round":3,"accepted":5,"seconds":1.1,"refused":"keyed@127.0.0.1: Permission denied (publickey,password)."}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","silence":2,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","silence":8,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","silence":2,"thenOk":false}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","silence":4,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","silence":4,"thenOk":false}
+{"event":"silence","version":"7.24.8","setting":"yes","way":"key","silence":10,"thenOk":true}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","silence":6,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","silence":6,"thenOk":false}
+{"event":"burst","version":"7.24.8","setting":"no","way":"key","round":1,"accepted":60,"seconds":6.7,"refused":null}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","silence":8,"thenOk":false}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","silence":8,"thenOk":true}
+{"event":"burst","version":"7.24.8","setting":"no","way":"key","round":2,"accepted":60,"seconds":6.4,"refused":null}
+{"event":"silence","version":"7.25.3","setting":"yes","way":"key","silence":10,"thenOk":true}
+{"event":"silence","version":"7.26rc4","setting":"yes","way":"key","silence":10,"thenOk":true}
+{"event":"burst","version":"7.24.8","setting":"no","way":"key","round":3,"accepted":60,"seconds":6.6,"refused":null}
+{"event":"log","version":"7.24.8","lines":[" 2026-12-29 02:53:27 system,error,critical login failure for user keyed from 10.0.2.2 via ssh\r"," 2026-12-29 02:58:09 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 03:03:25 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"burst","version":"7.25.3","setting":"no","way":"key","round":1,"accepted":60,"seconds":4.1,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"no","way":"key","round":1,"accepted":60,"seconds":3.9,"refused":null}
+{"event":"burst","version":"7.25.3","setting":"no","way":"key","round":2,"accepted":60,"seconds":3.9,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"no","way":"key","round":2,"accepted":60,"seconds":3.8,"refused":null}
+{"event":"burst","version":"7.25.3","setting":"no","way":"key","round":3,"accepted":60,"seconds":4,"refused":null}
+{"event":"burst","version":"7.26rc4","setting":"no","way":"key","round":3,"accepted":60,"seconds":3.9,"refused":null}
+{"event":"log","version":"7.25.3","lines":[" 2026-12-29 02:55:25 system,error,critical login failure for user keyed from 10.0.2.2 via ssh\r"," 2026-12-29 03:00:04 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=yes)\r"," 2026-12-29 03:05:16 system,info ssh settings changed by api:quickchr@:: (/ip ssh set password-authentication=no)"]}
+{"event":"log","version":"7.26rc4","lines":[" 2026-12-29 03:00:40 system,error,critical login failure for user keyed from 10.0.2.2 via ssh\r"," 2026-12-29 03:00:40 system,error,critical login failure for user other from 10.0.2.2 via ssh\r"," 2026-12-29 03:05:19 system,info ssh settings changed by rest:quickchr@:: (/ip ssh set password-authentication=no)"]}

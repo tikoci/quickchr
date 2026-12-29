@@ -1,0 +1,120 @@
+{"event":"setup","version":"7.24.8","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.26rc4","networka":"Networka (nw) version 0.10.1"}
+{"event":"setup","version":"7.25.3","networka":"Networka (nw) version 0.10.1"}
+{"event":"packaged-sequence","version":"7.26rc4","name":"optics_state","commands":2,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"optics_state","commands":2,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"optics_state","commands":2,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"optics_counters","commands":1,"replies":2,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"optics_counters","commands":1,"replies":2,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"optics_counters","commands":1,"replies":2,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"pre_maintenance","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"pre_maintenance","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"pre_maintenance","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"system_info","commands":5,"replies":2,"exit":1,"error":"Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-sequence","version":"7.25.3","name":"system_info","commands":5,"replies":2,"exit":1,"error":"Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-sequence","version":"7.24.8","name":"system_info","commands":5,"replies":2,"exit":1,"error":"Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-sequence","version":"7.26rc4","name":"health_check","commands":4,"replies":4,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"health_check","commands":4,"replies":4,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"health_check","commands":4,"replies":4,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"interface_status","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"interface_status","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"interface_status","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"routing_info","commands":3,"replies":2,"exit":1,"error":"Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-sequence","version":"7.25.3","name":"routing_info","commands":3,"replies":2,"exit":1,"error":"Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-sequence","version":"7.24.8","name":"routing_info","commands":3,"replies":2,"exit":1,"error":"Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-sequence","version":"7.26rc4","name":"spanning_tree_analysis","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"spanning_tree_analysis","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"spanning_tree_analysis","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"security_audit","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"security_audit","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"security_audit","commands":6,"replies":6,"exit":0}
+{"event":"packaged-sequence","version":"7.26rc4","name":"backup_config","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.25.3","name":"backup_config","commands":3,"replies":3,"exit":0}
+{"event":"packaged-sequence","version":"7.24.8","name":"backup_config","commands":3,"replies":3,"exit":0}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/ethernet/print terse without-paging where default-name~\"^(sfp|qsfp)\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/ethernet/print terse without-paging where default-name~\"^(sfp|qsfp)\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/ethernet/print terse without-paging where default-name~\"^(sfp|qsfp)\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/ethernet/monitor [find where default-name~\"^(sfp|qsfp)\"] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/ethernet/monitor [find where default-name~\"^(sfp|qsfp)\"] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/ethernet/monitor [find where default-name~\"^(sfp|qsfp)\"] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":":foreach p in=[/interface/ethernet/find where default-name~\"^(sfp|qsfp)\"] do={:local n [/interface/ethernet/get $p name]; :put [/interface/ethernet/print stats as-value where name=$n]}","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":":foreach p in=[/interface/ethernet/find where default-name~\"^(sfp|qsfp)\"] do={:local n [/interface/ethernet/get $p name]; :put [/interface/ethernet/print stats as-value where name=$n]}","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":":foreach p in=[/interface/ethernet/find where default-name~\"^(sfp|qsfp)\"] do={:local n [/interface/ethernet/get $p name]; :put [/interface/ethernet/print stats as-value where name=$n]}","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/resource/print","exit":0,"text":"                   uptime: 56s\n                  version: 7.26rc4\n               build-time: 2026-12-22 11:26:36\n          minimum-version: 7.1\n              fr"}
+{"event":"packaged-command","version":"7.25.3","command":"/system/resource/print","exit":0,"text":"                   uptime: 1m39s\n                  version: 7.25.3\n               build-time: 2026-12-07 12:09:26\n          minimum-version: 7.1\n              f"}
+{"event":"packaged-command","version":"7.24.8","command":"/system/resource/print","exit":0,"text":"                   uptime: 2m22s\n                  version: 7.24.8 (long-term)\n               build-time: 2026-12-07 11:13:53\n          minimum-version: 7.1\n   "}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/clock/print","exit":0,"text":"                  time: 05:48:03\n                  date: 2026-12-29\n  time-zone-autodetect: yes\n        time-zone-name: manual\n            gmt-offset: +00:00\n  "}
+{"event":"packaged-command","version":"7.25.3","command":"/system/clock/print","exit":0,"text":"                  time: 05:48:03\n                  date: 2026-12-29\n  time-zone-autodetect: yes\n        time-zone-name: manual\n            gmt-offset: +00:00\n  "}
+{"event":"packaged-command","version":"7.24.8","command":"/system/clock/print","exit":0,"text":"                  time: 05:48:04\n                  date: 2026-12-29\n  time-zone-autodetect: yes\n        time-zone-name: manual\n            gmt-offset: +00:00\n  "}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/print detail","exit":0,"text":"Flags: R - RUNNING\n0 R name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 vrf=main mac-address=02:4E:84:25:1D:3D last-link-up-time=2026-1"}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/print detail","exit":0,"text":"Flags: R - RUNNING\n0 R name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 vrf=main mac-address=02:F8:EC:6F:4F:0D last-link-up-time=2026-1"}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/print detail","exit":0,"text":"Flags: R - RUNNING\n0 R name=\"ether1\" default-name=\"ether1\" type=\"ether\" mtu=1500 actual-mtu=1500 vrf=main mac-address=02:3F:AA:C8:46:35 last-link-up-time=2026-1"}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/identity/print","exit":0,"text":"  name: lab-networka-run-7-26rc4-244683"}
+{"event":"packaged-command","version":"7.25.3","command":"/system/identity/print","exit":0,"text":"  name: lab-networka-run-7-25-3-244683"}
+{"event":"packaged-command","version":"7.24.8","command":"/system/identity/print","exit":0,"text":"  name: lab-networka-run-7-24-8-244683"}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/routerboard/print","exit":1,"text":"Error: Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-command","version":"7.25.3","command":"/system/routerboard/print","exit":1,"text":"Error: Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-command","version":"7.24.8","command":"/system/routerboard/print","exit":1,"text":"Error: Command failed on r1: /system/routerboard/print: syntax error (line 1 column 20)"}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/package/print","exit":0,"text":"Columns: NAME, VERSION, BUILD-TIME, SIZE\n# NAME      VERSION  BUILD-TIME           SIZE\n0 routeros  7.26rc4  2026-12-22 11:26:36  20.8MiB"}
+{"event":"packaged-command","version":"7.25.3","command":"/system/package/print","exit":0,"text":"Columns: NAME, VERSION, BUILD-TIME, SIZE\n# NAME      VERSION  BUILD-TIME           SIZE\n0 routeros  7.25.3   2026-12-07 12:09:26  20.0MiB"}
+{"event":"packaged-command","version":"7.24.8","command":"/system/package/print","exit":0,"text":"Columns: NAME, VERSION, BUILD-TIME, SIZE\n# NAME      VERSION  BUILD-TIME           SIZE\n0 routeros  7.24.8   2026-12-07 11:13:53  19.9MiB"}
+{"event":"packaged-command","version":"7.26rc4","command":"/log/print where topics~\"error|critical|warning\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/log/print where topics~\"error|critical|warning\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/log/print where topics~\"error|critical|warning\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/ethernet/print detail","exit":0,"text":"Flags: R - RUNNING\n0  R name=\"ether1\" default-name=\"ether1\" mtu=1500 mac-address=02:4E:84:25:1D:3D orig-mac-address=02:4E:84:25:1D:3D arp=enabled arp-timeout=au"}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/ethernet/print detail","exit":0,"text":"Flags: R - RUNNING\n0  R name=\"ether1\" default-name=\"ether1\" mtu=1500 mac-address=02:F8:EC:6F:4F:0D orig-mac-address=02:F8:EC:6F:4F:0D arp=enabled arp-timeout=au"}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/ethernet/print detail","exit":0,"text":"Flags: R - RUNNING\n0  R name=\"ether1\" default-name=\"ether1\" mtu=1500 mac-address=02:3F:AA:C8:46:35 orig-mac-address=02:3F:AA:C8:46:35 arp=enabled arp-timeout=au"}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/ethernet/monitor [find] once","exit":0,"text":"                   name: ether1\n                 status: link-ok\n            full-duplex: no\n              supported:\n  default-cable-setting: standard"}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/ethernet/monitor [find] once","exit":0,"text":"                   name: ether1\n                 status: link-ok\n            full-duplex: no\n              supported:\n  default-cable-setting: standard"}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/ethernet/monitor [find] once","exit":0,"text":"                   name: ether1\n                 status: link-ok\n            full-duplex: no\n              supported:\n  default-cable-setting: standard"}
+{"event":"packaged-command","version":"7.25.3","command":"/ip/route/print detail","exit":0,"text":"Flags: D - DYNAMIC; A - ACTIVE; c - CONNECT, d - DHCP\nDAd dst-address=0.0.0.0/0 routing-table=main gateway=10.0.2.2 immediate-gw=10.0.2.2%ether1 distance=1 scop"}
+{"event":"packaged-command","version":"7.26rc4","command":"/ip/route/print detail","exit":0,"text":"Flags: D - DYNAMIC; A - ACTIVE; c - CONNECT, d - DHCP\nDAd dst-address=0.0.0.0/0 routing-table=main gateway=10.0.2.2 immediate-gw=10.0.2.2%ether1 distance=1 scop"}
+{"event":"packaged-command","version":"7.24.8","command":"/ip/route/print detail","exit":0,"text":"Flags: D - DYNAMIC; A - ACTIVE; c - CONNECT, d - DHCP\nDAd dst-address=0.0.0.0/0 routing-table=main gateway=10.0.2.2 immediate-gw=10.0.2.2%ether1 distance=1 scop"}
+{"event":"packaged-command","version":"7.25.3","command":"/routing/ospf/neighbor/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/routing/ospf/neighbor/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/routing/ospf/neighbor/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/routing/bgp/peer/print terse","exit":1,"text":"Error: Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-command","version":"7.26rc4","command":"/routing/bgp/peer/print terse","exit":1,"text":"Error: Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-command","version":"7.24.8","command":"/routing/bgp/peer/print terse","exit":1,"text":"Error: Command failed on r1: /routing/bgp/peer/print terse: syntax error (line 1 column 18)"}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/bridge/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/bridge/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/bridge/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/bridge/port/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/bridge/port/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/bridge/port/print detail","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/bridge/port/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/bridge/port/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/bridge/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/bridge/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/bridge/port/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/interface/bridge/vlan/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/interface/bridge/vlan/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/bridge/monitor [find] once","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/log/print where topics~\"rstp\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/log/print where topics~\"rstp\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/interface/bridge/vlan/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/user/print","exit":0,"text":"Flags: E - EXPIRED\nColumns: NAME, GROUP, LAST-LOGGED-IN, INACTIVITY-POLICY\n#   NAME      GROUP  LAST-LOGGED-IN       INACTIVITY-POLICY\n;;; system default user\n0"}
+{"event":"packaged-command","version":"7.26rc4","command":"/user/print","exit":0,"text":"Flags: E - EXPIRED\nColumns: NAME, GROUP, LAST-LOGGED-IN, INACTIVITY-POLICY\n#   NAME      GROUP  LAST-LOGGED-IN       INACTIVITY-POLICY\n;;; system default user\n0"}
+{"event":"packaged-command","version":"7.24.8","command":"/log/print where topics~\"rstp\"","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/user/group/print","exit":0,"text":"0  name=\"read\" policy=local,telnet,ssh,reboot,read,test,winbox,password,web,sniff,sensitive,api,romon,rest-api,!ftp,!write,!policy skin=default\n\n1  name=\"write\""}
+{"event":"packaged-command","version":"7.25.3","command":"/user/group/print","exit":0,"text":"0  name=\"read\" policy=local,telnet,ssh,reboot,read,test,winbox,password,web,sniff,sensitive,api,romon,rest-api,!ftp,!write,!policy skin=default\n\n1  name=\"write\""}
+{"event":"packaged-command","version":"7.24.8","command":"/user/print","exit":0,"text":"Flags: E - EXPIRED\nColumns: NAME, GROUP, LAST-LOGGED-IN, INACTIVITY-POLICY\n#   NAME      GROUP  LAST-LOGGED-IN       INACTIVITY-POLICY\n;;; system default user\n0"}
+{"event":"packaged-command","version":"7.26rc4","command":"/ip/service/print","exit":0,"text":"Flags: D - DYNAMIC; X - DISABLED, I - INVALID; c - CONNECTION\nColumns: NAME, PORT, PROTO, CERTIFICATE, VRF, MAX-SESSIONS, LOCAL, REMOTE\n #     NAME           PO"}
+{"event":"packaged-command","version":"7.25.3","command":"/ip/service/print","exit":0,"text":"Flags: D - DYNAMIC; X - DISABLED, I - INVALID; c - CONNECTION\nColumns: NAME, PORT, PROTO, CERTIFICATE, VRF, MAX-SESSIONS, LOCAL, REMOTE\n #     NAME           PO"}
+{"event":"packaged-command","version":"7.24.8","command":"/user/group/print","exit":0,"text":"0  name=\"read\" policy=local,telnet,ssh,reboot,read,test,winbox,password,web,sniff,sensitive,api,romon,rest-api,!ftp,!write,!policy skin=default\n\n1  name=\"write\""}
+{"event":"packaged-command","version":"7.26rc4","command":"/ip/firewall/filter/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/ip/firewall/filter/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/ip/service/print","exit":0,"text":"Flags: D - DYNAMIC; X - DISABLED, I - INVALID; c - CONNECTION\nColumns: NAME, PORT, PROTO, CERTIFICATE, VRF, MAX-SESSIONS, LOCAL, REMOTE\n #     NAME           PO"}
+{"event":"packaged-command","version":"7.26rc4","command":"/ip/firewall/nat/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/ip/firewall/nat/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/ip/firewall/filter/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/log/print where topics~\"account|critical|error|warning\"","exit":0,"text":" 2026-12-29 05:47:23 system,info,account user admin logged in from 10.0.2.2 via rest-api\n 2026-12-29 05:47:23 system,info,account user admin logged in via rest-"}
+{"event":"packaged-command","version":"7.25.3","command":"/log/print where topics~\"account|critical|error|warning\"","exit":0,"text":" 2026-12-29 05:46:40 system,info,account user admin logged in from 10.0.2.2 via rest-api\n 2026-12-29 05:46:40 system,info,account user admin logged in via api\n "}
+{"event":"packaged-command","version":"7.24.8","command":"/ip/firewall/nat/print","exit":0,"text":""}
+{"event":"packaged-command","version":"7.26rc4","command":"/system/backup/save name=nw-backup","exit":0,"text":"Saving system configuration\nConfiguration backup saved"}
+{"event":"packaged-command","version":"7.25.3","command":"/system/backup/save name=nw-backup","exit":0,"text":"Saving system configuration\nConfiguration backup saved"}
+{"event":"packaged-command","version":"7.24.8","command":"/log/print where topics~\"account|critical|error|warning\"","exit":0,"text":" 2026-12-29 05:45:58 system,info,account user admin logged in from 10.0.2.2 via rest-api\n 2026-12-29 05:45:58 system,info,account user admin logged in via api\n "}
+{"event":"packaged-command","version":"7.26rc4","command":"/export compact file=nw-export","exit":0,"text":""}
+{"event":"packaged-command","version":"7.25.3","command":"/export compact file=nw-export","exit":0,"text":""}
+{"event":"packaged-command","version":"7.24.8","command":"/system/backup/save name=nw-backup","exit":0,"text":"Saving system configuration\nConfiguration backup saved"}
+{"event":"packaged-command","version":"7.24.8","command":"/export compact file=nw-export","exit":0,"text":""}
