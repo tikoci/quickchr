@@ -13,7 +13,7 @@ import { assertNicPropertiesUnchanged, assertNoMcastOnWindows, hasUserModeNetwor
 import { expandForwardSpec } from "../lib/forward-spec.ts";
 import { parseReceiveSpec } from "../lib/receive-spec.ts";
 import { ADD_FLAGS, REMOVED_FLAGS, SET_FLAGS, START_FLAGS, VALUE_FLAGS, identityFlagError, linkFlagValues, networkFlagValues, portAssignmentFlagValues, unknownFlags, unknownFlagMessage, valuelessFlags, valuelessFlagMessage } from "./flags.ts";
-import { QuickCHRError } from "../lib/types.ts";
+import { QuickCHRError, type ExecTransport } from "../lib/types.ts";
 import { CENTRS_EXEC_TIP, CENTRS_SEE_ALSO, tip, tipsForError } from "./tips.ts";
 import {
 	isRouterOs6,
@@ -907,6 +907,19 @@ async function cmdConsole(argv: string[]) {
 	await attachSerial(name, machine.state.machineDir);
 }
 
+const VALID_EXEC_VIA: readonly ExecTransport[] = ["auto", "rest", "console", "qga", "ssh"];
+
+export function validateExecVia(raw: string | undefined): ExecTransport | undefined {
+	if (raw === undefined) return undefined;
+	if ((VALID_EXEC_VIA as readonly string[]).includes(raw)) {
+		return raw as ExecTransport;
+	}
+	throw new QuickCHRError(
+		"INVALID_ARGUMENT",
+		`Invalid --via transport "${raw}". Valid values: ${VALID_EXEC_VIA.join(", ")}.`,
+	);
+}
+
 async function cmdExec(argv: string[]) {
 	const { machineNotFoundMessage } = await import("./format.ts");
 	const { flags, positional } = parseFlags(argv);
@@ -925,6 +938,14 @@ async function cmdExec(argv: string[]) {
 		process.exit(1);
 	}
 
+	if ("via" in flags && typeof flags.via !== "string") {
+		throw new QuickCHRError(
+			"INVALID_ARGUMENT",
+			`--via requires a transport. Valid values: ${VALID_EXEC_VIA.join(", ")}.`,
+		);
+	}
+	const via = validateExecVia(flag(flags, "via"));
+
 	const { QuickCHR } = await import("../lib/quickchr.ts");
 	const machine = QuickCHR.get(name);
 	if (!machine) {
@@ -937,7 +958,6 @@ async function cmdExec(argv: string[]) {
 	}
 
 	const command = commandParts.join(" ");
-	const via = flag(flags, "via") as "auto" | "rest" | undefined;
 	const user = flag(flags, "user");
 	const password = flag(flags, "password");
 	const timeout = flag(flags, "timeout") ? Number(flag(flags, "timeout")) * 1000 : undefined;
@@ -4544,7 +4564,9 @@ Uses the REST /execute endpoint (no SSH needed).
   <command...>        RouterOS CLI command to execute.
 
 Options:
-  --via <transport>   Transport: auto, rest, qga (default: auto) — qga requires KVM
+  --via <transport>   Transport: auto, rest, console, qga (default: auto)
+                      console uses the serial console (works without REST; cannot run
+                      interactive views — use once or count=); qga requires KVM
   --user <user>       Override username
   --password <pass>   Override password
   --timeout <secs>    Timeout in seconds (default: 30)

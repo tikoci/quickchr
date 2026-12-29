@@ -75,6 +75,10 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
 
 ### Fixed
 
+- `quickchr exec --help` now lists `console` (serial console transport, works without REST; cannot
+  run interactive views — use `once` or `count=`), and `quickchr exec` now rejects unknown `--via`
+  values with `INVALID_ARGUMENT` naming the valid transports (`auto, rest, console, qga, ssh`)
+  before connecting. (#459)
 - Ctrl-C on `quickchr start` just after QEMU launched left a VM that `stop` and `remove` reported as
   gone while it kept running. A machine is now recorded as running as soon as its QEMU exists.
   `stop`, `shutdown`, `clean` and `remove` (and `--all`) also find a QEMU the record misses, such as one
