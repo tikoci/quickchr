@@ -218,6 +218,9 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 	if (!ssh.available) throw new Error("no SSH service");
 	const options = ["-F", "none", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", `ControlPath=${join(lab.dir, "mux")}`, "-p", String(ssh.port), `${ssh.auth.username}@${ssh.host}`];
 	const logins = async () => Number((await chr.exec(`:put [:len [/log/find where message~"logged in from .* via ssh"]]`)).output.trim());
+	// cspell:ignore tonsec
+	/** When the router started, in seconds. Only a restart moves it. */
+	const startedAt = async () => performance.now() / 1000 - Number((await chr.exec(":put [:tonsec [/system/resource/get uptime]]")).output.trim()) / 1e9;
 	const before = await logins();
 	const master = Bun.spawn(["ssh", "-M", "-N", ...options], { env: lab.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 	lab.onClose(() => master.kill());
@@ -237,6 +240,7 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 		const used = (await logins()) - before;
 		record("exec-shared", { version, commands: 30, good, seconds, logins: used });
 		if (good !== 30 || used !== 1) throw new Error(`${good} of 30 commands worked, with ${used} logins`);
+		const firstStart = await startedAt();
 		const long = Array.from({ length: 200 }, (_, i) => `/ip/firewall/address-list/add list=lab address=10.9.${i}.1 comment="entry ${i}"`).join("; ");
 		for (const [label, command] of [["trailing space", "/system/identity/print "], ["tab inside", ":put\t\"tab\""], ["non-ASCII", ":put \"Zürich ☂\""], ["two lines", ":put one\n:put two"], ["prompt look-alike", ":put \"note: [ops@nms1] > done\"; :put b"], ["missing property", "/ip/address/add interface=ether1"], [`${long.length} characters`, long], ["5,000 lines", ":for i from=1 to=5000 do={ :put $i }"], ["reboot, no question asked", "/system/reboot"]] as const) {
 			const run = await lab.spawn([...shared, command], { timeout: 30_000 });
@@ -244,12 +248,14 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 		}
 		await Bun.sleep(5000);
 		await chr.waitForBoot();
+		const later = await startedAt() - firstStart;
+		if (!(later > 5)) throw new Error(`/system/reboot did not restart the router (its start moved by ${later} s)`);
 		// The router is back and takes a new login, the master is gone: `shared` must fail now, or
 		// the commands above could have logged in on their own.
 		const own = await lab.spawn(["ssh", "-o", "ControlPath=none", ...options, ":put own"], { timeout: 30_000 });
 		const check = await lab.spawn(["ssh", "-O", "check", ...options]);
 		const without = await lab.spawn([...shared, ":put own"], { timeout: 30_000 });
-		record("exec-shared", { version, label: "after the master is gone", ownLogin: own.stdout.trim(), masterCheck: check.exit, exit: without.exit });
+		record("exec-shared", { version, label: "after the master is gone", startMovedBy: Math.round(later), ownLogin: own.stdout.trim(), masterCheck: check.exit, exit: without.exit });
 		if (own.stdout.trim() !== "own" || check.exit === 0 || without.exit === 0) throw new Error("the shared connection was not the only way in");
 		record("exec-shared", { version, label: "added by the long line", rows: (await chr.exec("/ip/firewall/address-list/print count-only")).output.trim() });
 	} finally {

@@ -57,7 +57,7 @@ How often it ran, with the same result every time unless the finding says otherw
 | 2 and 6, the 46 commands | 3 on each of the three versions, not quite alike: see below |
 | 1, screen edge: a space at 7 columns for 2 router names, and 40 random texts | 1 on each of the three versions |
 | 1, the benchmark line | twice: 2 router names with a key and with a password, on each of Networka 0.10.0 and 0.10.1; once: 16 router names on 0.10.1; all on 7.25.3 |
-| 2, the exec channel | 3 on each of the three versions |
+| 2, the exec channel | 4 on each of the three versions |
 | 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
 | 4 | per version: 15 bursts, at least 35 pauses, 9 series of retries, 6 of paced logins, 8 `nw run` after a refusal, 5 loops of 20 |
 | 5 | 7 prints longer than the screen with several terminal sizes and row counts on 7.25.3, and one of 5,000 rows on each of the three versions; all 10 hung |
@@ -213,7 +213,7 @@ place (`no such item (/ip/address/remove; line 1)`). The one miss is the two-lin
 the last line's. That channel was tried further, 30 commands over one shared connection
 (OpenSSH `ControlMaster`):
 
-- 0.2 to 0.3 s for all 30, one login in the router's log.
+- 0.2 to 0.7 s for all 30, one login in the router's log.
 - No echo and no prompt to wait for, so findings 1, 3 and 5 cannot happen. A trailing space, a tab, a prompt
   look-alike, 5,000 lines and a 15,578-character command of 200 `add`s all worked. Non-ASCII characters
   no longer hang, but the router still drops them (`Zürich` becomes `Zrich`).
