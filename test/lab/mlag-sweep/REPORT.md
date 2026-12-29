@@ -1320,8 +1320,9 @@ side of that LACPDU. In 37 of the 40 streams replies resume within about 0.2 s o
 **Some cuts end with an ARP reply.** Six of the eight streams in the first row stayed down until 2.5–3.2 s after the session. In all six
 host1 had stopped pinging and was asking for host2's address again. Two or three answers were on its cable from switch-a2 from
 0.1 s after the session on, and it kept asking. It resumed with one that came at 2.5–3.2 s, about when LACP came up on that cable or up to 0.8 s later.
-Where the earlier answers were lost isn't in the captures. Three streams on 7.25.3 after a hard reset got replies again only
-at 3.4–3.7 s, around an ARP exchange: host1's own in one, host2's in the other two.
+The captures don't show how it handled the earlier ones. Three streams on 7.25.3 after a hard reset got their next replies
+3.4–3.7 s after the session. In one, host1 resumed pinging after an ARP reply. The other two kept pinging: one got its first
+reply during an ARP exchange that host1 started, the other just after one that host2 started.
 
 **The long bursts of looped frames were gone with all three cables dropped.** In the four reboots with everything down, 7.26rc4 spent
 10.5–10.8 s without a session and no frame came back at the rejoin. In the same runs, dropping only the peer
