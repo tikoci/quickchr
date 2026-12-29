@@ -46,10 +46,9 @@ await withRouters([{ role: "scrapli", version: argument("version", "7.25.3") }],
 			const { ssh } = (await chr.descriptor()).services;
 			if (!ssh.available) throw new Error("no ssh");
 			const run = async (host: [string, number, string, string], cases: Case[]) => {
-				const p = Bun.spawn([lab.python, join(import.meta.dir, "scrapli_echo.py"), ...host.map(String)], { env: lab.env, stdin: new Blob([JSON.stringify(cases)]), stdout: "pipe", stderr: "pipe" });
-				const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-				for (const line of out.trim().split("\n").filter(Boolean)) record("scrapli", { scrapli, on: host[3], ...(JSON.parse(line) as object) });
-				if (err.trim()) record("scrapli-stderr", { scrapli, on: host[3], text: lab.redact(err).trim().slice(-600) });
+				const { results, stderr } = await lab.scrapliEcho(...host, cases);
+				for (const result of results) record("scrapli", { scrapli, on: host[3], ...result });
+				if (stderr) record("scrapli-stderr", { scrapli, on: host[3], text: stderr.slice(-600) });
 			};
 			const id = "/system/identity/print";
 			await run([ssh.host, ssh.port, ssh.auth.username, "mikrotik_routeros"], [

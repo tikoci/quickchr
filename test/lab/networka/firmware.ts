@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ChrInstance } from "../../../src/index.ts";
+import { fetchResilient } from "../../../src/lib/net.ts";
 import { argument, Lab, recorder, withRouters, type Run } from "./nw.ts";
 
 const record = recorder();
@@ -25,12 +26,12 @@ async function npk(version: string): Promise<{ path: string; sha256: string }> {
 	const path = join(cache, name);
 	const base = `https://download.mikrotik.com/routeros/${version}/${name}`;
 	if (!existsSync(path)) {
-		const response = await fetch(base);
+		const response = await fetchResilient(base);
 		if (!response.ok) throw new Error(`${base}: ${response.status}`);
 		await Bun.write(path, response);
 	}
 	const sha256 = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-	const published = (await (await fetch(`${base}.sha256`)).text()).trim().split(/\s+/)[0] ?? "";
+	const published = (await (await fetchResilient(`${base}.sha256`)).text()).trim().split(/\s+/)[0] ?? "";
 	record("npk", { name, bytes: readFileSync(path).length, sha256, published: published.slice(0, 64), same: published === sha256 });
 	if (published !== sha256) throw new Error(`${path} does not match MikroTik's published SHA-256; delete it and run again`);
 	return { path, sha256 };

@@ -563,11 +563,12 @@ finding 4):
   6); one whose key has is let in (9 of 9). With `yes`, key logins are limited like passwords.
 - 10 s without a try ends it. Trying again every 5 s keeps it going for a minute or more, because
   refused tries seem to count.
-- REST is not affected.
+- REST keeps working, except that the first request after a series of refused logins can get one `500` with
+  `too many concurrent logins (6)`. The next one works.
 
 So a harness that logs in once per command needs a key (`secureLogin`), one shared connection
-(OpenSSH `ControlMaster`), or 10 s between tries. Don't read `Permission denied` after a burst of logins
-as a provisioning failure.
+(OpenSSH `ControlMaster`), or 10 s between tries. `Permission denied` after a
+burst of logins can be this limit or a wrong password: wait 10 s and try once more before you decide.
 
 `ssh router 'command'` returns exit status 1 for a failed one-line command, on the same three
 versions. Of several lines, only the last one counts.

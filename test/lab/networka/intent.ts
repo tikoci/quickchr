@@ -7,9 +7,11 @@
  *   r1 ether2 ── 198.51.100.0/30, OSPF ── ether2 r2 (lo-lab 203.0.113.2/32)
  *
  * ether1 of both is the management NIC, so SSH survives every fault. Each phase changes one
- * thing and runs the same intent file. The truth is read over REST before and after each run, and
- * `falsePass` names each check that passed although both readings say otherwise. Then an unreadable
- * device, in three ways, has to give `error`, never `pass`.
+ * thing and runs the same intent file. The truth is read through quickchr, over REST and never
+ * through Networka, before and after each run (the two pings with `/rest/execute`). `falsePass` names
+ * each check that passed although both readings say otherwise, and `unverified` each one that passed
+ * while a reading was missing. Then an unreadable device, in three ways, has to give `error`, never
+ * `pass`.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -57,8 +59,11 @@ await withRouters([{ role: "intent1", version, networks }, { role: "intent2", ve
 	};
 	/** What REST says each check of FILE should give. `null`: REST could not read it either. */
 	const truth = async (): Promise<Record<string, boolean | null>> => {
-		const read = (test: Promise<boolean>) => Promise.race([test, Bun.sleep(4000).then(() => null)]).catch(() => null);
-		const ping = async (to: string) => Number((await r1.exec(`/ping ${to} count=3 interval=200ms`)).output.match(/received=(\d)/)?.[1]) > 0;
+		const read = (test: Promise<boolean | null>) => Promise.race([test, Bun.sleep(4000).then(() => null)]).catch(() => null);
+		const ping = async (to: string) => {
+			const received = (await r1.exec(`/ping ${to} count=3 interval=200ms`, { via: "rest" })).output.match(/received=(\d)/)?.[1];
+			return received === undefined ? null : Number(received) > 0;
+		};
 		return Object.fromEntries(await Promise.all(Object.entries({
 			"ether2 has carrier": read(r1.rest("/interface/ether2").then(i => (i as { running: string }).running === "true")),
 			"r2 answers on the link": read(ping("198.51.100.2")),
@@ -81,7 +86,10 @@ await withRouters([{ role: "intent1", version, networks }, { role: "intent2", ve
 		const saved = Bun.file(join(save, "results.json"));
 		const verdicts = (await saved.exists()) ? ((await saved.json()) as { items: { name: string; verdict: string; observed: unknown; reason?: string | null }[] }).items.map(r => [r.name, r.verdict, r.reason || r.observed]) : undefined;
 		const replay = await lab.spawn([join(lab.dir, "venv/bin/nw"), "intent", "replay", save]);
-		record("phase", { phase, exit: result.exit, seconds: Number(result.seconds.toFixed(1)), before, after, falsePass: known ? verdicts?.filter(([name, verdict]) => verdict === "pass" && before?.[String(name)] !== true && after?.[String(name)] !== true).map(([name]) => name) : undefined, verdicts, last: result.stdout.trim().split("\n").slice(-2), stderr: result.stderr.trim().slice(0, 300), replayExit: replay.exit });
+		const passed = (verdicts ?? []).filter(([, verdict]) => verdict === "pass").map(([name]) => String(name));
+		const falsePass = known ? passed.filter(name => before?.[name] === false && after?.[name] === false) : undefined;
+		const unverified = known ? passed.filter(name => typeof before?.[name] !== "boolean" || typeof after?.[name] !== "boolean") : undefined;
+		record("phase", { phase, exit: result.exit, seconds: Number(result.seconds.toFixed(1)), before, after, falsePass, unverified, verdicts, last: result.stdout.trim().split("\n").slice(-2), stderr: result.stderr.trim().slice(0, 300), replayExit: replay.exit });
 		return result;
 	};
 	try {

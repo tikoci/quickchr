@@ -53,15 +53,24 @@ How often it ran, with the same result every time unless the finding says otherw
 
 | Finding | Runs |
 |---|---|
-| 1, trailing white space; 2 and 6, the 46 commands | 3 on each of the three versions |
+| 1, trailing white space | 3 on each of the three versions |
+| 2 and 6, the 46 commands | 3 on each of the three versions, not quite alike: see below |
 | 1, screen edge: a space at 7 columns for 2 router names, and 40 random texts | 1 on each of the three versions |
 | 1, the benchmark line | 2 logins on each of Networka 0.10.0 and 0.10.1, and 16 router names on 0.10.1, all on 7.25.3 |
 | 2, the exec channel; 3, router names; 9, own and packaged sequences | 1 on each of the three versions |
-| 4 | per version: 15 bursts, 15 pauses, 8 `nw run` after a refusal, 5 loops of 20 |
+| 4 | per version: 15 bursts, at least 35 pauses, 9 series of retries, 6 of paced logins, 8 `nw run` after a refusal, 5 loops of 20 |
 | 5 | 7.25.3 only: 7 prints longer than the screen, all of which hung |
 | 7 | 7.25.3 only: 2 runs, 4 crashes in each |
-| `nw intent`, `nw backup`, setup | 2 runs each, on 7.25.3 only |
+| `nw intent` | 3 runs, on 7.25.3 only |
+| `nw backup`, setup | 2 runs each, on 7.25.3 only |
 | `nw firmware` | 2 runs, 7.24.8 to 7.25.3 |
+
+The three runs of the 46 commands differ in two ways, and 14 of 32 is the count of the last one:
+
+- 45 commands were the same and gave the same exit codes each time. The other one was `addres=` in the first run,
+  which Networka passed on and RouterOS took without an error, and `adress=`, which RouterOS refuses, in the other two.
+- `}` and `$nope` counted as errors at first. Plain `ssh`, added in the second run, showed that RouterOS takes both
+  without a word, so the last run counts them as good. The raw counts were 17, 16 and 14.
 
 ## Running it
 
@@ -76,7 +85,7 @@ Run one at a time: two at once overloaded the host and gave false timeouts.
 | `stall.ts` | the benchmark line of 30 commands that "did nothing for a minute" | 15 min |
 | `scrapli.ts` | trailing white space with scrapli alone, on RouterOS and on a Linux sshd | 3 min |
 | `run.ts` | exit codes for 46 commands, the packaged sequences, long output, router names, sessions, plain `ssh` in comparison | 25 min |
-| `logins.ts` | the SSH login limit | 50 min |
+| `logins.ts` | the SSH login limit | 70 min |
 | `intent.ts` | seven checks through link, fault, firewall and login failures | 7 min |
 | `backup.ts` | backup, restore on the same and on another router, import | 5 min |
 | `firmware.ts` | 7.24.8 → 7.25.3 on a group of two | 30 min |
@@ -256,12 +265,17 @@ command meets RouterOS's limit on password logins. Measured with OpenSSH, the sa
 | `no` | not possible | 180 of 180 |
 
 - The refusal looks like a wrong password (`Permission denied`), and the log says `login failure for user …
-  via ssh`. REST keeps working. Other password users are refused too.
-- **Silence ends it:** after 10 s without a try the next login always worked, after 4 s never. Then only
-  5–6 more logins fit.
-- **Trying again keeps it going.** With a try every 5 s it took 64–79 s to get back in. With a try every
-  1–2 s it took 18–104 s, and once more than 120 s.
-- A steady pace of one login per 2 s runs into it after 9.
+  via ssh`. Other password users are refused too.
+- **REST keeps working, but its first answer can be an error.** REST requests between the refused logins all worked
+  (3 series per version). When a series of paced logins ended in refusals and nothing had used REST for minutes, the
+  first request got `500 … too many concurrent logins (6)` and the one 1 s later worked, on all three versions.
+  Why was not looked at. It also ended `runs/logins-recovery.jsonl` early on 7.25.3 and 7.26rc4.
+- **Silence ends it:** after 10 s without a try the next login always worked, after 4 s never. That is one
+  login, not a full budget: after a pause of 30 s, 4–6 fitted before the next refusal, and after 60 s 10 or 11 again.
+- **Trying again keeps it going.** With a try every 5 s it took 64–79 s to get back in, 7 of 9 times; the other two
+  took 5 s and 37 s. With a try every 1–2 s it took 9–105 s, and more than 120 s 4 of 18 times.
+- A steady pace only delays it. From a full budget, 11 or 12 logins fit at one every 0.5 s, 12 at one per second, and
+  16 or 17 at one every 2 s.
 - *Inferred:* a budget of about 10 logins that refills at about one per 6 s, and refused tries count too.
   All logins came from one address, so whether the budget is per source or for the whole router is open.
 - **Keys during a refusal** (default setting): a user whose key had logged in before got in, 9 of 9 times. A user
@@ -399,8 +413,9 @@ replayed in every phase. `nw intent replay` gave the same exit code each time.
 | drop rule disabled | still `pass`: the check asks only for the action |
 | router paused, stopped, login refused | `error` for everything on it, after 101 s, 11 s, 11 s |
 
-**No false `pass`.** In the second run REST read the same facts just before and just after each of the 11 phases with
-these checks. Of 71 verdicts, none was `pass` while both readings said otherwise. One answer surprises at first and is documented: an empty
+**No false `pass`.** In the second and third run quickchr read the same facts just before and just after each of
+the 11 phases with these checks, without Networka: five as REST menus, the two pings with a command over REST's
+`/rest/execute`. In neither run was one of the 71 verdicts `pass` while both readings said otherwise. One answer surprises at first and is documented: an empty
 table gives `error` and not `fail` (no OSPF neighbor left, `expected: 1`). One to know when writing a
 check: ours compared only the rule's `action`, so it still passed with the drop rule disabled. Adding
 `disabled: false` to `where` should catch that; the docs do it for WireGuard peers. Not tried here.

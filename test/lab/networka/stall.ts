@@ -52,8 +52,9 @@ await withRouters([{ role: "stall", version }], async ([chr]) => {
 				if (auth === "password") {
 					// Refused now: how long does nw try, and what does it say?
 					for (const mode of ["raw", "default"]) {
-						let n = 0;
-						while (n++ < 14 && (await lab.spawn(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-p", String(chr.ports.ssh), "plain@127.0.0.1", ":put ok"], { env: { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: await askpass(lab), LAB_PASSWORD: password } })).exit === 0);
+						let refused = false;
+						for (let n = 0; n < 14 && !refused; n++) refused = (await lab.spawn(["ssh", "-F", "/dev/null", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-p", String(chr.ports.ssh), "plain@127.0.0.1", ":put ok"], { env: { SSH_ASKPASS_REQUIRE: "force", SSH_ASKPASS: await askpass(lab), LAB_PASSWORD: password } })).stderr.includes("Permission denied");
+						if (!refused) throw new Error("14 password logins and none refused: nothing to measure after the limit");
 						await one("after the limit", mode);
 					}
 				}
@@ -70,6 +71,8 @@ async function names(chr: ChrInstance, routes: (c: ChrInstance) => Promise<numbe
 	const prompts = Array.from({ length: 78 }, (_, i) => i + 12);
 	record("prediction", { characters: LINE.length, "prompt lengths": `${prompts[0]}-${prompts.at(-1)}`, hangs: prompts.filter(p => spacesAtTheEdge(LINE, p).length).length, of: prompts.length });
 	const lab = await Lab.open({ commandTimeout: 15 });
+	// `login` runs after this one, and the length of the name decides what it sees.
+	const { name: original } = (await chr.rest("/system/identity")) as { name: string };
 	try {
 		await lab.inventory([{ name: "r1", chr, auth: "key" }]);
 		const { ssh } = (await chr.descriptor()).services;
@@ -82,8 +85,9 @@ async function names(chr: ChrInstance, routes: (c: ChrInstance) => Promise<numbe
 			const run = await lab.nw(["run", "r1", LINE, "-o", "raw"]);
 			record("name", { identity, predicted, exit: run.exit, seconds: Number(run.seconds.toFixed(1)), routes: await routes(chr) });
 		}
-		await chr.exec("/ip/route/remove [find static]");
 	} finally {
+		await chr.exec("/ip/route/remove [find static]");
+		await chr.exec(`/system/identity/set name="${original}"`);
 		await lab.close();
 	}
 }

@@ -10,7 +10,6 @@
  * if, and only if, one of those breaks follows a space, because libscrapli drops white space
  * before a line break and then waits for an echo with that space in it.
  */
-import { join } from "node:path";
 import { argument, Lab, parts, promptLength, recorder, spacesAtTheEdge, withRouters } from "./nw.ts";
 
 const record = recorder();
@@ -90,11 +89,10 @@ await withRouters([{ role: "wrap", version }], async ([chr]) => {
 			try {
 				await alone.inventory([{ name: "r1", chr, auth: "key" }]);
 				const cases = [["fuzzy", hanging], ["exact", hanging], ["ignore", hanging], ["fuzzy", hanging.replace('"x', '"xx')]].map(([handling, command]) => [command, handling, false, "force"]);
-				const p = Bun.spawn([alone.python, join(import.meta.dir, "scrapli_echo.py"), ssh.host, String(ssh.port), ssh.auth.username, "mikrotik_routeros"], { env: alone.env, stdin: new Blob([JSON.stringify(cases)]), stdout: "pipe", stderr: "pipe" });
-				const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-				if (err.trim()) record("scrapli-stderr", { scrapli, text: alone.redact(err).trim().slice(-500) });
-				for (const line of out.trim().split("\n").filter(Boolean)) {
-					const { handling, seconds, error, result, command } = JSON.parse(line) as { handling: string; seconds: number; error?: string; result?: string; command: string };
+				const { results, stderr } = await alone.scrapliEcho(ssh.host, ssh.port, ssh.auth.username, "mikrotik_routeros", cases);
+				if (stderr) record("scrapli-stderr", { scrapli, text: stderr.slice(-500) });
+				for (const one of results) {
+					const { handling, seconds, error, result, command } = one as { handling: string; seconds: number; error?: string; result?: string; command: string };
 					record("scrapli", { version, scrapli, handling, predicted: spacesAtTheEdge(command, promptOf("lab")).length ? "hangs" : "works", seconds, error, replyCharacters: result?.length });
 				}
 			} finally {

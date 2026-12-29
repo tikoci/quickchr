@@ -220,8 +220,15 @@ async function execChannel(lab: Lab, chr: ChrInstance, version: string): Promise
 	const logins = async () => Number((await chr.exec(`:put [:len [/log/find where message~"logged in from .* via ssh"]]`)).output.trim());
 	const before = await logins();
 	const master = Bun.spawn(["ssh", "-M", "-N", ...options], { env: lab.env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+	lab.onClose(() => master.kill());
 	try {
-		for (let i = 0; i < 50 && (await lab.spawn(["ssh", "-O", "check", ...options])).exit !== 0; i++) await Bun.sleep(100);
+		// Without a master, `ssh` quietly makes a connection of its own for each command.
+		let up = false;
+		for (let i = 0; i < 50 && !up; i++) {
+			up = (await lab.spawn(["ssh", "-O", "check", ...options])).exit === 0;
+			if (!up) await Bun.sleep(100);
+		}
+		if (!up) throw new Error("the shared SSH connection did not come up");
 		const t = performance.now();
 		let good = 0;
 		for (let i = 0; i < 30; i++) good += (await lab.spawn(["ssh", ...options, `:put ${i}`])).stdout.trim() === String(i) ? 1 : 0;
@@ -305,8 +312,9 @@ sys.exit(app())`;
 await withRouters(versions.map(version => ({ role: `run-${version.replaceAll(".", "-")}`, version })), async chrs => {
 	await Promise.all(chrs.map(async (chr, i) => {
 		const version = versions[i] ?? "";
-		const lab = await Lab.open({ commandTimeout: 10 });
+		let lab: Lab | undefined;
 		try {
+			lab = await Lab.open({ commandTimeout: 10 });
 			await lab.inventory([{ name: "r1", chr, auth: "key" }]);
 			record("setup", { version, networka: (await lab.spawn([join(lab.dir, "venv/bin/nw"), "--version"])).stdout.trim() });
 			if (wants("matrix")) await matrix(lab, chr, version);
@@ -323,7 +331,7 @@ await withRouters(versions.map(version => ({ role: `run-${version.replaceAll("."
 			record("error", { version, error: String(error) });
 			process.exitCode = 1;
 		} finally {
-			await lab.close();
+			await lab?.close();
 		}
 	}));
 });

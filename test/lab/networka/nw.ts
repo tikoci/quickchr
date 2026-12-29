@@ -172,10 +172,10 @@ export class Lab {
 		return value;
 	}
 
-	async spawn(argv: string[], { env = {}, timeout = 300_000, cwd }: { env?: Record<string, string>; timeout?: number; cwd?: string } = {}): Promise<Run> {
+	async spawn(argv: string[], { env = {}, timeout = 300_000, cwd, stdin }: { env?: Record<string, string>; timeout?: number; cwd?: string; stdin?: string } = {}): Promise<Run> {
 		const t = performance.now();
 		goOn();
-		const p = tracked(Bun.spawn(argv, { cwd: cwd ?? this.dir, env: { ...this.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout }));
+		const p = tracked(Bun.spawn(argv, { cwd: cwd ?? this.dir, env: { ...this.env, ...env }, stdin: stdin === undefined ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe", timeout }));
 		const [stdout, stderr, exit] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 		return { exit, seconds: (performance.now() - t) / 1000, stdout: this.redact(stdout), stderr: this.redact(stderr) };
 	}
@@ -187,7 +187,7 @@ export class Lab {
 
 	/**
 	 * `nw` with every byte of its SSH session logged. Returns what passed from the first moment
-	 * the text `from` was sent.
+	 * the text `from` was sent. That text may be spread over several reads.
 	 */
 	async tapped(args: string[], from: string): Promise<{ run: Run; bytes: [seconds: number, way: "sent" | "received", data: string][]; sent: number; received: number }> {
 		const log = join(this.dir, "tap.jsonl");
@@ -198,13 +198,22 @@ export class Lab {
 		try {
 			const run = await this.nw(args, { env: { TAP_LOG: log } });
 			const all = readFileSync(log, "utf8").trim().split("\n").map(l => JSON.parse(l) as [number, "sent" | "received", string]);
-			const start = all.findIndex(([, way, data]) => way === "sent" && data.includes(from));
-			const since = all.slice(Math.max(0, start));
+			const start = sentAt(all, from);
+			if (start < 0) throw new Error(`nw never sent ${JSON.stringify(from)} (exit ${run.exit}): ${reason(run)}`);
+			const since = all.slice(start);
 			const count = (which: string) => since.reduce((n, [, way, data]) => n + (way === which ? data.length : 0), 0);
 			return { run, sent: count("sent"), received: count("received"), bytes: since.map(([t, way, data]) => [t, way, data.length > 300 ? `${data.slice(0, 200)}…(${data.length})…${data.slice(-100)}` : data]) };
 		} finally {
 			rmSync(wrapper, { force: true });
 		}
+	}
+
+	/** scrapli_echo.py: one JSON object per command. A hang is one of those; a crash or no login throws. */
+	async scrapliEcho(host: string, port: number, user: string, platform: string, cases: unknown[]): Promise<{ results: Record<string, unknown>[]; stderr: string }> {
+		const run = await this.spawn([this.python, join(import.meta.dir, "scrapli_echo.py"), host, String(port), user, platform], { stdin: JSON.stringify(cases) });
+		const results = run.stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
+		if (run.exit !== 0 || results.length !== cases.length) throw new Error(`scrapli_echo.py exited ${run.exit} after ${run.seconds.toFixed(0)} s with ${results.length} of ${cases.length} results: ${run.stderr.trim().slice(-600)}`);
+		return { results, stderr: run.stderr.trim() };
 	}
 
 	/** Something else to stop with this lab, also on Ctrl-C. */
@@ -221,11 +230,24 @@ export class Lab {
 	}
 }
 
-export async function must(argv: string[], env?: Record<string, string>): Promise<string> {
+/** The read in which the text `from` begins to be sent, or -1. The text may go on in later reads. */
+export function sentAt(reads: [seconds: number, way: "sent" | "received", data: string][], from: string): number {
+	const at = reads.map(([, way, data]) => (way === "sent" ? data : "")).join("").indexOf(from);
+	if (at < 0) return -1;
+	let passed = 0;
+	return reads.findIndex(([, way, data]) => {
+		if (way === "sent") passed += data.length;
+		return passed > at;
+	});
+}
+
+/** Run a command that has to work. The time limit leaves room for a first download of Networka. */
+export async function must(argv: string[], env?: Record<string, string>, timeout = 600_000): Promise<string> {
 	goOn();
-	const p = tracked(Bun.spawn(argv, { env: env ?? process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" }));
+	const t = performance.now();
+	const p = tracked(Bun.spawn(argv, { env: env ?? process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout }));
 	const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-	if (code !== 0) throw new Error(`${argv.slice(0, 3).join(" ")} exited ${code}: ${(err || out).trim().slice(-600)}`);
+	if (code !== 0) throw new Error(`${argv.slice(0, 3).join(" ")} exited ${code} after ${((performance.now() - t) / 1000).toFixed(0)} s: ${(err || out).trim().slice(-600)}`);
 	return out.trim();
 }
 
