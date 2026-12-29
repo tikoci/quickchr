@@ -53,7 +53,11 @@ register_cleanup() {
 _qc_cleanup() {
 	# shellcheck disable=SC2086  # intentional word-split over the name list
 	for _qc_name in $_QC_CLEANUP; do
-		qc remove "$_qc_name" >/dev/null 2>&1 || true
+		# Say so when a machine is left behind. A start that failed has already removed its own.
+		_qc_out="$(qc remove "$_qc_name" 2>&1)" || case "$_qc_out" in
+		*"\"$_qc_name\" not found."*) ;;
+		*) echo "$_qc_out" >&2 ;;
+		esac
 	done
 }
 

@@ -73,6 +73,15 @@ odd/even-minor scheme chose the tag; it was retired in 0.5.1.)
   output or the client's status alone. The commands were run as written on 7.26rc2 and
   their output captured.
 
+### Fixed
+
+- Ctrl-C on `quickchr start` just after QEMU launched left a VM that `stop` and `remove` reported as
+  gone while it kept running. A machine is now recorded as running as soon as its QEMU exists.
+  `stop`, `shutdown`, `clean` and `remove` (and `--all`) also find a QEMU the record misses, such as one
+  left by 0.10.0: they stop it, or refuse with `MACHINE_RUNNING` if they can't confirm that it is this
+  machine's. The shell examples now show
+  a cleanup that failed. (#480)
+
 ## [0.10.0] — 2026-12-11
 
 ### Breaking (0.10.0)

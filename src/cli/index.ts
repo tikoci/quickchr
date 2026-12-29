@@ -1715,7 +1715,9 @@ export async function cmdStart(argv: string[]) {
 	if (!opts.background && opts.wait !== false && !opts.frozen && opts.name) {
 		// The saved spelling: `start lab --fg` attaches to a running `Lab` (#417).
 		const saved = target?.state.name ?? opts.name;
-		const runningMachine = QuickCHR.list().find((m) => m.name === saved && m.status === "running");
+		// Not while another start is still checking that QEMU: start() then refuses (#480).
+		const { launchInProgress } = await import("../lib/lock.ts");
+		const runningMachine = QuickCHR.list().find((m) => m.name === saved && m.status === "running" && !launchInProgress(m));
 		if (runningMachine) {
 			const { assertProvisioningWindow, withRecordedLicenseLevel } = await import("../lib/provisioning-window.ts");
 			assertProvisioningWindow(runningMachine, { ...opts, license: withRecordedLicenseLevel(opts.license, runningMachine.license) });
@@ -1884,9 +1886,10 @@ async function cmdShutdown(argv: string[]) {
 }
 
 /** An `--all` sweep reports these for one machine and carries on with the rest:
- *  another user's QEMU (#259), or one that survived SIGKILL (#145). */
+ *  another user's QEMU (#259), one that survived SIGKILL (#145), or a process that may be
+ *  the machine's QEMU but can't be confirmed (#480). */
 function isSweepSkippable(e: unknown): e is QuickCHRError {
-	return e instanceof QuickCHRError && (e.code === "PERMISSION_DENIED" || e.code === "PROCESS_FAILED");
+	return e instanceof QuickCHRError && (e.code === "PERMISSION_DENIED" || e.code === "PROCESS_FAILED" || e.code === "MACHINE_RUNNING");
 }
 
 async function cmdStop(argv: string[]) {
@@ -1895,7 +1898,9 @@ async function cmdStop(argv: string[]) {
 	const { statusIcon, bold, machineNotFoundMessage } = await import("./format.ts");
 
 	if (flagBool(flags, "all")) {
-		const machines = QuickCHR.list().filter((m) => m.status === "running");
+		// Also a QEMU its record misses, as a start interrupted in 0.10.0 or older left (#480).
+		const { liveQemuFor } = await import("../lib/qemu.ts");
+		const machines = QuickCHR.list().filter((m) => m.status === "running" || liveQemuFor(m.machineDir) !== undefined);
 		if (machines.length === 0) {
 			console.log("No running instances.");
 			return;

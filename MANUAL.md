@@ -1209,9 +1209,10 @@ machine (use `get(name)?.remove()` for those) and for a name that does not exist
 throws `INVALID_NAME` for a name that is not a usable path segment. It throws
 `MACHINE_RUNNING` and deletes nothing when the directory's QEMU may still be running:
 its `qemu.pid` names a live process whose command line names a file in that directory
-(by canonical path). Where the command line cannot be read (Windows, another user's
-process on macOS), any live pid there counts, and the error says so instead of
-suggesting a kill (#294).
+(by canonical path). It suggests a kill only for a `qemu-system-*` process that is bound
+to that directory's monitor socket. Where the command line cannot be read (Windows,
+another user's process on macOS), any live pid there counts, and the error says so
+instead (#294).
 
 ### `ChrInstance`
 
@@ -1520,8 +1521,8 @@ afterAll(async () => { await chr?.remove(); });
   `quickchr remove <name>` (or `QuickCHR.get(name)?.remove()`) stops and removes it.
   A run killed earlier, while the machine was still being created, can leave a
   directory with no readable `machine.json` instead, which `QuickCHR.listOrphans()`
-  names. `start()` writes `machine.json` only after spawning QEMU, so that QEMU may
-  still be running. `QuickCHR.removeOrphan(name)` then refuses with `MACHINE_RUNNING`,
+  names. `start()` writes `machine.json` right after spawning QEMU (#480), so in rare
+  cases that QEMU may still be running. `QuickCHR.removeOrphan(name)` then refuses with `MACHINE_RUNNING`,
   naming the pid from `qemu.pid`, and deletes nothing (#294). If its message says the
   process is this machine's QEMU, stop it and call again. If it says quickchr could not
   confirm that, check the pid first: stop it only if it is this machine's QEMU, and

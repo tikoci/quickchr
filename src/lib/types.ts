@@ -631,6 +631,9 @@ export interface MachineState extends MachineConfig {
 	 *  QEMU is an ordinary launch. Cleared by `continue()`, `reset()` and anything
 	 *  that stops QEMU. `status` stays `"running"` while paused. */
 	paused?: boolean | undefined;
+	/** Live marker: this QEMU was recorded at its spawn and is still in its startup check
+	 *  (#480). The save after the check drops it; it stays if the start was interrupted. */
+	launching?: boolean | undefined;
 	/** Path to the machine directory. */
 	machineDir: string;
 	/** Accelerator resolved for the most recent boot ("kvm" | "hvf" | "tcg"). */
