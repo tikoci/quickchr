@@ -81,9 +81,10 @@ Run one at a time: two at once overloaded the host and gave false timeouts.
 | `backup.ts` | backup, restore on the same and on another router, import | 5 min |
 | `firmware.ts` | 7.24.8 → 7.25.3 on a group of two | 30 min |
 
-`nw.ts` is the shared harness. It keeps Networka away from the real `~/.config/networka` and
-`~/.ssh`: OpenSSH takes the home directory from the password database, so `HOME` alone does not do
-it. The lab sets `ssh_config_file: false` and `ssh_strict_host_key_checking: false`, uses an ssh-agent
+`nw.ts` is the shared harness. It keeps Networka away from the real `~/.config/networka`, and writes nothing to
+`~/.ssh`. OpenSSH takes the home directory from the password database, so `HOME` alone does not do it: the lab sets
+`ssh_config_file: false` and `ssh_strict_host_key_checking: false`. OpenSSH still offers a key with a default name
+(`~/.ssh/id_ed25519`, …) to the lab's routers; `setup.ts` hides those too. The lab uses an ssh-agent
 of its own, and passes passwords only in `NW_PASSWORD_<DEVICE>`. `tap.py` stands in for `ssh` and logs
 the bytes of both directions. The results are in [`runs/`](./runs/), one JSON object per line.
 
