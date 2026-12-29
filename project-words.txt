@@ -386,6 +386,7 @@ nohup
 nolocaladdr
 noninteractive
 nopasswd
+nornir
 notrunc
 nowait
 npk
@@ -645,6 +646,7 @@ utm
 utmctl
 utmzip
 utun
+uvx
 validname
 vcpu
 vcs
